@@ -126,6 +126,33 @@ test("guard worms: a team down to one living worm kills; allowKills suppresses i
   assert.match(ended(u.cfg, u.id).guardFired.why, /WaitingUnload/);
 });
 
+test("guard results: the net 'state' record (to = WaitingUnload / ProcessWinOrDraw) and match_end kill too", async () => {
+  const net = (msg, data) => (t) => fs.appendFileSync(t.events, JSON.stringify({ v: 1, seq: 9000, wall: new Date().toISOString(), cat: "net", msg, data }) + "\n");
+  for (const [send, why] of [[net("state", { from: 0x709e5f, to: 0x70b557 }), /WaitingUnload/], [net("state", { from: 0x709e5f, to: 0x70b740 }), /ProcessWinOrDraw/], [net("match_end", {}), /match_end/]]) {
+    const t = setup({ allowKills: true });
+    const wd = t.run();
+    t.match({ tick: 1 }); await settle();
+    net("state", { from: 0x70b334, to: 0x709e5f })(t); await settle(); // InGame: not an end
+    assert.equal(t.game.dead, false);
+    send(t);
+    assert.deepEqual(await wd, { ended: "guard-results" });
+    const g = ended(t.cfg, t.id).guardFired;
+    assert.match(g.why, why);
+    assert.equal(typeof g.lagMs, "number");
+  }
+});
+
+test("guard results: a '[net] state ... -> WaitingUnload' line in Melange.log kills before events.jsonl has it", async () => {
+  const t = setup({ allowKills: true });
+  const wd = t.run();
+  t.match({ tick: 1 }); await settle();
+  fs.appendFileSync(G.melangeLog(t.cfg, "W"), "[12:00:00.000] [info] [net] state InGame -> WaitingUnload\n");
+  assert.deepEqual(await wd, { ended: "guard-results" });
+  const e = ended(t.cfg, t.id);
+  assert.match(e.guardFired.why, /Melange\.log/);
+  assert.ok(e.killedAt, "the ended record carries the kill time");
+});
+
 test("guard results: the probe's results scene kills", async () => {
   const t = setup();
   const wd = t.run();
@@ -221,6 +248,21 @@ test("guardian: with the user's own game running the save is reported, never res
   assert.equal(e.failed, true);
   assert.match(e.failures[0], /user's game runs/);
   assert.deepEqual(fs.readFileSync(cfg.steamSave), mine);
+});
+
+test("guardian: a game in the testenv launcher folder (the user's own play) also blocks the save restore", () => {
+  const cfg = mkcfg();
+  const sys = fakeSys();
+  const r = L.tryAcquire(cfg, { mode: "inst", insts: ["W"] }, sys);
+  const g = sys.spawnGame(`${cfg.testenv}/launcher/polish-run`);
+  assert.equal(L.userGame(cfg, sys)?.pid, g.pid);
+  fs.appendFileSync(cfg.steamSave, "user progress");
+  const mine = fs.readFileSync(cfg.steamSave);
+  const e = L.endLease(cfg, r.lease.id, "released", sys).ended;
+  assert.equal(e.restored.save.restored, false);
+  assert.match(e.restored.save.note, /launcher/);
+  assert.deepEqual(fs.readFileSync(cfg.steamSave), mine);
+  assert.equal(L.userGame({ ...cfg, userGameDirs: [] }, sys), null, "userGameDirs overrides the default");
 });
 
 test("guardian: a changed Documents replays or logs listing fails the run and nothing is deleted", () => {

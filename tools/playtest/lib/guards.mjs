@@ -11,8 +11,15 @@
 // They are opt-in until the harness smoke (va-14) turns guardsDefault on: leases of agents that drive their own matches
 // (and expect kills, a CPU demo or water) must not be killed by a guard they did not ask for.
 // Kill reasons (the ended record's endReason): guard-results, guard-water, guard-worms, guard-freeze, guard-demo, guard-desync.
-import fs from "node:fs";
+// `lagMs` in the fired detail is the time from the log line that showed the condition (its wall clock) to the kill decision.
 import { readInfo, readFrom, eventFiles, automationFile, appendAutomation, melangeLog } from "./game.mjs";
+
+// NetService state functions that mean the match is over (src/net/net.h state::ProcessWinOrDraw, state::WaitingUnload).
+// The `cat:"net", msg:"state"` record carries them as numbers; the module line reads "[net] state InGame -> WaitingUnload".
+// An offline match has no NetService: there the probe's results scene (or the worms guard) is the only end signal.
+const NET_OVER = new Map([[0x70b740, "ProcessWinOrDraw"], [0x70b557, "WaitingUnload"]]);
+const NET_OVER_RE = /\[net\] state (\S+) -> (WaitingUnload|ProcessWinOrDraw)/;
+const lagOf = (wall, now) => { const t = Date.parse(wall || ""); return Number.isFinite(t) ? now - t : null; };
 
 export const DEFAULTS = { freezeSec: 30, minAlive: 1, demoIdleSec: 20, demoKillSec: 3, probe: "va-probe" };
 const states = new Map(); // lease id -> {insts: {inst: scan state}}
@@ -36,6 +43,8 @@ function scan(cfg, lease, inst, info, s, o, now) {
   const lr = readFrom(melangeLog(cfg, inst), s.logOff || 0);
   s.logOff = lr.next;
   if (lr.text && /\[auto\] exec: (key|down|up|click|mouse|moveto)\b/i.test(lr.text)) s.execAt = now;
+  const lm = lr.text && NET_OVER_RE.exec(lr.text); // Melange.log may be ahead of events.jsonl
+  if (lm) s.unload ||= { at: now, wall: null, why: `net state ${lm[1]} -> ${lm[2]} (Melange.log)` };
   for (const n of eventFiles(info.sessionDir)) {
     const r = readFrom(`${info.sessionDir}/${n}`, s.off[n] || 0);
     s.off[n] = r.next;
@@ -57,7 +66,10 @@ function scan(cfg, lease, inst, info, s, o, now) {
         } else { s.tickAt = now; if (st.scene !== "match") s.matchSince = null; }
         continue;
       }
-      if (/\[net\] state \S+ -> WaitingUnload/.test(msg)) s.unload ||= { at: now, wall: j.wall };
+      const nm = NET_OVER_RE.exec(msg);
+      if (nm) s.unload ||= { at: now, wall: j.wall, why: `net state ${nm[1]} -> ${nm[2]}` };
+      else if (j.cat === "net" && msg === "state" && NET_OVER.has(Number(j.data?.to))) s.unload ||= { at: now, wall: j.wall, why: `net state -> ${NET_OVER.get(Number(j.data.to))}` };
+      else if (j.cat === "net" && msg === "match_end") s.unload ||= { at: now, wall: j.wall, why: "net match_end" };
       else if (/\[wormsign\] DESYNC/.test(msg)) {
         s.desync.push({ wall: j.wall, msg: msg.slice(0, 200) });
         if (s.desync.length > 20) s.desync.shift();
@@ -91,15 +103,15 @@ export default async function guards(lease, { cfg, sys }) {
     const fire = (reason, detail) => { verdict ||= { kill: true, reason: `guard-${reason}`, detail: { inst, guard: reason, probeWall: s.wall, at: new Date(now).toISOString(), ...detail } }; };
 
     // 1. the match is over: kill before the results screen writes statistics
-    if (status?.scene === "results" || s.unload) fire("results", { why: s.unload ? "net state -> WaitingUnload" : "probe scene results", sinceMs: s.unload ? now - s.unload.at : 0 });
+    if (status?.scene === "results" || s.unload) fire("results", { why: s.unload ? s.unload.why : "probe scene results", lineWall: s.unload ? s.unload.wall : s.wall, lagMs: lagOf(s.unload ? s.unload.wall : s.wall, now), sinceMs: s.unload ? now - s.unload.at : 0 });
 
     // 2. water: sudden death or the round timer (allowWater true | seconds)
-    if (inMatch && s.waterAt && o.allowWater !== true && now - s.waterAt >= (Number(o.allowWater) || 0) * 1000) fire("water", { water: m.water, firstWaterWall: s.waterWall, latencyMs: now - s.waterAt });
+    if (inMatch && s.waterAt && o.allowWater !== true && now - s.waterAt >= (Number(o.allowWater) || 0) * 1000) fire("water", { water: m.water, firstWaterWall: s.waterWall, latencyMs: now - s.waterAt, lagMs: lagOf(s.waterWall, now) });
 
     // 3. a side down to one worm (or a team gone)
     if (inMatch && !o.allowKills && Array.isArray(status.alive)) {
       const side = status.alive.findIndex((a, i) => (s.maxAlive[i] || 0) > 0 && a <= o.minAlive);
-      if (side >= 0) fire("worms", { team: side, alive: status.alive, health: status.health, minAlive: o.minAlive });
+      if (side >= 0) fire("worms", { team: side, alive: status.alive, health: status.health, minAlive: o.minAlive, lagMs: lagOf(s.wall, now) });
     }
 
     // 4. frozen simulation

@@ -21,6 +21,18 @@
     "audio": { "type": "array", "items": { "type": "string" } },
     "desync": { "type": ["object", "null"] },
     "saveTouched": { "type": "boolean" },
+    "end": {
+      "type": "object",
+      "required": ["reason", "guard", "failed", "failures"],
+      "properties": {
+        "reason": { "type": ["string", "null"] },
+        "guard": { "type": ["string", "null"] },
+        "killedAt": { "type": ["string", "null"] },
+        "guardFired": { "type": "object" },
+        "failed": { "type": "boolean" },
+        "failures": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "finishedAt": { "type": "string" }
   }
 }

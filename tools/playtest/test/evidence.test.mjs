@@ -229,6 +229,25 @@ test("verdict: checks merge by name, pass is all checks, shots/videos/audio are 
   assert.throws(() => E.parseCheck("nonsense"));
 });
 
+test("verdict of an ended lease names the guard that fired and carries the guardian's failures", () => {
+  const cfg = mkcfg();
+  fs.mkdirSync(`${cfg.state}/ended`, { recursive: true });
+  const rec = { id: "L-g1", endReason: "guard-worms", killedAt: "2026-11-26T10:00:00.000Z", guardFired: { inst: "W", guard: "worms", team: 3, alive: [4, 4, 4, 1] } };
+  fs.writeFileSync(`${cfg.state}/ended/L-g1.json`, JSON.stringify(rec));
+  let r = E.writeVerdict(cfg, "L-g1", { scenario: "guards", checks: [{ name: "killed by the worms guard", pass: true }] });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.verdict.end.reason, "guard-worms");
+  assert.equal(r.verdict.end.guard, "worms");
+  assert.equal(r.verdict.end.guardFired.team, 3);
+  assert.equal(r.verdict.pass, true);
+  fs.writeFileSync(`${cfg.state}/ended/L-g2.json`, JSON.stringify({ ...rec, id: "L-g2", failed: true, saveTouched: true, failures: ["the real SaveGame.xom changed with no user game running (restored from backup)"] }));
+  r = E.writeVerdict(cfg, "L-g2", { scenario: "guards", checks: [{ name: "x", pass: true }] });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.verdict.saveTouched, true);
+  assert.equal(r.verdict.end.failed, true);
+  assert.equal(r.verdict.pass, false, "a guardian failure fails the run");
+});
+
 test("collect copies logs with secrets masked and records the masks; auditRun flags a leftover secret", () => {
   const cfg = mkcfg();
   const lease = mkLease(cfg);

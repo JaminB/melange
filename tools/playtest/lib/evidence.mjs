@@ -411,10 +411,20 @@ export function writeVerdict(cfg, runId, { scenario, checks = [], desync, saveTo
   }
   if (desync !== undefined) v.desync = desync;
   if (saveTouched !== undefined) v.saveTouched = !!saveTouched;
+  // The run of an ended lease: the watchdog's end (which guard fired) and the guardian's findings join the verdict.
+  // A touched save or a changed Documents listing fails the run (validation.md 4.7).
+  const e = readJson(`${dirs(cfg).ended}/${runId}.json`);
+  if (e && e !== "bad") {
+    v.end = {
+      reason: e.endReason ?? null, guard: e.guardFired?.guard ?? null, killedAt: e.killedAt ?? null,
+      ...(e.guardFired ? { guardFired: e.guardFired } : {}), failed: !!e.failed, failures: e.failures || [],
+    };
+    if (e.saveTouched && saveTouched === undefined) v.saveTouched = true;
+  }
   v.shots = listDir(`${run}/shots`, /\.(png|jpg)$/i).map((n) => `shots/${n}`);
   v.videos = listDir(`${run}/video`, /\.mp4$/i).map((n) => `video/${n}`);
   v.audio = listDir(`${run}/video`, /\.wav$/i).map((n) => `video/${n}`);
-  v.pass = v.checks.length > 0 && v.checks.every((c) => c.pass) && v.saveTouched !== true;
+  v.pass = v.checks.length > 0 && v.checks.every((c) => c.pass) && v.saveTouched !== true && v.end?.failed !== true;
   if (finish) v.finishedAt = new Date().toISOString();
   fs.mkdirSync(run, { recursive: true });
   fs.writeFileSync(f, JSON.stringify(v, null, 1));

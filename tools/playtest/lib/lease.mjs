@@ -15,6 +15,15 @@ import * as plugins from "./plugins.mjs";
 import * as guardian from "./guardian.mjs";
 
 export const norm = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
+/**
+ * The user's own running game, if any: a WormsMayhem under the Steam install or one of cfg.userGameDirs (default: the
+ * testenv launcher folder, where the user plays the public build). The save and the Documents oasis_url.txt are never
+ * restored while it runs: its writes are the user's.
+ */
+export function userGame(cfg, sys = realSys) {
+  const roots = [cfg.steamInstallDir, ...(cfg.userGameDirs ?? [`${cfg.testenv}/launcher`])].filter(Boolean).map((r) => norm(r) + "/");
+  return sys.listGames().find((g) => roots.some((r) => norm(g.path).startsWith(r))) || null;
+}
 export const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha256 = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
@@ -295,9 +304,8 @@ function restoreAll(cfg, lease, sys) {
       const now = fs.existsSync(r.save.path) ? sha256(r.save.path) : null;
       if (now === r.save.sha256) out.save = { changed: false };
       else {
-        const userRoot = norm(cfg.steamInstallDir) + "/";
-        const user = sys.listGames().some((g) => g.path.startsWith(userRoot));
-        if (user) out.save = { changed: true, restored: false, note: "user game running: save left alone" };
+        const user = userGame(cfg, sys);
+        if (user) out.save = { changed: true, restored: false, note: `user game running (${user.path}): save left alone` };
         else { guardian.restoreSave({ backup: r.save.backup, path: r.save.path, mtimeMs: r.save.mtimeMs }); out.save = { changed: true, restored: true }; }
       }
     } catch (e) { out.save = { error: String(e.message || e) }; }
@@ -306,8 +314,7 @@ function restoreAll(cfg, lease, sys) {
   try {
     const uf = readJson(`${r.run || `${dirs(cfg).runs}/${lease.id}`}/urlfile.json`);
     if (uf && uf !== "bad") {
-      const userRoot = norm(cfg.steamInstallDir) + "/";
-      if (sys.listGames().some((g) => g.path.startsWith(userRoot))) out.urlfile = { restored: false, note: "user game running: left alone" };
+      if (userGame(cfg, sys)) out.urlfile = { restored: false, note: "user game running: left alone" };
       else if (uf.backup && fs.existsSync(uf.backup)) { fs.copyFileSync(uf.backup, uf.path); out.urlfile = { restored: true }; }
       else { unlink(uf.path); out.urlfile = { restored: false, removed: true }; }
     }
@@ -344,8 +351,7 @@ function guardVerdict(cfg, lease, restored, sys) {
     if (before && before !== "bad") {
       const diff = guardian.diffDocs(before, guardian.listDocs(cfg));
       if (Object.keys(diff).length) {
-        const userRoot = norm(cfg.steamInstallDir) + "/";
-        v.docsChanged = { ...diff, userGameRunning: sys.listGames().some((g) => g.path.startsWith(userRoot)), otherLeases: listLeases(cfg, sys).filter((o) => o.id !== lease.id).map((o) => o.id) };
+        v.docsChanged = { ...diff, userGameRunning: !!userGame(cfg, sys), otherLeases: listLeases(cfg, sys).filter((o) => o.id !== lease.id).map((o) => o.id) };
         failures.push(`Documents replays/logs changed: ${Object.entries(diff).map(([k, x]) => `${k} +${x.counts.added} -${x.counts.removed} ~${x.counts.changed}`).join(", ")}`);
       }
     }
@@ -371,11 +377,12 @@ export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {
     if (!lease || lease === "bad") { sweepLease(cfg, id); return { ok: true, orphan: true }; }
     const games = gamesOf(cfg, lease, sys);
     for (const g of games) sys.killTree(g.pid);
+    const killedAt = games.length ? new Date().toISOString() : null;
     for (let i = 0; i < 30 && gamesOf(cfg, lease, sys).length; i++) sleepSync(500);
     const left = gamesOf(cfg, lease, sys);
     const restored = restoreAll(cfg, lease, sys);
     const verdict = guardVerdict(cfg, lease, restored, sys);
-    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: games.map((g) => g.pid), survivors: left.map((g) => g.pid), restored, ...verdict };
+    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: games.map((g) => g.pid), killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);
     sweepLease(cfg, id);
     unlink(leaseFile(cfg, id));
