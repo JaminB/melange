@@ -45,6 +45,14 @@ public:
     virtual bool Land(float out[6]) = 0;                 // Land.MinBounds then Land.MaxBounds
     // Posts the engine's Worm.KillNow for the slot (0.16): the worm goes straight into its death throes.
     virtual bool Kill(int slot) { (void)slot; return false; }
+    // Scripted damage (0.18): lowers the container's health from `health` (the value the caller read) by `amount`
+    // (clamped by the caller below the health, so the worm never dies of it), refreshes the team energy bars and,
+    // with `show`, queues the engine's floating damage number. False when the container is gone or no longer holds
+    // `health`.
+    virtual bool Damage(int slot, uint16_t health, uint16_t amount, bool show) {
+        (void)slot, (void)health, (void)amount, (void)show;
+        return false;
+    }
 };
 void SetBackend(Backend* b);  // nullptr: every call answers "unavailable"
 Backend* GetBackend();
@@ -97,6 +105,23 @@ using KillFn = void (*)(int slot, bool posted, void* user);  // posted: the kill
 void SetKillObserver(KillFn fn, void* user);
 size_t KillHashBytes(uint8_t* out, size_t cap);
 constexpr size_t kKillHashBytes = kMaxWorms * 10;
+
+// ---------------------------------------------------------------- scripted damage (0.18)
+// worm:damage(points[, {show = true}]): `points` is cut to health - 1, so the worm is left on 1 health at worst and
+// never dies of it. Returns the new health. why: "no worm", "unavailable", "in hit", "drowning", "dying", "dead".
+// The ledger (per slot: health taken, calls, the tick and size of the last one) is sim state, set only by sim-script
+// calls, hashed as "melange.wormdamage" and cleared with the match.
+constexpr uint32_t kMaxDamagePoints = 1u << 24;
+bool Damage(int slot, uint32_t points, bool show, uint16_t* newHealth, const char** why);
+struct DamageLedger {
+    uint32_t points = 0;     // health taken by scripts this match (after the clamp)
+    uint32_t calls = 0;      // calls that took health
+    uint32_t lastTick = 0;   // sim tick of the last such call
+    uint16_t last = 0;       // health the last such call took
+};
+DamageLedger DamageOf(int slot);
+size_t DamageHashBytes(uint8_t* out, size_t cap);
+constexpr size_t kDamageHashBytes = kMaxWorms * 14;
 
 
 // The wum.sim functions (Lua 5.0 trampolines; upvalue 1 = the mod index, unused).

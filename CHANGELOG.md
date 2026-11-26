@@ -6,6 +6,8 @@
 
 ### Sandtide sim APIs
 
+- `worm:damage(points[, {show = true}])` in sim scripts: takes health from a worm at once, never below 1, with the game's own label, team-bar refresh and (with `show`) floating number. It never ends the turn. Refused for drowning and dying worms and inside a melee hit. Hashed as `melange.wormdamage`.
+
 ### Rules
 
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.

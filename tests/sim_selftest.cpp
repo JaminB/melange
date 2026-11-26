@@ -1294,6 +1294,15 @@ struct FakeWorms final : sw::Backend {
         memcpy(out, land, sizeof land);
         return true;
     }
+    std::vector<std::string> damages;  // "slot:health-amount:show"
+    bool refuseDamage = false;
+    bool Damage(int slot, uint16_t health, uint16_t amount, bool show) override {
+        if (refuseDamage || !slots[slot].valid || slots[slot].w.health != health) return false;
+        damages.push_back(std::to_string(slot) + ":" + std::to_string(health) + "-" + std::to_string(amount) +
+                          (show ? ":show" : ":quiet"));
+        slots[slot].w.health = static_cast<uint16_t>(health - amount);
+        return true;
+    }
     std::vector<int> kills;
     bool Kill(int slot) override {
         kills.push_back(slot);
@@ -1665,6 +1674,7 @@ void TestTurnHold() {
 }
 
 #include "sim_spade_cases.inc"
+#include "sim_damage_cases.inc"
 
 int main() {
     melange::log::SetTap(&Tap);
@@ -1735,6 +1745,7 @@ int main() {
     TestWorms();
     TestTurnHold();
     TestSpade();
+    TestDamage();
     printf("sim_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
