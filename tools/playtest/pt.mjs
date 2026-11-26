@@ -11,11 +11,12 @@ import * as D from "./lib/doctor.mjs";
 import * as G from "./lib/game.mjs";
 import { parseGuardSpec } from "./lib/guards.mjs";
 import * as F from "./lib/flows.mjs";
+import * as E from "./lib/evidence.mjs";
 import sys from "./lib/sys.mjs";
 import fs from "node:fs";
 
-const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record"]);
-const MULTI = new Set(["ini", "secret"]); // repeatable
+const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record", "clean", "require-play", "stats", "finish"]);
+const MULTI = new Set(["ini", "secret", "check", "worktree"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -102,6 +103,11 @@ async function main() {
     out(res); return 0;
   }
   if (cmd === "flow") return await flowCommand(a, cfg, timeout);
+  if (["grab", "video", "audio", "manifest", "collect", "verdict"].includes(cmd)) {
+    let r;
+    try { r = await E.command(cmd, a, cfg, timeout); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+    out({ done: true, ...r }); return r.ok ? 0 : 1;
+  }
   if (["launch", "keys", "verb", "lua", "rpc", "logs"].includes(cmd) || (cmd === "status" && (a.inst || a.lease))) {
     return await gameCommand(cmd, a, cfg, timeout);
   }
@@ -111,7 +117,7 @@ async function main() {
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, flow" });
+  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, flow, grab, video, audio, manifest, collect, verdict" });
   return 1;
 }
 const leaseArg = (a) => a.lease || a.id;
@@ -195,7 +201,7 @@ async function flowCommand(a, cfg, timeout) {
     if (name === "shot") { const s = await ctx.grab(a._[1] || "shot"); r = { ok: !!s.file || !!s.img, flow: "shot", inst: t.inst, name: s.name, file: s.file }; }
     else if (name === "boot") r = await F.boot(ctx);
     else if (name === "quick") r = await F.quickMatch(ctx, { humans: Number(a.humans ?? 4) });
-    else if (name === "custom") r = await F.customMatch(ctx, { humans: Number(a.humans ?? 2), keys: a.keys ? a.keys.split(";") : undefined });
+    else if (name === "custom") r = await F.customMatch(ctx, { humans: Number(a.humans ?? 2) });
     else if (name === "net-boot") r = await F.netBoot(ctx, (a.slot || t.inst).toUpperCase());
     else if (name === "net-host") r = await F.netHost(ctx);
     else if (name === "net-join") r = await F.netJoin(ctx);

@@ -6,3 +6,4 @@ require('./deploy.test.mjs');
 require('./game.test.mjs');
 require('./flows.test.mjs');
 require('./watchdog-guards.test.mjs');
+require('./evidence.test.mjs');

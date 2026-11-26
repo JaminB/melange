@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "pt run manifest",
+  "type": "object",
+  "required": ["version", "runId", "lease", "createdAt", "pool", "basePort", "instances", "gitHeads", "start", "end", "endReason"],
+  "properties": {
+    "version": { "const": 1 },
+    "runId": { "type": "string", "minLength": 1 },
+    "lease": { "type": "string", "minLength": 1 },
+    "scenario": { "type": ["string", "null"] },
+    "createdAt": { "type": "string", "minLength": 10 },
+    "pool": { "type": ["string", "null"] },
+    "basePort": { "type": ["integer", "null"] },
+    "agent": { "type": ["string", "null"] },
+    "purpose": { "type": ["string", "null"] },
+    "start": { "type": ["string", "null"] },
+    "end": { "type": ["string", "null"] },
+    "endReason": { "type": ["string", "null"] },
+    "gitHeads": {
+      "type": "object",
+      "additionalProperties": { "type": "object", "required": ["head"], "properties": { "head": { "type": ["string", "null"] }, "branch": { "type": ["string", "null"] }, "dirty": { "type": ["boolean", "null"] } } }
+    },
+    "instances": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "dir", "build", "plugins", "ini", "ports"],
+        "properties": {
+          "name": { "type": "string" },
+          "dir": { "type": "string" },
+          "build": {
+            "type": "object",
+            "required": ["sha256", "version"],
+            "properties": { "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }, "version": { "type": ["string", "null"] }, "dist": { "type": ["string", "null"] } }
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "version", "enabled", "hash"],
+              "properties": { "id": { "type": "string" }, "version": { "type": ["string", "null"] }, "enabled": { "type": ["boolean", "null"] }, "hash": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" } }
+            }
+          },
+          "ini": { "type": "object" },
+          "ports": { "type": "object", "required": ["oasis"], "properties": { "oasis": { "type": ["integer", "null"] }, "basePort": { "type": ["integer", "null"] } } },
+          "game": { "type": ["object", "null"] }
+        }
+      }
+    },
+    "redactions": { "type": "array", "items": { "type": "object", "required": ["file", "count"], "properties": { "file": { "type": "string" }, "count": { "type": "integer" } } } },
+    "deleted": { "type": "array", "items": { "type": "string" } }
+  }
+}
