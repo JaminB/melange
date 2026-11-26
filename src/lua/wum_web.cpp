@@ -5,6 +5,7 @@
 #include <string>
 
 #include "lua/sandbox_core.h"
+#include "mcp/registry.h"
 #include "melange/oasis.h"
 #include "oasis/webpanels.h"
 
@@ -116,6 +117,94 @@ int WebMethod(lua_State* L) {
     return 1;
 }
 
+// ---------------------------------------------------------------- wum.web.tool
+// The handler of an MCP tool the mod declared in its tools.json (mcp/registry.h). Runs on the main thread under the mod's
+// instruction budget, like a web method. fn(args, ctx): args is the checked arguments table, ctx = {client, caller, job}.
+// Returns a table (structured result), a string (text), or nil, message / error(...) (an isError result).
+void RunTool(uint32_t cbId, std::string_view argsJson, const mcp::registry::CallCtx& ctx, mcp::ToolResult& out) {
+    auto fail = [&](std::string msg) {
+        out = {};
+        out.isError = true;
+        out.text = std::move(msg);
+    };
+    Callback* cb = FindCallback(cbId);
+    if (!CallbackLive(cb)) return fail("the tool's mod is no longer loaded (or its handler was disabled)");
+    const std::string args(argsJson);
+    std::string luaErr;
+    bool done = false;
+    const bool ran = Invoke(
+        cb,
+        [&](lua_State* L) {
+            std::string e;
+            if (!DecodeLuaJson(L, args, &e)) lua_newtable(L);
+            lua_createtable(L, 0, 3);
+            lua_pushstring(L, ctx.client.c_str());
+            lua_setfield(L, -2, "client");
+            lua_pushstring(L, ctx.caller.c_str());
+            lua_setfield(L, -2, "caller");
+            if (!ctx.job.empty()) {
+                lua_pushstring(L, ctx.job.c_str());
+                lua_setfield(L, -2, "job");
+            }
+            return 2;
+        },
+        2,
+        [&](lua_State* L) {
+            const int first = lua_absindex(L, -2), second = lua_absindex(L, -1);
+            done = true;
+            if (lua_isnil(L, first)) {
+                if (lua_type(L, second) == LUA_TSTRING) fail(lua_tostring(L, second));
+                else if (!lua_isnil(L, second)) fail("a tool returns nil, message: the message must be a string");
+                else out.text = "ok";
+                return;
+            }
+            if (lua_type(L, first) == LUA_TSTRING) {
+                size_t n;
+                const char* s = lua_tolstring(L, first, &n);
+                out.text.assign(s, n);
+                return;
+            }
+            std::string json, e;
+            if (!EncodeLuaJson(L, first, &json, &e)) return fail("the tool's result cannot be sent as JSON: " + e);
+            if (!json.empty() && json[0] == '{') out.structuredJson = json;
+            out.text = std::move(json);
+        },
+        &luaErr);
+    if (!ran) fail(!luaErr.empty() ? luaErr : "the mod's handler ran over its instruction or memory budget");
+    else if (!done) fail("the tool produced no result");
+}
+
+int WebTool(lua_State* L) {
+    ModRec* m = NeedMod(L);
+    Gen* g = CurrentGen();
+    if (!g) return luaL_error(L, "wum.web.tool needs a mod context");
+    const std::string name = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (!g->mcp)
+        return luaL_error(L, "wum.web.tool: this mod declares no MCP tools (spice.json needs \"mcp\": {\"tools\": \"<file>.json\"})");
+    if (!g->mcp->error.empty()) return 0;  // a bad manifest turns the mod's tools off; the mod itself still runs
+    if (!mcp::registry::Declares(*g->mcp, name)) {
+        std::string list;
+        for (const auto& d : g->mcp->tools) list += (list.empty() ? "" : ", ") + d.name;
+        return luaL_error(L, "wum.web.tool: '%s' is not declared in %s (declared: %s)", name.c_str(), m->mcpTools.c_str(),
+                          list.empty() ? "none" : list.c_str());
+    }
+    if (!g->mcpBound.insert(name).second) return luaL_error(L, "wum.web.tool: '%s' already has a handler", name.c_str());
+    Callback* cb = NewCallback(L, 2, CbKind::McpTool, name);
+    const uint32_t cid = cb->id;
+    auto handle = std::make_shared<int>(0);
+    const std::string modId = m->id;
+    cb->attach = [modId, name, cid, handle] {
+        *handle = mcp::registry::BindHandler(
+            modId, name, [cid](std::string_view a, const mcp::registry::CallCtx& c, mcp::ToolResult& o) { RunTool(cid, a, c, o); });
+        return *handle != 0;
+    };
+    cb->revoke = [handle] { mcp::registry::UnbindHandler(*handle); };
+    if (!Activate(cb)) return luaL_error(L, "wum.web.tool: could not bind '%s'", name.c_str());
+    lua_pushinteger(L, cid);
+    return 1;
+}
+
 // ---------------------------------------------------------------- wum.web.panel
 std::map<Gen*, int> g_panelOf;  // one panel per mod generation; erased by the cleanup below
 
@@ -147,7 +236,7 @@ int WebPanel(lua_State* L) {
 }
 
 void Shared(lua_State* L, int wum) {
-    static const luaL_Reg kWeb[] = {{"channel", WebChannel}, {"method", WebMethod}, {"panel", WebPanel}, {nullptr, nullptr}};
+    static const luaL_Reg kWeb[] = {{"channel", WebChannel}, {"method", WebMethod}, {"tool", WebTool}, {"panel", WebPanel}, {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kWeb);
     lua_setfield(L, wum, "web");

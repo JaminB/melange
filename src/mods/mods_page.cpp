@@ -176,6 +176,7 @@ void DrawModsPanel(void*) {
         sandbox::ModStatus st;
         if (sandbox::Status(e.manifest.id.c_str(), &st)) {
             if (!st.error.empty()) ImGui::TextColored(ImVec4(1.f, 0.4f, 0.4f, 1.f), "%s", st.error.c_str());
+            if (!st.mcpError.empty()) ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), "AI tools off: %s", st.mcpError.c_str());
             if (st.disabledCallbacks)
                 ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), "%u callback(s) disabled after faults", st.disabledCallbacks);
             if (st.loaded) ImGui::TextDisabled("%u callbacks, %.2f ms last frame", st.callbacks, st.msLastFrame);

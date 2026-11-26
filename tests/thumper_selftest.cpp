@@ -246,6 +246,31 @@ void TestParse() {
         Expect(ok && !m.defaultEnabled, "parse: defaultEnabled honoured");
     }
     {
+        // Melange 0.18: the "mcp" block (the AI/MCP tool manifest). Shape only here; mcp/registry.cpp checks the file.
+        auto mcpParse = [&](const std::string& id, const std::string& block, Manifest* m, std::vector<Error>* errs) {
+            const std::string json = std::string(R"({"spiceVersion": 1, "id": ")") + id + R"(", "version": "1.0.0", "name": "M",
+                "melange": {"range": ">=0.1.0"}, "kind": "client-only", "entry": {"client": "client/init.lua"}, "mcp": )" + block + "}";
+            return Parse(Fixture(id.c_str(), json), m, errs);
+        };
+        Manifest m;
+        std::vector<Error> errs;
+        Expect(mcpParse("mcp-a", R"({"tools": "mcp/tools.json", "instructions": "mcp/instructions.md"})", &m, &errs) &&
+                   m.mcpTools == "mcp/tools.json" && m.mcpInstructions == "mcp/instructions.md",
+               "parse: an mcp block with tools and instructions");
+        Manifest m2;
+        std::vector<Error> e2;
+        Expect(mcpParse("mcp-b", R"({"tools": "tools.json"})", &m2, &e2) && m2.mcpTools == "tools.json" && m2.mcpInstructions.empty(),
+               "parse: an mcp block with tools only");
+        for (const char* bad : {R"({})", R"({"instructions": "a.md"})", R"({"tools": "tools.txt"})", R"({"tools": "../tools.json"})",
+                                R"({"tools": "C:/tools.json"})", R"({"tools": "t.json", "instructions": "i.txt"})", R"({"tools": "t.json", "x": 1})",
+                                R"([])", R"("tools.json")"}) {
+            Manifest mb;
+            std::vector<Error> eb;
+            const bool ok = mcpParse("mcp-bad", bad, &mb, &eb);
+            Expect(!ok && !eb.empty() && eb[0].field == "mcp", std::string("parse: a bad mcp block is refused: ") + bad);
+        }
+    }
+    {
         const char* json = R"({
             "spiceVersion": 1, "id": "gfx-mod", "version": "1.0.0", "name": "Gfx Mod",
             "melange": {"range": ">=0.1.0"}, "kind": "client-only", "entry": {"client": "client/init.lua"},

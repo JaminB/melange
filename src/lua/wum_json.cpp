@@ -555,4 +555,46 @@ void Shared(lua_State* L, int wum) {
 
 const LibRegistrar g_reg(&Shared, nullptr);
 }  // namespace
+
+bool EncodeLuaJson(lua_State* L, int idx, std::string* out, std::string* err) {
+    idx = lua_absindex(L, idx);
+    if (!lua_checkstack(L, kDepth * 4 + 24)) {
+        *err = "stack";
+        return false;
+    }
+    Enc e;
+    e.out.reserve(256);
+    if (!EncValue(e, L, idx, 1)) {
+        *err = e.err;
+        return false;
+    }
+    *out = std::move(e.out);
+    return true;
+}
+
+bool DecodeLuaJson(lua_State* L, const std::string& text, std::string* err) {
+    if (!lua_checkstack(L, kDepth * 3 + 24)) {
+        *err = "stack";
+        return false;
+    }
+    if (text.size() > kMaxText) {
+        *err = "text larger than 4 MB";
+        return false;
+    }
+    const int top = lua_gettop(L);
+    Dec d{L, text.data(), text.size()};
+    if (!DecValue(d, 1)) {
+        lua_settop(L, top);
+        *err = d.err;
+        return false;
+    }
+    d.Ws();
+    if (d.i != text.size()) {
+        lua_settop(L, top);
+        d.Fail("trailing characters");
+        *err = d.err;
+        return false;
+    }
+    return true;
+}
 }  // namespace melange::sandbox

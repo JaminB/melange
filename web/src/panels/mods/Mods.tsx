@@ -155,6 +155,7 @@ export function Mods({ client }: { client: Client }) {
                     </div>
                     <div class="muted small">{m.id}{m.authors ? ` · ${m.authors}` : ""}</div>
                     {m.sandbox?.error ? <div class="error small">{m.sandbox.error}</div> : null}
+                    {m.sandbox?.mcpError ? <div class="warn small" data-mcp-error>AI tools off: {m.sandbox.mcpError}</div> : null}
                     {m.sandbox?.disabledCallbacks ? <div class="warn small">{m.sandbox.disabledCallbacks} callback(s) disabled after faults</div> : null}
                     {rowError[m.id] ? <div class="error small" data-row-error>{rowError[m.id]}</div> : null}
                   </td>

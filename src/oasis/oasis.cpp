@@ -153,6 +153,7 @@ class Oasis final : public Module {
         providers::InstallLua();
         providers::InstallMods();
         providers::InstallIni();
+        providers::InstallMcp();
         providers::InstallLevels();
         providers::InstallErgAssetRoute(game::GameDir(), config::GetInt("Erg", "PreviewCacheMB", 512));
         providers::InstallErgChannel();

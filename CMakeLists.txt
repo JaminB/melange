@@ -502,7 +502,7 @@ add_executable(sandbox_selftest
     tests/sandbox_selftest.cpp
     src/lua/sandbox.cpp src/lua/sandbox_limits.cpp
     src/lua/wum_core.cpp src/lua/wum_ui.cpp src/lua/wum_render.cpp src/lua/wum_unsafe.cpp src/lua/wum_input.cpp src/lua/wum_audio.cpp
-    src/lua/wum_media.cpp src/lua/wum_peer.cpp src/lua/wum_json.cpp src/input/gesture.cpp
+    src/lua/wum_media.cpp src/lua/wum_peer.cpp src/lua/wum_json.cpp src/mcp/registry.cpp src/input/gesture.cpp
     src/audio/wav.cpp src/audio/clips.cpp
     src/tools/json_read.cpp)
 target_include_directories(sandbox_selftest PRIVATE src src/sdk)
@@ -512,7 +512,7 @@ target_compile_options(sandbox_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc /w
 target_link_libraries(sandbox_selftest PRIVATE lua54 imgui)
 # Melange 0.12: each namespace's task adds the real (game-free) sources its cases need here; fakes go in
 # tests/sandbox_fakes_<ns>.inc. One file per owner so parallel work never edits the same file.
-foreach(part media peer input draw audio game spotify)
+foreach(part media peer input draw audio game spotify mcp)
     include(${CMAKE_SOURCE_DIR}/cmake/holo/sandbox_${part}.cmake)
 endforeach()
 # Stock Lua 5.0.1 with float numbers, a stand-in for the engine's match VM in sim_selftest, and Melange.exe's level-script
@@ -671,6 +671,12 @@ add_executable(console_selftest EXCLUDE_FROM_ALL
     src/lua/console_history.cpp)
 target_include_directories(console_selftest PRIVATE src)
 target_compile_options(console_selftest PRIVATE /W4 /utf-8 /permissive-)
+
+# The MCP tool registry (src/mcp) without Lua, Oasis or the game.
+add_executable(mcp_selftest tests/mcp_selftest.cpp src/mcp/registry.cpp src/tools/json_read.cpp)
+target_include_directories(mcp_selftest PRIVATE src src/sdk)
+target_compile_definitions(mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 add_executable(jlog_selftest
     tests/jlog_selftest.cpp

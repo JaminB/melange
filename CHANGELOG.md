@@ -12,6 +12,10 @@
 
 ### AI/MCP
 
+- An MCP tool registry. A client mod declares tools in `spice.json` (`"mcp": {"tools": "mcp/tools.json", "instructions": "mcp/instructions.md"}`) and binds them with `wum.web.tool(name, fn)`; core modules add tools with `melange::mcp::AddTool`. A bad `tools.json` is an error on the Mods page and turns that mod's tools off, the mod still loads.
+- Oasis `mcp.tools` (tools with schemas, annotations and `available`/`why` by phase) and `mcp.call`, with the `mcp` channel (`{rev}` on every change). Mutating tools are refused with `[Oasis] ReadOnly=1`. Melange.exe answers both as unavailable.
+- `[AI] ToolMods` (default `landsraad`) lists the mods whose tools MCP clients and AI jobs may see. `[Testing] Enabled` (default `0`) gates the core `test_*` tools.
+
 ### Net feeds and HUD batch
 
 ### Media

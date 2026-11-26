@@ -311,7 +311,7 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 |---|---|---|
 | `lua.eval` | `{target: "client"\|"match"\|"mod", mod?, code}` → `{ok, text}` | Main thread, one per frame across clients; `code` at most 64 KB; `=expr` is shorthand for `return expr`. A Lua error is `ok:false` with the message. `match` outside a match is `-32001`, and refused online (`-32000`, the console's reason) unless `[LuaConsole] MatchConsoleOnline=1`. Refused with `ReadOnly=1`. |
 | `lua.complete` | `{target, mod?, prefix}` → `[string]` | The names that can follow the last `.` or `:` of `prefix`. |
-| `mods.list` | `{}` → `[ModInfo]` | `ModInfo`: `{id, name, version, authors, dir, kind: "client"\|"content", state, reason, on, restartRequired, implicitManifest, hasClient, hasSim, deepDesert: {declared, granted}, order, source: "store"\|"local", sandbox?: {loaded, error, callbacks, disabledCallbacks, faults, bytes}}`. `state` is `enabled`, `disabled`, `blocked`, `pending-consent`, `incompatible` or `restart-required` (Melange.exe uses the same names). `source` is `store` for a plugin with a record in `Mods\.store\installed.json` or a map pack a Store importer made. Melange.exe also lists a folder whose `spice.json` does not parse, as `incompatible`. |
+| `mods.list` | `{}` → `[ModInfo]` | `ModInfo`: `{id, name, version, authors, dir, kind: "client"\|"content", state, reason, on, restartRequired, implicitManifest, hasClient, hasSim, deepDesert: {declared, granted}, order, source: "store"\|"local", sandbox?: {loaded, error, mcpError, callbacks, disabledCallbacks, faults, bytes}}`. `state` is `enabled`, `disabled`, `blocked`, `pending-consent`, `incompatible` or `restart-required` (Melange.exe uses the same names). `source` is `store` for a plugin with a record in `Mods\.store\installed.json` or a map pack a Store importer made. Melange.exe also lists a folder whose `spice.json` does not parse, as `incompatible`. |
 | `mods.setEnabled` | `{id, on}` → `ModInfo` | As the overlay's checkbox: persisted; client-only mods apply at once, content mods at the next launch. Enabling a Deep Desert mod does not grant it: the consent prompt appears in the game. |
 | `mods.revokeDeepDesert` | `{id}` → `ModInfo` | There is no method to grant Deep Desert. |
 | `mods.view` | `{}` → `{showLocal, notices: [Notice]}` | What the Mods pages show beside the list: whether local plugins are listed (`thumper-state.json` `showLocal`, off by default) and the compatibility sweep's notices, oldest first. `Notice`: `{key, id, name, version, action: "quarantined"\|"removed"\|"updated"\|"failed", reason, melange, at, folder, detail, text}` (`folder` is `.incompatible\<name>` for a quarantined plugin; `text` is the line to show). Also in Melange.exe. |
@@ -319,6 +319,15 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 | `mods.dismissNotice` | `{key?}` → `mods.view` result | Without `key`, every notice. Also in Melange.exe. |
 | `ini.get` | `{}` → `{path, encoding, text, keys}` | `keys`: `[{section, key, def, live, declared, current, line?}]`, every declared key plus the undeclared ones in the file; `def` is `null` for undeclared keys and `current` is `null` for keys missing from the file. The grant salt reads `********`. |
 | `ini.set` | `{section, key, value}` → `{live, restart, changed}` | One line is changed in place (indentation, spacing, key spelling and an inline `; comment` kept) or added after the section's last key, and the file is replaced atomically in its own encoding. The key must be declared, present in the file, or in a `[Mod.<id>]` section. Values cannot contain line breaks or `;` or start or end with a space. `[Thumper] GrantSalt`, and `[Thumper] AutoGrantDeepDesert` other than `0`, are refused (`-32000`). |
+
+### MCP tools
+
+| Method | Params -> result | Notes |
+|---|---|---|
+| `mcp.tools` | `{}` -> `{available, rev, phase, tools: [{name, title, description, inputSchema, annotations: {readOnlyHint, destructiveHint, idempotentHint}, mod, mutating, available, why?}], instructions}` | Main thread. Melange.exe answers `{available: false, why, tools: []}`. See [mcp.md](mcp.md). |
+| `mcp.call` | `{name, arguments?, job?}` -> `{content: [{type: "text", text} or {type: "image", data, mimeType}], structuredContent?, isError}` | Main thread. A bad name, bad arguments, an unavailable tool or a Lua error is an `isError` result, not an RPC error. A mutating tool is refused with `-32003` when `ReadOnly=1`. Melange.exe answers `-32001`. |
+
+The `mcp` channel sends `{rev}` to a new subscriber and again whenever the tool list or what is available changes (a mod load, reload or unload, a phase change, `[AI] ToolMods` or `[Testing] Enabled`) (Coalesce).
 
 The `mods` channel sends the whole `mods.list` result to a new subscriber and again on every change (Coalesce).
 

@@ -59,6 +59,9 @@ struct Manifest {
     int graphicsAnisotropy = 0, graphicsShadowMapSize = 0;  // shadowMapSize 0 = no request
     double graphicsLodBias = 0;
     std::string graphicsTextureTags;  // "textureTags": a texture-tag table (.json, relative to the mod folder), or ""
+    // Optional "mcp" block (Melange 0.18): the mod's AI/MCP tools, a manifest file and an instructions file, both relative
+    // to the mod folder. mcp/registry.h validates the file's content when the mod loads (a bad file turns the tools off).
+    std::string mcpTools, mcpInstructions;
 };
 struct Error { std::string field; int line = 0, col = 0; std::string text; };
 bool Parse(const std::wstring& dir, Manifest* out, std::vector<Error>* errs);  // synthesises the implicit manifest

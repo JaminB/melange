@@ -48,6 +48,7 @@ std::string Info(const mods::ModInfo& m, const thumper::View& view) {
         o.Raw("sandbox", jsonmini::Obj()
                              .Bool("loaded", st.loaded)
                              .Str("error", st.error)
+                             .Str("mcpError", st.mcpError)
                              .UInt("callbacks", st.callbacks)
                              .UInt("disabledCallbacks", st.disabledCallbacks)
                              .UInt("faults", st.faults)
