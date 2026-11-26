@@ -98,10 +98,32 @@ test("guard water: the first water > 0 kills; the ended record names the guard",
   assert.deepEqual(e.survivors, []);
 });
 
+test("guard water: a level that starts above 0 is the baseline; a rise above it, or sudden death, kills", async () => {
+  const t = setup();
+  const wd = t.run();
+  t.match({ tick: 0, phase: "intro", water: 20 }); await settle();
+  t.match({ tick: 50, water: 20 }); await settle(300);
+  assert.equal(t.game.dead, false, "the level's own water (20 on the LocalNet Deathmatch level) is not a rise");
+  t.match({ tick: 60, water: 40 });
+  assert.deepEqual(await wd, { ended: "guard-water" });
+  const g = ended(t.cfg, t.id).guardFired;
+  assert.equal(g.waterBase, 20);
+  assert.match(g.why, /20 -> 40/);
+  assert.equal(typeof g.lagMs, "number");
+
+  const u = setup();
+  const wd2 = u.run();
+  u.match({ tick: 1, water: 20 }); await settle();
+  u.match({ tick: 2, water: 20, sudden: true });
+  assert.deepEqual(await wd2, { ended: "guard-water" });
+  assert.equal(ended(u.cfg, u.id).guardFired.why, "sudden death");
+});
+
 test("guard water: allowWater=N lets the water rise for N seconds", async () => {
   const t = setup({ allowWater: 2, freezeSec: 60 });
   const wd = t.run();
-  t.match({ tick: 1, water: 2 }); await settle(500);
+  t.match({ tick: 1, water: 0 }); await settle(150);
+  t.match({ tick: 2, water: 2 }); await settle(500);
   assert.equal(t.game.dead, false, "inside the allowance");
   assert.deepEqual(await wd, { ended: "guard-water" }); // the allowance runs out on its own
 });

@@ -2,7 +2,10 @@
 // Fed by the probe mod's status line (events.jsonl cat "mod", data.mod = the probe id, msg = JSON) and by log lines of the
 // same events files, read by byte offset so each tick only parses what is new. Per-lease options live in lease.guards
 // (`pt lease --guards a,b=n`, or `pt guards --lease <id> ...` later):
-//   allowWater   true | seconds   water > 0 is allowed (for N s after the first water)         default: kill at the first water
+//   allowWater   true | seconds   rising water is allowed (for N s after it first rose)        default: kill at the first rise
+//                The probe's `water` is the absolute Water.Level, and a level can start above 0 (20 on the LocalNet
+//                Deathmatch level, measured 2026-11-26): "rose" means above the lowest level seen since the match began,
+//                or the probe's `sudden` flag (sudden death started; a Raise Water scheme lifts the sea from then on).
 //   allowKills   true             worms may die (no "one or fewer living worms on a side" kill)
 //   stopOnDesync true             `[wormsign] DESYNC` kills; otherwise it is only recorded in lease.guardState
 //   matchStarted true             the harness started the match itself (disables the CPU demo guard)
@@ -60,10 +63,12 @@ function scan(cfg, lease, inst, info, s, o, now) {
         const m = st.match;
         if (st.scene === "match" && m) {
           if (!s.matchSince) s.matchSince = now;
-          if (m.water > 0 && !s.waterAt) { s.waterAt = now; s.waterWall = j.wall; }
+          if (typeof m.water === "number" && (s.waterBase === null || m.water < s.waterBase)) s.waterBase = m.water;
+          const rose = (typeof m.water === "number" && m.water > s.waterBase) || m.sudden === true;
+          if (rose && !s.waterAt) { s.waterAt = now; s.waterWall = j.wall; s.waterWhy = m.sudden === true && !(m.water > s.waterBase) ? "sudden death" : `water ${s.waterBase} -> ${m.water}`; }
           if (m.tick !== s.tick) { s.tick = m.tick; s.tickAt = now; }
           if (Array.isArray(st.alive)) st.alive.forEach((a, i) => { s.maxAlive[i] = Math.max(s.maxAlive[i] || 0, a); });
-        } else { s.tickAt = now; if (st.scene !== "match") s.matchSince = null; }
+        } else { s.tickAt = now; if (st.scene !== "match") { s.matchSince = null; s.waterBase = null; s.waterAt = 0; s.waterWall = null; s.maxAlive = []; } } // a new match starts clean
         continue;
       }
       const nm = NET_OVER_RE.exec(msg);
@@ -91,14 +96,14 @@ export default async function guards(lease, { cfg, sys }) {
     const info = readInfo(cfg, lease.id, inst);
     if (!info?.sessionDir || !info.pid) continue;
     let s = st.insts[inst];
-    if (!s || s.pid !== info.pid) s = st.insts[inst] = { pid: info.pid, off: {}, logOff: 0, execAt: 0, status: null, wall: null, tick: null, tickAt: now, matchSince: null, waterAt: 0, waterWall: null, maxAlive: [], unload: null, desync: [], demoAt: 0, demoChecked: false };
+    if (!s || s.pid !== info.pid) s = st.insts[inst] = { pid: info.pid, off: {}, logOff: 0, execAt: 0, status: null, wall: null, tick: null, tickAt: now, matchSince: null, waterAt: 0, waterWall: null, waterBase: null, waterWhy: null, maxAlive: [], unload: null, desync: [], demoAt: 0, demoChecked: false };
     scan(cfg, lease, inst, info, s, o, now);
     const status = s.status;
     const m = status?.match;
     const inMatch = status?.scene === "match";
     lease.guardState[inst] = {
       scene: status?.scene ?? null, tick: s.tick, phase: m?.phase ?? null, water: m?.water ?? null, alive: status?.alive ?? null,
-      waterFirstWall: s.waterWall, desync: s.desync.length, probeWall: s.wall, demo: !!s.demoAt,
+      waterBase: s.waterBase, waterFirstWall: s.waterWall, desync: s.desync.length, probeWall: s.wall, demo: !!s.demoAt,
     };
     const fire = (reason, detail) => { verdict ||= { kill: true, reason: `guard-${reason}`, detail: { inst, guard: reason, probeWall: s.wall, at: new Date(now).toISOString(), ...detail } }; };
 
@@ -106,7 +111,7 @@ export default async function guards(lease, { cfg, sys }) {
     if (status?.scene === "results" || s.unload) fire("results", { why: s.unload ? s.unload.why : "probe scene results", lineWall: s.unload ? s.unload.wall : s.wall, lagMs: lagOf(s.unload ? s.unload.wall : s.wall, now), sinceMs: s.unload ? now - s.unload.at : 0 });
 
     // 2. water: sudden death or the round timer (allowWater true | seconds)
-    if (inMatch && s.waterAt && o.allowWater !== true && now - s.waterAt >= (Number(o.allowWater) || 0) * 1000) fire("water", { water: m.water, firstWaterWall: s.waterWall, latencyMs: now - s.waterAt, lagMs: lagOf(s.waterWall, now) });
+    if (inMatch && s.waterAt && o.allowWater !== true && now - s.waterAt >= (Number(o.allowWater) || 0) * 1000) fire("water", { why: s.waterWhy, water: m.water, waterBase: s.waterBase, sudden: m.sudden === true, firstWaterWall: s.waterWall, latencyMs: now - s.waterAt, lagMs: lagOf(s.waterWall, now) });
 
     // 3. a side down to one worm (or a team gone)
     if (inMatch && !o.allowKills && Array.isArray(status.alive)) {
