@@ -19,6 +19,7 @@ struct Version {
     std::string version, released, melange, kind, filesystem = "none", url, sha256, changelog;
     bool unsafe = false, yanked = false;
     std::vector<Dep> dependencies, conflicts;
+    std::vector<std::string> network;   // netfeed source ids the version fetches from (Melange 0.18.0), "" for none
     uint64_t size = 0, unpackedSize = 0;
     int files = 0;
 };

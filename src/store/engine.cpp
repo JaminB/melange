@@ -729,6 +729,7 @@ Item MakeItem(const Plugin& p, const std::map<std::string, Local>& local, const 
     it.compatible = c.compatible ? c.compatible->version : "";
     it.kind = shown->kind;
     it.unsafe = shown->unsafe;
+    it.network = shown->network;
     it.size = shown->size;
     it.installed = have.present;
     it.managed = have.managed;
@@ -953,6 +954,7 @@ bool GetDetails(const std::string& id, Details* out, bool fetchShots) {
         r.changelog = x.changelog;
         r.size = x.size;
         r.yanked = x.yanked;
+        r.network = x.network;
         r.compatible = !x.yanked && Compatible(x, *p, env, nullptr);
         out->versions.push_back(r);
     }

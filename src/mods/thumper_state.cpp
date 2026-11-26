@@ -119,6 +119,15 @@ bool Load() {
             if (const json::Value* at = rec.Get("at"); at && at->IsString()) r.at = at->string;
             g_state.deepDesert[id] = std::move(r);
         }
+    if (const json::Value* nw = v.Get("network"); nw && nw->IsObject())
+        for (const auto& [id, rec] : nw->members) {
+            if (!rec.IsObject()) continue;
+            NetConsentRecord r;
+            if (const json::Value* st = rec.Get("state"); st && st->IsString()) r.state = st->string;
+            if (const json::Value* h = rec.Get("grantHash"); h && h->IsString()) r.grantHash = h->string;
+            if (const json::Value* at = rec.Get("at"); at && at->IsString()) r.at = at->string;
+            if (r.state == "allowed" || r.state == "offline") g_state.network[id] = std::move(r);
+        }
     if (const json::Value* m = v.Get("migratedDisabledMods"); m && m->IsBool()) g_state.migratedDisabledMods = m->boolean;
     if (const json::Value* s = v.Get("showLocal"); s && s->IsBool()) g_state.showLocal = s->boolean;
     return true;
@@ -147,6 +156,10 @@ bool Save() {
         dd.Raw(id, o.End());
     }
     root.Raw("deepDesert", dd.End());
+    jsonmini::Obj nw;
+    for (const auto& [id, r] : g_state.network)
+        nw.Raw(id, jsonmini::Obj().Str("state", r.state).Str("grantHash", r.grantHash).Str("at", r.at).End());
+    root.Raw("network", nw.End());
     root.Bool("migratedDisabledMods", g_state.migratedDisabledMods);
     root.Bool("showLocal", g_state.showLocal);
     std::string text = root.End();

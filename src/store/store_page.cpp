@@ -14,6 +14,7 @@
 #include "melange/overlay.h"
 #include "mods/spice.h"
 #include "mods/thumper_internal.h"
+#include "netfeed/registry.h"
 #include "render/internal.h"
 #include "stb_image.h"
 #include "store/store.h"
@@ -83,6 +84,17 @@ void AskRemove(const Item& it) {
     g_deleteData = false;
 }
 
+// "Yahoo Finance (unofficial), SEC EDGAR": the registry's name for each source id, the id itself when this Melange does not know it.
+std::string NetNames(const std::vector<std::string>& ids) {
+    std::string out;
+    for (const std::string& id : ids) {
+        const netfeed::Source* s = netfeed::FindSource(id);
+        if (!out.empty()) out += ", ";
+        out += s ? s->name : id;
+    }
+    return out;
+}
+
 void Badge(const char* text, const ImVec4& c) {
     ImGui::SameLine();
     ImGui::TextColored(c, "[%s]", text);
@@ -136,6 +148,11 @@ void DrawConfirm() {
             if (it.installed) ImGui::TextColored(kWarn, "Updates ask for Deep Desert again.");
         }
         if (d.content) ImGui::TextUnformatted("Content: everyone in an online match needs the same version.");
+        for (const VersionRow& v : d.versions)
+            if (v.version == g_askVersion && !v.network.empty()) {
+                ImGui::TextColored(kInfo, "Fetches public data from: %s", NetNames(v.network).c_str());
+                ImGui::TextDisabled("Asks you before it fetches anything, and those sites see your IP address.");
+            }
         std::vector<std::string> also;
         for (const Step& s : d.plan)
             if (s.id != it.id) also.push_back(s.id + " " + s.version);
@@ -248,6 +265,10 @@ void DrawDetails(const std::string& gate, bool busy) {
             ImGui::Text("%s", v.version.c_str());
             ImGui::SameLine();
             ImGui::TextDisabled("%s  %s  Melange %s", v.released.c_str(), Size(v.size).c_str(), v.melange.empty() ? "any" : v.melange.c_str());
+            if (!v.network.empty()) {
+                Badge("network", kInfo);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fetches public data from: %s", NetNames(v.network).c_str());
+            }
             if (v.yanked) Badge("withdrawn", kBad);
             else if (!v.compatible) Badge("incompatible", kBad);
             if (v.compatible && v.version != it.installedVersion && v.version != it.compatible) {
@@ -339,6 +360,7 @@ void DrawPanel(void*) {
         ImGui::TextDisabled("%s  %s", Join(it.authors).c_str(), Size(it.size).c_str());
         Badge(it.kind.c_str(), it.kind == "content" ? kInfo : ImVec4(0.7f, 0.7f, 0.7f, 1.f));
         if (it.unsafe) Badge("Deep Desert", kWarn);
+        if (!it.network.empty()) Badge("network", kInfo);
         if (it.state == "update") ImGui::TextColored(kOk, "Update to %s", it.compatible.c_str());
         else if (it.state == "pending") ImGui::TextColored(kInfo, "Applies at next launch");
         else if (it.installed && it.state != "manual") ImGui::TextColored(kOk, "Installed %s", it.installedVersion.c_str());

@@ -642,6 +642,48 @@ library, and Holo shows what is playing.
 - **Music keeps playing.** Melange never pauses Spotify by itself: closing a mod's panel, unloading it and signing out
   all leave the music on.
 
+## Network feeds
+
+`wum.net` (Melange 0.18) lets a client-only mod show live public data (prices, rates, filings, news headlines)
+without any network code of its own. Melange core does the fetching: the mod names sources by id in `spice.json`
+(`network.sources`, see [spice.md](spice.md#network-public-data-sources)), the player allows it once in a consent
+modal, and the mod calls `wum.net.fetch` ([lua-api.md](lua-api.md#wumnet)). The list of sources a mod may declare is
+published as [net-sources.json](net-sources.json), generated from `src/netfeed/sources.json` by
+`python scripts/gen_net_sources.py` (`--check` fails when the generated files are stale; `netfeed_selftest` checks
+the same for `sources_table.h`).
+
+### `[NetFeeds]`
+
+| Key | Default | |
+|---|---|---|
+| `Enabled` | 1 | 0 = `wum.net` is off: `available()` answers `false, "disabled"` and nothing is fetched |
+| `AllowInMatch` | 1 | 0 = requests wait until the match is over (cached answers still arrive) |
+| `MatchKBps` | 128 | download pace inside a match, 1..1048576; low-priority requests also wait out this machine's turn |
+| `CacheMB` | 64 | size of the disk cache under `%LOCALAPPDATA%\Melange\netcache`, 0..1024 (0 = memory only) |
+| `ConvertMsPerFrame` | 1.5 | main-thread time per frame spent decoding answers for mods, 0.1..50 |
+| `SecContact` | empty | the contact for the SEC's User-Agent rule; stored as `dpapi:...` and shown as `********`, set it with the mod's Set contact button, not by hand |
+| `Allow.<id>` | 1, or 0 for a high-risk source | 0 = turn the source off for every mod; 1 on a high-risk source (for example `yahoo-chart`) turns it on. The consent modal sets it |
+
+Every request goes to the source's one fixed `https` host. There are no redirects, cookies or bodies; the path and each
+query value must match the registry's patterns, and the User-Agent is
+`Melange/<version> (+https://github.com/JaminB/melange)`, plus the contact for `*.sec.gov` hosts only. Each source has
+one rate limit shared by every mod, 429 and 503 answers honour `Retry-After`, and a 403 or 451 rests the source for
+10 minutes. Each answer is one `Melange.log` line (never with a key).
+
+### `[NetKeys]`
+
+A few sources take a free API key (Twelve Data, FRED). The player never types it into the ini: the mod's Paste key
+button calls `wum.net.pasteKey(source)`, which needs a click on one of the mod's regions. Melange reads the clipboard,
+takes the first run of characters that has the shape of that source's key, and stores it as
+`[NetKeys] <source>=dpapi:...` (encrypted for the Windows user with DPAPI). `ini.get` and the Oasis settings show it as
+`********`, and it never appears in `Melange.log`, a session log or a log export. The mod gets only a hint (the last
+four characters); core appends the key to the request itself when it sends it, so no script can read it or send it
+anywhere. `wum.net.clearKey(source)` removes it. A key on a source that does not take one is ignored.
+
+The SEC contact works the same way: `wum.net.setContact("sec")` opens Melange's own entry window (the text never
+reaches Lua) and stores `[NetFeeds] SecContact` the same encrypted way. Without it `sec-data`, `sec-files` and
+`rss-sec` report `needs-contact`.
+
 ## Plugin store
 
 The Store installs mods from a curated list, the [melange-plugins](https://github.com/JaminB/melange-plugins)

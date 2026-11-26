@@ -12,6 +12,8 @@
 #include "lua/sandbox_internal.h"
 #include "melange/levels.h"
 #include "melange/overlay.h"
+#include "netfeed/consent.h"
+#include "netfeed/registry.h"
 #include "mods/thumper_internal.h"
 #include "store/store.h"
 #include "version.h"
@@ -158,6 +160,19 @@ void DrawModsPanel(void*) {
         if (e.manifest.implicit) {
             ImGui::SameLine();
             ImGui::TextDisabled("(M1)");
+        }
+        if (!e.manifest.netSources.empty()) {   // fetches public data (spice network.sources); the player's answer is in Thumper/Network
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.f, 1.f), "[network]");
+            if (ImGui::IsItemHovered()) {
+                std::string names;
+                for (const std::string& id : e.manifest.netSources) {
+                    const netfeed::Source* s = netfeed::FindSource(id);
+                    names += (names.empty() ? "" : ", ") + std::string(s ? s->name : id.c_str());
+                }
+                ImGui::SetTooltip("Fetches public data from: %s\nAnswer: %s (Thumper/Network panel)", names.c_str(),
+                                  netfeed::consent::Name(netfeed::consent::For(e.manifest.id)));
+            }
         }
         if (store::UpdateAvailable(e.manifest.id)) {
             ImGui::SameLine();

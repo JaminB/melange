@@ -59,9 +59,22 @@
         },
         "network": {
           "type": "boolean", "default": false,
-          "description": "Reserved for a later milestone (Oasis). Accepted and ignored, with a warning, by this build's Thumper."
+          "description": "Reserved. Accepted and ignored, with a warning, by Thumper; the Store rejects true. Network access is the top-level \"network\" block (Melange 0.18.0)."
         }
       }
+    },
+
+    "network": {
+      "type": "object",
+      "required": ["sources"],
+      "properties": {
+        "sources": {
+          "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,31}$" },
+          "description": "Melange 0.18.0: ids of the netfeed registry sources (src/netfeed/sources.json) this mod fetches from through wum.net. client-only mods only. The player consents per mod before any request; high-risk sources stay off until the player turns them on. An id this Melange does not know is dropped with a warning; an internal id is a load error."
+        }
+      },
+      "description": "Melange 0.18.0: the public data sources a client-only mod may fetch from. A mod never names a host. Earlier Melange versions ignore the key."
     },
 
     "entry": {

@@ -7,6 +7,7 @@
 #include <set>
 
 #include "mods/spice.h"
+#include "netfeed/registry.h"
 #include "tools/json_read.h"
 
 namespace melange::store {
@@ -102,7 +103,7 @@ bool ReadVersion(const Value& o, Version* v, std::string* why) {
               r.Text(o, "url", &v->url, 512, true) && r.Text(o, "sha256", &v->sha256, 64, true) &&
               r.Text(o, "changelog", &v->changelog, 2000, false, true) && r.Size(o, "size", &v->size, kMaxZipBytes) &&
               r.Size(o, "unpackedSize", &v->unpackedSize, kMaxUnpackedBytes) && r.Deps(o, "dependencies", &v->dependencies) &&
-              r.Deps(o, "conflicts", &v->conflicts);
+              r.Deps(o, "conflicts", &v->conflicts) && r.Strings(o, "network", &v->network, 32, 32);
     if (ok) {
         uint64_t files = 0;
         ok = r.Size(o, "files", &files, kMaxFiles);
@@ -111,6 +112,9 @@ bool ReadVersion(const Value& o, Version* v, std::string* why) {
     if (ok && !spice::ValidSemver(v->version)) ok = r.Fail("version is not semver");
     if (ok && !spice::ValidRange(v->melange)) ok = r.Fail("melange is not a version range");
     if (ok && v->kind != "client-only" && v->kind != "content") ok = r.Fail("kind must be client-only or content");
+    if (ok)
+        for (const std::string& n : v->network)
+            if (!netfeed::ValidSourceId(n)) ok = r.Fail("network has an invalid source id");
     if (ok && !IsHex64(v->sha256)) ok = r.Fail("sha256 must be 64 lower-case hex digits");
     if (ok) {
         if (const Value* p = o.Get("permissions"); p && !p->IsNull()) {

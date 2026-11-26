@@ -70,6 +70,7 @@ void DropThumperState(const std::string& id) {
     thumper::State& s = thumper::Live();
     s.enabled.erase(id);
     s.deepDesert.erase(id);
+    s.network.erase(id);
     std::erase_if(s.pins, [&](const thumper::PinEntry& p) { return p.id == id || p.before == id || p.after == id; });
     thumper::Save();
     thumper::Rescan();

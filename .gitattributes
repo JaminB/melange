@@ -1,3 +1,5 @@
 media/yt-dlp-public.key -text
 # Built map packs are compared byte for byte with a fresh export (bench ship checks): never convert their line ends.
 tools/erg-mcp/bench/*/pack/** -text
+# netfeed decoder fixtures are kept byte for byte as the sources served them (BOM, line ends).
+tests/fixtures/netfeed/** -text

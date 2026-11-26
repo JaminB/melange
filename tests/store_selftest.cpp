@@ -107,6 +107,16 @@ void TestIndex() {
            "a bad sha256 drops the version");
     Expect(st::ParseIndex(IndexOf({Plugin("net", Sub(Ver("1.0.0"), "\"filesystem\":\"none\"}", "\"filesystem\":\"none\",\"network\":true}"))}),
                           &idx, &err) && idx.plugins.empty(), "permissions.network refused");
+    {   // versions[].network (Melange 0.18.0): source ids, shown in the install confirm
+        st::Index ni;
+        Expect(st::ParseIndex(IndexOf({Plugin("net", Ver("1.0.0", ",\"network\":[\"frankfurter\",\"rss-fed\"]"))}), &ni, &err) &&
+                   ni.plugins.size() == 1 && ni.plugins[0].versions[0].network.size() == 2 && ni.plugins[0].versions[0].network[1] == "rss-fed",
+               "versions[].network is read: " + err);
+        Expect(st::ParseIndex(IndexOf({Plugin("nonet", Ver("1.0.0"))}), &ni, &err) && ni.plugins[0].versions[0].network.empty(),
+               "no network field means none");
+        Expect(st::ParseIndex(IndexOf({Plugin("badnet", Ver("1.0.0", ",\"network\":[\"Not A Source\"]"))}), &ni, &err) && ni.plugins.empty(),
+               "an invalid source id refuses the version");
+    }
     Expect(st::ParseIndex(IndexOf({Sub(Plugin("desc", Ver("1.0.0")), "\"description\":\"d\"", "\"description\":\"" + std::string(401, 'd') + "\"")}),
                           &idx, &err) && idx.plugins.empty(), "a description over 400 characters drops the plugin");
     Expect(st::ParseIndex(IndexOf({Sub(Plugin("home", Ver("1.0.0")), "https://example.com", "http://example.com")}), &idx, &err) &&

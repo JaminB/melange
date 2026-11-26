@@ -275,8 +275,48 @@ queued for the next frame; inside `wum.draw.on`, they are drawn at that stage.
 | `wum.draw.font(atlasPng, metricsJson)` | Loads a bitmap font from two files in the mod folder (format `holo-font-1`, see [Mod fonts](#mod-fonts)); returns a font id, or `nil, reason`. At most 4 per mod; freed on unload and reload. (Melange 0.12) |
 | `wum.draw.textSize(text, size[, opts])` | `w, h` in pixels of `text` drawn by `hudText` at `size`, with `opts.font` for a mod font. (Melange 0.12) |
 | `wum.draw.hudClip(x0, y0, x1, y1)` | Clips the following HUD primitives of this callback to the rectangle (nests 4 deep, intersecting); `wum.draw.hudClipEnd()` ends the innermost clip. Clips still open end with the callback. (Melange 0.12) |
+| `wum.draw.hudPolyline(pts, color[, width[, opts]])` | (Melange 0.18) One anti-aliased stroke through `pts = {x1, y1, x2, y2, ...}` (2 to 8192 points, window pixels), as one GL draw. `width` defaults to 1 (at most 512). `opts`: `join = "round"` (default), `"miter"` (limit 4, a sharper corner falls back to a bevel) or `"bevel"`; `cap = "round"` (default) or `"butt"`; `closed = true` joins the last point to the first; `outline` (a colour) with `outlineWidth` (default 2, extra pixels on each side) strokes a wider line under it first, the cartoon outline. Returns `true`, or `false` when the mod is over its vertex budget (nothing is drawn). See [Batched HUD primitives](#batched-hud-primitives). |
+| `wum.draw.hudSegments(segs, color[, width])` | (Melange 0.18) Independent segments `{x0, y0, x1, y1, ...}` (at most 16384) in one batch, anti-aliased, butt caps; for grid lines, wicks and ticks. Returns `true` or `false` as `hudPolyline`. |
+| `wum.draw.hudRects(rects, colors[, opts])` | (Melange 0.18) Filled rectangles `{x0, y0, x1, y1, ...}` (at most 16384), corners in either order. `colors` is one colour (a number or a string), or a table with one colour per rectangle (integers `0xRRGGBBAA` or `"#RRGGBB[AA]"` strings; a `{r, g, b}` table is read as that per-rect list, not as one colour). `opts.outline` (a colour) and `opts.outlineWidth` (default 1) draw a border inside each rectangle; a fill with alpha 0 is skipped, so an outline alone gives a hollow box. Not anti-aliased. Returns `true` or `false` as `hudPolyline`. |
+| `wum.draw.hudTris(verts[, opts])` | (Melange 0.18) A triangle list `{x, y, rgba, ...}` with an integer `0xRRGGBBAA` per vertex, at most 49152 vertices (a multiple of 3); colours blend across each triangle. `opts.format = "xy"` takes `{x, y, ...}` and draws all of it in `opts.color`. A triangle with a non-finite coordinate is skipped. Returns `true` or `false` as `hudPolyline`. |
 | `wum.draw.media(player, x0, y0, x1, y1[, opts])` | Draws a [`wum.media`](#wummedia) player's current frame into the rectangle and returns the picture rectangle `px0, py0, px1, py1`, or `nil` when there is no frame yet. `opts`: `fit = "contain"` (default, letterboxed) \| `"cover"` \| `"stretch"`, `alpha` 0..1. Only the mod that opened the player can draw it; drawing it is what keeps its frames uploading. (Melange 0.12) |
 | `wum.draw.off(handle)` | Removes a draw callback. |
+
+### Batched HUD primitives
+
+`hudPolyline`, `hudSegments`, `hudRects` and `hudTris` (Melange 0.18) draw many shapes as **one** HUD primitive and one
+GL draw, so a chart of thousands of points costs a few Lua calls instead of thousands. Each call is drawn in call order
+with the other HUD primitives, at `"hud"` or `"screen"` (inside a `wum.draw.on` callback, at that callback's stage), and
+inside the open `hudClip` rectangles, which cut the strokes cleanly.
+
+- **Budget.** A mod may expand 262144 vertices per frame across the four calls (a rectangle is 6, a segment 18, a
+  straight polyline segment 18 and an outlined polyline twice that; a sharp corner adds a wedge). A call that would pass
+  the budget draws nothing and returns `false`; the budget starts again every frame.
+- **Unchanged data is cheap.** A call whose arguments are the same as one of the last few frames reuses that frame's
+  geometry instead of expanding it again (it still reads the table, still counts against the budget and is drawn as before),
+  so a chart that redraws the same arrays every frame costs a fraction of one that changes. Reading a table is fastest
+  when it is a plain array built with `t[#t + 1] = v` or a constructor.
+- **Errors.** Bad arguments raise: a table that is not a flat array of numbers, the wrong count (segments and rectangles
+  come in fours, triangles in threes), a width of 0 or less, an unknown option or option value. A point or rectangle
+  with a non-finite coordinate (`nan`, `inf`) is skipped, not raised; repeated points collapse.
+- **Pixels.** Coordinates are window pixels with the pixel centre at `+ 0.5`. A 1 px line at an integer `y` straddles two
+  pixel rows at half strength; use `y + 0.5` for a crisp one.
+- **Strokes** have a 1 px feather (half a pixel of fade on each side of the width). A gentle bend (under about 20 degrees)
+  is stitched without extra geometry, so a smooth curve of 4000 points costs 18 vertices per segment; a sharper corner
+  ends both segments flat and adds the join. Translucent colours overlap slightly on the inside of a sharp corner;
+  use opaque colours for strokes with many sharp turns.
+
+```lua
+local t = {}
+for i = 0, 399 do t[#t + 1] = 40 + i * 2; t[#t + 1] = 200 + 60 * math.sin(i / 20) end
+wum.draw.on("screen", function()
+  wum.draw.hudRects({30, 120, 830, 340}, 0x101820d0, {outline = 0x3a506bff, outlineWidth = 2})
+  wum.draw.hudPolyline(t, "#ffd166", 2, {outline = 0x000000c0, outlineWidth = 1.5})
+end)
+```
+
+![The batched HUD primitives: a smooth outlined polyline, mitered, bevelled and round joins, rectangles with outlines, a
+vertex-coloured triangle fan and a gradient fill](images/draw/hud-batch.png)
 
 ### Mod fonts
 
@@ -996,6 +1036,67 @@ Melange spaces the calls of all mods together (`[Spotify] RequestsPerMinute`, de
 When a mod unloads or reloads, its waiting requests are dropped and their callbacks never run. The music keeps playing.
 
 **Event.** `melange.spotify` goes to the mods that use `wum.spotify`. Its payload is `{type = "status", state, user, premium, linked, error, app}`, the same as `status()`. It is sent whenever the sign-in state, the account, its known plan (`premium`), this mod's grant or (Melange 0.14.1) the Client ID in use (`app`: `setClientId()` by any mod, an ini edit, Melange's start) changes.
+
+## `wum.net`
+
+Melange 0.18 lets a `client-only` mod fetch public data (rates, prices, headlines) from the reviewed sources of Melange's
+registry. The mod lists the source ids it uses in spice.json [`network.sources`](spice.md#network-public-data-sources) and never names
+a host. Melange core does all the fetching; the player consents per mod first.
+
+Everything is presentation only:
+- sim scripts cannot use it;
+- a mod with `network` must be `client-only`, so it is never part of the content handshake;
+- nothing about it reaches the match, Wormsign or other players.
+
+Detect it with `if wum.net then ... end`; a mod that needs it declares `"melange": {"range": ">=0.18.0"}`.
+
+| Name | Description |
+|---|---|
+| `wum.net.available()` | `true`, or `false, reason`: `"disabled"` (`[NetFeeds] Enabled=0`), `"unavailable"` (the module did not start), `"undeclared"` (the mod has no `network` block, or none of its sources is in this Melange's registry), `"consent"` (the player has not answered the consent modal yet, or the mod's authors or source list changed since), `"offline"` (the player chose Keep offline). Never raises; the console sees `false, "undeclared"`. |
+| `wum.net.sources()` | The calling mod's declared sources, in declared order: `{{id, name, host, state, needsKey, hasKey, needsContact, hasContact, attribution, tos, risk, allowed}, ...}`. `state` is `"ok"`, `"needs-key"`, `"needs-contact"`, `"not-allowed"` (a high-risk source the player has not turned on, or one turned off with `[NetFeeds] Allow.<id>=0`), `"cooldown"` (the host asked to wait: a 429, 503, 403 or 451) or `"unknown"`. Never the key. `{}` for the console and a mod without `network`. |
+| `wum.net.fetch(source, req[, fn])` | Queues a GET. `req = {path, query = {k = v}, decode = "json" \| "csv" \| "rss" \| "text", ttl = seconds, maxBytes, priority = "high" \| "normal" \| "low"}`. The source must be declared and allowed, `path` must match one of its path patterns, every `query` key must be one it lists (values are strings, numbers or booleans, at most 600 bytes, matching the key's pattern), `decode` (default: the source's first) must be one it allows, and `ttl` below the source's minimum is raised to it. Returns a request id, or `nil, reason`: `"undeclared"`, `"not-allowed"`, `"path"`, `"query"`, `"decode"`, `"busy"` (16 requests of this mod already waiting), `"needs-key"`, `"needs-contact"`, `"consent"`, `"offline"`, `"disabled"`, `"unavailable"`. Raises only for wrong argument types. |
+| `wum.net.cancel(id)` | `true` if `id` was this mod's waiting request; its callback then runs once with `{ok = false, error = "cancelled"}`. |
+| `wum.net.stats()` | `{requests, hits, bytes, inFlight, queued, perSource = {[id] = {requests, hits, errors, lastError, nextAt}}}`: totals for this machine, and the calling mod's declared sources (`nextAt`: when the source may be asked again, unix seconds). |
+| `wum.net.pasteKey(source)` | Needs a click (the `wum.media.install` rule: a consent-grade click on one of the mod's regions in the last 2 s; the click is not used up). Core reads the clipboard, takes the first run of letters, digits, `-` and `_` that has the shape of the source's key (Twelve Data: 32 hex characters; FRED: 32 lower-case letters and digits), and stores it as `[NetKeys] <source>=dpapi:...` in Melange.ini (encrypted for the Windows user, shown as `********` by `ini.get`, never in a log or an export). Returns `{hint = "...ab12"}` (the last four characters), or `nil, reason`: `"gesture"`, `"undeclared"` (the mod did not declare the source, or it has no key), `"clipboard"` (nothing readable on it), `"invalid"` (no key of that shape on it), `"io"`, or `available()`'s reasons. **The key never reaches Lua:** core appends it to the request when it sends it. |
+| `wum.net.clearKey(source)` | Needs a click (not used up). Removes the stored key. `true`, or `nil, reason`. |
+| `wum.net.setContact("sec")` | Needs a click (not used up). Opens Melange's own entry window, where the player types a name or an email address for the SEC's User-Agent rule (the text never reaches Lua). It is stored encrypted as `[NetFeeds] SecContact` and sent only to `*.sec.gov` hosts. Until one is set, the `sec-data`, `sec-files` and `rss-sec` sources report `"needs-contact"`. `true` once the window is open, or `nil, reason` (`"gesture"`, `"undeclared"`, `"unavailable"` when another entry window is open). The outcome arrives as `melange.net` `{type = "contact", state = "set" \| "cleared"}`. |
+| `wum.net.openLink(linkId)` | Needs a click, which it uses up (one click, one page). Opens in the default browser an https link that Melange itself handed out this session in a decoded answer (`linkIds`, an RSS item's `linkId`); at most 10000 are remembered. `true`, or `nil, reason`: `"gesture"`, `"unknown"` (an id Melange did not hand out, or not a number), `"browser"` (Windows would not open it). A mod can never open a link it typed itself. |
+
+**Answers.** `fn(res)` runs once, on the main thread, never inside `fetch()`. A reload or an unload of the mod drops its
+waiting requests: their callbacks never run.
+- Success: `{ok = true, status, data | body, fetchedAt, age, cached, stale, bytes, source, linkIds}`. `data` is the decoded
+  answer (`body`, the text, for `"text"`); `fetchedAt` is the copy's `os.time()`, `age` its age in seconds; `cached` is
+  `true` when no request was made (a copy younger than `ttl`); `linkIds` maps each https link Melange handed out in this
+  answer to its id.
+- Failure: `{ok = false, error, status, retryAfter, message}`, `error` one of `"network"`, `"timeout"`, `"status"` (a
+  non-2xx answer; redirects are never followed), `"size"`, `"decode"`, `"rate"` (the source's shared rate, its daily
+  quota, or a 429/503), `"blocked"` (a 403 or 451: the source rests 10 minutes), `"cancelled"`.
+- When the source cannot answer (a network error, a timeout, a 5xx, `"rate"` or `"blocked"`) and Melange holds a copy
+  younger than 24 hours, the callback gets that copy instead: `{ok = true, stale = true, cached = true, message, ...}`.
+
+**Decoded shapes.**
+- `json`: plain tables; JSON `null` is `wum.json.null` and an empty array is tagged like `wum.json.decode`'s.
+- `csv`: `{header = {"Date", "1 Mo", ...}, rows = {{"11/25/2026", 4.27, ...}, ...}}`; cells that are entirely a number
+  become numbers; RFC 4180 quoting; at most 100000 cells.
+- `rss` (RSS 2.0, RSS 1.0 or Atom): `{title, items = {{title, link, linkId, published, source, summary}, ...}}`, at most
+  200 items. Tags and entities are stripped, `summary` is cut to 400 bytes, `published` is unix seconds (UTC) or `nil`.
+  `link` is text for display; `linkId` is set for https links.
+
+Every source has a rate shared by all mods on this machine, one request in flight per host, a size cap and a minimum
+`ttl`. Answers are cached in memory (16 MB) and on disk (`[NetFeeds] CacheMB`), so polling inside the `ttl` costs no
+request. In a match, requests are paced by `[NetFeeds] MatchKBps`, `"low"` priority ones wait while it is this
+machine's turn, and `[NetFeeds] AllowInMatch=0` holds them until the match ends (cached copies still answer).
+
+**Consent.** When a mod with `network` is enabled, the overlay shows Melange's consent modal (in a match it waits until the
+match is over). It lists every declared source with its host and says that those hosts see the player's IP address and
+the queries the mod makes. **Allow** lets the mod fetch; **Keep offline** keeps it offline. High-risk sources (unofficial
+endpoints, such as `yahoo-chart`) are separate checkboxes, unchecked by default, and stay off for every mod until the
+player checks one (`[NetFeeds] Allow.<id>=1`). The overlay's Thumper/Network panel shows the answers, with Review and
+Revoke.
+
+**Event.** `melange.net` goes to the mods that declared `network`: `{type = "consent", state = "allowed" | "offline" |
+"pending"}` whenever the player answers, revokes, or the grant no longer matches the mod, and `{type = "source", id,
+state = "cooldown" | "ok"}` when one of its sources starts or ends a cooldown, `{type = "key", source, state = "set" | "cleared"}` when the player's key for one of its sources is stored or removed, and `{type = "contact", state = "set" | "cleared"}` for the SEC contact.
 
 ## `wum.lobby`
 

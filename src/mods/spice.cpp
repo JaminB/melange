@@ -11,6 +11,7 @@
 #include <unordered_set>
 
 #include "core/log.h"
+#include "netfeed/registry.h"
 #include "tools/json_read.h"
 
 namespace melange::spice {
@@ -845,6 +846,57 @@ bool ParseVehicleMeshes(const json::Value& o, Manifest* out, std::vector<Error>*
     return ok;
 }
 
+// "network": {"sources": [1-32 unique ids]} (Melange 0.18.0, docs/spice.md "network"). A shape error, an internal
+// source id and a content-kind mod are load errors. An id the registry does not know (a newer Melange's source, or a
+// typo) is dropped with a warning, so a mod written for a later registry still loads with what this build has. Other
+// keys inside "network" are ignored with a warning (room for later fields).
+bool ParseNetwork(const json::Value& net, Manifest* out, std::vector<Error>* errs) {
+    if (!net.IsObject()) {
+        AddError(errs, &net, "network", "network must be an object {\"sources\": [...]}");
+        return false;
+    }
+    out->netDeclared = true;
+    bool ok = true;
+    for (const auto& [k, val] : net.members)
+        if (k != "sources") LOG_WARN("[spice] %s: network.%s is not a known key and is ignored", out->id.c_str(), k.c_str());
+    if (out->content) {
+        AddError(errs, &net, "network", "network requires kind: \"client-only\" (a content mod may not fetch)");
+        ok = false;
+    }
+    const json::Value* src = net.Get("sources");
+    if (!src || !src->IsArray() || src->items.empty() || src->items.size() > 32) {
+        AddError(errs, src ? src : &net, "network.sources", "network.sources must be an array of 1 to 32 source ids");
+        return false;
+    }
+    std::set<std::string> seen;
+    for (const json::Value& item : src->items) {
+        if (!item.IsString() || !netfeed::ValidSourceId(item.string)) {
+            AddError(errs, &item, "network.sources", "a source id is 2-32 characters of a-z, 0-9 and '-', starting with a letter or digit");
+            ok = false;
+            continue;
+        }
+        if (!seen.insert(item.string).second) {
+            AddError(errs, &item, "network.sources", "source '" + item.string + "' is listed twice");
+            ok = false;
+            continue;
+        }
+        const netfeed::Source* s = netfeed::FindSource(item.string);
+        if (!s) {
+            LOG_WARN("[spice] %s: network source '%s' is not in this Melange's registry and is dropped", out->id.c_str(),
+                     item.string.c_str());
+            out->netDropped.push_back(item.string);
+            continue;
+        }
+        if (s->internal) {
+            AddError(errs, &item, "network.sources", "source '" + item.string + "' is internal to Melange and cannot be declared");
+            ok = false;
+            continue;
+        }
+        out->netSources.push_back(item.string);
+    }
+    return ok;
+}
+
 bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manifest* out, std::vector<Error>* errs) {
     if (!v.IsObject()) {
         AddError(errs, &v, "", "spice.json must be a JSON object");
@@ -1261,6 +1313,9 @@ bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manife
             out->defaultEnabled = de->boolean;
         }
     }
+    // Melange 0.18.0: after "kind" (a content mod may not fetch).
+    if (const json::Value* net = v.Get("network"))
+        if (!ParseNetwork(*net, out, errs)) ok = false;
     return ok;
 }
 }  // namespace

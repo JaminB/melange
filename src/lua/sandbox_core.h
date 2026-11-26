@@ -47,6 +47,8 @@ struct ModRec {
     uint32_t spriteCount = 0;
     uint64_t meshFrame = 0;    // wum.draw.mesh: per-frame budget, keyed by draw::FrameSerial()
     uint32_t meshCount = 0, meshFrameVerts = 0;
+    uint64_t batchFrame = 0;   // wum.draw.hudPolyline/hudSegments/hudRects/hudTris: vertex budget, keyed by FrameSerial()
+    uint32_t batchVerts = 0;
     // wum.log rate limit
     uint64_t logWindow = 0;
     uint32_t logCount = 0, logDropped = 0;
@@ -59,7 +61,7 @@ struct ModRec {
 
 // Media: wum.media resolve/torrent callbacks; Peer: wum.peer channel on/onPeer (Melange 0.12); Spotify: wum.spotify
 // request callbacks (Melange 0.13).
-enum class CbKind : uint8_t { Event, Timer, Panel, Menu, Hotkey, Draw, Reload, WebMethod, Media, Peer, Spotify };
+enum class CbKind : uint8_t { Event, Timer, Panel, Menu, Hotkey, Draw, Reload, WebMethod, Media, Peer, Spotify, Net };
 const char* KindName(CbKind k);
 
 struct Callback {
@@ -89,6 +91,7 @@ struct Gen {
     bool poseCleanup = false;        // wum.render.wormPose/wormCopy: a cleanup that clears this mod's poses is queued
     bool hudCleanup = false;         // wum.render.hideHud: a cleanup that ends this mod's hiding is queued
     bool spotifyCleanup = false;     // wum.spotify: the cleanup that cancels this generation's requests is queued
+    bool netCleanup = false;         // wum.net: the cleanup that cancels this generation's requests is queued
     std::map<uint32_t, std::shared_ptr<struct MeshData>> meshes;  // wum.draw.newMesh handles
     uint32_t nextMesh = 1;
     size_t meshVerts = 0;            // vertices held by `meshes`

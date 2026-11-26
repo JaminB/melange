@@ -13,6 +13,13 @@
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
 #endif
+#ifndef WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT
+#define WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT 7
+#endif
+#ifndef WINHTTP_OPTION_DECOMPRESSION
+#define WINHTTP_OPTION_DECOMPRESSION 118
+#define WINHTTP_DECOMPRESSION_FLAG_ALL 0x00000003
+#endif
 #ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
 #define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
 #endif
@@ -357,6 +364,15 @@ bool SendHttps(const std::string& url, const HttpRequest& rq, HttpResponse* out,
     DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
     WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+    if (o.decompress) {
+        DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;  // Windows 8.1+; older systems just get the plain body
+        WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
+    }
+    if (o.headerMs) {
+        DWORD wait = o.headerMs;
+        WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &wait, sizeof(wait));
+        WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_TIMEOUT, &wait, sizeof(wait));
+    }
     if (Cancelled(o)) {
         *err = "cancelled";
         return false;
@@ -368,6 +384,10 @@ bool SendHttps(const std::string& url, const HttpRequest& rq, HttpResponse* out,
         !WinHttpReceiveResponse(req, nullptr)) {
         *err = Cancelled(o) ? "cancelled" : WinErr("request", GetLastError());
         return false;
+    }
+    if (o.headerMs) {  // the body: back to the stall limit
+        DWORD stall = o.stallMs;
+        WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_TIMEOUT, &stall, sizeof(stall));
     }
     DWORD status = 0, len = sizeof(status);
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len,

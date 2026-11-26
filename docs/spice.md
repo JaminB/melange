@@ -33,7 +33,8 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `loadAfter` | Plain mod ids: an ordering-only edge with no existence requirement — nothing breaks if the named mod isn't installed. |
 | `permissions.unsafe` | Deep Desert: `wum.unsafe.*` (raw memory read/write, calling game functions), client VM only. Enabling such a mod opens a consent modal in the overlay; declining still loads the mod, with `wum.unsafe` calls raising instead of working. |
 | `permissions.filesystem` | `none` (default), `own-folder` (read) or `own-folder-write`, for Melange-mediated file helpers. Never raw Lua `io`. |
-| `permissions.network` | Reserved for a later milestone. Accepted and ignored (with a log warning) by this build. |
+| `permissions.network` | Reserved. Accepted and ignored (with a log warning); the Store rejects `true`. Network access is the top-level [`network`](#network-public-data-sources) block. |
+| `network` | Melange 0.18.0: `{"sources": [...]}`, the registry sources a `client-only` mod fetches public data from through `wum.net`. The player consents per mod first. See [`network`](#network-public-data-sources). |
 | `entry.client` | Path, relative to the mod folder, loaded into the always-on Sandbox VM (Lua 5.4). |
 | `entry.sim` | Path registered into the match's Lua VM at match start (Lua 5.0 dialect, float numbers). Requires `kind: "content"`. |
 | `assets.root` / `.shaders` / `.effects` | Data-override folders, as M1's `Mods\<id>\` already used (defaults `assets`, `shaders`, `effects`). |
@@ -368,6 +369,52 @@ them as `uniform vec4 mg_texTag[2]` for the texture it is drawing with
 
 Melange versions before 0.10.0 do not know the field: there `mg_texTag` stays all zeros.
 
+## `network`: public data sources
+
+Melange 0.18.0. A mod never names a host. Melange core ships a **source registry** of reviewed public endpoints
+([`src/netfeed/sources.json`](../src/netfeed/sources.json)). Each source has one fixed `https` host, the request
+paths it allows, a pattern for every query key it allows, a shared rate limit, a size cap, a minimum cache time, the
+decoders it allows, an optional key slot, attribution and terms links, and a risk level. A mod lists the sources it
+uses, and `wum.net` refuses everything else:
+
+```json
+"kind": "client-only",
+"network": { "sources": ["treasury-rates", "frankfurter", "rss-fed"] }
+```
+
+- `sources`: 1 to 32 unique ids (`^[a-z0-9][a-z0-9-]{1,31}$`).
+- Only `client-only` mods may declare `network`. A `content` mod with `network` does not load.
+- An id this Melange's registry does not know is **dropped with a warning** (`Melange.log`, `[spice]`), so a mod
+  written for a newer registry still loads with the sources this build has.
+- Some registry sources are **internal**: Melange's own features use them (Radio Browser, Internet Archive search,
+  the Jamendo API for `wum.media.search`). Declaring one is a load error.
+- There is no free-form URL, no POST or body, and no cookies, and redirects are never followed. The only data a mod
+  puts on the wire is query values that pass the source's per-key pattern, sent to that source's fixed host.
+
+**Consent.** When a mod with `network` is enabled, Melange shows a consent modal in the overlay before the mod may
+fetch anything. It names each declared source with its host, and says that those hosts see the player's IP address
+and the queries the mod makes. The player picks **Allow** or **Keep offline**. Until then `wum.net.available()`
+returns `false, "consent"`; after Keep offline it returns `false, "offline"`. The answer is kept in
+`thumper-state.json` (`network`) with a grant hash over a per-install salt, the mod id, its authors and its sorted
+source list, so a new author or a changed source list asks again. The overlay's **Thumper/Network** panel lists every
+mod with `network`, its answer, and Review and Revoke. In a match the modal waits until the match is over.
+
+**High-risk sources** (for example `yahoo-chart`, an unofficial endpoint) are off for every mod until the player turns
+them on. The consent modal lists each one as its own checkbox, unchecked by default; checking it sets
+`[NetFeeds] Allow.<id>=1` in `Melange.ini`. `Allow.<id>=0` turns any source off for every mod.
+
+**Ini.** `[NetFeeds] Enabled=0` turns `wum.net` off entirely (`available()` returns `false, "disabled"`).
+
+**Keys and contacts.** A source with a key slot (Twelve Data, FRED) takes the player's own free key, pasted with
+`wum.net.pasteKey` and kept encrypted (`[NetKeys]`); the SEC sources need a contact the player types once
+(`wum.net.setContact("sec")`). The mod never sees either. See the [developer guide](developer-guide.md#network-feeds).
+
+**The published list.** [`net-sources.json`](net-sources.json) lists every source a mod may declare (id, name, host,
+risk, whether it needs a key or a contact, its rate, size cap, terms and attribution). It is generated from
+`src/netfeed/sources.json` by `python scripts/gen_net_sources.py`. A plugin published in the Store lists the same ids,
+and the Store repeats them as `versions[].network`: the Store page shows "Fetches public data from: ..." in the
+install confirm and a `[network]` badge, and the Mods page shows the badge for any installed mod that declares sources.
+
 ## Resolution
 
 Thumper resolves the whole `Mods\` folder as one pass, deterministically:
@@ -391,7 +438,8 @@ unregistered, so enabling or disabling a `content`-relevant mod takes effect at 
 ## State
 
 Choices persist in `Mods\thumper-state.json` (falling back to `Documents\Melange\thumper-state.json` if
-the game folder is read-only): which mods are enabled, load-order pins, Deep Desert grants, and whether the
+the game folder is read-only): which mods are enabled, load-order pins, Deep Desert grants, network consent
+answers (Melange 0.18.0), and whether the
 Mods pages show local plugins (`showLocal`, shared by the game and Melange.exe). It is
 written atomically and is safe to delete — Thumper rebuilds it (re-applying `defaultEnabled` for every
 mod as if freshly discovered).
