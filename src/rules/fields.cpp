@@ -58,6 +58,13 @@ std::string TagsToString(uint16_t tags) {
     return s;
 }
 
+uint8_t Uses(const Weapon& w) {
+    if (w.kind == WeaponKind::Mystery || w.cell < 0) return kUseCrate;  // the mysteries, DoubleDamage, CrateShower, CrateSpy, Armour
+    const std::string_view k = w.key;
+    if (k == "SkipGo" || k == "Surrender") return kUseCrate;
+    return kUseAll;
+}
+
 bool CheckInt(const Field& f, int64_t v, std::string* why) {
     auto fail = [&](std::string m) {
         if (why) *why = std::move(m);

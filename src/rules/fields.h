@@ -34,7 +34,7 @@ struct Field {
     const char* group;          // time, worms, suddendeath, crates, objects, match, special
     const char* label;
     const char* help;
-    bool earlyRead;             // read before the match VM exists, so a write at VM creation may be too late (provisional until ld-01)
+    bool earlyRead;             // read before the match VM exists, so a write at VM creation may be too late (ld-01's trace)
     bool editable;              // false: listed for completeness, refused by the validator
 };
 
@@ -61,6 +61,13 @@ struct Weapon {
     int cell;           // weapons panel cell row*6+col, 0..41; -1: not on the panel (crates only)
     uint16_t tags;
 };
+
+// Which of a weapon entry's three values the game uses (ld-01's trace of the level script). The level script copies
+// Ammo and Delay into the inventories for the weapons and utilities on the panel, except SkipGo and Surrender, which it
+// hard-wires (ammo infinite, no delay). DoubleDamage, CrateShower, CrateSpy, Armour and the mysteries never reach an
+// inventory. Every entry's Crate feeds the crate table, which leaves out an entry whose Ammo is -1.
+enum Use : uint8_t { kUseAmmo = 1 << 0, kUseCrate = 1 << 1, kUseDelay = 1 << 2, kUseAll = kUseAmmo | kUseCrate | kUseDelay };
+uint8_t Uses(const Weapon& w);
 
 // Per-weapon value ranges (the same for all 58; a mystery entry takes only `crate`, its ammo and delay stay 0).
 constexpr int kAmmoMin = -1, kAmmoMax = 99;      // -1 = infinite, 0 = absent

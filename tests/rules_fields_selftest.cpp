@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "rules/fields.h"
@@ -66,6 +67,12 @@ const char* TypeName(FieldType t) {
     }
     return "";
 }
+std::string UsesText(uint8_t u) {
+    std::string s;
+    for (auto [bit, name] : {std::pair{kUseAmmo, "ammo"}, std::pair{kUseCrate, "crate"}, std::pair{kUseDelay, "delay"}})
+        if (u & bit) s += (s.empty() ? "" : ", ") + std::string(name);
+    return s;
+}
 const char* KindName(WeaponKind k) { return k == WeaponKind::Weapon ? "weapon" : k == WeaponKind::Utility ? "utility" : "mystery"; }
 
 std::string Generated() {
@@ -96,11 +103,11 @@ std::string Generated() {
         o << "\n";
     }
     o << "\n### Weapons\n\n";
-    o << "| Key | Id | Kind | Panel cell | Tags |\n|---|---|---|---|---|\n";
+    o << "| Key | Id | Kind | Panel cell | Values used | Tags |\n|---|---|---|---|---|---|\n";
     for (size_t i = 0; i < nw; ++i) {
         const Weapon& w = ws[i];
         o << "| `" << w.key << "` | " << w.id << " | " << KindName(w.kind) << " | " << (w.cell < 0 ? std::string("none") : std::to_string(w.cell))
-          << " | " << TagsToString(w.tags) << " |\n";
+          << " | " << UsesText(Uses(w)) << " | " << TagsToString(w.tags) << " |\n";
     }
     o << "\n" << kEnd;
     return o.str();
@@ -143,7 +150,14 @@ void CatalogShape() {
     Check(editable == 28, "28 editable fields (Special is not), got " + std::to_string(editable));
     Check(FindField("Special") && !FindField("Special")->editable, "Special is listed but not editable");
     Check(!FindField("Name") && !FindField("Permanent") && !FindField("Lock") && !FindField("AssistedShotSettings"), "Name, Permanent, Lock, AssistedShotSettings are not in the catalog");
-    Check(FindField("Wins")->earlyRead && FindField("Objects")->earlyRead && !FindField("TurnTime")->earlyRead, "earlyRead: Wins and Objects, not TurnTime");
+    // ld-01's read trace: only the HUD wind gauge reads a scalar before the VM; Wins is kept
+    // early-read because no traced run reached a round end. Objects and HotSeat are read in Initialise, after the apply.
+    {
+        std::set<std::string> early;
+        for (size_t i = 0; i < nf; ++i)
+            if (fs[i].earlyRead) early.insert(fs[i].name);
+        Check(early == std::set<std::string>{"Wins", "WindMaxStrength"}, "earlyRead is exactly Wins and WindMaxStrength");
+    }
 
     std::set<int> ids, cells;
     std::set<std::string> keys;
@@ -192,6 +206,17 @@ void CatalogShape() {
     Check(FindWeapon("Airstrike")->tags & kTagAirstrike && FindWeapon("SuperAirstrike")->tags & kTagAirstrike, "airstrikes are tagged airstrike");
     Check(FindWeapon("BaseballBat")->tags & kTagMelee && FindWeapon("FirePunch")->tags & kTagMelee && FindWeapon("Prod")->tags & kTagMelee &&
               FindWeapon("NoMoreNails")->tags & kTagMelee, "the four melee weapons are tagged melee");
+    // the values the game uses (ld-01): SkipGo and Surrender are hard-wired; off-panel entries take only crate
+    int crateOnly = 0;
+    for (size_t i = 0; i < nw; ++i) {
+        const uint8_t u = Uses(ws[i]);
+        Check(u & kUseCrate, std::string("every entry's crate is used: ") + ws[i].key);
+        crateOnly += u == kUseCrate;
+    }
+    Check(crateOnly == 15 + 4 + 2, "21 crate-only entries (15 mysteries, 4 off-panel utilities, SkipGo, Surrender), got " + std::to_string(crateOnly));
+    Check(Uses(*FindWeapon("Bazooka")) == kUseAll && Uses(*FindWeapon("SkipGo")) == kUseCrate && Uses(*FindWeapon("Armour")) == kUseCrate, "Uses of Bazooka, SkipGo, Armour");
+    Check(!(FindWeapon("SuperSheep")->tags & kTagMovement) && FindWeapon("Starburst")->tags & kTagMovement, "movement tags the worm's own flight (Starburst), not the Super Sheep's");
+
     Check(FindWeapon("Bazooka")->cell == 0 && FindWeapon("SelectWorm")->cell == 37 && FindWeapon("Binoculars")->cell == 41, "panel cells of Bazooka, SelectWorm, Binoculars");
 }
 

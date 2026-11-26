@@ -1,19 +1,22 @@
 // The Rules catalog tables (included by fields.cpp inside melange::rules, in an unnamed namespace).
 //
 // Sources: an xomtool dump of LOCAL.XOM's 18 built-in styles (the observed values), docs/weapons.md and the
-// gamestate-m3 and weapons-m5 notes (ids, panel cells, units), and in-game checks of Delay and Ammo (see
+// gamestate-m3 and weapons-m5 notes (ids, panel cells, units), ld-01's read trace of a match
+// start (for earlyRead), the game's English weapon help text (for the tags), and in-game checks of Delay and Ammo (see
 // docs/rules-fields.md, "Measured in game"). A range is the engine-safe range this catalog commits to: it contains
-// every value the 18 built-in styles, Kanly, Kanly Melee and Sandworms use. Where the game's own style editor was
-// not walked (it was not, in 0.18.0), the label and help describe the field name's evident meaning and say so.
+// every value the 18 built-in styles, Kanly, Kanly Melee and Sandworms use. The game's own style editor (pages 1 to 3,
+// walked by keyboard in game) is quoted in the help as "the editor offers". Where it is silent (it has no row for some
+// fields), the label and help describe the field name's evident meaning and say so.
 // Regenerate docs/rules-fields.md with `rules_fields_selftest --markdown`.
 
 // ---------------------------------------------------------------- enum options
 const EnumOption kOptOffOn[] = {{0, nullptr, "Off"}, {1, nullptr, "On"}};
 const EnumOption kOptSuddenDeath[] = {{0, nullptr, "1 health"}, {1, nullptr, "Raise water"}, {2, nullptr, "Draw round"}};
 const EnumOption kOptWaterSpeed[] = {{1, nullptr, "Slow"}, {2, nullptr, "Medium"}, {3, nullptr, "Fast"}};
-const EnumOption kOptObjects[] = {{0, nullptr, "None"}, {1, nullptr, "Mines"}, {2, nullptr, "Oil drums"}, {3, nullptr, "Mines and oil drums"}};
+const EnumOption kOptObjects[] = {{0, nullptr, "None"}, {1, nullptr, "Mines"}, {2, nullptr, "Oil drums"}, {3, nullptr, "Full"}};
+const EnumOption kOptStockpiling[] = {{0, nullptr, "Normal"}, {1, nullptr, "Additive"}};
 const EnumOption kOptAssisted[] = {{0, "AssistedShot.Beginner", "Beginner"},
-                                   {1, "AssistedShot.Intermediate", "Intermediate"},
+                                   {1, "AssistedShot.Intermediate", "Standard"},
                                    {2, "AssistedShot.Pro", "Pro"}};
 
 // ---------------------------------------------------------------- the 28 scalars and AssistedShotLevel
@@ -21,27 +24,27 @@ const EnumOption kOptAssisted[] = {{0, "AssistedShot.Beginner", "Beginner"},
 // earlyRead, editable.
 const Field kFields[] = {
     {"AssistedShotLevel", FieldType::StrEnum, 0, 2, 1, kOptAssisted, 3, "", "match", "Assisted shot",
-     "How much the game helps a player line up a shot.", false, true},
+     "How much the game helps a player line up a shot. The editor calls the middle level \"Standard\".", false, true},
     {"ArtileryMode", FieldType::Enum, 0, 1, 1, kOptOffOn, 2, "", "worms", "Artillery mode",
-     "Worms do not walk; they aim and fire from where they stand. On in the Root'n'Shoot-style built-in.", false, true},
+     "Worms do not walk; they aim and fire from where they stand (the editor's \"Artillery Mode\"). On in the Root'n'Shoot-style built-in.", false, true},
     {"TeleportIn", FieldType::Enum, 0, 1, 1, kOptOffOn, 2, "", "worms", "Worm placement",
      "Whether worms are placed by the players at the start (the game's tip calls the field \"Worm Placement\"). Every built-in style has it off.",
      false, true},
     {"Wins", FieldType::Int, 1, 9, 1, nullptr, 0, "", "match", "Rounds to win",
-     "Rounds a team must win to win the match. The frontend's round loop reads it before the match VM exists.", true, true},
+     "Rounds a team must win to win the match; the editor offers 1 to 9. Marked early-read to be safe: the round loop may read it after a match VM closes, and no traced run reached a round end.", true, true},
     {"WormSelect", FieldType::Enum, 0, 1, 1, kOptOffOn, 2, "", "worms", "Worm select",
-     "Whether the player picks which worm plays. Every built-in style has it off.", false, true},
+     "Whether the player picks which worm plays (the editor's \"Worm Select\"). Every built-in style has it off.", false, true},
     {"WormHealth", FieldType::Int, 1, 1000, 1, nullptr, 0, "hp", "worms", "Worm health",
-     "Starting health of every worm. The built-in styles use 100 to 250.", false, true},
+     "Starting health of every worm. The editor offers 50, 100, 150 and 200; the built-in styles use 100 to 250.", false, true},
     {"RoundTime", FieldType::Int, 60000, 3600000, 1000, nullptr, 0, "ms", "time", "Round time",
-     "When it runs out, sudden death starts (see Sudden death). The built-in styles use 10 to 45 minutes; Kanly and Sandworms use 5.",
+     "When it runs out, sudden death starts (see Sudden death). The editor offers 5 to 30 minutes in 5-minute steps (and a 0:00 whose effect was not measured); the built-in styles use 10 to 45 minutes, Kanly and Sandworms 5.",
      false, true},
     {"TurnTime", FieldType::Int, 5000, 300000, 1000, nullptr, 0, "ms", "time", "Turn time",
-     "Time a worm has to act. The built-in styles use 30 to 90 seconds; 15 seconds was played in game.", false, true},
+     "Time a worm has to act. The editor offers 15, 20, 30, 45, 60 and 90 seconds; the built-in styles use 30 to 90; 15 and 30 were played in game.", false, true},
     {"Objects", FieldType::Enum, 0, 3, 1, kOptObjects, 4, "", "objects", "Mines and oil drums",
-     "Bit 0 is mines, bit 1 is oil drums, placed when the level is built.", true, true},
+     "The editor's \"Land Objects\": None, Mines, Oil Drums or Full (both), placed when the level is built.", false, true},
     {"RandomCrateChancePerTurn", FieldType::Int, 0, 100, 1, nullptr, 0, "%", "crates", "Crate chance per turn",
-     "Chance that a crate falls at the start of a turn.", false, true},
+     "Chance that a crate falls at the start of a turn (the editor's \"Chance of Crate\", 0 to 100% in steps of 10).", false, true},
     {"MysteryChance", FieldType::Int, 0, 100, 1, nullptr, 0, "", "crates", "Mystery crate weight",
      "Weight of a mystery crate among the crate kinds.", false, true},
     {"WeaponChance", FieldType::Int, 0, 100, 1, nullptr, 0, "", "crates", "Weapon crate weight",
@@ -51,35 +54,36 @@ const Field kFields[] = {
     {"HealthChance", FieldType::Int, 0, 100, 1, nullptr, 0, "", "crates", "Health crate weight",
      "Weight of a health crate among the crate kinds.", false, true},
     {"HealthInCrates", FieldType::Int, 0, 500, 1, nullptr, 0, "hp", "crates", "Health per crate",
-     "Health a health crate gives. The built-in styles use 25 to 100.", false, true},
-    {"Stockpiling", FieldType::Enum, 0, 1, 1, kOptOffOn, 2, "", "match", "Stockpiling",
-     "Whether weapons not used in a turn stay available (the field name; on in two built-in styles).", false, true},
+     "Health a health crate gives. The editor offers 25, 50, 75 and 100.", false, true},
+    {"Stockpiling", FieldType::Enum, 0, 1, 1, kOptStockpiling, 2, "", "match", "Stockpiling",
+     "Normal or Additive (1 in two built-in styles). The editor's row offers Normal, Additive and Limited; the value it stores for Limited was not read, so the catalog leaves it out.",
+     false, true},
     {"SuddenDeath", FieldType::Enum, 0, 2, 1, kOptSuddenDeath, 3, "", "suddendeath", "Sudden death",
-     "What happens when the round time runs out: worms drop to 1 health, the water rises, or the round is a draw.", false, true},
+     "What happens when the round time runs out: worms drop to 1 health, the water rises, or the round is a draw (the editor's three options, in this order).", false, true},
     {"WaterSpeed", FieldType::Enum, 1, 3, 1, kOptWaterSpeed, 3, "", "suddendeath", "Water speed",
-     "How fast the water rises in sudden death (only with Raise water).", false, true},
+     "How fast the water rises in sudden death (only with Raise water): the editor's Slow, Medium, Fast.", false, true},
     {"DisplayTime", FieldType::Enum, 0, 1, 1, kOptOffOn, 2, "", "time", "Display time",
      "A switch; every built-in style but one has it on. Its exact effect was not measured.", false, true},
     {"LandTime", FieldType::Int, 0, 20000, 1000, nullptr, 0, "ms", "time", "Land time",
-     "A time of 0 to 8 seconds in the built-in styles. Its exact effect was not measured.", false, true},
+     "A time of 0 to 8 seconds in the built-in styles. Possibly the editor's \"Retreat Time\" (0, 3, 5 or 10 s); not confirmed.", false, true},
     {"RopeTime", FieldType::Int, 0, 20000, 1000, nullptr, 0, "ms", "time", "Rope time",
      "A time of 0, 5 or 10 seconds in the built-in styles. Its exact effect was not measured.", false, true},
     {"FallDamage", FieldType::Enum, 0, 1, 1, kOptOffOn, 2, "", "worms", "Fall damage",
-     "Whether falling hurts. Every built-in style has it on.", false, true},
+     "Whether falling hurts (the editor's Yes or No). Every built-in style has it on.", false, true},
     {"HotSeat", FieldType::Int, 0, 30000, 1000, nullptr, 0, "ms", "time", "Hot seat time",
      "A time of 5 or 10 seconds in the built-in styles. Its exact effect was not measured.", false, true},
     {"Special", FieldType::Int, 0, 0, 1, nullptr, 0, "", "special", "Special",
      "Always 0 in every built-in style; its meaning is not known, so it is not editable.", false, false},
     {"MineFuse", FieldType::Int, -1, 10, 1, nullptr, 0, "s", "objects", "Mine fuse",
-     "Mine fuse in seconds, 1 to 8 in the built-in styles. Several use -1; its effect was not measured.", false, true},
+     "Mine fuse in seconds; -1 is the editor's \"Random\". The editor offers Random and 0 to 5; the built-in styles use -1 and 1 to 8.", false, true},
     {"HelpPanelDelay", FieldType::Int, 0, 10000, 1000, nullptr, 0, "ms", "time", "Weapon help delay",
      "How long a weapon stays highlighted on the panel before its help card shows; 0 to 5 seconds in the built-in styles.", false, true},
     {"MineFactoryOn", FieldType::Bool, 0, 1, 1, nullptr, 0, "", "objects", "Mine factory",
-     "Whether the level's mine factories produce mines.", false, true},
+     "Whether the level's mine factories produce mines (the editor's \"Mine Factory\").", false, true},
     {"TelepadsOn", FieldType::Bool, 0, 1, 1, nullptr, 0, "", "objects", "Telepads",
-     "Whether the level's telepads work.", false, true},
+     "Whether the level's telepads work (the editor's \"Telepads\").", false, true},
     {"WindMaxStrength", FieldType::Int, 0, 10, 1, nullptr, 0, "", "match", "Wind strength",
-     "The strongest wind, 0 (none) to 10; the built-in styles use 0, 3 and 10.", false, true},
+     "The strongest wind, 0 (none) to 10; the built-in styles use 0, 3 and 10, the editor offers Off, \"1 to 5\" and \"1 to 10\". The HUD wind gauge reads it before the match VM exists (display only).", true, true},
 };
 
 // ---------------------------------------------------------------- the 58 weapons, in SchemeData order
@@ -112,7 +116,7 @@ const Weapon kWeapons[] = {
     {"Sheep", 15, WeaponKind::Weapon, 20, kTagExplosive | kTagAnimal},
     {"Shotgun", 9, WeaponKind::Weapon, 2, kTagBallistic},
     {"SkipGo", 38, WeaponKind::Utility, 36, kTagUtility},
-    {"SuperSheep", 19, WeaponKind::Weapon, 23, kTagExplosive | kTagAnimal | kTagMovement},
+    {"SuperSheep", 19, WeaponKind::Weapon, 23, kTagExplosive | kTagAnimal},
     {"Redbull", 41, WeaponKind::Utility, 32, kTagUtility | kTagMovement},
     {"Flood", 14, WeaponKind::Weapon, 24, kTagUtility},
     {"Armour", 47, WeaponKind::Utility, -1, kTagUtility},
