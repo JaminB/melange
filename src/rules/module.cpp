@@ -1,7 +1,8 @@
 // Rules (Melange 0.18): the registry of modes and match settings, built from LOCAL.XOM, the enabled mods' game styles
 // and every installed mod's spice.json "modes" / "matchSettings", rebuilt when the mods change and listed in
-// Melange.log; and the host's rules draft in [Rules] Dir. Applying rules (ld-04), the lobby (ld-06), Lua (ld-07) and
-// RPC (ld-09) build on this. Reads files only: no engine hooks.
+// Melange.log; the host's rules draft in [Rules] Dir; and applying the frozen rules at match VM creation (apply.cpp,
+// known exe builds only). The lobby (ld-06), Lua (ld-07) and RPC (ld-09) build on this. [Rules] Enabled=0 turns all of
+// it off: no registry, no draft, nothing applied.
 #include <shlobj.h>
 #include <windows.h>
 
@@ -24,6 +25,7 @@
 #include "melange/mods.h"
 #include "melange/testcmd.h"
 #include "mods/thumper_internal.h"
+#include "rules/apply.h"
 #include "rules/draft.h"
 #include "rules/registry.h"
 #include "schemes/builder.h"
@@ -203,7 +205,7 @@ bool VerbDraft(std::string_view, void*) {
 class Rules final : public melange::Module {
 public:
     const char* Name() const override { return "Rules"; }
-    const char* Description() const override { return "rules registry (modes, match settings) and the host's rules draft"; }
+    const char* Description() const override { return "rules registry (modes, match settings), the host's rules draft, applying rules at match start"; }
     int Order() const override { return 59; }   // after Schemes (57): the same style bank
     bool Install() override {
         config::EnsureKey("Rules", "Dir", "");
@@ -214,6 +216,7 @@ public:
         testcmd::Register("rules.modes", &VerbModes);
         testcmd::Register("rules.validate", &VerbValidate);
         testcmd::Register("rules.draft", &VerbDraft);
+        apply::Install();
         LOG_INFO("[rules] installed; folder %s", game::Narrow(Dir()).c_str());
         return true;
     }

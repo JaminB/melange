@@ -16,6 +16,11 @@
   Melange.log lists every mode when the mods change.
 - `permissions.rules` (`none` or `edit`) and `permissions.modSettings`, shown on the Mods page.
 - `[Rules] Dir`: where the host's rules draft is kept across launches (default `Documents\Melange\rules`).
+- Rules are applied at every match VM creation, before the level reads its style. `Name`, every scheme field and the
+  58 weapons' ammo, crate weight and delay are written into `GM.SchemeData`, on private copies of the weapon objects,
+  and put back after the match (docs/rules.md, "Applying the rules"). Offline, the document freezes at the local start.
+  Melange.log and the session log (`rules.applied`) record the hash, the changes and a pointer-free scheme fnv.
+  `[Rules] Enabled=0` turns the Rules module off.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 
 ### AI/MCP

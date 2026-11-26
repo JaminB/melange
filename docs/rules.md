@@ -142,3 +142,72 @@ stored.
 ; Where the draft and presets live. Empty = Documents\Melange\rules. A relative path is under the game folder.
 Dir=
 ```
+
+## Applying the rules
+
+The rules of a match are one resolved document, **frozen** before the match starts:
+
+- **Offline** (no net session), at the local `WXMsg.StartGame`: the document armed by `rules.test`, else the draft
+  while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted). Nothing is
+  frozen otherwise, and the match plays the style it was given.
+- **Online**, at the lobby agreement (the lobby part of the Rules core). A document frozen offline never applies to an
+  online match.
+
+At **every match VM creation** (each round of a multi-round match included), before the level's `Initialise` copies
+the style into the clocks, the worms and the inventories, the frozen document is written into `GM.SchemeData`, on every
+machine alike:
+
+1. `GM.SchemeData` is deep-cloned twice with the engine's own clone action (as the frontend's style load does). One
+   clone is the backup. The other is copied in, so `GM.SchemeData` owns fresh `WeaponSettingsData` objects. The weapon
+   objects it held before may be shared (`CopyFrom` copies refs, so a joiner's are the received `GameDataSetupMsg`'s)
+   and are never written.
+2. `Name` (set to the document's `schemeName`, so `wum.sim.scheme()` reads the mode's style key), the scalars and
+   `AssistedShotLevel` are written through an engine-Lua `EditContainer("GM.SchemeData")` chunk built only from catalog
+   names, integers and checked keys.
+3. The 58 weapon entries' `Ammo`, `Crate` and `Delay` are written into the fresh objects.
+4. Everything is read back and compared with the document. Melange.log and the session log (`rules.applied`) record
+   it:
+
+```
+[rules] frozen 6c0da03a503480a2 (vanilla/FETXT.Scheme.QuickGame, style FETXT.Scheme.QuickGame) for the local match 'QuickStartHvHvHvH' (from test)
+[rules] applied 6c0da03a503480a2 (vanilla/FETXT.Scheme.QuickGame, 5 overrides) to GM.SchemeData; scheme fnv 40ba12ffe6f9666a
+[rules]   changed: WormHealth 100->150, TurnTime 45000->20000, Bazooka.ammo -1->2, Bazooka.delay 0->1, Sheep.ammo 1->0
+[rules]   weapon objects: GM.SchemeData owns fresh copies (0 shared with what the game loaded)
+```
+
+A match without frozen rules logs `[rules] match VM <n>: no rules`. A failed apply logs `[rules] NOT applied <hash16>
+(<mode>): <why>` (`rules.apply_failed` in the session log) and leaves `GM.SchemeData` as the game loaded it.
+
+The **scheme fnv** is a 64-bit FNV-1a over `Name`, `WindMaxStrength`, the integer fields, `TelepadsOn`,
+`MineFactoryOn` and the 58 weapons' three values. It holds no pointer, so machines that applied the same document read
+the same fnv. "Overrides" counts the values that differ from what the game had loaded.
+
+**After the match.** Once the game is back at the frontend (no match VM, `Game.Scope` 0, for about 2 s), and also at
+the next `StartGame`, at the next match VM without rules (the attract demo included) or on entering a lobby,
+`GM.SchemeData` is put back from the backup if it still holds the applied values. If the game has loaded a style into it
+since, nothing is written. `Wins` keeps the applied value until the frozen document is dropped, in case the round loop
+reads it between rounds.
+
+What the document cannot change:
+
+- **Early-read fields** (catalog `earlyRead`): `WindMaxStrength` is read by the HUD wind gauge before the match VM
+  exists (the sim's wind cap is set later and follows the document), and `Wins` may be read by the round loop. They are
+  written like every other field, a change is logged as "early-read fields changed ... not supported yet", and
+  Landsraad shows them greyed out.
+- `SkipGo` and `Surrender` are always available (the level script hard-wires them). `CrateShower`, `CrateSpy`,
+  `DoubleDamage`, `Armour` and the mysteries only use their crate weight. A weapon with infinite ammo never comes from
+  crates.
+- The frontend maps a style's `WormHealth` of 125 to 150 when it loads a style; the rules are written after that, so a
+  document's 125 stays 125.
+
+`[Rules] Enabled=0` turns the whole Rules module off: no registry, no draft and nothing applied. Applying needs the
+known game build (#1077) and is off otherwise.
+
+Test verbs (automation builds):
+
+- `rules.test <json>` validates and resolves a document (authoring or resolved form) and arms it for the **next local
+  match only**; `rules.test demo <json>` arms it for the next match VM whatever starts it (the attract demo too, which
+  a key leaves, so the following match of the same session can be checked); `rules.test clear` disarms it, and
+  `rules.test` alone logs what is armed, frozen and applied.
+- `rules.local on|off` sets the local switch (the draft then freezes at each local StartGame).
+- `rules.applied` logs the last apply and the scheme fnv of `GM.SchemeData` now.

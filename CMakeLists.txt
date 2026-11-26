@@ -322,6 +322,16 @@ target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINM
 target_compile_options(rules_doc_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(rules_doc_selftest PRIVATE melange_xom bcrypt)
 
+# What applying a rules document writes (src/rules/apply_plan.*): the SchemeData layout, the plan, the EditContainer
+# chunk, the expected read-back and the dereferencing scheme fnv.
+add_executable(rules_apply_selftest tests/rules_apply_selftest.cpp src/rules/apply_plan.cpp src/rules/doc.cpp src/rules/fields.cpp
+    src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+target_include_directories(rules_apply_selftest PRIVATE src src/sdk)
+target_compile_definitions(rules_apply_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_apply_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_apply_selftest PRIVATE melange_xom bcrypt)
+
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest
     tests/oasis_streams_selftest.cpp
