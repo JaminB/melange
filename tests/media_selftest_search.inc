@@ -50,15 +50,15 @@ inline void Sanitiser() {
     const std::string cut = sr::SanitizeArchiveQuery(cjk);
     CHECK(cut.size() <= 100 && cut.size() % 3 == 0 && melange::media::url::ValidUtf8(cut), "search: the cut is on a character boundary");
     CHECK(sr::ArchiveQuery("grateful dead 1977") ==
-              "(grateful dead 1977) AND mediatype:audio AND collection:(etree OR netlabels OR opensource_audio OR audio_music)",
+              "(grateful AND dead AND 1977) AND (mediatype:audio OR mediatype:etree) AND collection:(etree OR netlabels OR opensource_audio OR audio_music)",
           "search: the fixed archive template");
-    CHECK(sr::ArchiveQuery("x) OR (collection:secret") == "(x collection secret) AND mediatype:audio AND collection:(etree OR netlabels OR opensource_audio OR audio_music)",
+    CHECK(sr::ArchiveQuery("x) OR (collection:secret") == "(x AND collection AND secret) AND (mediatype:audio OR mediatype:etree) AND collection:(etree OR netlabels OR opensource_audio OR audio_music)",
           "search: an injected clause cannot leave the template");
     CHECK(sr::ArchiveQuery("AND").empty(), "search: an empty sanitised query gives no template");
     for (const char* hostile : {"a\" OR 1=1", "mediatype:video", "title:(x)", "*:*", "x\\\" y", "a AND NOT b"}) {
         const std::string q = sr::ArchiveQuery(hostile);
         if (q.empty()) continue;  // nothing left: no search at all
-        const std::string inner = q.substr(1, q.find(") AND mediatype:audio") - 1);
+        const std::string inner = q.substr(1, q.find(") AND (mediatype:audio") - 1);
         CHECK(inner.find_first_of("()\":*?\\") == std::string::npos, std::string("search: no syntax survives in: ") + hostile);
     }
 }

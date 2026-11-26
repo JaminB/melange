@@ -121,11 +121,21 @@ inline std::string SanitizeArchiveQuery(std::string_view in) {
     }
     return url::CleanTitle(out, kMaxQueryBytes);
 }
-// The full q of the advancedsearch request: the fixed template around the sanitised text ("" when it is empty).
+// The full q of the advancedsearch request: the fixed template around the sanitised words, each required ("" when empty).
 inline std::string ArchiveQuery(std::string_view q) {
     const std::string s = SanitizeArchiveQuery(q);
     if (s.empty()) return {};
-    return "(" + s + ") AND mediatype:audio AND collection:(etree OR netlabels OR opensource_audio OR audio_music)";
+    // Every word is required ("grateful dead 1977" must not match every item that says 1977): the AND comes from here,
+    // never from the user.
+    std::string all;
+    for (size_t i = 0; i < s.size();) {
+        size_t j = s.find(' ', i);
+        if (j == std::string::npos) j = s.size();
+        if (!all.empty()) all += " AND ";
+        all.append(s, i, j - i);
+        i = j + 1;
+    }
+    return "(" + all + ") AND (mediatype:audio OR mediatype:etree) AND collection:(etree OR netlabels OR opensource_audio OR audio_music)";
 }
 
 // Checks the arguments of one search. nullptr, or "invalid". `q` is already a string of at most 100 bytes.

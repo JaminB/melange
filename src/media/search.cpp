@@ -17,6 +17,7 @@
 #include "media/host.h"
 #include "media/search_logic.h"
 #include "media/station.h"
+#include "melange/testcmd.h"
 #include "netfeed/netfeed.h"
 
 namespace melange::media {
@@ -156,6 +157,7 @@ bool BuildNet(const Spec& s, const std::string& jamendoId, std::string* source, 
             r->path = "/advancedsearch.php";
             r->query.push_back({"q", search::ArchiveQuery(s.q)});
             for (const char* f : {"identifier", "title", "creator", "date", "collection", "licenseurl"}) r->query.push_back({"fl[]", f});
+            r->query.push_back({"sort[]", "downloads desc"});  // the popular recordings first
             r->query.push_back({"rows", Num(s.limit)});
             r->query.push_back({"page", Num(s.offset / s.limit + 1)});
             r->query.push_back({"output", "json"});
@@ -253,12 +255,24 @@ void ResolveStation(const std::string& uuid, station::Done done) {
         &why);
     if (!id) done(false, "radio directory: " + why);
 }
+
+// media.station <uuid>: runs the station resolver and logs what it answers (the in-game check of the radio resolver).
+bool VerbStation(std::string_view args, void*) {
+    std::string uuid(args);
+    while (!uuid.empty() && uuid.back() <= ' ') uuid.pop_back();
+    while (!uuid.empty() && uuid.front() <= ' ') uuid.erase(uuid.begin());
+    ResolveStation(uuid, [uuid](bool ok, const std::string& text) {
+        LOG_INFO("[media] station %s: %s %s", uuid.c_str(), ok ? "stream" : "failed", text.c_str());
+    });
+    return true;
+}
 }  // namespace
 
 namespace search {
 void Install() {
     if (g_installed) return;
     g_installed = true;
+    testcmd::Register("media.station", &VerbStation);
     station::SetResolver(ResolveStation);
     events::Subscribe(events::Event::Frame, [] { PumpFrame(); });
 }

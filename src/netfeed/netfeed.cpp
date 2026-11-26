@@ -25,8 +25,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -127,24 +130,64 @@ std::string Discover(const Source& s) {
         auto it = g_disc.find(s.id);
         if (it != g_disc.end() && now - it->second.first < 3600 * 1000) return Pick(it->second.second);
     }
-    std::vector<std::string> names;
+    // The reverse lookups (one per address, each can take seconds on a slow resolver) run in parallel and are waited for
+    // at most 800 ms: a request must not sit behind them. What they find after that still lands in the cache, and until
+    // then the source's own host (a round-robin name that serves the same API) answers.
+    struct Rev {
+        std::mutex mx;
+        std::condition_variable cv;
+        int pending = 0;
+        std::vector<std::string> names;
+    };
+    auto rev = std::make_shared<Rev>();
+    const std::string id = s.id;
+    const std::string pattern = s.hostPattern ? s.hostPattern : "";
     WSADATA wsa{};
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {  // no WSACleanup: a late reverse lookup may still be running
         addrinfo hints{};
         hints.ai_family = AF_UNSPEC;
         hints.ai_socktype = SOCK_STREAM;
         addrinfo* res = nullptr;
         if (getaddrinfo(s.discover, "443", &hints, &res) == 0) {
-            for (addrinfo* a = res; a && names.size() < 16; a = a->ai_next) {
-                char name[NI_MAXHOST] = {};
-                if (getnameinfo(a->ai_addr, static_cast<socklen_t>(a->ai_addrlen), name, sizeof name, nullptr, 0, NI_NAMEREQD) != 0) continue;
-                std::string n(name);
-                for (char& c : n) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-                if (HostMatches(n, s.hostPattern) && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+            int count = 0;
+            for (addrinfo* a = res; a && count < 16; a = a->ai_next, ++count) {
+                sockaddr_storage sa{};
+                const int len = static_cast<int>(a->ai_addrlen);
+                if (len <= 0 || len > static_cast<int>(sizeof sa)) continue;
+                memcpy(&sa, a->ai_addr, static_cast<size_t>(len));
+                { std::lock_guard lk(rev->mx); ++rev->pending; }
+                try {
+                    std::thread([rev, sa, len, id, pattern] {
+                        char name[NI_MAXHOST] = {};
+                        std::string n;
+                        if (getnameinfo(reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(len), name, sizeof name, nullptr, 0, NI_NAMEREQD) == 0) {
+                            n = name;
+                            for (char& c : n) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+                        }
+                        const bool ok = !n.empty() && HostMatches(n, pattern.c_str());
+                        std::lock_guard lk(rev->mx);
+                        if (ok && std::find(rev->names.begin(), rev->names.end(), n) == rev->names.end()) {
+                            rev->names.push_back(n);
+                            std::lock_guard dk(g_discMx);  // a late answer joins the cached list
+                            auto it = g_disc.find(id);
+                            if (it != g_disc.end()) it->second.second = rev->names;
+                        }
+                        --rev->pending;
+                        rev->cv.notify_all();
+                    }).detach();
+                } catch (const std::system_error&) {
+                    std::lock_guard lk(rev->mx);
+                    --rev->pending;
+                }
             }
             freeaddrinfo(res);
         }
-        WSACleanup();
+    }
+    std::vector<std::string> names;
+    {
+        std::unique_lock lk(rev->mx);
+        rev->cv.wait_for(lk, std::chrono::milliseconds(800), [&] { return rev->pending == 0; });
+        names = rev->names;
     }
     LOG_INFO("[netfeed] %s: %zu server(s) found behind %s", s.id, names.size(), s.discover);
     std::lock_guard lk(g_discMx);
