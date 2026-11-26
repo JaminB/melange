@@ -8,6 +8,7 @@
 #include "core/config.h"
 #include "core/config_schema.h"
 #include "core/log.h"
+#include "core/secrets.h"
 #include "oasis/providers.h"
 #include "oasis/rpc/ini_edit.h"
 #include "oasis/rpc/ini_rpc.h"
@@ -73,9 +74,9 @@ bool WriteAtomic(const std::wstring& path, const std::string& bytes, std::string
     return true;
 }
 
-bool Secret(const std::string& section, const std::string& key) {
-    return _stricmp(section.c_str(), "Thumper") == 0 && _stricmp(key.c_str(), "GrantSalt") == 0;
-}
+// Secret keys are registered with melange::secrets (the grant salt, API keys, contact addresses): ini.get shows
+// "********" for a key that has a value, and ini.set neither echoes nor logs one.
+bool Secret(const std::string& section, const std::string& key) { return secrets::IsSecret(section, key); }
 
 bool IsLive(const std::vector<config::schema::Key>& schema, std::string_view section, std::string_view key) {
     if (section.size() > 4 && _strnicmp(section.data(), "Mod.", 4) == 0) return true;
@@ -107,16 +108,16 @@ void IniGet(const Call&, Result& r, void*) {
     std::string text = ini::Decode(bytes, &enc);
     std::vector<ini::Entry> entries = ini::Parse(text);
     for (const ini::Entry& e : entries)
-        if (Secret(e.section, e.key)) text = ini::Set(text, e.section, e.key, kMasked);
+        if (Secret(e.section, e.key) && !e.value.empty()) text = ini::Set(text, e.section, e.key, kMasked);
     const std::vector<config::schema::Key> schema = config::schema::All();
     jsonmini::Arr keys;
     auto add = [&](const std::string& section, const std::string& key, const config::schema::Key* decl) {
         const ini::Entry* e = ini::Find(entries, section, key);
         jsonmini::Obj o;
         o.Str("section", section).Str("key", key);
-        o.Raw("def", decl ? "\"" + jsonmini::Escape(decl->def) + "\"" : "null");
+        o.Raw("def", decl ? "\"" + jsonmini::Escape(Secret(section, key) ? std::string() : decl->def) + "\"" : "null");
         o.Bool("live", IsLive(schema, section, key)).Bool("declared", decl != nullptr);
-        if (e) o.Str("current", Secret(section, key) ? kMasked : e->value).Int("line", e->line);
+        if (e) o.Str("current", Secret(section, key) && !e->value.empty() ? kMasked : e->value).Int("line", e->line);
         else o.Raw("current", "null");
         keys.Raw(o.End());
     };
@@ -135,8 +136,23 @@ void IniSet(const Call& c, Result& r, void*) {
     json::Value p;
     std::string section, key, value, why;
     if (!ParseParams(c, &p, r) || !Str(p, "section", &section, r) || !Str(p, "key", &key, r) || !Str(p, "value", &value, r)) return;
-    if (!ini::ValidName(section, &why) || !ini::ValidName(key, &why) || !ini::ValidValue(value, &why)) return (void)Fail(r, kBadParams, why);
+    const bool secret = Secret(section, key);
+    // A secret is stored as "dpapi:<base64>", so the characters ini values cannot hold do not matter; it only has to be one
+    // line of reasonable length. Echoing back the mask that ini.get shows must not overwrite the real value.
+    if (secret) {
+        if (!ini::ValidName(section, &why) || !ini::ValidName(key, &why)) return (void)Fail(r, kBadParams, why);
+        if (value.size() > 400 || value.find_first_of(std::string("\r\n\0", 3)) != std::string::npos)
+            return (void)Fail(r, kBadParams, "a secret must be one line of at most 400 characters");
+        if (value == kMasked) {
+            r.json = jsonmini::Obj().Bool("live", false).Bool("restart", false).Bool("changed", false).End();
+            return;
+        }
+    } else if (!ini::ValidName(section, &why) || !ini::ValidName(key, &why) || !ini::ValidValue(value, &why)) {
+        return (void)Fail(r, kBadParams, why);
+    }
     if (ini::Protected(section, key, value, &why)) return (void)Fail(r, kRefused, why);
+    std::string stored = value;
+    if (secret && !value.empty() && !secrets::Protect(value, &stored)) return (void)Fail(r, kRefused, "Windows could not protect the value");
     const std::wstring& path = config::Path();
     if (path.empty()) return (void)Fail(r, kRefused, "no Melange.ini");
     const std::vector<config::schema::Key> schema = config::schema::All();
@@ -152,18 +168,19 @@ void IniSet(const Call& c, Result& r, void*) {
         if (!cur && !Declared(schema, section, key) && !modSection)
             return (void)Fail(r, kBadParams, "[" + section + "] " + key + " is not a Melange setting");
         const bool live = IsLive(schema, section, key);
-        if (cur && cur->value == value) {
+        if (cur ? (secret ? (cur->value.empty() && value.empty()) : cur->value == value) : (secret && value.empty())) {
             r.json = jsonmini::Obj().Bool("live", live).Bool("restart", false).Bool("changed", false).End();
             return;
         }
         std::string bytes;
-        if (!ini::Encode(ini::Set(text, section, key, value), enc, &bytes))
+        if (!ini::Encode(ini::Set(text, section, key, stored), enc, &bytes))
             return (void)Fail(r, kBadParams, "the value has characters Melange.ini's encoding cannot hold");
         std::string again;
         if (!ReadFileBytes(path, &again, &why)) return (void)Fail(r, kRefused, why);
         if (again != before) continue;
         if (!WriteAtomic(path, bytes, &why)) return (void)Fail(r, kRefused, why);
-        LOG_INFO("[oasis] ini.set by client %d: [%s] %s=%s", c.client, section.c_str(), key.c_str(), value.c_str());
+        if (secret) LOG_INFO("[oasis] ini.set by client %d: [%s] %s %s", c.client, section.c_str(), key.c_str(), value.empty() ? "cleared" : "set (secret)");
+        else LOG_INFO("[oasis] ini.set by client %d: [%s] %s=%s", c.client, section.c_str(), key.c_str(), value.c_str());
         r.json = jsonmini::Obj().Bool("live", live).Bool("restart", !live).Bool("changed", true).End();
         return;
     }

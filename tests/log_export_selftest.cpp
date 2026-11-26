@@ -281,7 +281,7 @@ Fixture Build(const std::wstring& tmp) {
               "INFO [media] open https://www.youtube.com/watch?v=dQw4w9WgXcQ and "
               "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Home+Movie\n",
               fx.s200 + 2 * kHour);
-    WriteText(fx.data + L"\\Melange.prev.log", "INFO the run before\n", fx.s100 + kHour);
+    WriteText(fx.data + L"\\Melange.prev.log", "INFO the run before key sk-ant-api03-LEAKCHECK_9z-Xy\n", fx.s100 + kHour);
     WriteText(fx.data + L"\\dumps\\in-window.dmp", "MDMP", fx.s200 + kHour);
     WriteText(fx.data + L"\\dumps\\in-window-full.dmp", "MDMP", fx.s200 + kHour);
     WriteText(fx.data + L"\\dumps\\other-game.dmp", "MDMP", fx.s100 + 10 * kMinute);
@@ -289,7 +289,9 @@ Fixture Build(const std::wstring& tmp) {
     WriteText(fx.game + L"\\XOM0-" + std::wstring(fx.computer.begin(), fx.computer.end()) + L".log",
               "engine log on " + fx.computer + "\n", fx.s200 + 2 * kHour + 5 * kMinute);
     WriteText(fx.game + L"\\XOM1-OLD.log", "engine log from another day\n", fx.s100);
-    WriteText(fx.game + L"\\Melange.ini", "[Logging]\nDir=\n; C:\\Users\\" + fx.user + "\n");
+    // A key in a log line and a DPAPI value in the ini: neither may reach the zip (melange::secrets::Redact).
+    WriteText(fx.game + L"\\Melange.ini",
+              "[Logging]\nDir=\n; C:\\Users\\" + fx.user + "\n[AI]\nApiKey=dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAx9yEAbc0Tg==\n");
     WriteText(fx.game + L"\\Mods\\thumper-state.json", "{\"enabled\":{\"foo\":true}}");
     WriteText(fx.game + L"\\Mods\\.store\\installed.json", "{\"foo\":{\"version\":\"1.2.3\"}}");
     WriteText(fx.game + L"\\Mods\\foo\\spice.json",
@@ -425,6 +427,14 @@ void TestLastGameFromLauncher(const Fixture& fx) {
     }
     if (fx.computer.size() >= 3)
         Expect(!ContainsCI(events, fx.computer), "the computer name is replaced");  // (by %USERNAME% if it holds it)
+    // Secrets: an Anthropic key in a log and a DPAPI value in Melange.ini never leave the machine.
+    {
+        const std::string prev = z.Read("logs/Melange.prev.log"), ini = z.Read("config/Melange.ini");
+        Expect(Contains(prev, "the run before key ********") && !Contains(prev, "LEAKCHECK") && !Contains(prev, "sk-ant-"),
+               "the export redacts an sk-ant key in a log");
+        Expect(Contains(ini, "ApiKey=********") && !Contains(ini, "dpapi:") && !Contains(ini, "AQAAANCMnd8"),
+               "the export redacts a dpapi: value in Melange.ini");
+    }
     std::string wsrBytes = z.Read("replays/wsr-20260102-120500-p200-m1.wsr");
     wsr::Reader rd;
     std::string err;
