@@ -24,19 +24,13 @@ export const ROUTES = {
     C: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "key RETURN"]]],
     D: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "key RETURN"]]],
   },
-  // NETWORK GAME submenu -> Create Match (Deathmatch / Standard / Max Players 2) -> lobby
-  host: [
-    ["create-match", ["key DOWN", "key DOWN", "key DOWN", "key RETURN"]],
-    ["setup", ["key UP", "key UP", "key UP", "key UP", "key DOWN", "key DOWN", "key RETURN"]],
-    ["option", ["key RETURN"]],
-    ["create", ["key DOWN", "key DOWN", "key RETURN"]],
-  ],
+  // NETWORK GAME submenu -> Create Match (Deathmatch / Standard / Max Players 2) -> lobby. Fixed waits as in e2e.ps1: the
+  // screens between these keys cannot be told apart by a screen-change test (measured: settling took 40 s a step on a
+  // loaded machine and the host's lobby closed before the joiner arrived). Verified by the net state line.
+  host: ["key DOWN", "key DOWN", "key DOWN", "key RETURN", "wait 4000", "key UP", "key UP", "key UP", "key UP",
+    "key DOWN", "key DOWN", "key RETURN", "wait 2000", "key RETURN", "wait 1500", "key DOWN", "key DOWN", "key RETURN", "wait 5000"],
   // NETWORK GAME submenu -> Custom Match (any) -> search -> join the first result
-  join: [
-    ["custom-match", ["key DOWN", "key DOWN", "key RETURN"]],
-    ["search", ["key RETURN"]],
-    ["join-first", ["key RETURN"]],
-  ],
+  join: ["key DOWN", "key DOWN", "key RETURN", "wait 4000", "key RETURN", "wait 7000", "key RETURN", "wait 5000"],
 };
 /**
  * Local Game > Versus > Deathmatch setup for 2 human teams, recorded on W (2026-11-26) with a screenshot after every step.
@@ -192,6 +186,12 @@ export async function runFlow(ctx, flow, body) {
 /** Seconds after process start at which the main menu takes input (measured ~35 s; the idle demo starts ~60 s). */
 export const MENU_AT_SEC = 36;
 export const DEMO_AT_SEC = 58;
+export const MENU_FRAME = 1300;
+/** The newest "[auto] status: fps=.. frame=N" frame counter in the log lines (0 when none yet; the game logs one every 5 s). */
+export function lastFrame(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) { const m = /\[auto\] status: fps=\S+ frame=(\d+)/.exec(lines[i]); if (m) return Number(m[1]); }
+  return 0;
+}
 
 /** Teams of the current match as {n, humans} from the va-probe hooks (null when it cannot be read). */
 export async function teamCounts(ctx) {
@@ -216,9 +216,12 @@ export async function boot(ctx, { menuAtSec = MENU_AT_SEC } = {}) {
   return runFlow(ctx, "boot", async () => {
     ctx.mark();
     await step(ctx, "menu-wait", async () => {
+      // The menu takes input after ~1300 rendered frames (36 s at the usual 35 fps, much later on a loaded machine where
+      // the frame rate drops: keys sent at 36 s of wall time reached a half-built menu and opened the wrong screen).
       const sinceStart = () => (Date.now() - (ctx.info?.startedMs ?? ctx.t0)) / 1000;
       const left = menuAtSec - sinceStart();
       if (left > 0) await sleepMs(left * 1000);
+      await until(() => { ctx.pump(); return lastFrame(ctx.all) >= MENU_FRAME || !ctx.alive(); }, 120, 1000);
       return ctx.alive();
     });
     await ctx.keys(["moveto 20 740", "wait 500"]);
@@ -329,26 +332,20 @@ export async function netBoot(ctx, slot) {
 }
 
 /** Host: Create Match -> lobby. Verified: net state WaitingSimChannel -> WaitingGameStart on the host. */
-export async function netHost(ctx, { sec = 60 } = {}) {
+export async function netHost(ctx, { sec = 75 } = {}) {
   return runFlow(ctx, "net-host", async () => {
     ctx.mark();
-    const steps = ROUTES.host;
-    await actSteps(ctx, steps.slice(0, -1), "host");
-    const [name, keys] = steps[steps.length - 1];
-    await step(ctx, `host-${name}`, async () => { await ctx.keys(keys, { waitSec: 90 }); return true; });
+    await step(ctx, "keys", async () => { await ctx.keys(ROUTES.host, { waitSec: 120 }); return true; });
     await step(ctx, "lobby", () => until(() => ctx.since(STATE_HOSTED).length > 0, sec));
     return {};
   });
 }
 
 /** Join: Custom Match -> first result. Verified: the same net state line on the joiner. */
-export async function netJoin(ctx, { sec = 60 } = {}) {
+export async function netJoin(ctx, { sec = 75 } = {}) {
   return runFlow(ctx, "net-join", async () => {
     ctx.mark();
-    const steps = ROUTES.join;
-    await actSteps(ctx, steps.slice(0, -1), "join");
-    const [name, keys] = steps[steps.length - 1];
-    await step(ctx, `join-${name}`, async () => { await ctx.keys(keys, { waitSec: 90 }); return true; });
+    await step(ctx, "keys", async () => { await ctx.keys(ROUTES.join, { waitSec: 120 }); return true; });
     await step(ctx, "lobby", () => until(() => ctx.since(STATE_HOSTED).length > 0, sec));
     return {};
   });

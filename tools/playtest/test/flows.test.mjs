@@ -171,26 +171,15 @@ test("boot: the demo match is left with ESCAPE and the menu scene verified", asy
   assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.ok(f.st.keys.includes("key ESCAPE")); assert.equal(r.scene, "menu");
 });
 
-// every key press repaints the fake screen in a new flat colour (a screen change), and RETURN number `at` logs the lobby line
-function netFake(at) {
-  let n = 0, ret = 0;
-  return fake({
-    onKey: (k, st) => {
-      if (!k.startsWith("key")) return;
-      st.frame = P.blank(64, 36, [40 + ((++n * 53) % 200), (n * 91) % 255, 80]);
-      if (k === "key RETURN" && ++ret === at) st.lines.push("02:46:00.000 [+  1.0] [1] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)");
-    },
-  });
-}
-
-test("netHost / netJoin: each step changes the screen; the lobby is verified by the net state line; a missing line fails with a shot", async () => {
+test("netHost / netJoin: the lobby is verified by the net state line; a missing line fails with a shot", async () => {
   const dir = tmp();
-  const f = netFake(4);
+  const f = fake({ onKey: (k, st) => { if (k === "wait 5000") st.lines.push("02:46:00.000 [+  1.0] [1] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)"); } });
   const ctx = F.makeCtx(mcfg(dir), "A", { startedMs: 0, pid: process.pid }, { runId: "h1", shotDir: dir, drv: f.drv });
   let r = await F.netHost(ctx, { sec: 2 });
   assert.equal(r.ok, true, JSON.stringify(r.failed));
-  assert.deepEqual(r.steps.map((s) => s.step), ["host-create-match", "host-setup", "host-option", "host-create", "lobby"]);
-  const f2 = netFake(99); const ctx2 = F.makeCtx(mcfg(dir), "B", { startedMs: 0, pid: process.pid }, { runId: "h2", shotDir: dir, drv: f2.drv });
+  assert.deepEqual(r.steps.map((s) => s.step), ["keys", "lobby"]);
+  assert.equal(f.st.keys.filter((k) => k === "key RETURN").length, 4); // e2e host route
+  const f2 = fake(); const ctx2 = F.makeCtx(mcfg(dir), "B", { startedMs: 0, pid: process.pid }, { runId: "h2", shotDir: dir, drv: f2.drv });
   r = await F.netJoin(ctx2, { sec: 1 });
   assert.equal(r.failed.step, "lobby"); assert.ok(fs.existsSync(r.failed.shot));
 });
@@ -279,4 +268,18 @@ test("lobbyIsolation: own pair names pass; a foreign peer name or a second lobby
   assert.equal(r.ok, false); assert.deepEqual(r.foreign, ["HostA"]);
   r = F.lobbyIsolation([...own, '03:27:19 [+ 1] [1] INFO  LocalNet: RequestLobbyList -> 2 lobbies'], ["HostC", "JoinD"]);
   assert.equal(r.ok, false);
+});
+
+test("lastFrame: newest status frame counter; boot waits for the menu frame count", async () => {
+  assert.equal(F.lastFrame(["x", "03:00 [+ 1] [1] INFO  [auto] status: fps=34.7 frame=1078 focused=0 | kb"]), 1078);
+  assert.equal(F.lastFrame(["03:00 [+ 1] [1] INFO  [auto] status: fps=34.7 frame=900 focused=0", "03:00 [+ 6] [1] INFO  [auto] status: fps=11.2 frame=1829 focused=0"]), 1829);
+  assert.equal(F.lastFrame([]), 0);
+  const dir = tmp();
+  const f = fake({}); f.st.probe = { scene: "menu" };
+  f.st.lines.push("03:00 [+ 6] [1] INFO  [auto] status: fps=11.2 frame=500 focused=0");
+  const ctx = F.makeCtx(mcfg(dir), "W", { startedMs: Date.now() - 100000, pid: process.pid }, { runId: "bf", shotDir: dir, drv: f.drv });
+  setTimeout(() => f.st.lines.push("03:00 [+ 11] [1] INFO  [auto] status: fps=11.2 frame=1400 focused=0"), 1500);
+  const t = Date.now();
+  const r = await F.boot(ctx);
+  assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.ok(Date.now() - t >= 1000, "waited for the frame counter");
 });
