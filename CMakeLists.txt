@@ -305,6 +305,13 @@ target_include_directories(json_read_selftest PRIVATE src)
 target_compile_definitions(json_read_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(json_read_selftest PRIVATE /W4 /utf-8 /permissive-)
 
+# The Rules field catalog (src/rules/fields.*): shape, and every known game style validates against it.
+add_executable(rules_fields_selftest tests/rules_fields_selftest.cpp src/rules/fields.cpp src/tools/json_read.cpp)
+target_include_directories(rules_fields_selftest PRIVATE src)
+target_compile_definitions(rules_fields_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
+
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest
     tests/oasis_streams_selftest.cpp
