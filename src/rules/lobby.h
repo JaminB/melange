@@ -33,6 +33,7 @@ struct State {
     std::string why;            // owner: why it is held
     uint32_t heldFrames = 0;    // owner: frames the start was held for the rules
     std::string status;         // the owner's mlg.rules.status ("" / drafting / proposed)
+    uint32_t mismatches = 0;    // applied-value mismatches the host found this session (wum.rules event "mismatch")
     std::vector<Member> members;   // everyone, this machine included
 };
 State Snapshot();

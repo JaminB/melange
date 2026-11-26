@@ -35,6 +35,7 @@ struct ModRec {
     std::string entryClient, filesystem = "none";
     std::vector<SettingDecl> settings;
     bool unsafe = false, granted = false;
+    bool rulesEdit = false, modSettings = false;   // permissions.rules "edit" / permissions.modSettings (Melange 0.18)
     int slot = 0;   // allocator owner slot, stable for the process
     int order = 0;  // load order from Thumper
     Gen* gen = nullptr;
@@ -161,6 +162,8 @@ void AddListener(const std::string& name, uint32_t cbId);
 void RemoveListener(uint32_t cbId);
 uint32_t AddTimer(uint32_t cbId, double delay, double interval);
 void FireDirect(const std::string& name, const json::Value& payload, const std::string& target = {});  // now
+bool HasListeners(const std::string& name);  // some mod listens for the event
+void RulesFrame();                           // wum_rules.cpp: queues melange.rules events; Frame() calls it once per frame
 
 // ---- captured output for Eval (print and wum.log go here too while set)
 std::string* Capture();

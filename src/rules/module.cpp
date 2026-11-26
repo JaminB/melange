@@ -22,6 +22,8 @@
 #include "core/game.h"
 #include "core/log.h"
 #include "core/module.h"
+#include "lua/sim/bridge_internal.h"
+#include "melange/gamestate.h"
 #include "melange/jlog.h"
 #include "melange/mods.h"
 #include "melange/testcmd.h"
@@ -30,6 +32,7 @@
 #include "rules/draft.h"
 #include "rules/lobby.h"
 #include "rules/registry.h"
+#include "rules/report.h"
 #include "schemes/builder.h"
 #include "xom/xom.h"
 
@@ -204,6 +207,54 @@ bool VerbDraft(std::string_view, void*) {
     return true;
 }
 
+// ---- wum.sim.setting / settings / mode / rulesHash: the frozen document the match VM was given, else the declared defaults.
+DocCache g_simDoc;
+
+const json::Value* SimDoc() {
+    const std::shared_ptr<const MatchRules> m = Applied();
+    return m ? g_simDoc.Get(m->sha256, m->canonical) : nullptr;
+}
+
+simbridge::RulesValue ToSim(const SettingValue& v) {
+    simbridge::RulesValue o;
+    o.kind = v.kind == SettingValue::Number ? simbridge::RulesValue::Number
+           : v.kind == SettingValue::Bool   ? simbridge::RulesValue::Bool
+           : v.kind == SettingValue::String ? simbridge::RulesValue::String
+                                            : simbridge::RulesValue::None;
+    o.number = v.number, o.boolean = v.boolean, o.text = v.text;
+    return o;
+}
+
+bool SimSetting(const char* mod, const char* key, simbridge::RulesValue* out) {
+    const std::shared_ptr<const Registry> reg = Current();
+    SettingValue v;
+    if (!reg || !ReadSetting(SimDoc(), *reg, mod, key, &v)) return false;
+    *out = ToSim(v);
+    return true;
+}
+
+void SimSettings(const char* mod, std::vector<std::pair<std::string, simbridge::RulesValue>>* out) {
+    const std::shared_ptr<const Registry> reg = Current();
+    if (!reg) return;
+    for (auto& kv : ReadSettings(SimDoc(), *reg, mod)) out->emplace_back(kv.first, ToSim(kv.second));
+}
+
+bool SimMode(std::string* out) {
+    const std::shared_ptr<const MatchRules> m = Applied();
+    if (!m) return false;
+    *out = m->mode;
+    return true;
+}
+
+bool SimHash(std::string* out) {
+    const std::shared_ptr<const MatchRules> m = Applied();
+    if (!m) return false;
+    *out = m->hash16;
+    return true;
+}
+
+const simbridge::RulesProvider kSimProvider = {&SimSetting, &SimSettings, &SimMode, &SimHash};
+
 class Rules final : public melange::Module {
 public:
     const char* Name() const override { return "Rules"; }
@@ -218,6 +269,7 @@ public:
         testcmd::Register("rules.modes", &VerbModes);
         testcmd::Register("rules.validate", &VerbValidate);
         testcmd::Register("rules.draft", &VerbDraft);
+        simbridge::SetRulesProvider(&kSimProvider);
         // The lobby agreement needs the apply (known exe builds): a machine that can't apply never acks.
         if (apply::Install()) lobby::Install();
         LOG_INFO("[rules] installed; folder %s", game::Narrow(Dir()).c_str());
@@ -230,6 +282,14 @@ MELANGE_MODULE(Rules);
 std::shared_ptr<const Registry> Current() {
     std::lock_guard<std::mutex> lk(g_mu);
     return g_reg;
+}
+
+std::string FrontendScheme() {
+    gamestate::Var v;
+    if (!gamestate::Var1("FE.LastSchemeUserSelected", &v) || v.type != gamestate::VarType::String) return "";
+    json::Value j;
+    json::Error e;
+    return json::Parse(v.value, &j, &e) && j.IsString() ? j.string : "";
 }
 
 std::wstring Dir() { return ResolveDir(config::GetString("Rules", "Dir", ""), game::GameDir(), Documents()); }

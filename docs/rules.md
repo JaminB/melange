@@ -143,6 +143,25 @@ stored.
 Dir=
 ```
 
+### Presets
+
+Named rules live in `<[Rules] Dir>\presets\<slug>.json`. A preset file is the authoring document itself, as canonical
+JSON with its display name in `name`. The slug is the name in lowercase letters and digits, runs of anything else
+joined by one `-`, at most 48 characters (a name with no letter or digit, a control character or over 80 characters is
+refused: `bad-name`). At most 200 presets exist (`full`). A save validates the document first, writes a temporary
+file and renames it, so the folder holds only the preset files. A file that fails validation (hand-edited, or from
+another set of mods) is still listed, with its problems, and does not load.
+
+### Lua
+
+Client mods reach all of this through `wum.rules` ([lua-api.md](lua-api.md#wumrules)): `draft()` returns the document
+and its `rev`, and `setDraft(doc, {baseRev = rev})` reports `conflict` when the draft moved since the mod read it, so
+two writers (a UI and the AI, say) never overwrite each other. Writing needs `permissions.rules = "edit"`; in a
+lobby only the owner writes (`not-host`). `diff` and `explain` work on resolved documents and are deterministic: the
+same documents give the same changes and the same text on every machine. Sim scripts read their mod's match
+settings with `wum.sim.setting(key)` from the document the match VM was given, else the declared defaults
+([developer-guide.md](developer-guide.md#sim-scripts)).
+
 ## Applying the rules
 
 The rules of a match are one resolved document, **frozen** before the match starts:

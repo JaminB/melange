@@ -48,6 +48,8 @@ bool PngSize(const unsigned char* data, size_t n, int* w, int* h);
 
 // The running game's registry (module.cpp): null until the Rules module built one. Rebuilt when the mods change.
 std::shared_ptr<const Registry> Current();
+// The game style key the vanilla frontend has picked (FE.LastSchemeUserSelected); "" when it cannot be read.
+std::string FrontendScheme();
 // One log line per mode, as written to Melange.log ("vanilla/FE.Scheme.Standard \"Standard\" ...").
 std::vector<std::string> Describe(const Registry& reg);
 

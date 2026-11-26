@@ -27,6 +27,16 @@
   banner). Every machine freezes the agreed document as the match leaves the lobby, reports what it applied, and the host
   compares: a mismatch is logged and bundled by Wormsign. A new owner key, `mlg.rules.status`, says whether the host is
   drafting rules or has a proposal.
+- `wum.rules` for client mods (docs/lua-api.md): the registry of modes, match settings and game style fields; the
+  host's draft with a revision (`setDraft` with `baseRev` reports a `conflict` instead of overwriting); `validate`,
+  `resolve`, `diff` and a deterministic plain-text `explain`; the lobby's agreement and start hold; the frozen
+  `match()` and the calling mod's `setting(key)`; `setStatus`; presets (`<[Rules] Dir>\presets`, at most 200,
+  slugged names, an invalid file is listed with its errors); the JSON Schema; and the event `melange.rules`. Writing
+  needs `permissions.rules = "edit"` and, in a lobby, being the owner (`not-host` otherwise).
+- `wum.config.getFor` and `setFor` read and write another mod's player settings (`permissions.modSettings`), with the
+  same checks as the Mods page. Sim scripts read the host's match settings with `wum.sim.setting(key)` and
+  `wum.sim.settings()` (the frozen document, else the declared defaults), and `wum.sim.mode()` and
+  `wum.sim.rulesHash()` say which rules are active.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 
 ### AI/MCP

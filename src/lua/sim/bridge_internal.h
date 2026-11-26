@@ -55,4 +55,21 @@ void SetTestCleanRoom(const std::string& key);
 std::vector<std::pair<std::string, std::string>> LevelKnots(const std::string& stem, const std::string& chunkText);
 std::string LevelSimDigest();                           // sha256 of this match's level script text; "" for none
 void InstallLevelSims();                                // SimBridge install: level starts and turn starts
+
+// The Rules (Melange 0.18): what wum.sim.setting, settings, mode and rulesHash read. The Rules module installs it (at
+// install time) with the frozen document and the registry's declared defaults behind it; null = none (every setting is
+// undeclared). Called on the main thread, inside the match; the functions must not raise.
+struct RulesValue {
+    enum Kind { None, Number, Bool, String } kind = None;
+    double number = 0;
+    bool boolean = false;
+    std::string text;
+};
+struct RulesProvider {
+    bool (*setting)(const char* mod, const char* key, RulesValue* out);                    // false: not declared by the mod
+    void (*settings)(const char* mod, std::vector<std::pair<std::string, RulesValue>>* out);   // every declared setting
+    bool (*mode)(std::string* out);   // false: no rules are active
+    bool (*hash)(std::string* out);   // the rules hash16; false: no rules are active
+};
+void SetRulesProvider(const RulesProvider* p);
 }

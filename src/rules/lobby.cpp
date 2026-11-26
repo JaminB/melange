@@ -67,6 +67,7 @@ struct Doc {
 };
 
 bool g_installed = false;
+uint32_t g_mismatches = 0;   // MISMATCH lines this session (State::mismatches)
 int g_banner = 0;
 uint64_t g_lobby = 0;
 
@@ -505,6 +506,7 @@ void CheckTick() {
         auto [it, fresh] = g_check.mismatchSince.try_emplace(id, now);
         if (now - it->second < kMismatchHoldMs) continue;
         g_check.done.insert(id);
+        ++g_mismatches;
         LOG_ERROR("[rules] MISMATCH %s: %s; ours %s fnv %s", name.c_str(), diff.c_str(), g_check.ours.hash16.c_str(), g_check.ours.fnv16.c_str());
         jlog::Rec("rules", jlog::Level::Error, "mismatch").Str("member", name).Str("theirs", raw).Str("oursHash16", g_check.ours.hash16)
             .Str("oursFnv", g_check.ours.fnv16).Str("diff", diff);
@@ -616,6 +618,7 @@ bool VerbStatus(std::string_view args, void*) {
 
 State Snapshot() {
     State s;
+    s.mismatches = g_mismatches;
     s.inLobby = hl::Current() != 0;
     if (!s.inLobby) return s;
     s.owner = hl::Owner() == hl::Me();

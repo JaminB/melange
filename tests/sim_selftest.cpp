@@ -402,6 +402,27 @@ wum.sim.every(10, function()
 end)
 )";
 
+// A stand-in for the Rules module's provider (rules/module.cpp): rulesOn = a frozen document, else the declared defaults.
+bool g_rulesOn = true;
+bool FakeSetting(const char* mod, const char* key, melange::simbridge::RulesValue* out) {
+    using V = melange::simbridge::RulesValue;
+    if (std::strcmp(mod, "sender") != 0) return false;
+    if (!std::strcmp(key, "teamClockMs")) *out = V{V::Number, g_rulesOn ? 120000.0 : 180000.0, false, {}};
+    else if (!std::strcmp(key, "hungry")) *out = V{V::Bool, 0, g_rulesOn ? false : true, {}};
+    else if (!std::strcmp(key, "technique")) *out = V{V::String, 0, false, g_rulesOn ? "gnaw" : "player"};
+    else return false;
+    return true;
+}
+void FakeSettings(const char* mod, std::vector<std::pair<std::string, melange::simbridge::RulesValue>>* out) {
+    for (const char* k : {"teamClockMs", "hungry", "technique"}) {
+        melange::simbridge::RulesValue v;
+        if (FakeSetting(mod, k, &v)) out->emplace_back(k, v);
+    }
+}
+bool FakeMode(std::string* out) { return g_rulesOn && (*out = "sandtide/sandworms", true); }
+bool FakeHash(std::string* out) { return g_rulesOn && (*out = "0123456789abcdef", true); }
+const melange::simbridge::RulesProvider kFakeRules = {&FakeSetting, &FakeSettings, &FakeMode, &FakeHash};
+
 const char kSender[] = R"(
 local s = wum.sim.storage
 local function r(ok, why) return tostring(ok) .. ":" .. tostring(why) end
@@ -414,6 +435,12 @@ s.setOk = r(wum.sim.setData("Test.Int", 7))
 s.getInt2 = r(wum.sim.getData("Test.Int"))
 s.artillery = r(wum.sim.getData("GameLogic.ArtilleryMode"))
 s.scheme = r(wum.sim.scheme())
+s.setting = r(wum.sim.setting("teamClockMs"))
+s.settingBad = r(wum.sim.setting("nope"))
+local all = wum.sim.settings()
+s.settingsAll = tostring(all.teamClockMs) .. ":" .. tostring(all.hungry) .. ":" .. tostring(all.technique) .. ":" .. tostring(all.nope)
+s.rmode = r(wum.sim.mode())
+s.rhash = r(wum.sim.rulesHash())
 s.str = r(wum.sim.sendString("Melange.Test.Ping", "hello"))
 s.echo = 0
 wum.events.on("Melange.Test.Echo", function(name, v)
@@ -483,6 +510,30 @@ RunResult RunMatch(uint32_t seed, bool full) {
         Expect(Storage("sender", "setOk") == "true:nil" && Storage("sender", "getInt2") == "7:nil", "setData then getData");
         Expect(Storage("sender", "artillery") == "nil:denied", "denied data: " + Storage("sender", "artillery"));
         Expect(Storage("sender", "scheme") == "FE.Scheme.Test:nil", "wum.sim.scheme reads GM.SchemeData.Name: " + Storage("sender", "scheme"));
+        // The Rules (0.18): no provider installed yet, so every setting is undeclared and there are no rules.
+        Expect(Storage("sender", "setting") == "nil:undeclared" && Storage("sender", "settingBad") == "nil:undeclared",
+               "wum.sim.setting without a provider is nil, undeclared: " + Storage("sender", "setting"));
+        Expect(Storage("sender", "settingsAll") == "nil:nil:nil:nil" && Storage("sender", "rmode") == "nil:nil" && Storage("sender", "rhash") == "nil:nil",
+               "settings() is empty and mode and rulesHash are nil without rules: " + Storage("sender", "settingsAll"));
+        {
+            auto sim = [](const char* code) {
+                const auto e = melange::simbridge::EvalMatch(code);
+                return e.ok ? e.text : "ERR:" + e.text;
+            };
+            melange::simbridge::SetRulesProvider(&kFakeRules);
+            g_rulesOn = true;
+            Expect(sim("return mods.sender.wum.sim.setting('teamClockMs')") == "120000", "wum.sim.setting: the frozen value: " + sim("return mods.sender.wum.sim.setting('teamClockMs')"));
+            Expect(sim("return mods.sender.wum.sim.setting('hungry'), mods.sender.wum.sim.setting('technique')") == "false	gnaw", "bool and enum settings");
+            Expect(sim("local a, b = mods.sender.wum.sim.setting('nope') return tostring(a), b") == "nil	undeclared", "an undeclared key: nil, undeclared");
+            Expect(sim("local t = mods.sender.wum.sim.settings() return t.teamClockMs, t.hungry, t.technique, t.nope") == "120000	false	gnaw	nil", "settings() holds every declared value");
+            Expect(sim("return mods.sender.wum.sim.mode(), mods.sender.wum.sim.rulesHash()") == "sandtide/sandworms	0123456789abcdef", "mode() and rulesHash() with rules");
+            Expect(sim("return mods.sender.wum.sim.setting(5)").rfind("ERR:", 0) == 0, "a key that is not a string raises");
+            g_rulesOn = false;
+            Expect(sim("return mods.sender.wum.sim.setting('teamClockMs'), mods.sender.wum.sim.setting('technique')") == "180000	player", "the default without rules");
+            Expect(sim("local m, h = mods.sender.wum.sim.mode(), mods.sender.wum.sim.rulesHash() return tostring(m), tostring(h)") == "nil	nil", "no rules: mode and rulesHash are nil");
+            melange::simbridge::SetRulesProvider(nullptr);
+            Expect(sim("local a, b = mods.sender.wum.sim.setting('teamClockMs') return tostring(a), b") == "nil	undeclared", "removing the provider makes every key undeclared");
+        }
         {
             fake::schemeMode = 1;
             const auto e = melange::simbridge::EvalMatch("return mods.sender.wum.sim.scheme()");

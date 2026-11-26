@@ -990,6 +990,7 @@ bool Protected(const char* what, const std::function<void(lua_State*)>& fn) {
 bool ReadManifest(ModRec* m, std::string* err) {
     m->entryClient.clear();
     m->filesystem = "none";
+    m->rulesEdit = m->modSettings = false;
     m->settings.clear();
     const std::wstring path = m->dir + L"\\spice.json";
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
@@ -1006,6 +1007,8 @@ bool ReadManifest(ModRec* m, std::string* err) {
     if (const json::Value* p = doc.Get("permissions"); p && p->IsObject()) {
         if (const json::Value* f = p->Get("filesystem"); f && f->IsString()) m->filesystem = f->string;
         if (const json::Value* u = p->Get("unsafe"); u && u->IsBool()) m->unsafe = m->unsafe || u->boolean;
+        if (const json::Value* r = p->Get("rules"); r && r->IsString()) m->rulesEdit = r->string == "edit";
+        if (const json::Value* ms = p->Get("modSettings"); ms && ms->IsBool()) m->modSettings = ms->boolean;
     }
     if (const json::Value* s = doc.Get("settings"); s && s->IsArray()) {
         for (const json::Value& it : s->items) {
@@ -1077,6 +1080,8 @@ uint32_t AddTimer(uint32_t cbId, double delay, double interval) {
     g_timers.push_back({cbId, NowSeconds() + std::max(0.0, delay), interval, ++g_timerSeq});
     return cbId;
 }
+
+bool HasListeners(const std::string& name) { return g_listeners.count(name) != 0; }
 
 void FireDirect(const std::string& name, const json::Value& payload, const std::string& target) {
     auto it = g_listeners.find(name);
@@ -1195,6 +1200,7 @@ void Frame() {
         Invoke(cb, {});
     }
 
+    RulesFrame();
     for (size_t n = 0; n < kEventsPerFrame && !g_queue.empty(); ++n) {
         Pending p = std::move(g_queue.front());
         g_queue.pop_front();
