@@ -953,6 +953,7 @@ allocates one table. Call the methods with `:` (`w:pos()`); `w.pos()` raises:
 | `:pin()` | `x, y, z` of the pin, or `nil` when not anchored |
 | `:kill([opts])` | Kills the worm through the engine's own death (Melange 0.16); see [Scripted kills](#scripted-kills) |
 | `:damage(points[, opts])` | Takes health from the worm, never below 1, with the engine's own HUD (Melange 0.18); see [Scripted damage](#scripted-damage) |
+| `:moveScale([walk[, jump]])` | Slows the worm's walk and jumps for the rest of the match (Melange 0.18); returns `walk, jump`. See [Move scales](#move-scales) |
 | `:aim()` | `pitch, yaw, dx, dy, dz`: the aim pitch (radians, container `+0xd0`, the angle an aimed weapon fires at), the facing angle, and the direction `(sin yaw cos pitch, sin pitch, cos yaw cos pitch)`. The sine and cosine are Melange's own (basic float operations only, not the C runtime's), so the direction is bit-identical on every peer running the same Melange (Melange 0.16; the pitch sign is to be confirmed in game: up is expected to be positive) |
 
 An anchored worm keeps its turns and can turn (A and D rotate it in place), aim, change weapon and fire, but it
@@ -995,6 +996,30 @@ pending count, the count this match and a fold of every slot, input and tick) ar
 hash; before that the contributor hashes the same bytes as in Melange 0.17. An older Melange never raises the event,
 so a mod that relies on it asks for Melange 0.18 in its `spice.json` range. With `[WormAnchor] LogInputs=1` each
 swallowed input is logged with its tick, and a press that raises the event is marked `sim.anchorInput <input>`.
+
+### Move scales
+
+`w:moveScale(walk, jump)` makes one worm walk slower and jump lower and shorter, from now until the match ends
+(Melange 0.18; check `if wum.sim.worm(0) and wum.sim.worm(0).moveScale then`). Each scale is a number from `0.1` to
+`1`, kept as whole thousandths (`0.35` is 350/1000), and `1` is the vanilla worm. It returns the scales now in force:
+
+- `w:moveScale()` reads them (`1, 1` for a worm never scaled).
+- `w:moveScale(0.35)` sets the walk and keeps the jump; `w:moveScale(nil, 0.6)` sets the jump and keeps the walk.
+- `w:moveScale(1, 1)` puts the worm back to vanilla.
+- A scale outside `0.1..1`, or a value that is not a number, raises. `nil, "no worm"` when the slot has no worm;
+  `nil, "unavailable"` on another game build or without the `WormAnchor` module.
+
+`walk` multiplies the speed the worm walks at (the engine's `Worm.Walk.Speed`): at `0.35` it takes about 2.9 times as
+long to cross the same ground. `jump` multiplies the height and the length of every jump, forward flip, backflip and
+vertical jump: at `0.6` a jump reaches 60 % of the vanilla apex and lands 60 % as far (the launch speed is multiplied
+by the square root of `jump`). Nothing else changes: the engine still follows the ground, climbs slopes, steps off
+edges into a fall, slides and lands the worm itself, and falls, knockback, ropes, jetpacks and parachutes are not
+scaled.
+
+Behind the call, Melange puts the scaled walk speed and the scaled launch speeds into the engine's own values around
+that worm's own physics step, on every machine, and puts the originals back after it, so other worms never see them.
+The scales are simulation state set only by sim-script calls, the same tick everywhere, and they are the Wormsign
+contributor `melange.wormmove`. They are forgotten when the match ends.
 
 ### Carving the land
 
@@ -1175,6 +1200,7 @@ belongs to the active worm. Notes: `docs/gravespade-re-input.md`.
 The new Wormsign contributors (`melange.land`, `melange.wormkill`, `melange.melee`) are registered whenever their
 modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player needs the same Melange.
 Melange 0.18 adds `melange.wormdamage` the same way.
+Melange 0.18 adds `melange.wormmove` (the move scales) the same way, so a 0.17 and a 0.18 peer differ at tick 0 too.
 
 ## Building from source
 

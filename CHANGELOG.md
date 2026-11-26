@@ -14,6 +14,9 @@
   between turns, after the shot or a second time in a turn, and with `"in hit"` inside a melee hit. A `holdTurn`
   armed in the same tick holds the next turn start as usual. New Wormsign contributor `melange.endturn`.
 - `worm:damage(points[, {show = true}])` in sim scripts: takes health from a worm at once, never below 1, with the game's own label, team-bar refresh and (with `show`) floating number. It never ends the turn. Refused for drowning and dying worms and inside a melee hit. Hashed as `melange.wormdamage`.
+- `worm:moveScale([walk[, jump]])`: one worm walks slower (`walk` 0.1 to 1 times the walk speed) and jumps lower and
+  shorter (`jump` 0.1 to 1 times the height and length of jumps and flips) until the match ends. Hashed as
+  `melange.wormmove`.
 
 
 ### Rules

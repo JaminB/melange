@@ -40,6 +40,16 @@
 // AddDamage leaves; Worm.Damaged also makes the EnergyBarManager recompute the team bars (health minus +0xcc).
 // The health is always left at 1 or more, so the death queue is never involved. The ledger is "melange.wormdamage".
 // Notes: docs/sandtide-re-damage.md.
+// Move scales (0.18, worm:moveScale): the walk reads its speed from the data value Worm.Walk.Speed, through the
+// descriptor the entity bound at +0xd4 (0x5a99f0; read in the Ambulatory step 0x5b0da0 at 0x5b0f91 by the getter
+// 0x69db80, value at *(desc+4)+0x1c), and every jump and flip launches with one of seven precomputed speeds at
+// 0x95fb7c..0x95fb94 (vertical jump vy; backflip vx, vy; forward flip vx, vy; jump vx, vy), which 0x5a5d30 derives from
+// the WXWorm.*Height/*Distance data and Gravity and DetectJump 0x5aefa0 reads when it goes Ballistic. Both steps run
+// inside the worm's own Update (its state switch at 0x5b1f88), so HkUpdate swaps in the scaled values for a scaled
+// worm and puts the originals back after: walk speed times walk, the seven speeds times sqrt(jump) (a ballistic arc's
+// height and length both scale with the square of the launch speed). Only a value still holding the swapped bits is
+// put back, so an engine recompute inside that Update wins. The ground follow, the slope and edge handling and the
+// Ballistic transitions are the engine's own; only the speed differs.
 //
 // Dying and drowning worms (states 7 and 8) are left to the engine: its drowning check reads the pinned position, so
 // a worm the water rises over (feet + Worm.Drown.HeightOffset) enters DrownFloat by itself and the pin lets go
@@ -86,11 +96,14 @@ constexpr float kOtherWormGraphicOffset = 17.0f;
 constexpr int32_t kPoisonDamageType = 6;
 constexpr uint32_t kEntitySlot = 0x30;  // WXWormLogicEntity +0x30: the worm index (m_bWormIndexSet at +0x45)
 constexpr int kDataVector = 3;
+constexpr uint32_t kWalkSpeedRef = 0xd4;  // WXWormLogicEntity +0xd4: the Worm.Walk.Speed data descriptor
+constexpr uintptr_t kJumpSpeeds = 0x95fb7c;
+constexpr int kJumpSpeedN = 7;
 
 SafetyHookInline g_hUpdate, g_hInput, g_hChangeState, g_hTimeToDie, g_hDeathExpl, g_hGrave;
 bool g_installed = false, g_hooksOn = false, g_logInputs = false, g_killHooksOn = false, g_killOk = false;
-bool g_damageOk = false, g_graphicOk = false;
-int g_tickHook = 0, g_contrib = 0, g_context = 0, g_killContrib = 0, g_killTick = 0, g_damageContrib = 0;
+bool g_damageOk = false, g_graphicOk = false, g_moveOk = false, g_moveWarned = false;
+int g_tickHook = 0, g_contrib = 0, g_context = 0, g_killContrib = 0, g_killTick = 0, g_damageContrib = 0, g_moveContrib = 0;
 uint32_t g_idsSerial = 0;
 
 // Guarded container writes: the containers live on the heap, so a plain store under SEH is enough.
@@ -171,6 +184,11 @@ public:
     }
     bool Kill(int slot) override;
     bool Damage(int slot, uint16_t health, uint16_t amount, bool show) override;
+    bool SetMove(int slot, uint16_t walk, uint16_t jump) override {
+        if (!g_moveOk || !ContainerOf(slot)) return false;
+        LOG_INFO("[worms] slot %d: move scale walk %u, jump %u (permille), tick %u", slot, walk, jump, melange::sim::Tick());
+        return true;
+    }
 };
 EngineBackend g_backend;
 
@@ -352,6 +370,53 @@ bool Blocked(uint16_t id, int slot, sw::AnchorInput* input) {
     return false;
 }
 
+// ---------------------------------------------------------------- move scales
+// The scaled values for one worm's Update: Begin writes them, End puts the originals back where they still hold
+// what Begin wrote.
+struct MoveSwap {
+    uintptr_t walkAt = 0;
+    float walkWas = 0, walkSet = 0;
+    bool jump = false;
+    float jumpWas[kJumpSpeedN] = {}, jumpSet[kJumpSpeedN] = {};
+
+    void Begin(uintptr_t e, int slot) {
+        uint16_t walk, jmp;
+        if (!g_moveOk || !sw::MoveScaleOf(slot, &walk, &jmp)) return;
+        if (walk != sw::kMoveMax) {
+            const uintptr_t desc = Rd<uintptr_t>(e + kWalkSpeedRef);
+            const uintptr_t val = desc ? Rd<uintptr_t>(desc + 4) : 0;
+            if (val && melange::gamestate::detail::Copy(val + 0x1c, &walkWas, 4)) {
+                walkSet = walkWas * (static_cast<float>(walk) / 1000.0f);
+                if (Poke(val + 0x1c, &walkSet, 4)) walkAt = val + 0x1c;
+            }
+        }
+        if (jmp != sw::kMoveMax && melange::gamestate::detail::Copy(kJumpSpeeds, jumpWas, sizeof jumpWas)) {
+            const float k = sw::JumpSpeedFactor(jmp);
+            for (int i = 0; i < kJumpSpeedN; ++i) jumpSet[i] = jumpWas[i] * k;
+            jump = Poke(kJumpSpeeds, jumpSet, sizeof jumpSet);
+        }
+    }
+    static bool Same(float a, float b) { return memcmp(&a, &b, 4) == 0; }
+    void End() {
+        bool kept = false;
+        if (walkAt) {
+            if (Same(Rd<float>(walkAt), walkSet)) Poke(walkAt, &walkWas, 4);
+            else kept = true;
+        }
+        if (jump) {
+            for (int i = 0; i < kJumpSpeedN; ++i) {
+                const uintptr_t at = kJumpSpeeds + 4 * i;
+                if (Same(Rd<float>(at), jumpSet[i])) Poke(at, &jumpWas[i], 4);
+                else kept = true;
+            }
+        }
+        if (kept && !g_moveWarned) {
+            g_moveWarned = true;
+            LOG_WARN("[worms] the engine rewrote a walk or jump speed inside a scaled worm's Update; kept its value");
+        }
+    }
+};
+
 // ---------------------------------------------------------------- hooks
 int SlotOfEntity(uintptr_t e) {
     const uint8_t s = Rd<uint8_t>(e + kEntitySlot);
@@ -362,7 +427,10 @@ int __stdcall HkUpdate(uintptr_t e, uint32_t t) {
     const int slot = SlotOfEntity(e);
     const bool anchored = slot >= 0 && sw::Anchored(slot);
     if (anchored) sw::Repin(slot);
+    MoveSwap move;
+    if (slot >= 0) move.Begin(e, slot);
     const int r = g_hUpdate.stdcall<int>(e, t);
+    move.End();
     if (anchored) sw::Repin(slot);
     return r;
 }
@@ -465,6 +533,7 @@ void OnContext(bool created, melange::lua50::State*, void*) {
         return;
     }
     if (sw::AnchoredCount()) LOG_INFO("[worms] match VM closed: %d anchor(s) dropped", sw::AnchoredCount());
+    if (sw::AnyMoveScaled()) LOG_INFO("[worms] match VM closed: move scales reset");
     sw::ResetMatch();
     SetHooks(false);
     SetKillHooks(false);
@@ -492,6 +561,13 @@ void OnAnchor(int slot, bool on, bool released, void*) {
 void Contrib(melange::wormsign::Hasher& h, uint32_t, void*) {
     uint8_t b[sw::kHashBytes];
     h.Bytes(b, sw::HashBytes(b, sizeof b));
+}
+
+void MoveContrib(melange::wormsign::Hasher& h, uint32_t, void*) {
+    uint8_t b[sw::kMoveHashBytes];
+    h.Bytes(b, sw::MoveHashBytes(b, sizeof b));
+    const uint8_t live = g_moveOk ? 1 : 0;
+    h.Bytes(&live, 1);
 }
 
 bool Check() {
@@ -529,6 +605,25 @@ bool Check() {
                    // Post: the EventBus module installs first and detours it (jmp rel32), so accept that too.
                    (*reinterpret_cast<const unsigned char*>(kMsgPost) == 0xe9 ||
                     Expect(kMsgPost, {0x55, 0x8b, 0xec, 0x51, 0x51}));
+        // The move-scale route (optional: without it worm:moveScale answers "unavailable"): Worm.Walk.Speed bound at
+        // +0xd4 (lea edx,[esi+0xd4]; mov [esp+0xc], "Worm.Walk.Speed"), read in the Ambulatory step (mov edx,[esi+0xd4])
+        // through the getter (mov ecx,[ecx+4]; fld [ecx+0x1c]; ret); DetectJump's loads of the seven launch speeds
+        // (fld [0x95fb7c..0x95fb94]); the init's store of the jump vy; the Update state switch calling Ambulatory and
+        // DetectJump.
+        g_moveOk = ok && Expect(0x5a99f0, {0x8d, 0x96, 0xd4, 0x00, 0x00, 0x00}) &&
+                   Expect(0x5a99fc, {0xc7, 0x44, 0x24, 0x0c, 0xd0, 0xf4, 0x85, 0x00}) &&
+                   Expect(0x85f4d0, {'W', 'o', 'r', 'm', '.', 'W', 'a', 'l', 'k', '.', 'S', 'p', 'e', 'e', 'd', 0}) &&
+                   Expect(0x5b0f91, {0x8b, 0x96, 0xd4, 0x00, 0x00, 0x00}) &&
+                   Expect(0x69db80, {0x8b, 0x49, 0x04, 0xd9, 0x41, 0x1c, 0xc3}) &&
+                   Expect(0x5af24e, {0xd9, 0x05, 0x7c, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5af1a7, {0xd9, 0x05, 0x80, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5af1bc, {0xd9, 0x05, 0x84, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5af2c2, {0xd9, 0x05, 0x88, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5af2d5, {0xd9, 0x05, 0x8c, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5af306, {0xd9, 0x05, 0x90, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5af324, {0xd9, 0x05, 0x94, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5a5eb6, {0xd9, 0x1d, 0x94, 0xfb, 0x95, 0x00}) &&
+                   Expect(0x5b1f92, {0xe8, 0x09, 0xee, 0xff, 0xff}) && Expect(0x5b1f9f, {0xe8, 0xfc, 0xcf, 0xff, 0xff});
         char name[64];
         bool payload = false;
         ok = ok && melange::gamestate::detail::Rtti(kWormVt, name, sizeof name, &payload) &&
@@ -557,6 +652,7 @@ bool Check() {
                       Rd<uint32_t>(0x829550) == 0x41880000u;
         if (ok && !g_damageOk) LOG_WARN("[worms] the damage path differs from build #1077: worm:damage answers \"unavailable\"");
         else if (g_damageOk && !g_graphicOk) LOG_WARN("[worms] the damage-number data differ from build #1077: worm:damage shows no number");
+        g_moveOk = g_moveOk && ok;
     });
     return ok;
 }
@@ -605,10 +701,13 @@ public:
         g_contrib = melange::wormsign::AddContributor("melange.wormanchor", &Contrib, nullptr);
         g_killContrib = melange::wormsign::AddContributor("melange.wormkill", &KillContrib, nullptr);
         g_damageContrib = melange::wormsign::AddContributor("melange.wormdamage", &DamageContrib, nullptr);
+        g_moveContrib = melange::wormsign::AddContributor("melange.wormmove", &MoveContrib, nullptr);
         g_installed = true;
-        LOG_INFO("[worms] installed: wum.sim.worm/worms/land, anchor hooks armed per match, kill %s, damage %s",
+        if (!g_moveOk) LOG_WARN("[worms] the walk or jump code differs from build #1077: worm:moveScale answers \"unavailable\"");
+        LOG_INFO("[worms] installed: wum.sim.worm/worms/land, anchor hooks armed per match, kill %s, damage %s, move scale %s",
                  g_hTimeToDie ? "ready" : "unavailable",
-                 g_graphicOk ? "ready" : g_damageOk ? "ready (no damage number)" : "unavailable");
+                 g_graphicOk ? "ready" : g_damageOk ? "ready (no damage number)" : "unavailable",
+                 g_moveOk ? "ready" : "unavailable");
         return true;
     }
     void Uninstall() override {
@@ -618,8 +717,9 @@ public:
         sw::SetBackend(nullptr);
         if (g_killContrib) melange::wormsign::RemoveContributor(g_killContrib);
         if (g_damageContrib) melange::wormsign::RemoveContributor(g_damageContrib);
+        if (g_moveContrib) melange::wormsign::RemoveContributor(g_moveContrib);
         if (g_killTick) melange::sim::RemoveTickHook(g_killTick);
-        g_killContrib = g_killTick = g_damageContrib = 0;
+        g_killContrib = g_killTick = g_damageContrib = g_moveContrib = 0;
         g_hTimeToDie = {};
         g_hDeathExpl = {};
         g_hGrave = {};
