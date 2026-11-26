@@ -10,6 +10,7 @@ dist/tools/
 !/tools/xomtool/
 !/tools/tag_digest.py
 !/tools/erg-mcp/
+!/tools/playtest/
 /tools/erg-mcp/dist/
 /tools/erg-mcp/src/tools/groups.gen.ts
 /tools/erg-mcp/test/out/

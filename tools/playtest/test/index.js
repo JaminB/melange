@@ -1,0 +1,2 @@
+// `node --test tools/playtest/test` (Node 24 does not accept a bare directory): resolves to this index, which loads the suites.
+require('./lease.test.mjs');
