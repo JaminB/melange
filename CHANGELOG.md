@@ -31,6 +31,11 @@
 - `p:video(on)` switches a player's picture on or off at its current time (`"busy"` while the other player has it).
 - `p:follow(st)` without a host id (or with the caller's own SteamID) follows this machine's own clock.
 - `wum.media.pack()` adds `proto` (the helper's protocol) and `features` (`audio`, `sources`, `search`, `radio`).
+- Media pack upgrade (media-v2, protocol 2): while only media-v1 is installed it keeps running and `wum.media.pack()`
+  reports `updateAvailable = true` (`updateError` after a failed upgrade); `wum.media.install()` then copies the
+  unchanged `libmpv-2.dll` and `deno.exe` from the old folder (re-hashed) and downloads only the small helper zip
+  (`media-v2-helper.zip`, about 8 MB instead of 84 MB), falling back to the whole pack if they differ. The release
+  workflow builds both zips and never marks either one latest.
 
 ### Changed
 
