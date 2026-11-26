@@ -11,12 +11,13 @@ import * as D from "./lib/doctor.mjs";
 import * as G from "./lib/game.mjs";
 import { parseGuardSpec } from "./lib/guards.mjs";
 import * as F from "./lib/flows.mjs";
+import * as T from "./lib/turns.mjs";
 import * as E from "./lib/evidence.mjs";
 import { desyncCheck } from "./lib/assert.mjs";
 import sys from "./lib/sys.mjs";
 import fs from "node:fs";
 
-const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record", "clean", "require-play", "stats", "finish"]);
+const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record", "clean", "require-play", "stats", "finish", "force"]);
 const MULTI = new Set(["ini", "secret", "check", "worktree"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
@@ -108,6 +109,7 @@ async function main() {
     out({ done: true, ...r }); return r.ok && r.pass ? 0 : 1;
   }
   if (cmd === "flow") return await flowCommand(a, cfg, timeout);
+  if (cmd === "turn") return await turnCommand(a, cfg, timeout);
   if (["grab", "video", "audio", "manifest", "collect", "verdict"].includes(cmd)) {
     let r;
     try { r = await E.command(cmd, a, cfg, timeout); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
@@ -122,7 +124,7 @@ async function main() {
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, desync, flow, grab, video, audio, manifest, collect, verdict" });
+  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, desync, flow, turn, grab, video, audio, manifest, collect, verdict" });
   return 1;
 }
 const leaseArg = (a) => a.lease || a.id;
@@ -214,6 +216,36 @@ async function flowCommand(a, cfg, timeout) {
     else if (name === "ready") r = await F.readyUp(ctx);
     else if (name === "results") r = await F.dismissResults(ctx);
     else if (name === "leave") r = await F.leaveMatch(ctx);
+    out(r); return r.ok ? 0 : 1;
+  } catch (e) { out({ ok: false, error: String(e.message || e) }); return 1; }
+}
+
+// Turn driving (lib/turns.mjs): wait, select, fire, settle, end, state. --inst picks the machine; a pair lease's wait
+// and state look at both machines.
+async function turnCommand(a, cfg, timeout) {
+  const sub = a._[0];
+  const SUBS = ["wait", "select", "fire", "settle", "end", "state"];
+  const num = (v, d) => (v === undefined ? d : Number(v));
+  try {
+    if (!SUBS.includes(sub)) { out({ ok: false, error: `usage: pt turn <${SUBS.join("|")}> --inst X [--lease id] (wait: --after n --team k --local X; select: --weapon w --via panel|kit|testapi [--opener auto|click|console]; fire: --aim down:<n> --power <ms> --via auto|drive|click|keys [--fallback keys] [--max-shots n] [--force]; end: --via auto|match|testapi|kit|fire)` }); return 1; }
+    const budget = Math.max(5, timeout - 10);
+    const drvOf = (inst) => { const t = G.resolveTarget(cfg, { lease: leaseArg(a), inst }); if (!t.info) throw new Error(`${t.inst} has not been launched under ${t.lease.id}`); return T.realDrv(cfg, t.inst, t.info); };
+    if (sub === "wait" || sub === "state") {
+      const l = L.findLease(cfg, { id: leaseArg(a), inst: a.inst });
+      if (!l) throw new Error("no such lease: pass --lease <id> or --inst");
+      const insts = a.inst ? a.inst.toUpperCase().split(",") : l.insts;
+      const drvs = insts.map((i) => { const t = G.resolveTarget(cfg, { lease: l.id, inst: i }); return t.info ? T.realDrv(cfg, t.inst, t.info) : null; }).filter(Boolean);
+      if (!drvs.length) throw new Error("no launched game in this lease");
+      if (sub === "state") { const by = {}; for (const d of drvs) by[d.inst] = T.brief(d.probe()); out({ ok: true, byInst: by }); return 0; }
+      const r = await T.waitTurn(drvs, { after: a.after !== undefined ? Number(a.after) : null, team: a.team !== undefined ? Number(a.team) : null, local: a.local ? a.local.toUpperCase() : null, sec: Math.min(num(a.sec, 90), budget) });
+      out(r); return r.ok ? 0 : 1;
+    }
+    const drv = drvOf(a.inst);
+    let r;
+    if (sub === "select") r = await T.select(drv, { weapon: a.weapon, via: a.via || "panel", sec: Math.min(num(a.sec, 15), budget), gapMs: num(a["gap-ms"], 250), opener: a.opener || "auto" });
+    else if (sub === "fire") r = await T.fire(drv, { via: a.via || "auto", aim: T.parseAim(a.aim), power: num(a.power, 400), refireSec: num(a["refire-sec"], 6), maxShots: num(a["max-shots"], 2), sec: Math.min(num(a.sec, 30), budget), fallback: a.fallback || null, force: !!a.force });
+    else if (sub === "settle") r = await T.settle(drv, { turn: Number(a.turn), sec: Math.min(num(a.sec, 40), budget) });
+    else r = await T.endTurn(drv, { via: a.via || "auto", sec: Math.min(num(a.sec, 30), budget), power: num(a.power, 400), aim: T.parseAim(a.aim) });
     out(r); return r.ok ? 0 : 1;
   } catch (e) { out({ ok: false, error: String(e.message || e) }); return 1; }
 }

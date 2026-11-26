@@ -8,3 +8,4 @@ require('./flows.test.mjs');
 require('./watchdog-guards.test.mjs');
 require('./evidence.test.mjs');
 require('./assert.test.mjs');
+require('./turns.test.mjs');
