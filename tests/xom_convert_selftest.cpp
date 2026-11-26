@@ -1283,6 +1283,53 @@ void SyntheticCloneTests(const fs::path& outDir) {
     }
 }
 
+// ParseOptions::onlyTypes (Melange 0.18, the panel icon atlas of wum.draw.weaponIcon): the listed objects come back as a
+// full parse has them, every other object keeps only its type, and the object count (so every ref) is unchanged.
+void OnlyTypesTests(const fs::path& game) {
+    {
+        const Document src = MakeTexturedBundle();
+        std::vector<uint8_t> bytes;
+        std::string err;
+        Check(serialize(src, bytes, &err), "serialize the synthetic textured bundle: " + err);
+        Document full, only;
+        ParseOptions opt;
+        opt.onlyTypes = {"XImage"};
+        Check(parse(bytes.data(), bytes.size(), full, &err) && parse(bytes.data(), bytes.size(), only, &err, opt),
+              "parse it whole and with onlyTypes {XImage}: " + err);
+        bool same = full.objects.size() == only.objects.size() && full.root == only.root, images = false, emptied = true;
+        std::unordered_map<uint32_t, uint32_t> ident;
+        for (uint32_t r = 1; r <= full.objects.size(); ++r) ident[r] = r;
+        for (size_t i = 0; same && i < full.objects.size(); ++i) {
+            const Object& a = full.objects[i];
+            const Object& b = only.objects[i];
+            same = a.type == b.type;
+            if (a.type == "XImage") images = true, same = same && ObjectEq(a, b, ident);
+            else emptied = emptied && b.fields.empty() && b.raw.empty();
+        }
+        Check(same && images, "onlyTypes: same objects and types, the XImage identical to a full parse");
+        Check(emptied, "onlyTypes: every other object is left without fields");
+    }
+    auto bundlePath = game / "Data" / "Bundles" / "Bundl09.xom";
+    if (!fs::exists(bundlePath)) { Skip("onlyTypes on Bundl09.xom", "no game files"); return; }
+    auto bytes = ReadAll(bundlePath);
+    Document full, only;
+    ParseOptions opt;
+    opt.onlyTypes = {"XImage"};
+    std::string err;
+    Check(parse(bytes.data(), bytes.size(), only, &err, opt), "parse Bundl09.xom with onlyTypes {XImage}: " + err);
+    Check(parse(bytes.data(), bytes.size(), full, &err), "parse Bundl09.xom whole: " + err);
+    int sheets = 0;
+    for (size_t i = 0; i < only.objects.size() && i < full.objects.size(); ++i) {
+        const Value* n = only.objects[i].field("Name");
+        if (only.objects[i].type != "XImage" || !n || n->str.rfind("Weapon Panel Icons", 0) != 0) continue;
+        image::Pixels a, b;
+        if (image::ExtractMip(only.objects[i], 0, a, &err) && image::ExtractMip(full.objects[i], 0, b, &err) && a.data == b.data &&
+            a.width == 256 && a.height == 256 && a.channels == 3)
+            ++sheets;
+    }
+    Check(sheets == 3, "onlyTypes finds the 3 Weapon Panel Icons sheets with the same pixels as a full parse");
+}
+
 void CloneTests(const fs::path& game, const fs::path& outDir) {
     auto bundlePath = game / "Data" / "Bundles" / "Bundl09.xom";
     if (!fs::exists(bundlePath)) { Skip("mesh clone", "no game files"); return; }
@@ -1417,6 +1464,7 @@ int main(int argc, char** argv) {
     DeformTests();
     SyntheticCloneTests(outDir);
     CloneTests(game, outDir);
+    OnlyTypesTests(game);
 
     std::printf("\n%d passed, %d failed, %d skipped\n", g_pass, g_fail, g_skip);
     return g_fail == 0 ? 0 : 1;

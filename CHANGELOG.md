@@ -16,6 +16,10 @@
   Melange.log lists every mode when the mods change.
 - `permissions.rules` (`none` or `edit`) and `permissions.modSettings`, shown on the Mods page.
 - `[Rules] Dir`: where the host's rules draft is kept across launches (default `Documents\Melange\rules`).
+- `wum.rules.weapons()`: the 58 weapon entries with the name the game shows now (weaponText renames included), help,
+  tags, panel cell, clones and a style's ammo, crate and delay; `wum.draw.weaponIcon` draws a weapon's panel icon (mod
+  replacements and clone icons included, initials while loading or when there is none) in the frontend, lobby and
+  match; `wum.rules.cardTexture(modeId)` loads a mode's card for the calling mod.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 
 ### AI/MCP
