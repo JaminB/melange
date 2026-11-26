@@ -23,10 +23,17 @@ bool ClearCopy(const void* owner, int slot);     // slot -1: every copy of the o
 // The id of a clip of the slot's worm (XAnimClipLibrary, case-insensitive name): -1 when there is no such clip, -2
 // when the worm's library is not known yet (it was not drawn lately) or clips are off. Main thread.
 int ClipId(int slot, const char* name);
+// Stumps (wum.render.wormStump, Melange 0.18): a separate channel from Set, one owner per slot and part, applied to
+// the palette after any pose (so it combines with another mod's pose). `bind` is the bind-space cut point
+// (logic::TailCutBind). Same lifetime rules as Set.
+enum StumpPart : int { kStumpTail = 0, kStumpParts = 1 };
+Result SetStump(const void* owner, int slot, int part, const float bind[3], int frames);
+bool ClearStump(const void* owner, int slot, int part);  // slot -1: every slot; part -1: every part
 // The world positions of the 34 bone pivots as last drawn (posed) for the slot, the neck point (pose_logic.h kNeck on
-// the head bone) and the drawn mesh origin (`feet`: the pivot of a body turn), while a pose (a pose with no edits only
-// tracks) or a copy is live on it; false when not drawn in the last 2 frames.
-bool Bones(int slot, float out[logic::kBones][3], float neck[3], float feet[3]);
+// the head bone), the drawn mesh origin (`feet`: the pivot of a body turn) and the tail cut point (the centre of the
+// cap under a tail stump; where the default cut would be without one), while a pose (a pose with no edits only
+// tracks), a copy or a stump is live on it; false when not drawn in the last 2 frames.
+bool Bones(int slot, float out[logic::kBones][3], float neck[3], float feet[3], float tailCut[3] = nullptr);
 // "ok" once a draw of a posed, copied or tracked worm was identified and handled; "untested" while skinned worms were
 // drawn but no such draw was identified yet; else "no skinned worm drawn yet", "unsupported" (no palette route on this
 // build) or "disabled".
@@ -38,6 +45,7 @@ struct Caps {
     bool palette = false;          // Spec: root/group edits, hand targets, the stump, wormBones
     bool copy = false;             // wormCopy
     bool hideAttachments = false;  // hide.attachments (and the hat under a stump)
+    bool stump = false;            // wormStump (the tail stump)
 };
 Caps Capabilities();
 }  // namespace melange::mirage::pose

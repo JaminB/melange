@@ -111,6 +111,128 @@ int main() {
         lg::PivotWorld(pal, 3, tailRef);
         Expect(Near(tail, tailRef), "stump leaves the body alone");
     }
+    {  // the tail stump: the cut point, the cut bone and the clamps
+        float b[3];
+        lg::TailCutBind(0, b);
+        Expect(Near(b, lg::kTailCut), "cut 0 is kTailCut: " + V(b));
+        lg::TailCutBind(1, b);
+        Expect(Near(b, lg::kTailTip), "cut 1 is the tail tip: " + V(b));
+        lg::TailCutBind(-3, b);
+        Expect(Near(b, lg::kTailCut), "a cut below 0 clamps to 0");
+        lg::TailCutBind(std::nanf(""), b);
+        Expect(Near(b, lg::kTailCut), "a NaN cut is 0");
+        lg::TailCutBind(7, b);
+        Expect(Near(b, lg::kTailTip), "a cut above 1 clamps to 1");
+        Expect(lg::TailCutBone(lg::kTailCut[1]) == 0 && lg::TailCutBone(-10.f) == 2 && lg::TailCutBone(-15.f) == 3,
+               "the cut frame: main at the root of the tail, then the tail bone holding that height");
+        Expect(lg::kTailCut[1] < lg::kNeck[1] + 0.01f && lg::kTailCut[1] > lg::kPivot[2][1],
+               "kTailCut sits at or below the neck, above tail2");
+    }
+    // Tail stump checks shared by the cases below: on `posed` (the palette the stump goes onto) and `st` (after it).
+    auto stumpChecks = [&](const float* posed, const float* st, const char* what) {
+        float p[3], n[3];
+        lg::TailFrame(posed, lg::kTailCut, p, n);
+        // Every bind point of the tail below the cut lands on the plane, inside the tail's cross-section at the cut.
+        float worst = 0, wide = 0;
+        for (int bone = lg::kTailFirst; bone <= lg::kTailLast; ++bone)
+            for (float y = lg::kTailCut[1] - 0.5f; y > lg::kTailTip[1]; y -= 1.f)
+                for (int k = 0; k < 4; ++k) {
+                    const float r = 2.5f;  // the tail's radius about there (the body's is 4.6 at y = -4, 1.2 at -17)
+                    const float bind[3] = {k == 0 ? r : (k == 1 ? -r : 0), y, k == 2 ? r : (k == 3 ? -r : 0)};
+                    float q[3];
+                    World(st, bone, bind, q);
+                    const float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+                    const float along = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+                    const float across2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - along * along;
+                    worst = std::fmax(worst, std::fabs(along));
+                    wide = std::fmax(wide, std::sqrt(std::fmax(across2, 0.f)));
+                }
+        Expect(worst < 0.35f, std::string(what) + ": the tail closes onto the cut plane (worst " + std::to_string(worst) + ")");
+        Expect(wide < 2.5f + 0.5f, std::string(what) + ": inside the cut's cross-section (widest " + std::to_string(wide) + ")");
+        float c[3];
+        World(st, lg::kTailFirst, lg::kTailCut, c);
+        Expect(Near(c, p, 1e-2f), std::string(what) + ": the cap is at tailCut: " + V(c) + " " + V(p));
+        bool same = true;
+        for (int bone = 0; bone < lg::kBones; ++bone)
+            if (lg::GroupOf(bone) != lg::kTail && std::memcmp(posed + bone * 16, st + bone * 16, 64) != 0) same = false;
+        Expect(same, std::string(what) + ": the head, main and hands are untouched");
+    };
+    {  // the tail stump on the unposed worm
+        std::memcpy(out, pal, sizeof pal);
+        lg::ApplyTailStump(out, lg::kTailCut);
+        float p[3], n[3];
+        Expect(lg::TailFrame(pal, lg::kTailCut, p, n) == 0, "the default cut is in main's frame");
+        const float up[3] = {0, 1, 0};
+        Expect(Near(n, up), "unposed, the cut plane is level (its axis is the worm's up): " + V(n));
+        stumpChecks(pal, out, "unposed");
+    }
+    {  // the tail curled: tail2 and tail3 turned 90 degrees about tail2's pivot (the end of the tail lying sideways)
+        float curled[lg::kFloats];
+        std::memcpy(curled, pal, sizeof pal);
+        float p2[3];
+        lg::PivotWorld(pal, 2, p2);
+        const float none[3] = {0, 0, 0};
+        const lg::M4 turn = lg::About(p2, lg::Rotate(0, 0, 90), none);
+        for (int bone = 2; bone <= 3; ++bone) {
+            const lg::M4 m = lg::Mul(lg::BoneOf(pal, bone), turn);
+            std::memcpy(curled + bone * 16, m.m, sizeof m.m);
+        }
+        float tip0[3], tip1[3];
+        World(pal, 3, lg::kTailTip, tip0);
+        World(curled, 3, lg::kTailTip, tip1);
+        Expect(std::fabs(tip1[0] - tip0[0]) > 8.f, "the curl moves the tail tip sideways: " + V(tip1));
+        std::memcpy(out, curled, sizeof curled);
+        lg::ApplyTailStump(out, lg::kTailCut);
+        stumpChecks(curled, out, "curled");
+    }
+    {  // the tail stump on top of a pose: laid on its back (root pitch -90) and the tail bent
+        lg::Spec s;
+        s.root.on = true;
+        s.root.rot[0] = -90;
+        s.group[lg::kTail].on = true;
+        s.group[lg::kTail].rot[0] = 30;
+        float posed[lg::kFloats];
+        lg::Compose(pal, s, posed);
+        std::memcpy(out, posed, sizeof posed);
+        lg::ApplyTailStump(out, lg::kTailCut);
+        float p[3], n[3];
+        lg::TailFrame(posed, lg::kTailCut, p, n);
+        Expect(std::fabs(n[1]) < 0.1f, "the cut plane turns with the posed body: " + V(n));
+        stumpChecks(posed, out, "posed");
+    }
+    {  // the tail lying behind the body (the game's stance: tail bones turned about the tail pivot): the root cut stays
+       // level across the upright body, so the worm stands on a flat bottom
+        float lying[lg::kFloats];
+        std::memcpy(lying, pal, sizeof pal);
+        float p1[3];
+        lg::PivotWorld(pal, 1, p1);
+        const float none[3] = {0, 0, 0};
+        const lg::M4 turn = lg::About(p1, lg::Rotate(-80, 0, 0), none);
+        for (int bone = 1; bone <= 3; ++bone) {
+            const lg::M4 m = lg::Mul(lg::BoneOf(pal, bone), turn);
+            std::memcpy(lying + bone * 16, m.m, sizeof m.m);
+        }
+        float p[3], n[3];
+        lg::TailFrame(lying, lg::kTailCut, p, n);
+        const float up[3] = {0, 1, 0};
+        Expect(Near(n, up), "a lying tail: the root cut is still level: " + V(n));
+        std::memcpy(out, lying, sizeof lying);
+        lg::ApplyTailStump(out, lg::kTailCut);
+        stumpChecks(lying, out, "lying tail");
+    }
+    {  // a cut further down the tail keeps the part above it
+        float b[3];
+        lg::TailCutBind(0.5f, b);
+        Expect(lg::TailCutBone(b[1]) == 2, "cut 0.5 is on tail2");
+        std::memcpy(out, pal, sizeof pal);
+        lg::ApplyTailStump(out, b);
+        Expect(std::memcmp(out + 16, pal + 16, 64) == 0, "cut 0.5 leaves the tail bone above it alone");
+        float tip[3], p[3], n[3];
+        lg::TailFrame(pal, b, p, n);
+        World(out, 3, lg::kTailTip, tip);
+        Expect(std::fabs((tip[0] - p[0]) * n[0] + (tip[1] - p[1]) * n[1] + (tip[2] - p[2]) * n[2]) < 0.2f,
+               "cut 0.5 closes the tail end onto its plane: " + V(tip) + " " + V(p));
+    }
     {  // the severed head copy
         const float pos[3] = {130, 40, -20};
         const lg::M4 h = lg::Mul(lg::Rotate(0, 0, 90), lg::Translate(pos));

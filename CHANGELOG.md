@@ -6,6 +6,8 @@
 
 ### Sandtide sim APIs
 
+- `wum.render.wormStump(slot, {tail = true, cut, frames})`: a worm drawn without its tail, closed by a flat cap at the cut. It is its own channel (one mod per slot and part), applied after any `wormPose`, so it stays on a worm another mod poses. `wum.render.wormBones(slot).tailCut` is the cap's centre and `wum.render.wormPoseCaps().stump` says whether it works.
+
 ### Rules
 
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.

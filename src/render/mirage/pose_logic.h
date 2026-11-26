@@ -228,6 +228,57 @@ inline void ComposeCopy(const float* in, const M4& head, float* out) {
     }
 }
 
+// ---------------------------------------------------------------- the tail stump (wum.render.wormStump, 0.18)
+// The body skin (boggybodyShape, Bundl474.xom) is weighted only to the head subtree (4..15) and the tail subtree
+// (1..3); `main` carries none of it. The tail subtree's weight against bind y (xomtool unpack, 2026-11-25): 1.0 below
+// y = -6 (tail2 and tail3 take over at about -8 and -13), 0.7..0.8 at y = -5..-3, 0.3..0.6 at y = -2, 0.1..0.5 at
+// y = 0 and 0..0.2 at y = 1..5. The body's lowest vertex is at y = -17.1.
+//
+// In game the tail bones lie along the ground behind the upright body and carry a non-uniform scale (about 1.4 across,
+// 1.2 along; pose.test probe, 2026-11-26), and the blend band at y = -6..+2 bends from the upright head frame into the
+// lying tail frame. A plane across the tail bone at the root of the tail therefore cuts the band on a slant and leaves a
+// wedge pointing down at the front. So the cut has two frames:
+// - at the root of the tail (the cut point above tail2's pivot): the tail subtree is carried by `main` (the upright
+//   body, unscaled) and flattened onto the plane across main's up through the cut. kTailCut is the ground on a standing
+//   worm (the mesh origin is kDrawLift above the feet and main's pivot is at bind y -0.83, so the feet are at about
+//   bind y -3.8): the worm stands on a flat bottom, the band tapering into it;
+// - further down (cut on tail2 or tail3): the tail from that bone down is carried by that bone and flattened across its
+//   own axis (bind +y, the way the tail runs), so a stub of the lying tail stays, closed by a cap facing along it.
+// Carrying the cut-off part by one bone also keeps a curled tail end inside the cross-section at the cut instead of
+// spreading out across the plane. `cut` (0..1) slides the cut point from kTailCut to kTailTip.
+inline constexpr float kTailCut[3] = {0.f, -4.f, 0.4f};
+inline constexpr float kTailTip[3] = {0.f, -17.1f, -0.1f};
+constexpr int kTailFirst = 1, kTailLast = 3;
+constexpr float kStumpSquash = 0.02f;  // the cap's thickness, as a scale along the axis (0 would lose its normals)
+inline float ClampCut(float c) { return !(c > 0.f) ? 0.f : (c > 1.f ? 1.f : c); }
+// The bind-space cut point for `cut` (clamped to 0..1).
+inline void TailCutBind(float cut, float out[3]) {
+    const float c = ClampCut(cut);
+    for (int i = 0; i < 3; ++i) out[i] = kTailCut[i] + (kTailTip[i] - kTailCut[i]) * c;
+}
+// The bone whose frame the cut at bind height y is made in: main (0) at the root of the tail, down to tail2's pivot;
+// then tail2 (2) down to tail3's pivot; then tail3 (3).
+inline int TailCutBone(float y) { return y > kPivot[2][1] ? 0 : (y > kPivot[3][1] ? 2 : 3); }
+// The cut plane in world space on `palette`: the point (the centre of the cap) and its normal (unit: the frame's bind
+// +y, toward the body). Returns the frame bone.
+inline int TailFrame(const float* palette, const float bind[3], float point[3], float axis[3]) {
+    const int k = TailCutBone(bind[1]);
+    const M4 m = BoneOf(palette, k);
+    Point(m, bind, point);
+    const float y[3] = {0, 1, 0};
+    Dir(m, y, axis);
+    if (!Normalize(axis)) axis[0] = 0, axis[1] = 1, axis[2] = 0;
+    return k;
+}
+// The tail stump, in place, on a palette (the game's, or one Compose posed): applied last, after every pose edit.
+inline void ApplyTailStump(float* palette, const float bind[3]) {
+    float p[3], n[3];
+    const int k = TailFrame(palette, bind, p, n);
+    const M4 carried = Mul(BoneOf(palette, k), FlattenAbout(p, n, kStumpSquash));
+    for (int b = k > kTailFirst ? k : kTailFirst; b <= kTailLast; ++b)
+        std::memcpy(palette + b * 16, carried.m, sizeof carried.m);
+}
+
 // Which worm a skinned draw is: the main bone's pivot against each worm's feet plus the centre offset. Returns the
 // index into `feet` of the nearest within `maxDist`, -1 otherwise.
 constexpr float kCentreY = 19.f;   // the first guess: the main pivot sits about this far above the feet

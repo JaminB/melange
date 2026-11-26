@@ -436,6 +436,7 @@ end)
 | `wum.render.gameCamera()` | The same for the game's own camera, as it would be drawn without an override (to blend back into it), or `nil`. |
 | `wum.render.cameraOverride(spec)` | Draws the frame from a camera of the mod's choosing; `nil` clears it. See [Camera override](#camera-override). |
 | `wum.render.wormPose(slot, spec)`, `wum.render.wormCopy(slot, spec)`, `wum.render.wormBones(slot)`, `wum.render.wormPoseStatus()`, `wum.render.wormPoseCaps()` | Render-only worm poses (the body laid down or carried, held animation clips and pose sliders, hands, a neck stump), a severed-head copy and the posed bone positions (Melange 0.16). See [Worm poses](#worm-poses). |
+| `wum.render.wormStump(slot, spec)` | The worm drawn without its tail, closed by a flat cap; its own channel, so it combines with another mod's `wormPose` (Melange 0.18). See [Worm poses](#worm-poses). |
 | `wum.render.hideHud(frames)` | Leaves the engine's own HUD (worm names and energy, the team bars, the turn timer, the wind) out of the picture for this frame and the `frames - 1` after it (an integer, 1 to 600), for a cut-scene; call it every frame while it should last. Mods' `hud` draws and the Final post-FX still show. Several mods may hide it at once. `hideHud()`, `hideHud(nil)`, `hideHud(false)` or `hideHud(0)` ends this mod's hiding. Returns `true`, or `false, "unavailable"` without the `MirageNoHud` module. Render only: the game, online play and Wormsign see nothing of it. It ends when the mod unloads. (Melange 0.16) |
 | `wum.render.worldToScreen(pos)` | `x, y, depth` in window pixels, or `nil` behind the camera. |
 | `wum.render.windowSize()` | `width, height`. |
@@ -562,11 +563,30 @@ as `wormPose`; `nil` clears it. The copy is drawn only while the engine draws th
 the end of its throes, the head copy goes with it (use `worm:kill{throes = ...}`, up to 10 s, to keep it, and a client
 mesh for gore that must stay longer).
 
+`wum.render.wormStump(slot, {tail = true[, cut = 0..1][, frames = n]})` draws the worm without its tail, for a worm
+that lost it (Melange 0.18; check `if wum.render.wormStump then`). The tail (the `tail`, `tail2` and `tail3` bones and
+the skin weighted to them) closes onto a flat cap. At the root of the tail (`cut = 0`, the default, up to about
+`0.27`) the cap is level across the upright body at the ground, so the worm stands on a flat bottom; it moves with the
+body as the worm walks, jumps, is laid down or dies. Further down (`cut` up to `1`, the tip, where nothing is removed)
+a stub of the lying tail stays, closed by a cap facing along it. `frames` is 1..600 (default 3): re-set it every frame
+for a stump that lasts the rest of the match.
+
+- It is a channel of its own, not a field of `wormPose`: one mod per slot and part (today the only part is `tail`),
+  applied after every `wormPose` edit. Another mod may pose the same worm at the same time (Kindjal laying it down or
+  executing it), and the stump stays on it.
+- Returns `true`; `false, "busy"` when another mod holds that slot's tail stump; `false, "unavailable"` outside a match
+  or without the palette layer (`wormPoseCaps().stump`). `{tail = false}` or `nil` clears the mod's own stump on the
+  slot (`true` if there was one). It also ends when the mod unloads or the match ends. A `tail` that is not a boolean,
+  a `cut` that is not a number from 0 to 1 and `frames` out of range raise.
+- Like a pose it changes only the drawing: the worm's position, collisions and everything Wormsign compares stay as
+  they were. The hands, the head and the attachments are left alone.
+
 `wum.render.wormBones(slot)` returns the world positions of the worm's 34 bone pivots as last drawn (posed), keyed by
 bone name (`main`, `tail`, `tail2`, `tail3`, `head`, the lip, mouth, eye and brow bones, `shoulder_left`,
 `wrist_left`, the left finger bones, `shoulder_right`, `wrist_right`, the right finger bones), plus `neck` (the point
-the stump is cut at) and `feet` (the drawn mesh origin, the pivot of a `body` turn), each `{x, y, z}`; `nil` when the
-worm was not drawn in the last two frames while posed, tracked or copied. For the unposed bones (hand targets for a
+the stump is cut at), `feet` (the drawn mesh origin, the pivot of a `body` turn) and `tailCut` (Melange 0.18: the
+centre of the tail stump's cap, or where the default cut would be on a worm without one), each `{x, y, z}`; `nil` when
+the worm was not drawn in the last two frames while posed, tracked, copied or stumped. For the unposed bones (hand targets for a
 dig), track the worm with an empty pose: `wum.render.wormPose(slot, {frames = 5})`, then read `wormBones` from the
 next frame. It reports the body and clips as drawn, so it is the way to find a lying worm's neck or chest.
 
@@ -576,7 +596,7 @@ but no posed one was identified yet, `"no skinned worm drawn yet"`, `"unsupporte
 or `"disabled"` (`[MiragePose] Enabled=0`). Set the pose first and check a few frames later.
 
 `wum.render.wormPoseCaps()` returns which layers work here, as booleans: `body`, `clips`, `palette` (the palette edits,
-the stump and `wormBones`), `copy` (`wormCopy`) and `hideAttachments`. A layer whose engine code did not match is
+the stump and `wormBones`), `copy` (`wormCopy`), `hideAttachments` and `stump` (`wormStump`, Melange 0.18). A layer whose engine code did not match is
 left out alone, and the fields for it are ignored. Pick the staging per layer: for example, with `palette` false draw
 the hands' tool in the fists, and with `body` false keep the worms upright.
 
