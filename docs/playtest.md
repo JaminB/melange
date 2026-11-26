@@ -271,6 +271,18 @@ node $PT verdict --lease $L --scenario <task> --check "desync=$( [ "$D" = PASS ]
 For a solo run, lease W (`--inst W` or `--solo`), deploy with `--profile solo`, then `pt launch`, `pt flow boot` and
 `pt flow quick` (or `custom`), and play turns with `--via panel` and `--via drive`.
 
+## Scenarios
+
+`tools/playtest/scenarios/` holds scenario scripts that do everything above for one feature and write the verdict. Each
+prints one JSON object (the summary) on stdout and its progress on stderr, and always releases its lease.
+
+- `sandtide-clock.mjs` (Sandtide 1.1's per-team chess clock): `--run scaled` (W, an Erg Test with a tuning copy
+  `teamClockMs=40000` and a Sandworms scheme copy `RoundTime=150000`), `--run real` (W, the shipped defaults, ends at the
+  5:00 water) or `--run net` (A+B LocalNet: the Sandworms mode through the host's rules, the only way a LocalNet lobby
+  plays that style). Pass `--build <dist> --plugins <melange-plugins worktree>`. Team 0 idles, team 1 fires at once; it
+  checks the clock lines against the probe's turn clock, the curse, the water and, online, `pt desync` plus identical
+  clock, curse and hold lines. About 6 minutes scaled, 11 real time, 6 LocalNet, plus the wait for a lease.
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
@@ -286,6 +298,10 @@ Deploy it to D for any "0.17 peer joins a 0.18 host" test.
 
 ## Traps
 
+- A Melange.log line carries a thread id padded to 5 characters (`[ 9492]`). Strip the prefix with `G.logMsg`
+  (fixed for padded ids), never with a pattern of your own, or two peers' identical lines differ.
+- The first turn of an Erg Test Quick Game can run no turn clock at all (`turnMsLeft` 0 from the start, play then
+  settle, over after 20 s). Scenarios that measure turn time must not assume every turn ran its TurnTime.
 - The main menu, left alone for about a minute, starts a CPU demo match by itself. Act within a minute of boot, or keep
   the demo guard on (leave out `matchStarted` until you start the match).
 - One `pt lua` call can take up to about 20 s on a loaded box. Each frame hang of 8 s or more is logged as `HANG`; a

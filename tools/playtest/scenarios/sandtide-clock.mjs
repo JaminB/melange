@@ -227,7 +227,7 @@ async function main(a) {
     if (r.ok && r.lease) { lease = r.lease.id; break; }
     log("lease busy:", (r.reasons || [r.error]).join("; ").slice(0, 200));
     if (Date.now() > waitUntil) { log("no lease"); return 1; }
-    await sleep(5000);
+    await sleep(1000);
   }
   log("lease", lease);
   const runDir = `${cfg.state}/runs/${lease}`;
