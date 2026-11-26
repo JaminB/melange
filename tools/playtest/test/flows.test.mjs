@@ -132,16 +132,31 @@ test("quickMatch: keys sent, scene match + 4 human teams verified; wrong team co
   assert.equal(r.failed.step, "scene-match");
 });
 
-test("customMatch: refuses without a recorded route, then verifies 2 human teams", async () => {
+test("customMatch: refuses without a recorded route; checkpoints after each step; a black or unchanged checkpoint fails the step", async () => {
   const dir = tmp();
   let f = fake();
   let ctx = F.makeCtx(mcfg(dir), "W", { startedMs: 0, pid: process.pid }, { runId: "c1", shotDir: dir, drv: f.drv });
-  let r = await F.customMatch(ctx, { keys: null });
+  let r = await F.customMatch(ctx, { steps: null });
   assert.equal(r.failed.step, "route-known");
-  f = fake({ onKey: (k, st) => { if (k === "key F5") st.probe = { scene: "match" }; } }); f.st.teams = { n: 2, humans: 2 };
+  const steps = [{ name: "a", keys: ["key DOWN"] }, { name: "b", keys: ["key DOWN"] }, { name: "go", keys: ["key F5"] }];
+  let n = 0;
+  f = fake({ onKey: (k, st) => { if (k === "key DOWN") st.frame = P.blank(64, 36, [30 + 40 * ++n, 20, 20]); if (k === "key F5") st.probe = { scene: "match" }; } }); f.st.teams = { n: 2, humans: 2 };
   ctx = F.makeCtx(mcfg(dir), "W", { startedMs: 0, pid: process.pid }, { runId: "c2", shotDir: dir, drv: f.drv }); ctx.drvTeams = async () => f.st.teams;
-  r = await F.customMatch(ctx, { keys: ["key DOWN", "key F5"], matchSec: 3 });
+  r = await F.customMatch(ctx, { steps, matchSec: 3 });
   assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.deepEqual(r.teams, { n: 2, humans: 2 });
+  assert.deepEqual(f.st.grabs, ["va-c2-W-c1-a", "va-c2-W-c2-b"]);
+  // second screen identical to the first: the step did not change the screen
+  f = fake({ onKey: (k, st) => { if (k === "key DOWN") st.frame = P.blank(64, 36, [90, 20, 20]); } });
+  ctx = F.makeCtx(mcfg(dir), "W", { startedMs: 0, pid: process.pid }, { runId: "c3", shotDir: dir, drv: f.drv });
+  r = await F.customMatch(ctx, { steps, matchSec: 1 });
+  assert.equal(r.failed.step, "b");
+  // a black frame
+  f = fake({ onKey: (k, st) => { if (k === "key DOWN") st.frame = P.blank(64, 36, [0, 0, 0]); } });
+  ctx = F.makeCtx(mcfg(dir), "W", { startedMs: 0, pid: process.pid }, { runId: "c4", shotDir: dir, drv: f.drv });
+  r = await F.customMatch(ctx, { steps, matchSec: 1 });
+  assert.equal(r.failed.step, "a");
+  // the recorded route is complete: every step has keys, ends with the start
+  assert.ok(F.CUSTOM.steps.length >= 6 && F.CUSTOM.steps.every((s) => s.keys.length && s.name));
 });
 
 test("boot: the demo match is left with ESCAPE and the menu scene verified", async () => {

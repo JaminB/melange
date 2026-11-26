@@ -14,7 +14,7 @@ import { instDir } from "./config.mjs";
 /** Key routes recorded from e2e.ps1 and the m1 scripts. `wait N` is milliseconds. */
 export const ROUTES = {
   // main menu -> Local Game > Quick Game > 4 Players (QuickStartHvHvHvH): RETURN, RETURN, DOWN x3, RETURN, RETURN
-  quick4: ["key RETURN", "wait 1500", "key RETURN", "wait 1500", "key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "wait 300", "key RETURN", "wait 1500", "key RETURN"],
+  quick4: ["key RETURN", "wait 3000", "key RETURN", "wait 4000", "key DOWN", "wait 500", "key DOWN", "wait 500", "key DOWN", "wait 500", "key RETURN", "wait 2500", "key RETURN"],
   // main menu -> Network Game -> team pick (A: 1st, B: 2nd, C: 3rd, D: 4th) -> NETWORK GAME submenu
   bootNet: {
     A: ["key DOWN", "key RETURN", "wait 3000", "key RETURN", "wait 4000"],
@@ -27,10 +27,32 @@ export const ROUTES = {
     "key DOWN", "key DOWN", "key RETURN", "wait 1500", "key RETURN", "wait 1000", "key DOWN", "key DOWN", "key RETURN", "wait 5000"],
   // NETWORK GAME submenu -> Custom Match (any) -> search -> join the first result
   join: ["key DOWN", "key DOWN", "key RETURN", "wait 3000", "key RETURN", "wait 6000", "key RETURN", "wait 5000"],
-  // main menu -> Local Game > Versus (custom setup): filled in from the recorded walk (see CUSTOM below)
 };
-/** Local Game > Versus custom setup for 2 human teams. Recorded by pt flow custom --record; see recordCustom(). */
-export const CUSTOM = { keys: null };
+/**
+ * Local Game > Versus > Deathmatch setup for 2 human teams, recorded on W (2026-11-26) with a screenshot after every step.
+ * Each step lists its keys and what the screen after it shows (checkpoint shot `c<n>-<name>`).
+ * Notes from the recording:
+ *  - The picker lists the teams not yet inserted, so after "Funky Dudes" the first entry is "Gunslingers" and one DOWN
+ *    picks "Scots"; either is a human team (CPU teams are further down the list).
+ *  - A landscape MUST be chosen: with the Steam save's current level pointing at 'Multi.foldspace_caldera' (not installed)
+ *    the empty Landscape box starts the match load, which fails ("Could not read level") and crashes the game (c0000005 at
+ *    WormsMayhem.exe+0x10a8ac, the NetSession-free local path). Picking "Arabian" asks for a seed code: Accept.
+ *  - Focus: Landscape box -> DOWN -> Game Style -> DOWN -> Back arrow; RIGHT from the Back arrow is the wormpot start.
+ */
+export const CUSTOM = {
+  steps: [
+    { name: "local-game", shows: "LOCAL GAME menu", keys: ["key RETURN", "wait 3000"] },
+    { name: "versus", shows: "game type popup (Deathmatch, Homelands, ...)", keys: ["key DOWN", "wait 400", "key DOWN", "wait 400", "key DOWN", "wait 400", "key DOWN", "wait 400", "key RETURN", "wait 4000"] },
+    { name: "deathmatch", shows: "DEATHMATCH setup, four Insert Team slots (a front-end section load: ~8 s; input sent during it is lost or misrouted)", keys: ["key RETURN", "wait 9000"] },
+    { name: "picker1", shows: "Select a team popup", keys: ["key RETURN", "wait 2000"] },
+    { name: "team1", shows: "Funky Dudes in slot 1", keys: ["key RETURN", "wait 2000"] },
+    { name: "picker2", shows: "Select a team popup for slot 2", keys: ["key DOWN", "wait 700", "key RETURN", "wait 2000"] },
+    { name: "team2", shows: "second human team in slot 2", keys: ["key DOWN", "wait 700", "key RETURN", "wait 2000"] },
+    { name: "landscape", shows: "landscape picker then the seed code dialog", keys: ["key LEFT", "wait 800", "key RETURN", "wait 3000", "key RETURN", "wait 3000"] },
+    { name: "accept", shows: "Landscape box filled", keys: ["key DOWN", "wait 700", "key DOWN", "wait 700", "key RETURN", "wait 4000"] },
+    { name: "start", shows: "the wormpot focused, then the match loads", keys: ["key DOWN", "wait 700", "key DOWN", "wait 700", "key RIGHT", "wait 800", "key RETURN"] },
+  ],
+};
 
 const sleepMs = sleep;
 const BS = String.fromCharCode(92);
@@ -220,12 +242,28 @@ export async function quickMatch(ctx, { humans = 4, matchSec = 60 } = {}) {
   });
 }
 
-/** Menu -> Local Game > Versus custom setup (2 human teams). The key route is recorded in CUSTOM.keys. */
-export async function customMatch(ctx, { humans = 2, matchSec = 60, keys = CUSTOM.keys } = {}) {
+/**
+ * Menu -> Local Game > Versus > Deathmatch with 2 human teams (CUSTOM.steps), a checkpoint shot after every step (the
+ * screen must not be black and must differ from the previous checkpoint). Verified: probe scene match, 2 teams, 2 human.
+ */
+export async function customMatch(ctx, { humans = 2, matchSec = 60, steps = CUSTOM.steps } = {}) {
   return runFlow(ctx, "custom", async () => {
     ctx.mark();
-    await step(ctx, "route-known", async () => Array.isArray(keys) && keys.length > 0);
-    await step(ctx, "keys", async () => { await ctx.keys(["moveto 20 740", "wait 300", ...keys], { waitSec: 90 }); return true; });
+    await step(ctx, "route-known", async () => Array.isArray(steps) && steps.length > 0);
+    await ctx.keys(["moveto 20 740", "wait 300"], { waitSec: 30 });
+    let prev = null;
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i], last = i === steps.length - 1;
+      await step(ctx, st.name, async () => {
+        await ctx.keys(st.keys, { waitSec: 90 });
+        if (last) return true; // the checkpoint of the last step is the match itself (scene-match below)
+        const shot = await ctx.grab(`c${i + 1}-${st.name}`);
+        if (!shot.img || P.isBlack(shot.img)) return false;
+        const changed = !prev || P.diff(prev, shot.img) > 1;
+        prev = shot.img;
+        return changed;
+      });
+    }
     const p = await step(ctx, "scene-match", () => until(() => { const q = ctx.probe(); return q && q.scene === "match" ? q : null; }, matchSec));
     await sleepMs(1500);
     const tc = await teamCounts(ctx);
