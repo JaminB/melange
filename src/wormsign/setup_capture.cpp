@@ -4,6 +4,7 @@
 
 #include "lua/sim/bridge_internal.h"
 #include "melange/gamestate.h"
+#include "rules/apply.h"
 #include "tools/json_read.h"
 #include "wormsign/hash_engine.h"
 #include "wormsign/setup.h"
@@ -124,6 +125,11 @@ bool Capture(Data* out) {
             memcpy(&t.worms, init + kWorms[i], 4);
             out->teams.push_back(std::move(t));
         }
+    }
+    if (const auto applied = rules::Applied()) {
+        out->rules = applied->canonical;
+        out->rulesHash = applied->sha256;
+        out->rulesFnv = rules::CurrentSchemeFnv();
     }
     return !out->landFile.empty() || out->haveInit;
 }

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "rules/doc.h"
 
@@ -45,6 +46,23 @@ ApplyResult LastApply();
 
 // The dereferencing fnv of GM.SchemeData now ("" when it cannot be read).
 std::string CurrentSchemeFnv();
+bool CurrentSchemeFnv64(uint64_t* out);   // the same as a number; reads memory only (the Wormsign contributor)
+
+// True when this build applies rules (the Rules module is on and the exe is build #1077). Any thread.
+bool ApplyReady();
+// Replay (Wormsign, ld-05): validates a recorded resolved document against the registry now (its SHA-256 must equal
+// `sha256`) and freezes it with source "replay": the next match VM gets it, whatever the local switch or a rules.test
+// document would do. False with *why (the reason shown to the player) when this build cannot reproduce it.
+bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::string* why);
+// Drops a frozen document whose source is "replay" (a replay ended or was disarmed); any other source is kept.
+void UnfreezeReplay();
+
+namespace contrib {
+// The Wormsign contributor `melange.rules` (src/rules/contrib.cpp): rulesHash and the dereferencing scheme fnv, the
+// fnv read at tick 1 and again whenever a turn has started. Added by the Rules module; Remove at Uninstall.
+void Register();
+void Unregister();
+}  // namespace contrib
 
 // The lobby agreement's hook around each match VM's creation (ld-06, rules/lobby.cpp): called with before = true as the
 // VM is created, ahead of the apply (an online match whose freeze point was missed freezes the lobby's document then),

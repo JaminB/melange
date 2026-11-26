@@ -13,6 +13,7 @@
 #include "wormsign/recording.h"
 #include "wormsign/records.h"
 #include "wormsign/replay_core.h"
+#include "tools/json_read.h"
 #include "wormsign/setup.h"
 
 using namespace melange::wormsign;
@@ -454,6 +455,51 @@ void Setup() {
     Expect(!setup::Compare(withSim, setup::ToJson(e), &why) && why == "level script differs", "edited level script");
     Expect(!setup::Compare(rec, withSim, &why) && why == "level script differs", "a level script the recording lacked");
     Expect(setup::Compare(R"({"landFile":"cropcircle-w3d.xan"})", withSim, &why), "an older recording has no levelSim");
+
+    // Match rules (ld-05): the document, its hash and the dereferencing scheme fnv.
+    e = d;
+    e.rules = R"({"format":"melange-rules-1","resolved":1,"mode":"x\"y"})";
+    e.rulesHash = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    e.rulesFnv = "0123456789abcdef";
+    const std::string withRules = setup::ToJson(e);
+    Expect(setup::Compare(withRules, withRules, &why) && why.empty(), "same rules");
+    {
+        melange::json::Value j;
+        melange::json::Error je;
+        Expect(melange::json::Parse(withRules, &j, &je) && j.Get("rules") && j.Get("rules")->IsString() && j.Get("rules")->string == e.rules &&
+                   j.Get("rulesHash")->string == e.rulesHash && j.Get("rulesFnv")->string == e.rulesFnv,
+               "SETP round trip: the rules text, its hash and the fnv survive byte for byte");
+    }
+    setup::Data f = e;
+    f.rulesHash[0] = '1';
+    Expect(!setup::Compare(withRules, setup::ToJson(f), &why) && why.find("match rules") != std::string::npos, "other rules hash named");
+    f = e;
+    f.rulesFnv = "fedcba9876543210";
+    Expect(!setup::Compare(withRules, setup::ToJson(f), &why) && why.find("scheme") != std::string::npos, "other applied scheme fnv named");
+    Expect(!setup::Compare(withRules, rec, &why) && why.find("match rules") != std::string::npos,
+           "recorded with rules, replayed without: refused");
+    Expect(!setup::Compare(rec, withRules, &why) && why.find("match rules") != std::string::npos,
+           "recorded without rules, replayed with some: refused");
+    Expect(setup::Compare(R"({"landFile":"cropcircle-w3d.xan"})", withRules, &why), "a recording from before rules is not compared");
+
+    // The recording reads them back, and ArmRefusal needs a build that applies rules.
+    Build b = Sample();
+    b.setup = withRules;
+    Recording r;
+    std::string err;
+    Expect(Load(WriteWsr(b), &r, &err) && r.rules == e.rules && r.rulesHash == e.rulesHash, "LoadRecording reads rules and rulesHash");
+    ArmEnv env;
+    Expect(ArmRefusal(r, env).find("cannot apply them") != std::string::npos &&
+               ArmRefusal(r, env).find("0011223344556677") != std::string::npos,
+           "a build without the Rules module refuses a recording with rules, naming the hash");
+    env.rulesAvailable = true;
+    Expect(ArmRefusal(r, env).empty(), "a build with the Rules module arms it");
+    r.rules.clear();
+    Expect(ArmRefusal(r, env).find("does not hold") != std::string::npos, "a recording naming rules without holding them is refused");
+    Recording plain;
+    Expect(Load(WriteWsr(Sample()), &plain, &err) && plain.rules.empty() && plain.rulesHash.empty(), "no rules in a plain recording");
+    ArmEnv none;
+    Expect(ArmRefusal(plain, none).empty(), "a recording without rules arms with or without the module");
 }
 
 // ---------------------------------------------------------------- record, then replay, a toy simulation

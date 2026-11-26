@@ -271,10 +271,14 @@ public:
         testcmd::Register("rules.draft", &VerbDraft);
         simbridge::SetRulesProvider(&kSimProvider);
         // The lobby agreement needs the apply (known exe builds): a machine that can't apply never acks.
-        if (apply::Install()) lobby::Install();
+        if (apply::Install()) {
+            lobby::Install();
+            contrib::Register();
+        }
         LOG_INFO("[rules] installed; folder %s", game::Narrow(Dir()).c_str());
         return true;
     }
+    void Uninstall() override { contrib::Unregister(); }
 };
 MELANGE_MODULE(Rules);
 }  // namespace

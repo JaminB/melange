@@ -372,13 +372,16 @@ void Apply(l5::State* L, const std::shared_ptr<const MatchRules>& m) {
 // ---------------------------------------------------------------- events
 bool Offline() { return wum::Phase() == wum::SessionPhase::None; }
 
-bool OfflineSource(const MatchRules& m) { return m.source == "test" || m.source == "draft"; }
+bool OfflineSource(const MatchRules& m) { return m.source == "test" || m.source == "draft" || m.source == "replay"; }
 
 void OnStartGame(const char* text, void*) {
     Restore("a new match started", false);
     if (!Offline()) return;   // an online match's rules are the lobby's (ld-06)
     std::shared_ptr<const MatchRules> next;
-    if (g_test && !g_testAnyVm) {
+    std::shared_ptr<const MatchRules> cur = Frozen();
+    if (cur && cur->source == "replay") {
+        // A replay of a recording with rules: its document is frozen already (FreezeReplay), nothing else may replace it.
+    } else if (g_test && !g_testAnyVm) {
         next = g_test;
         g_test.reset();
     } else if (g_localActive) {
@@ -400,7 +403,7 @@ void OnStartGame(const char* text, void*) {
     {
         std::lock_guard lk(g_mx);
         // A second StartGame of the same start (no match VM since the freeze) keeps the document.
-        if (!next && g_frozen && OfflineSource(*g_frozen) && vm != g_frozenAtVm) {
+        if (!next && g_frozen && OfflineSource(*g_frozen) && g_frozen->source != "replay" && vm != g_frozenAtVm) {
             g_frozen.reset();
             dropped = true;
         }
@@ -595,6 +598,48 @@ ApplyResult LastApply() {
 }
 
 void SetVmHook(VmHook fn) { g_vmHook = fn; }
+
+bool CurrentSchemeFnv64(uint64_t* out) {
+    const Read r = ReadScheme(SchemeObj());
+    if (!r.ok) return false;
+    *out = SchemeFnv(r.img);
+    return true;
+}
+
+bool ApplyReady() { return g_ready; }
+
+bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::string* why) {
+    if (!g_ready) {
+        *why = "this build does not apply match rules (the Rules module is off or the exe is not build #1077)";
+        return false;
+    }
+    const std::shared_ptr<const Registry> reg = Current();
+    if (!reg) {
+        *why = "the rules registry is not ready yet";
+        return false;
+    }
+    if (Sha256Hex(canonical) != sha256) {
+        *why = "the recorded rules do not match their hash";
+        return false;
+    }
+    Resolved r;
+    const auto problems = ValidateText(canonical, *reg, &r);
+    if (!problems.empty()) {
+        *why = "the recorded rules are not valid here (" + problems[0].path + ": " + problems[0].message + ")";
+        return false;
+    }
+    if (r.sha256 != sha256) {
+        *why = "the recorded rules resolve differently here (the style or mode changed)";
+        return false;
+    }
+    Freeze(r, "replay");
+    return true;
+}
+
+void UnfreezeReplay() {
+    const std::shared_ptr<const MatchRules> f = Frozen();
+    if (f && f->source == "replay") Unfreeze("the replay ended");
+}
 
 std::string CurrentSchemeFnv() {
     const Read r = ReadScheme(SchemeObj());

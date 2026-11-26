@@ -21,7 +21,7 @@ constexpr Field kFields[] = {
     {"level", "level"},         {"landFile", "land file"},     {"landTheme", "land theme"},
     {"dataBank", "data bank"},  {"timeOfDay", "time of day"},  {"levelDetails", "level details"},
     {"lastScheme", "scheme choice"}, {"schemeName", "scheme name"}, {"scheme", "scheme settings"},
-    {"init", "team setup"}, {"levelSim", "level script"},
+    {"init", "team setup"}, {"levelSim", "level script"}, {"rulesHash", "match rules"}, {"rulesFnv", "match rules scheme"},
 };
 
 std::string Show(const json::Value* v) {
@@ -66,6 +66,10 @@ std::string ToJson(const Data& d) {
     if (d.haveScheme) o.Str("scheme", Hex(d.scheme));
     if (!d.schemeRaw.empty()) o.Str("schemeRaw", d.schemeRaw);
     if (d.haveInit) o.Str("init", Hex(d.init));
+    // Always written (empty: no rules), so a replay can tell "recorded without rules" from a recording that predates them.
+    o.Str("rulesHash", d.rulesHash);
+    if (!d.rules.empty()) o.Str("rules", d.rules);
+    o.Str("rulesFnv", d.rulesFnv);
     jsonmini::Arr teams;
     for (const Team& t : d.teams) teams.Raw(jsonmini::Obj().Str("name", t.name).UInt("worms", t.worms).End());
     o.Raw("teams", teams.End());
