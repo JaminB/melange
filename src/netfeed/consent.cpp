@@ -7,7 +7,7 @@
 // are global ([NetFeeds] Allow.<id>), because the risk is the endpoint's, not the mod's.
 //
 // The modal opens when a network mod becomes active (enabled at the menu, by the Store, from Oasis or Melange.exe
-// before the launch) without a matching answer, once per mod and grant per session; in a match it waits until the
+// before the launch) without a matching answer, or when an active mod's grant changes; in a match it waits until the
 // match is over. It is drawn by the Thumper/Network panel, which the pump opens together with the overlay, and the pump
 // hides both again once every queued question is answered if it was the one that showed them.
 #include "netfeed/consent.h"
@@ -50,7 +50,8 @@ std::map<std::string, ModNet> g_mods;
 bool g_built = false;
 
 std::deque<std::string> g_queue;  // mods waiting for the modal
-std::set<std::string> g_asked;    // "<id>|<grantHash>" asked this session
+std::map<std::string, std::string> g_askedHash;  // the grant hash each mod was last asked about
+std::map<std::string, bool> g_wasActive;          // each mod's sessionActive at the previous rebuild
 std::set<std::string> g_review;   // queued by Review in the panel: asked even when already answered
 std::map<std::string, Answer> g_last;  // the answer each mod was last told (melange.net)
 std::string g_current;                 // the mod the open modal asks about
@@ -109,14 +110,22 @@ void Rebuild() {
         next[n.id] = std::move(n);
     }
     g_mods.swap(next);
+    // Asked when a mod becomes active (enabled, or found enabled at the launch) without a matching answer, and when an
+    // active mod's grant changes (authors, sources). Not after a Revoke: the panel's Review asks again.
+    std::map<std::string, bool> active;
     for (const auto& [id, n] : g_mods) {
         const Answer a = Compute(n);
+        active[id] = n.active;
         if (n.active) Tell(id, a);
-        if (n.active && a == Answer::Pending && g_asked.insert(id + "|" + n.grantHash).second) {
+        const bool becameActive = n.active && !g_wasActive[id];
+        const bool newGrant = g_askedHash[id] != n.grantHash;
+        if (n.active && a == Answer::Pending && (becameActive || newGrant)) {
+            g_askedHash[id] = n.grantHash;
             LOG_INFO("[netfeed] %s declares %zu network source(s) without a matching answer: asking", id.c_str(), n.sources.size());
             Ask(id);
         }
     }
+    g_wasActive.swap(active);
 }
 
 void OnModsChanged(void*) { Rebuild(); }
@@ -261,11 +270,14 @@ void DrawModal() {
         done = true;
     }
     const ImVec2 offMin = ImGui::GetItemRectMin(), offMax = ImGui::GetItemRectMax();
-    // Once per question, where the buttons are (client pixels): the modal is shown, and a harness can click it.
+    // Once per question, where the buttons are (client pixels): the modal is shown, and a harness can click it. Logged at
+    // the modal's third frame, once the auto-resized window has its size and its centred position.
     static std::string s_logged;
+    static int s_frames = 0;
     const std::string key = m.id + "|" + m.grantHash;
-    if (s_logged != key && allowMax.x > allowMin.x) {
+    if (s_logged != key && ++s_frames >= 3) {
         s_logged = key;
+        s_frames = 0;
         const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
         LOG_INFO("[netfeed] consent modal shown for %s (%zu sources): window %.0f,%.0f %.0fx%.0f; Allow at %.0f,%.0f; "
                  "Keep offline at %.0f,%.0f",
@@ -273,7 +285,10 @@ void DrawModal() {
                  (offMin.x + offMax.x) / 2, (offMin.y + offMax.y) / 2);
         jlog::Rec("netfeed", jlog::Level::Info, "consent_shown").Str("id", m.id);
     }
-    if (done) s_logged.clear();
+    if (done) {
+        s_logged.clear();
+        s_frames = 0;
+    }
     ImGui::TextDisabled("You can change this later in Thumper/Network.");
     if (done) {
         ImGui::CloseCurrentPopup();
@@ -299,7 +314,6 @@ void DrawPanel(void*) {
         if (ImGui::SmallButton("Review")) {
             g_review.insert(id);
             Ask(id);
-            g_asked.insert(id + "|" + m.grantHash);
         }
         if (a == Answer::Allowed || a == Answer::Offline) {
             ImGui::SameLine();
