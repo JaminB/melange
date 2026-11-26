@@ -96,6 +96,9 @@ test("guard water: the first water > 0 kills; the ended record names the guard",
   assert.equal(e.guardFired.guard, "water");
   assert.equal(e.guardFired.inst, "W");
   assert.deepEqual(e.survivors, []);
+  assert.deepEqual(e.guardKilled, [t.game.pid], "the watchdog kills the tracked game itself, before the teardown's scan");
+  assert.deepEqual(e.killed, [t.game.pid]);
+  assert.ok(Date.parse(e.killedAt) <= Date.parse(e.ended));
 });
 
 test("guard water: a level that starts above 0 is the baseline; a rise above it, or sudden death, kills", async () => {

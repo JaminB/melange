@@ -59,7 +59,17 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
     if (now >= Date.parse(rec.deadline)) return finish("deadline");
 
     if (guards) {
-      try { const g = await guards(rec, { cfg, sys, tracked }); if (g?.kill) { try { writeJson(file, rec); } catch { /* the ended record falls back to the last tick */ } return finish(g.reason || "guard"); } } catch { /* guards never stop the watchdog */ }
+      let g = null;
+      try { g = await guards(rec, { cfg, sys, tracked }); } catch { /* guards never stop the watchdog */ }
+      if (g?.kill) {
+        // Fast path: kill the games this watchdog already matched by path (listGames, at most 10 s ago, and alive now)
+        // before the teardown's own process scan, which costs about a second of PowerShell. endLease kills anything left.
+        const fast = [];
+        for (const t of tracked.values()) if (!t.dead && sys.pidExists(t.pid)) { try { sys.killTree(t.pid); fast.push(t.pid); } catch { /* the teardown retries */ } }
+        if (fast.length) { rec.killedAt = new Date().toISOString(); rec.guardKilled = fast; }
+        try { writeJson(file, rec); } catch { /* the ended record falls back to the last tick */ }
+        return finish(g.reason || "guard");
+      }
     }
 
     const live = [...tracked.values()].filter((t) => !t.dead);

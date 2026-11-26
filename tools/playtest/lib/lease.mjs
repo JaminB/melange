@@ -377,12 +377,12 @@ export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {
     if (!lease || lease === "bad") { sweepLease(cfg, id); return { ok: true, orphan: true }; }
     const games = gamesOf(cfg, lease, sys);
     for (const g of games) sys.killTree(g.pid);
-    const killedAt = games.length ? new Date().toISOString() : null;
+    const killedAt = lease.killedAt || (games.length ? new Date().toISOString() : null); // the watchdog's fast guard kill sets lease.killedAt
     for (let i = 0; i < 30 && gamesOf(cfg, lease, sys).length; i++) sleepSync(500);
     const left = gamesOf(cfg, lease, sys);
     const restored = restoreAll(cfg, lease, sys);
     const verdict = guardVerdict(cfg, lease, restored, sys);
-    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: games.map((g) => g.pid), killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
+    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...games.map((g) => g.pid)])], killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);
     sweepLease(cfg, id);
     unlink(leaseFile(cfg, id));
