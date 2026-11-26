@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // pt: the playtest harness CLI. Every command prints exactly one JSON object on stdout (logs go to stderr).
-// Commands: lease, release, status, watchdog (internal). Run on the portable Node (pt.cmd); no npm.
+// Commands: lease, release, status, build, deploy, watchdog (internal). Run on the portable Node (pt.cmd); no npm.
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./lib/config.mjs";
 import * as L from "./lib/lease.mjs";
 import { runWatchdog } from "./lib/watchdog.mjs";
+import { build } from "./lib/build.mjs";
+import { deploy, parseMods } from "./lib/deploy.mjs";
 import * as D from "./lib/doctor.mjs";
 
-const BOOL = new Set(["pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help"]);
+const BOOL = new Set(["pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist"]);
+const MULTI = new Set(["ini", "secret"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -15,6 +18,7 @@ function parse(argv) {
     if (t.startsWith("--")) {
       const k = t.slice(2);
       if (BOOL.has(k)) a[k] = true;
+      else if (MULTI.has(k)) (a[k] ??= []).push(argv[++i]);
       else a[k] = argv[++i];
     } else a._.push(t);
   }
@@ -56,6 +60,22 @@ async function main() {
     out({ ok: true, lease: brief(L.readJson(L.leaseFile(cfg, r.lease.id))) });
     return 0;
   }
+  if (cmd === "build") {
+    const r = await build(cfg, { worktree: a.worktree, out: a.out, privateDir: a["private-dir"], version: a.version, skip: a["skip-markers"] ? a["skip-markers"].split(",") : [], timeoutMs: (timeout - 15) * 1000 });
+    out({ done: true, ...r }); return r.ok ? 0 : 1;
+  }
+  if (cmd === "deploy") {
+    let r;
+    try {
+      r = deploy(cfg, {
+        lease: a.lease || a.id, inst: a.inst, build: a.build, version: a.version, worktree: a.worktree, allowDist: !!a["allow-dist"],
+        skipMarkers: a["skip-markers"] ? a["skip-markers"].split(",") : [], mods: parseMods(a.mods),
+        only: a.only ? a.only.split(",").map((s) => s.trim()).filter(Boolean) : null, always: a.always ? a.always.split(",") : undefined,
+        exempt: a.exempt ? a.exempt.split(",") : undefined, ini: a.ini, secret: a.secret, profile: a.profile,
+      });
+    } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+    out({ done: true, ...r }); return r.ok ? 0 : 1;
+  }
   if (cmd === "release") {
     const l = L.findLease(cfg, { id: a.id, inst: a.inst });
     if (!l) { out({ ok: false, error: "no such lease", id: a.id, inst: a.inst }); return 1; }
@@ -75,7 +95,7 @@ async function main() {
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, release, status, doctor" });
+  out({ ok: false, error: "commands: lease, release, status, build, deploy, doctor" });
   return 1;
 }
 main().then((c) => process.exit(c ?? 0), (e) => { out({ ok: false, error: String(e?.stack || e) }); process.exit(1); });

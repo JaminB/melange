@@ -11,6 +11,7 @@ import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import realSys from "./sys.mjs";
 import { instDir } from "./config.mjs";
+import * as plugins from "./plugins.mjs";
 
 export const norm = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
 export const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -274,8 +275,11 @@ export function gamesOf(cfg, lease, sys = realSys) {
 }
 
 function restoreAll(cfg, lease, sys) {
-  const out = { files: [], save: null, hooks: [] };
+  const out = { files: [], save: null, hooks: [], plugins: [] };
   const r = lease.restore || {};
+  for (const i of lease.insts || []) { // plugin sets from `pt deploy`: put back once the game is closed
+    try { const x = plugins.restore(`${instDir(cfg, i)}/Mods`, plugins.backupDirOf(r.run || `${dirs(cfg).runs}/${lease.id}`, i)); if (x.restored) out.plugins.push({ inst: i, ...x }); }
+    catch (e) { out.plugins.push({ inst: i, error: String(e.message || e) }); }
   for (const f of r.files || []) {
     try {
       const now = fs.existsSync(f.path) ? sha256(f.path) : null;
