@@ -7,6 +7,7 @@
 
 #include "mcp/registry.h"
 #include "melange/mcp.h"
+#include "oasis/rpc/test_tools_logic.h"
 #include "tools/json_read.h"
 
 namespace reg = melange::mcp::registry;
@@ -360,11 +361,115 @@ void TestCoreTools() {
     Expect(reg::List().tools.empty() && reg::Rev() > rev, "RemoveTool removes and bumps the revision");
     g_testing = false;
 }
+// The core test_* tools' pure part (src/oasis/rpc/test_tools_logic.h): who may act, the digest, the skip weapon, the
+// fire sequencer, base64 and that every declaration passes the registry.
+void Noop(std::string_view, mcp::ToolResult& out, void*) { out.text = "noop"; }
+void TestTestTools() {
+    namespace tt = melange::testtools;
+    reg::ResetForTest();
+    reg::SetEnv(MakeEnv());
+    // every declaration is accepted as a core testing tool
+    std::vector<int> handles;
+    for (const tt::ToolDecl& d : tt::kTools) {
+        const int h = mcp::AddTool(d.name, d.title, d.description, d.schema, &Noop, nullptr, mcp::kToolMutating | mcp::kToolTesting);
+        Expect(h != 0, std::string("AddTool ") + d.name);
+        handles.push_back(h);
+    }
+    g_testing = false;
+    for (const reg::ToolInfo& t : reg::List().tools) Expect(!t.available && Has(t.why, "[Testing] Enabled=1"), t.name + " is off without [Testing]");
+    g_testing = true;
+    reg::CallCtx ctx;
+    Expect(reg::Call("test_select_weapon", "{}", ctx).isError, "test_select_weapon needs a weapon");
+    Expect(!reg::Call("test_select_weapon", R"({"weapon":"bazooka"})", ctx).isError, "a weapon name");
+    Expect(!reg::Call("test_select_weapon", R"({"weapon":1})", ctx).isError, "a weapon id");
+    Expect(reg::Call("test_fire", R"({"fireMs":10})", ctx).isError, "fireMs under 30 is refused");
+    Expect(reg::Call("test_fire", R"({"aimUp":10})", ctx).isError, "an unknown key is refused");
+    Expect(reg::Call("test_shot", R"({"name":""})", ctx).isError, "an empty shot name is refused");
+    Expect(reg::Call("test_shot", R"({"name":"a","width":2000})", ctx).isError, "a too wide shot is refused");
+    Expect(!reg::Call("test_quit_now", R"({"reason":"done"})", ctx).isError, "test_quit_now takes a reason");
+    for (int h : handles) mcp::RemoveTool(h);
+    g_testing = false;
+
+    // who may act
+    tt::ActCtx c;
+    Expect(std::string(tt::WhyCannotAct(c)) == "no match is running", "no match");
+    c.inMatch = true;
+    Expect(Has(tt::WhyCannotAct(c), "between turns"), "between turns");
+    c.team = 1, c.worm = 5, c.teamLocal = true, c.phase = "play";
+    Expect(tt::WhyCannotAct(c) == nullptr && tt::LocalTurn(c), "offline, a local human turn in play");
+    c.phase = "intro";
+    Expect(Has(tt::WhyCannotAct(c), "not in play"), "the intro is not play");
+    c.phase = "play";
+    c.teamAi = true;
+    Expect(Has(tt::WhyCannotAct(c), "CPU team") && !tt::LocalTurn(c), "a CPU team is refused");
+    c.teamAi = false;
+    c.teamLocal = false;
+    Expect(Has(tt::WhyCannotAct(c), "not played on this machine"), "offline, a team of another player");
+    c.online = true, c.teamLocal = true;   // online, teamLocal means nothing: only the engine's current-player answer counts
+    Expect(Has(tt::WhyCannotAct(c), "not in play (the net"), "online, before InGame");
+    c.netInGame = true;
+    c.currentLocal = 0;
+    Expect(Has(tt::WhyCannotAct(c), "does not own the active turn") && !tt::LocalTurn(c), "online, unknown owner is refused");
+    c.currentLocal = 1;
+    Expect(Has(tt::WhyCannotAct(c), "does not own the active turn") && !tt::LocalTurn(c), "online, a remote turn is refused");
+    c.currentLocal = 2;
+    Expect(tt::WhyCannotAct(c) == nullptr && tt::LocalTurn(c), "online, this machine's turn");
+    c.menuOpen = true;
+    Expect(Has(tt::WhyCannotAct(c), "menu is open"), "online, a menu open is refused");
+
+    // digest
+    const std::vector<tt::DigestWorm> w1 = {{0, 0, 100, true}, {1, 1, 80, true}};
+    const std::vector<tt::DigestAmmo> a1 = {{0, 1, -1}, {1, 1, -1}};
+    const std::string d1 = tt::Digest(w1, a1);
+    Expect(d1.size() == 16 && d1 == tt::Digest(w1, a1), "the digest is 16 hex digits and stable");
+    Expect(d1 != tt::Digest({{0, 0, 100, true}, {1, 1, 79, true}}, a1), "hp changes the digest");
+    Expect(d1 != tt::Digest({{0, 0, 100, true}, {1, 1, 80, false}}, a1), "a death changes the digest");
+    Expect(d1 != tt::Digest(w1, {{0, 1, -1}, {1, 1, 3}}), "ammo changes the digest");
+    ExpectEq(tt::Digest({}, {}), "cbf29ce484222325", "the empty digest is the FNV-1a offset basis");
+
+    // the skip weapon
+    Expect(tt::SkipWeapon(-1, 0) == tt::kSkipGo && tt::SkipWeapon(1, 1) == tt::kSkipGo, "Skip Go first");
+    Expect(tt::SkipWeapon(0, -1) == tt::kProd && tt::SkipWeapon(0, 0) == -1, "then the Prod, else nothing");
+
+    // the sequencer: select, wait for the weapon, aim up, fire, done
+    tt::Sequencer q;
+    tt::FirePlan p;
+    p.weapon = 1, p.aimUpMs = 200, p.fireMs = 300;
+    int ms = 0;
+    q.Start(p, 1000);
+    Expect(q.Step(1000, true, nullptr, 38, &ms) == tt::Act::Select, "select first");
+    Expect(q.Step(1016, true, nullptr, 38, &ms) == tt::Act::None, "wait for the weapon");
+    Expect(q.Step(1032, true, nullptr, 1, &ms) == tt::Act::None, "taken: a gap");
+    Expect(q.Step(1200, true, nullptr, 1, &ms) == tt::Act::AimUp && ms == 200, "aim up 200 ms");
+    Expect(q.Step(1300, true, nullptr, 1, &ms) == tt::Act::None, "aim up held");
+    Expect(q.Step(1600, true, nullptr, 1, &ms) == tt::Act::Fire && ms == 300, "no aim down: fire 300 ms");
+    Expect(q.Step(1700, false, "the turn is not in play", 1, &ms) == tt::Act::None && q.Active(), "after fire the turn may leave play");
+    Expect(q.Step(2100, false, "x", 1, &ms) == tt::Act::Done && !q.Active(), "done after the hold");
+    // the worm already holds it: no select
+    q.Start(p, 0);
+    p.aimUpMs = 0;
+    q.Start(p, 0);
+    Expect(q.Step(0, true, nullptr, 1, &ms) == tt::Act::Fire, "held already and no aim: fire at once");
+    // a refusal before fire, and a select that never lands
+    q.Start(p, 0);
+    Expect(q.Step(0, false, "this machine does not own the active turn", 2, &ms) == tt::Act::Fail && Has(q.Why(), "does not own"),
+           "losing the turn before fire fails");
+    q.Start(p, 0);
+    Expect(q.Step(0, true, nullptr, 2, &ms) == tt::Act::Select, "select");
+    Expect(q.Step(3500, true, nullptr, 2, &ms) == tt::Act::Fail && Has(q.Why(), "within 3 s"), "a select that never lands fails");
+
+    // base64
+    ExpectEq(tt::Base64(""), "", "base64 empty");
+    ExpectEq(tt::Base64("f"), "Zg==", "base64 1");
+    ExpectEq(tt::Base64("fo"), "Zm8=", "base64 2");
+    ExpectEq(tt::Base64("foobar"), "Zm9vYmFy", "base64 6");
+    ExpectEq(tt::Base64(std::string(1, static_cast<char>(-1)) + std::string(1, char(0)) + std::string(1, char(0x10))), "/wAQ", "base64 binary");
+}
 }  // namespace
 
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
-    const std::pair<const char*, void (*)()> tests[] = {{"manifest", TestManifest}, {"schema", TestSchemaChecks}, {"registry", TestRegistry}, {"core tools", TestCoreTools}};
+    const std::pair<const char*, void (*)()> tests[] = {{"manifest", TestManifest}, {"schema", TestSchemaChecks}, {"registry", TestRegistry}, {"core tools", TestCoreTools}, {"test tools", TestTestTools}};
     for (const auto& [name, fn] : tests) {
         const int before = g_fail;
         fn();

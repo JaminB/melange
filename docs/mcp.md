@@ -150,3 +150,57 @@ own `--game`, and each reaches its own game.
 - It runs before the window, WebView2, the updater and the single-instance check, so it never disturbs a launcher that
   is open. Diagnostics go to stderr and `%LOCALAPPDATA%\Melange\mcp.log` (the launch token is masked); stdout carries
   only the protocol.
+
+## Core test tools (`[Testing] Enabled=1`)
+
+Six core tools let any MCP client (Melange.exe's server, an external Claude Code, a test harness) play and check a
+match on this machine. They exist only while `[Testing] Enabled=1` in `Melange.ini` (default `0`, also in public
+builds): the game adds them when the key is turned on and removes them when it goes back to `0`. They are
+`src/oasis/rpc/test_tools.cpp`; `level.test.*` and `input.drive` are separate and unchanged.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `test_state` | none | Read-only. `scene`, `phase` (menu, lobby, match), `net` (the net session's phase), `members` (lobby members), and in a match `turn`, `turnPhase`, `team`, `worm`, `localTurn`, `canAct` (and `whyNot`), `turnMsLeft`, `roundMsLeft`, `suddenDeath`, `water`, `teams`, `worms` (`slot`, `team`, `name`, `hp`, `alive`, `pos`, `weapon`), the active worm's `inventory` (`{id, name, ammo}`, `-1` unlimited), `digest`, `turnDigests` (the digest at each of the last 32 turn starts) and `fire` (the last `test_fire` or `test_skip_turn`: `stage` `done` or `failed` with `why`). |
+| `test_select_weapon` | `weapon`: an engine id (1-29, 34-43) or name (`kWeaponBazooka`, `bazooka`, `kUtilitySkipGo`) | The active worm takes the weapon, as a pick in the weapon panel does. Refused when the worm has none of it (or it is delayed). |
+| `test_fire` | `weapon?`, `aimUpMs?`, `aimDownMs?` (0-5000), `fireMs?` (30-5000, default 300) | Takes the weapon if one is given, then holds aim up, aim down and fire (the power of a charged weapon) through the game's own key inputs. Answers at once; follow `test_state`'s `fire`. |
+| `test_skip_turn` | none | Ends the turn being played (see below). |
+| `test_shot` | `name` (1-48 of `A-Z a-z 0-9 _ - .`), `width?` (160-1280, default 960) | The game's own view, with the HUD, as a PNG image (and the file `Documents\Melange\shots\test_<name>.png`). Made smaller when it would not fit one Oasis message. |
+| `test_quit_now` | `reason?` | Flushes Melange's logs and mod storage, then terminates the process half a second after answering. Nothing else is written: no Steam save, no match result, no settings. |
+
+`test_select_weapon`, `test_fire` and `test_skip_turn` act only on a human team whose turn is in its `play` phase,
+and only on the machine that plays it: `canAct` says whether they would act now, `whyNot` why not.
+
+The digest is FNV-1a 64 (16 hex digits) over every worm's slot, team, health and alive flag and every team's ammo of
+the weapon panel's items. Positions are left out, so two machines read at different moments of the same turn agree.
+Compare `turnDigests` of the same `turn` between the peers of a network match.
+
+### Offline and online
+
+| Tool | Offline match | Network match |
+|---|---|---|
+| `test_select_weapon` | `Weapon.DelayedPanelChanged <id>` sent from the next sim tick (the match VM's own Lua, as `level.test.selectWeapon` does) | Only on the machine whose turn it is: `Weapon.DelayedPanelChanged <id>` through the replicated int sender, stamped for the next tick, exactly as the weapon panel sends it |
+| `test_fire` | The Controls drive's `Input.AimUp`, `Input.AimDown`, `Input.Fire` holds | The same holds, only on the machine whose turn it is, re-checked before every post |
+| `test_skip_turn` | `Timer.TurnTimedOut` from the next sim tick (the turn timer running out) | Only on the machine whose turn it is: the worm takes Skip Go and fires it; without Skip Go it fires the Prod (no damage, it only pushes a worm standing right next to it); with neither it is refused |
+| `test_shot` | The back buffer | The back buffer; never a camera override |
+
+### Why the test tools are net-safe
+
+A network match is lockstep: every machine runs the same simulation from the same replicated inputs, and anything one
+machine changes in its simulation alone is a desync (Wormsign's check, the turn-end validation and the time-sync check
+then end the match). So in a network match the tools:
+
+1. **Never run sim Lua.** The offline paths (the sim-tick queue and `Timer.TurnTimedOut`) are refused online, and a
+   message still queued when the session turns out to be online is dropped.
+2. **Act only on the machine that owns the active turn**, by the engine's own answer (the current net player's
+   "local" flag, the test behind its replication gate), checked when the tool is called and again before every post,
+   and never for a CPU team. A replicated send from a machine that does not own the turn is applied on that machine
+   alone, which is exactly a desync, so every other machine refuses and sends nothing.
+3. **Send only what a player sends**: the weapon panel's own selection message, and the key inputs a bound key posts.
+   The engine replicates both to the peers, and Wormsign records them as live input. With a menu open (the pause menu
+   or a popup) selection is refused, so the panel-under-menu case never arises.
+4. **Leave timers, the camera and the turn order alone.** The online skip is Skip Go fired by its owner, never the
+   timer's time-out; `test_shot` never sets a camera override (the post-explosion camera hold delays one machine's turn
+   end, see [multiplayer-fixes.md](multiplayer-fixes.md)).
+5. **Are checked, not only argued**: `turnDigests` lets a harness compare the peers turn by turn.
+6. **End by process exit**: `test_quit_now` sends no quit message, so the other machines see the player drop, and
+   no save or result is written.

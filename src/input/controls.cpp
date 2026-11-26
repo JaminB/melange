@@ -30,6 +30,7 @@
 #include "melange/sim.h"
 #include "melange/testcmd.h"
 #include "mods/lobby.h"
+#include "net/net.h"
 #include "render/input_logic.h"
 #include "render/input_regions.h"
 #include "render/internal.h"
@@ -411,6 +412,7 @@ struct DriveInput {
     std::string name;
     ULONGLONG until = 0;   // held while now < until
     bool posted = false;   // Pressed posted, Released not yet
+    bool net = false;      // DriveActiveTurn's: also in a network match, while this machine owns the turn
 };
 std::mutex g_driveMx;
 std::vector<DriveInput> g_drive;
@@ -444,9 +446,17 @@ bool PostButton(uint32_t svc, const std::string& msg) {
 void DriveTick(uint32_t svc) {
     std::lock_guard lk(g_driveMx);
     if (g_drive.empty()) return;
-    const bool live = melange::sim::InMatch() && melange::handshake::lobby::Current() == 0;
+    const bool offline = melange::sim::InMatch() && melange::handshake::lobby::Current() == 0 &&
+                         melange::wum::Phase() == melange::wum::SessionPhase::None;
+    // A network match: only while the player whose turn it is runs here (the engine's own replication gate), so every
+    // post is replicated to the peers as a key press is. Once the turn is not ours a hold is dropped without its
+    // release: a post from a machine that does not own the turn would be applied on that machine alone.
+    const bool ownTurn = melange::sim::InMatch() && melange::wum::Phase() == melange::wum::SessionPhase::Match &&
+                         melange::wum::CurrentPlayerIsLocal() == melange::wum::Tri::Yes;
+    const bool legacy = melange::sim::InMatch() && melange::handshake::lobby::Current() == 0;  // input.drive, as before
     const ULONGLONG now = GetTickCount64();
     for (DriveInput& d : g_drive) {
+        const bool live = d.net ? (offline || ownTurn) : legacy;
         const bool want = live && now < d.until;
         const DrivePair* pair = PairOf(d.name);
         if (want && !d.posted) d.posted = PostButton(svc, pair ? pair->pressed : d.name + "Pressed");
@@ -455,7 +465,10 @@ void DriveTick(uint32_t svc) {
             d.posted = false;
         }
     }
-    std::erase_if(g_drive, [&](const DriveInput& d) { return !d.posted && !(live && now < d.until); });
+    std::erase_if(g_drive, [&](const DriveInput& d) {
+        const bool live = d.net ? (offline || ownTurn) : legacy;
+        return !d.posted && !(live && now < d.until);
+    });
 }
 
 // Mid hook at the entry of 0x5060e0: the drive's posts; raw motion alone must still make the service flush on the
@@ -673,6 +686,29 @@ bool Drive(const std::vector<std::string>& inputs, int ms, bool replace, std::st
         auto it = std::find_if(g_drive.begin(), g_drive.end(), [&](const DriveInput& d) { return d.name == n; });
         if (it == g_drive.end()) g_drive.push_back({n, until, false});
         else it->until = until;
+    }
+    return true;
+}
+
+bool DriveActiveTurn(const std::vector<std::string>& inputs, int ms, std::string* why) {
+    if (!g_installed) return *why = "the Controls module is not installed", false;
+    if (!melange::sim::InMatch()) return *why = "no match is running", false;
+    const bool online = melange::wum::Phase() != melange::wum::SessionPhase::None || melange::handshake::lobby::Current() != 0;
+    if (online && (melange::wum::Phase() != melange::wum::SessionPhase::Match ||
+                   melange::wum::CurrentPlayerIsLocal() != melange::wum::Tri::Yes))
+        return *why = "this machine does not own the active turn", false;
+    for (const std::string& n : inputs)
+        if (std::find(std::begin(kDriveInputs), std::end(kDriveInputs), n) == std::end(kDriveInputs))
+            return *why = n + " is not an input the drive holds", false;
+    const ULONGLONG until = GetTickCount64() + static_cast<ULONGLONG>(ms < 0 ? 0 : ms);
+    std::lock_guard lk(g_driveMx);
+    for (const std::string& n : inputs) {
+        auto it = std::find_if(g_drive.begin(), g_drive.end(), [&](const DriveInput& d) { return d.name == n; });
+        if (it == g_drive.end()) g_drive.push_back({n, until, false, true});
+        else {
+            it->until = until;
+            it->net = true;
+        }
     }
     return true;
 }
