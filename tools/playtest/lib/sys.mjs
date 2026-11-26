@@ -1,5 +1,5 @@
 // OS probes: processes, start times, bound ports. All synchronous; PowerShell only where Node cannot tell.
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFile } from "node:child_process";
 
 export function ps(script, timeout = 30000) {
   const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
@@ -30,14 +30,24 @@ export function procAlive(pid, start) {
   return procStart(pid) === start;
 }
 
-/** All WormsMayhem.exe processes: [{pid, path, start}] with path normalised to lower-case forward slashes. */
-export function listGames() {
-  const out = ps(`$ErrorActionPreference='SilentlyContinue'; $r=@(Get-CimInstance Win32_Process -Filter "Name='WormsMayhem.exe'" | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId;path=[string]$_.ExecutablePath;start=$_.CreationDate.ToUniversalTime().ToString('o')} }); ConvertTo-Json -Compress -InputObject $r`).trim();
+const GAMES_PS = `$ErrorActionPreference='SilentlyContinue'; $r=@(Get-CimInstance Win32_Process -Filter "Name='WormsMayhem.exe'" | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId;path=[string]$_.ExecutablePath;start=$_.CreationDate.ToUniversalTime().ToString('o')} }); ConvertTo-Json -Compress -InputObject $r`;
+function parseGames(out) {
+  out = String(out || "").trim();
   if (!out) return [];
   try {
     const j = JSON.parse(out);
     return (Array.isArray(j) ? j : [j]).map((g) => ({ pid: g.pid, start: g.start, path: String(g.path || "").split(String.fromCharCode(92)).join("/").toLowerCase() }));
   } catch { return []; }
+}
+/** All WormsMayhem.exe processes: [{pid, path, start}] with path normalised to lower-case forward slashes. */
+export function listGames() { return parseGames(ps(GAMES_PS)); }
+
+/** listGames without blocking the event loop (the watchdog scans in the background so its guards keep their 1 s tick). */
+export function listGamesAsync(timeout = 30000) {
+  return new Promise((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", GAMES_PS], { encoding: "utf8", windowsHide: true, timeout },
+      (err, stdout) => resolve(parseGames(stdout)));
+  });
 }
 
 /** Bound local ports: {udp:Set<number>, tcp:Set<number>} (tcp = LISTENING only). */
@@ -68,4 +78,4 @@ export function killTree(pid) {
   spawnSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true, timeout: 20000 });
 }
 
-export default { procStart, procAlive, pidExists, listGames, boundPorts, killTree, mainWindow };
+export default { procStart, procAlive, pidExists, listGames, listGamesAsync, boundPorts, killTree, mainWindow };

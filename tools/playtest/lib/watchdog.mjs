@@ -6,7 +6,7 @@
 // lease record (guardFired, guardState) before the teardown, so the ended record names the guard that fired.
 import fs from "node:fs";
 import realSys from "./sys.mjs";
-import { readJson, writeJson, leaseFile, endLease, gamesOf, sleep, dirs } from "./lease.mjs";
+import { readJson, writeJson, leaseFile, endLease, gamesOf, filterGames, sleep, dirs } from "./lease.mjs";
 
 async function loadGuards() {
   try { return (await import("./guards.mjs")).default; } catch { return null; }
@@ -25,6 +25,8 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
   const guards = await loadGuards();
   const tracked = new Map(); // pid -> {pid, start, inst}
   let lastScan = 0;
+  let scanning = null; // a background process scan in flight
+  let maxTickMs = 0;
   let exitedAt = 0;
   const finish = (reason, fallback = null) => { endLease(cfg, id, reason, sys, { fallback }); return { ended: reason }; };
   const endedFile = `${dirs(cfg).ended}/${id}.json`;
@@ -46,15 +48,21 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
     last = rec;
     const now = Date.now();
 
-    if (now - lastScan >= (tracked.size ? 10000 : 4000)) {
-      lastScan = now;
-      const live = gamesOf(cfg, rec, sys);
+    const applyScan = (live) => {
       const alive = new Set(live.map((g) => g.pid));
       for (const g of live) if (!tracked.has(g.pid)) tracked.set(g.pid, { pid: g.pid, start: g.start, dead: false });
       for (const t of tracked.values()) if (!alive.has(t.pid)) t.dead = true;
-    } else {
-      for (const t of tracked.values()) if (!t.dead && !sys.pidExists(t.pid)) t.dead = true;
+    };
+    if (!scanning && now - lastScan >= (tracked.size ? 10000 : 4000)) {
+      lastScan = now;
+      // The process scan is a PowerShell call (0.5 s idle, several seconds on a loaded machine). Run it in the background
+      // when the OS probe can, so a slow scan never delays the guards (measured on W: a water line seen 4 s late).
+      if (sys.listGamesAsync) {
+        const lease = rec;
+        scanning = sys.listGamesAsync().then((all) => applyScan(filterGames(cfg, lease, all)), () => { /* next scan */ }).finally(() => { scanning = null; });
+      } else applyScan(gamesOf(cfg, rec, sys));
     }
+    for (const t of tracked.values()) if (!t.dead && !sys.pidExists(t.pid)) t.dead = true;
 
     if (now >= Date.parse(rec.deadline)) return finish("deadline");
 
@@ -81,6 +89,8 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
     } else exitedAt = 0;
 
     rec.heartbeat = new Date(now).toISOString();
+    maxTickMs = Math.max(maxTickMs, Date.now() - now);
+    rec.maxTickMs = maxTickMs; // the slowest watchdog pass so far (a guard can be late by this much)
     rec.games = [...tracked.values()].map(({ pid, start, dead: d }) => ({ pid, start, dead: d }));
     rec.gamePid = live[0]?.pid || 0;
     rec.gameStart = live[0]?.start || null;

@@ -281,9 +281,13 @@ export function startWatchdog(cfg, id, ptMjs, sys = realSys) {
 }
 
 // ---------------------------------------------------------------- end / release / reclaim
-export function gamesOf(cfg, lease, sys = realSys) {
+/** The games (from a listGames list) that run from one of the lease's instance folders. */
+export function filterGames(cfg, lease, list) {
   const roots = (lease.insts || []).map((i) => norm(instDir(cfg, i)) + "/");
-  return sys.listGames().filter((g) => roots.some((r) => g.path.startsWith(r)));
+  return list.filter((g) => roots.some((r) => g.path.startsWith(r)));
+}
+export function gamesOf(cfg, lease, sys = realSys) {
+  return filterGames(cfg, lease, sys.listGames());
 }
 
 function restoreAll(cfg, lease, sys) {

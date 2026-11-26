@@ -102,7 +102,7 @@ test("guard water: the first water > 0 kills; the ended record names the guard",
 });
 
 test("guard water: a level that starts above 0 is the baseline; a rise above it, or sudden death, kills", async () => {
-  const t = setup();
+  const t = setup({ matchStarted: true });
   const wd = t.run();
   t.match({ tick: 0, phase: "intro", water: 20 }); await settle();
   t.match({ tick: 50, water: 20 }); await settle(300);
@@ -114,7 +114,7 @@ test("guard water: a level that starts above 0 is the baseline; a rise above it,
   assert.match(g.why, /20 -> 40/);
   assert.equal(typeof g.lagMs, "number");
 
-  const u = setup();
+  const u = setup({ matchStarted: true });
   const wd2 = u.run();
   u.match({ tick: 1, water: 20 }); await settle();
   u.match({ tick: 2, water: 20, sudden: true });
@@ -122,8 +122,23 @@ test("guard water: a level that starts above 0 is the baseline; a rise above it,
   assert.equal(ended(u.cfg, u.id).guardFired.why, "sudden death");
 });
 
+test("a slow background process scan does not delay the guards", async () => {
+  const t = setup({ matchStarted: true });
+  let scans = 0;
+  t.sys.listGamesAsync = () => { scans++; const list = t.sys.listGames(); return new Promise((r) => setTimeout(() => r(list), 3000)); };
+  const wd = t.run();
+  await settle(300);
+  t.match({ tick: 1, water: 0 }); await settle(150);
+  t.match({ tick: 2, water: 30 });
+  const t0 = Date.now();
+  assert.deepEqual(await wd, { ended: "guard-water" });
+  assert.ok(Date.now() - t0 < 1500, `fired after ${Date.now() - t0} ms with a 3 s scan in flight`);
+  assert.equal(scans, 1, "one scan in flight at a time");
+  assert.equal(t.game.dead, true, "the teardown still kills the game");
+});
+
 test("guard water: allowWater=N lets the water rise for N seconds", async () => {
-  const t = setup({ allowWater: 2, freezeSec: 60 });
+  const t = setup({ allowWater: 2, freezeSec: 60, matchStarted: true }); // matchStarted: the demo guard (3 s) would race the 2 s allowance under load
   const wd = t.run();
   t.match({ tick: 1, water: 0 }); await settle(150);
   t.match({ tick: 2, water: 2 }); await settle(500);
@@ -154,7 +169,7 @@ test("guard worms: a team down to one living worm kills; allowKills suppresses i
 test("guard results: the net 'state' record (to = WaitingUnload / ProcessWinOrDraw) and match_end kill too", async () => {
   const net = (msg, data) => (t) => fs.appendFileSync(t.events, JSON.stringify({ v: 1, seq: 9000, wall: new Date().toISOString(), cat: "net", msg, data }) + "\n");
   for (const [send, why] of [[net("state", { from: 0x709e5f, to: 0x70b557 }), /WaitingUnload/], [net("state", { from: 0x709e5f, to: 0x70b740 }), /ProcessWinOrDraw/], [net("match_end", {}), /match_end/]]) {
-    const t = setup({ allowKills: true });
+    const t = setup({ allowKills: true, matchStarted: true });
     const wd = t.run();
     t.match({ tick: 1 }); await settle();
     net("state", { from: 0x70b334, to: 0x709e5f })(t); await settle(); // InGame: not an end
@@ -168,7 +183,7 @@ test("guard results: the net 'state' record (to = WaitingUnload / ProcessWinOrDr
 });
 
 test("guard results: a '[net] state ... -> WaitingUnload' line in Melange.log kills before events.jsonl has it", async () => {
-  const t = setup({ allowKills: true });
+  const t = setup({ allowKills: true, matchStarted: true });
   const wd = t.run();
   t.match({ tick: 1 }); await settle();
   fs.appendFileSync(G.melangeLog(t.cfg, "W"), "[12:00:00.000] [info] [net] state InGame -> WaitingUnload\n");
