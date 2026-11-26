@@ -43,6 +43,13 @@ inline bool g_inMatchSeen = false;
 inline std::map<uint32_t, Player> g_players;
 inline std::map<uint32_t, Torrent> g_torrents;
 inline std::map<uint32_t, Resolve> g_resolves;
+struct SearchReq {
+    std::string mod;
+    media::host::SearchSpec spec;
+    uint32_t token = 0;
+};
+inline std::map<uint32_t, SearchReq> g_searches;
+inline bool g_searchOff = false, g_jamendoKey = true;
 inline uint32_t g_next = 1;
 inline std::set<std::string> g_touched;
 inline media::host::Sink* g_sink = nullptr;
@@ -59,6 +66,14 @@ inline void AnswerResolve(uint32_t rid, const std::string& argJson) {
     if (it == g_resolves.end() || !g_sink) return;
     const Resolve r = it->second;
     g_resolves.erase(it);
+    g_sink->Callback(r.mod, r.token, Parse(argJson), true);
+}
+// Delivers a search's answer to Lua and forgets it.
+inline void AnswerSearch(uint32_t id, const std::string& argJson) {
+    auto it = g_searches.find(id);
+    if (it == g_searches.end() || !g_sink) return;
+    const SearchReq r = it->second;
+    g_searches.erase(it);
     g_sink->Callback(r.mod, r.token, Parse(argJson), true);
 }
 inline void TorrentFilesArrive(uint32_t id) {
@@ -302,6 +317,43 @@ uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint
     const uint32_t rid = fake_media::g_next++;
     fake_media::g_resolves[rid] = {mod, "", token, q, n};
     return rid;
+}
+uint32_t Search(const std::string& mod, const SearchSpec& s, uint32_t token, std::string* reason) {
+    if (fake_media::g_searchOff) {
+        *reason = "disabled";
+        return 0;
+    }
+    if ((s.source != "youtube" && s.source != "radio" && s.source != "archive" && s.source != "jamendo") || s.limit < 1 || s.limit > 30 ||
+        s.offset < 0) {
+        *reason = "invalid";
+        return 0;
+    }
+    if (s.source == "youtube" && fake_media::g_packProto < 2) {
+        *reason = "pack";
+        return 0;
+    }
+    if (s.source == "jamendo" && !fake_media::g_jamendoKey) {
+        *reason = "no-key";
+        return 0;
+    }
+    int n = 0;
+    for (const auto& [id, r] : fake_media::g_searches) n += r.mod == mod;
+    if (n >= 2) {
+        *reason = "busy";
+        return 0;
+    }
+    for (const auto& [id, r] : fake_media::g_searches)
+        if (r.mod == mod && r.spec.source == s.source) {
+            *reason = "rate";
+            return 0;
+        }
+    const uint32_t id = fake_media::g_next++;
+    fake_media::g_searches[id] = {mod, s, token};
+    return id;
+}
+void CancelSearch(const std::string& mod, uint32_t id) {
+    auto it = fake_media::g_searches.find(id);
+    if (it != fake_media::g_searches.end() && it->second.mod == mod) fake_media::g_searches.erase(it);
 }
 void CancelResolve(const std::string& mod, uint32_t rid) {
     auto it = fake_media::g_resolves.find(rid);

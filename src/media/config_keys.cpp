@@ -55,6 +55,9 @@ Media ReadMedia() {
     m.allowCustomLibmpv = BoolKey(S, "AllowCustomLibmpv", false);
     m.customLibmpv = Wide(StrKey(S, "CustomLibmpvPath", ""));
     m.allowHttpRadio = BoolKey(S, "AllowHttpRadio", true);
+    m.allowSearch = BoolKey(S, "AllowSearch", true);
+    m.jamendoClientId = StrKey(S, "JamendoClientId", "");
+    m.searchTimeoutMs = IntKey(S, "SearchTimeoutMs", 15000, 1000, 60000);
     return m;
 }
 

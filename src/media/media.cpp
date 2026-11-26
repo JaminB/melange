@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -40,6 +41,7 @@
 #include "media/media_sync.h"
 #include "media/pack.h"
 #include "media/player_rules.h"
+#include "media/search.h"
 #include "media/shm.h"
 #include "media/station.h"
 #include "media/upload_gl.h"
@@ -154,6 +156,7 @@ struct ResolveReq {
     int n = 0;
     uint32_t token = 0;
     uint64_t deadline = 0;
+    std::function<void(const json::Value&)> to;  // an internal caller (search.cpp): the answer goes here, not to Lua
 };
 
 enum class HState : uint8_t { Off, Starting, Ready, Restarting, Dead };
@@ -613,6 +616,10 @@ json::Value FilesJson(const std::vector<pipe::BtFile>& files) {
 }
 
 void FinishResolve(const ResolveReq& r, const json::Value& arg) {
+    if (r.to) {
+        r.to(arg);
+        return;
+    }
     if (g_sink) g_sink->Callback(r.mod, r.token, arg, true);
 }
 
@@ -913,6 +920,7 @@ public:
         g_rand = helper::RandomHex(8);
         if (!g_osOk) LOG_INFO("[media] 32-bit Windows: the 64-bit media helper cannot run (wum.media reports unsupported-os)");
         events::Subscribe(events::Event::Frame, [] { OnFrame(); });
+        search::Install();  // the radio station resolver and the wum.media.search pump
         g_installed = true;
         return true;
     }
@@ -1441,7 +1449,9 @@ uint32_t Resolve(const std::string& mod, const std::string& canonicalUrl, uint32
     return r.rid;
 }
 
-uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint32_t token, std::string* reason) {
+namespace {
+uint32_t ResolveSearchImpl(const std::string& mod, const std::string& q, int n, uint32_t token,
+                           std::function<void(const json::Value&)> to, std::string* reason) {
     if (!Available(reason)) return 0;
     const std::string clean = url::CleanTitle(q, proto::kMaxSearchBytes);
     if (clean.empty() || n < 1 || n > proto::kMaxSearchResults) {
@@ -1467,6 +1477,7 @@ uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint
     r.q = clean;
     r.n = n;
     r.token = token;
+    r.to = std::move(to);
     r.deadline = Tick() + proto::kResolveTimeoutMs;
     pipe::ResolveCmd cmd;
     cmd.rid = r.rid;
@@ -1476,6 +1487,16 @@ uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint
     g_resolves[r.rid] = r;
     return r.rid;
 }
+}  // namespace
+
+uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint32_t token, std::string* reason) {
+    return ResolveSearchImpl(mod, q, n, token, nullptr, reason);
+}
+uint32_t ResolveSearchTo(const std::string& mod, const std::string& q, int n, std::function<void(const json::Value&)> done,
+                         std::string* reason) {
+    return ResolveSearchImpl(mod, q, n, 0, std::move(done), reason);
+}
+Sink* CurrentSink() { return g_sink; }
 
 void CancelResolve(const std::string& mod, uint32_t rid) {
     auto it = g_resolves.find(rid);

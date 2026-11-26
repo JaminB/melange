@@ -3,6 +3,7 @@
 // them. Main thread only. Implemented by media.cpp; sandbox_selftest fakes it (tests/sandbox_fakes_media.inc), so the
 // Lua binding is tested without a helper. Results reach Lua through the Sink that wum_media.cpp installs.
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -121,4 +122,23 @@ public:
     virtual void Callback(const std::string& mod, uint32_t token, const json::Value& arg, bool done) = 0;
 };
 void SetSink(Sink* sink);
+
+// wum.media.search (Melange 0.18.0, search.cpp): one search over YouTube (the helper), Radio Browser, archive.org or
+// Jamendo (netfeed's internal sources). The answer comes through Sink::Callback(mod, token, {source, items = {{url, kind,
+// title, artist, durationMs, live, tags, country, codec, bitrate, licence}, ...}, next} | {error, message}, done = true).
+struct SearchSpec {
+    std::string source;  // "youtube" | "radio" | "archive" | "jamendo"
+    std::string q, tag, uuid;
+    int limit = 20, offset = 0;
+};
+// The search id, or 0 and "invalid" | "disabled" ([Media] AllowSearch=0, or the module is off) | "busy" (2 in flight for
+// the mod) | "rate" (1 per second per source per mod) | "pack" (youtube needs a protocol 2 helper) | "no-key" (jamendo
+// without [Media] JamendoClientId) | "unavailable".
+uint32_t Search(const std::string& mod, const SearchSpec& spec, uint32_t token, std::string* reason);
+void CancelSearch(const std::string& mod, uint32_t id);
+// For search.cpp: the Lua sink, and the helper's YouTube search answered to a function (the {items, title} | {error}
+// object of Sink::Callback). Same refusals as ResolveSearch.
+Sink* CurrentSink();
+uint32_t ResolveSearchTo(const std::string& mod, const std::string& q, int n, std::function<void(const json::Value&)> done,
+                         std::string* reason);
 }  // namespace melange::media::host

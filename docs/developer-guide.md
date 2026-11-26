@@ -559,6 +559,9 @@ newly discovered mod without that flag starts enabled.
 | `CacheDir` | empty | empty = `%USERPROFILE%\AppData\LocalLow\Melange\media-cache`; must stay writable at Low integrity |
 | `AllowCustomLibmpv`, `CustomLibmpvPath` | 0, empty | 1 = load that library instead of the pack's `libmpv-2.dll`, unchecked (the LGPL's relinking right); logged |
 | `AllowHttpRadio` | 1 | 0 = refuse radio streams over plain `http` (many Icecast stations have no `https`); checked by the core and again by the helper (Melange 0.18) |
+| `AllowSearch` | 1 | 0 = `wum.media.search` answers `"disabled"` (Melange 0.18) |
+| `JamendoClientId` | empty | your Jamendo API client id (8 hex digits) for Jamendo search; empty = Jamendo search answers `"no-key"` (Melange 0.18) |
+| `SearchTimeoutMs` | 15000 | the longest one `wum.media.search` waits (1000 to 60000) (Melange 0.18) |
 
 - **Privacy.** Melange itself downloads nothing unless a mod calls `wum.media.install()` within two seconds of a click the
   user made on that mod's own button, which shows the size and the source. The pack and yt-dlp come only from this

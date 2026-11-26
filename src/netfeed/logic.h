@@ -490,8 +490,10 @@ inline bool CheckQuery(const CompiledSource& c, const std::vector<QueryArg>& q, 
     if (q.size() > kMaxQueryKeys) return no("more than 16 query keys");
     for (size_t i = 0; i < q.size(); ++i) {
         const QueryArg& a = q[i];
+        // A key ending in "[]" (archive.org's fl[]) is a list: it may repeat, but never with the same value twice.
+        const bool list = a.key.size() > 2 && a.key.compare(a.key.size() - 2, 2, "[]") == 0;
         for (size_t j = 0; j < i; ++j)
-            if (q[j].key == a.key) return no("query key '" + a.key + "' given twice");
+            if (q[j].key == a.key && (!list || q[j].value == a.value)) return no("query key '" + a.key + "' given twice");
         if (c.src && c.src->keyParam && a.key == c.src->keyParam) return no("query key '" + a.key + "' is the source's key slot");
         const rx::Prog* pat = nullptr;
         for (const auto& [k, p] : c.query)

@@ -589,6 +589,60 @@ int Open(lua_State* L) {
     return 1;
 }
 
+// wum.media.search(opts, fn) -> id | nil, reason (Melange 0.18.0, media/search.cpp). fn gets {source, items, next} or
+// {error, message}. A wrong type in opts raises; a value out of range answers "invalid".
+int Search(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    ModRec* m = NeedMod(L, "search");
+    host::SearchSpec spec;
+    auto str = [&](const char* k, bool required) {
+        const int t = lua_getfield(L, 1, k);
+        std::string v;
+        if (t != LUA_TNIL) {
+            if (t != LUA_TSTRING) luaL_error(L, "wum.media.search: opts.%s must be a string", k);
+            size_t n = 0;
+            const char* s = lua_tolstring(L, -1, &n);
+            v.assign(s, std::min<size_t>(n, 4096));
+        } else if (required) {
+            luaL_error(L, "wum.media.search: opts.%s is required", k);
+        }
+        lua_pop(L, 1);
+        return v;
+    };
+    bool bad = false;
+    auto num = [&](const char* k, double def) {
+        const int t = lua_getfield(L, 1, k);
+        double v = def;
+        if (t != LUA_TNIL) {
+            if (t != LUA_TNUMBER) luaL_error(L, "wum.media.search: opts.%s must be a number", k);
+            v = lua_tonumber(L, -1);
+            if (!std::isfinite(v) || v != std::floor(v) || v < 0 || v > 1e9) bad = true;
+        }
+        lua_pop(L, 1);
+        return v;
+    };
+    spec.source = str("source", true);
+    spec.q = str("q", false);
+    spec.tag = str("tag", false);
+    spec.uuid = str("uuid", false);
+    spec.limit = static_cast<int>(num("limit", 20));
+    spec.offset = static_cast<int>(num("offset", 0));
+    if (bad) return Fail(L, "invalid");
+    Callback* cb = NewCallback(L, 2, CbKind::Media, "search");
+    Activate(cb);
+    std::string why;
+    const uint32_t id = host::Search(m->id, spec, cb->id, &why);
+    if (!id) {
+        KillCallback(cb->id);
+        return Fail(L, why);
+    }
+    const std::string mod = m->id;
+    CurrentGen()->cleanups.push_back([mod, id] { host::CancelSearch(mod, id); });
+    lua_pushinteger(L, id);
+    return 1;
+}
+
 void Shared(lua_State* L, int wum) {
     static const luaL_Reg kPlayer[] = {{"play", PPlay},       {"pause", PPause},     {"seek", PSeek},   {"speed", PSpeed},
                                        {"volume", PVolume},   {"mute", PMute},       {"track", PTrack}, {"quality", PQuality},
@@ -601,6 +655,7 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kMedia[] = {{"available", Available}, {"pack", Pack},       {"install", Install},
                                       {"cancelInstall", CancelInstall},                {"classify", Classify},
                                       {"resolve", Resolve},     {"torrent", Torrent}, {"open", Open},
+                                      {"search", Search},
                                       {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kMedia);

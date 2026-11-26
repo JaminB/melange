@@ -213,6 +213,63 @@ void TestMedia() {
     for (const auto& [id, r] : fm::g_resolves) medResolves += r.mod == "med";
     Expect(medResolves == 0, "a reload cancels the mod's resolves");
 
+    // ---- search (0.18.0)
+    {
+        auto lastSearch = [&]() {
+            uint32_t id = 0;
+            for (const auto& [i, r] : fm::g_searches)
+                if (r.mod == "med") id = i;
+            return id;
+        };
+        fm::g_searches.clear();
+        ExpectEq(Eval("med", "SID = wum.media.search({source = 'radio', tag = 'jazz'}, function(r) SR = r end) return math.type(SID)"), "integer",
+                 "search: returns a request id");
+        uint32_t sid = lastSearch();
+        Expect(sid != 0 && fm::g_searches[sid].spec.source == "radio" && fm::g_searches[sid].spec.tag == "jazz" && fm::g_searches[sid].spec.limit == 20 &&
+                   fm::g_searches[sid].spec.offset == 0,
+               "search: the spec reaches the host with limit 20 and offset 0 by default");
+        fm::AnswerSearch(sid, R"({"source":"radio","next":true,"items":[{"url":"radio:9617a958-0601-11e8-ae97-52543be04c81","kind":"radio",)"
+                              R"("title":"Jazz FM","live":true,"bitrate":128}]})");
+        ExpectEq(Eval("med", "return SR.source .. ' ' .. tostring(SR.next) .. ' ' .. #SR.items .. ' ' .. SR.items[1].kind .. ' ' .. SR.items[1].bitrate"),
+                 "radio true 1 radio 128", "search: the callback gets {source, items, next}");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'radio', tag = 'jazz'}, function() end) return math.type(a)"), "integer",
+                 "search: a second call after the answer is accepted");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'radio', tag = 'rock'}, function() end) return tostring(a) .. ':' .. b"),
+                 "nil:rate", "search: the same source again at once answers rate");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'archive', q = 'x'}, function() end) return math.type(a) .. ':' .. tostring(b)"),
+                 "integer:nil", "search: another source is not rate limited");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'youtube', q = 'x'}, function() end) return tostring(a) .. ':' .. b"), "nil:busy",
+                 "search: at most 2 in flight per mod");
+        sandbox::ReloadMod("med");
+        size_t medSearches = 0;
+        for (const auto& [i, r] : fm::g_searches) medSearches += r.mod == "med";
+        Expect(medSearches == 0, "a reload cancels the mod's searches");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'nope', q = 'x'}, print) return tostring(a) .. ':' .. b"), "nil:invalid",
+                 "search: an unknown source is invalid");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'archive', q = 'x', limit = 31}, print) return tostring(a) .. ':' .. b"), "nil:invalid",
+                 "search: limit above 30 is invalid");
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'archive', q = 'x', limit = 1.5}, print) return tostring(a) .. ':' .. b"),
+                 "nil:invalid", "search: a fractional limit is invalid");
+        Expect(starts(Eval("med", "return pcall(wum.media.search, {source = 'radio', tag = 'a'})"), "false"), "search: fn is required");
+        Expect(starts(Eval("med", "return pcall(wum.media.search, {q = 'a'}, print)"), "false"), "search: source is required");
+        Expect(starts(Eval("med", "return pcall(wum.media.search, {source = 'radio', tag = 5}, print)"), "false"), "search: a wrong type raises");
+        Expect(Eval(nullptr, "return pcall(wum.media.search, {source = 'radio', tag = 'a'}, print)").find("mod context") != std::string::npos,
+               "search needs a mod");
+        fm::g_packProto = 1;
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'youtube', q = 'lofi'}, print) return tostring(a) .. ':' .. b"), "nil:pack",
+                 "search: youtube without protocol 2 answers pack");
+        fm::g_packProto = 2;
+        fm::g_jamendoKey = false;
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'jamendo', q = 'x'}, print) return tostring(a) .. ':' .. b"), "nil:no-key",
+                 "search: jamendo without a client id answers no-key");
+        fm::g_jamendoKey = true;
+        fm::g_searchOff = true;
+        ExpectEq(Eval("med", "local a, b = wum.media.search({source = 'radio', tag = 'a'}, print) return tostring(a) .. ':' .. b"), "nil:disabled",
+                 "search: AllowSearch=0 answers disabled");
+        fm::g_searchOff = false;
+        fm::g_searches.clear();
+    }
+
     // ---- torrents
     ExpectEq(Eval("med", "local a, b = wum.media.torrent('https://youtu.be/dQw4w9WgXcQ') return tostring(a) .. ':' .. b"),
              "nil:unsupported-url", "torrent: a magnet only");
