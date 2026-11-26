@@ -104,7 +104,7 @@
 - Media pack upgrade (media-v2, protocol 2): while only media-v1 is installed it keeps running and `wum.media.pack()`
   reports `updateAvailable = true` (`updateError` after a failed upgrade); `wum.media.install()` then copies the
   unchanged `libmpv-2.dll` and `deno.exe` from the old folder (re-hashed) and downloads only the small helper zip
-  (`media-v2-helper.zip`, about 8 MB instead of 84 MB), falling back to the whole pack if they differ. The release
+  (`media-v2-helper.zip`, about 4 MB instead of 84 MB), falling back to the whole pack if they differ. The release
   workflow builds both zips and never marks either one latest.
 - `wum.media.search(opts, fn)`: music search over YouTube (through the media helper), the Radio Browser directory, archive.org and Jamendo. At most 30 items, cached for 10 minutes, 2 in flight and one per second per source per mod; every item's `url` is one `classify{audio = true}` accepts. Radio, archive and Jamendo run on the netfeed internal sources (no media pack needed). New `[Media]` keys `AllowSearch` (default 1), `JamendoClientId` and `SearchTimeoutMs` (default 15000).
 - `radio:<uuid>` players find their stream from the Radio Browser directory (the core resolves it, checks it and counts one click per station per session); `wum.media.pack().features.radio` is true.

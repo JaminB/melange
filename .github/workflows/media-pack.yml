@@ -9,7 +9,7 @@ name: media-pack
 #         `media-v<version>` (the full zip, plus the upgrade zip media-v<version>-helper.zip for every version after 1, plus
 #         the source mirror). Started by hand or by pushing a media-v* tag. A published pack is never overwritten: its hash
 #         is compiled into melange.asi. Neither zip, and never the release, is marked "latest" (Melange.exe's updater reads
-#         /releases/latest). Upgrade reuse: a player who has media-v1 downloads only the helper zip (about 8 MB); libmpv and
+#         /releases/latest). Upgrade reuse: a player who has media-v1 downloads only the helper zip (about 4 MB); libmpv and
 #         deno are copied from the old folder after Melange re-hashes them (src/media/pack.cpp), so the workflow refuses a
 #         pack whose libmpv or deno differs from media-v1's.
 #   lane  Every few hours: takes the newest yt-dlp release, checks SHA2-256SUMS against the maintainers' GPG signature

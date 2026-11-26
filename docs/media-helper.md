@@ -42,7 +42,7 @@ yt-dlp manifest carries a serial number that may never go down. `[Media] AllowDo
 
 media-v2 carries the protocol 2 helper beside the very same `libmpv-2.dll` and `deno.exe` as media-v1 (`media/media.lock.json`
 pins both). Nobody should download 84 MB again for a 10 MB change, so the release has two zips: the whole pack
-`melange-media-2.zip` and `media-v2-helper.zip` (the helper, `pack.json`, the notices; about 8 MB). Both are published by
+`melange-media-2.zip` and `media-v2-helper.zip` (the helper, `pack.json`, the notices; about 4 MB: the 9.9 MB libtorrent helper zips to 3.7 MB). Both are published by
 the same workflow run with `--latest=false`, and `media-pack.ps1 -ReuseFrom 1` fails when libmpv or deno differ from the
 media-v1 table frozen in `pack_manifest.h`.
 
