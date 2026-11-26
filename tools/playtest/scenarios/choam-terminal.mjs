@@ -419,6 +419,9 @@ async function perf(scene, { seconds = 300, every = 20 } = {}) {
     luaMsClosed: med([...P.closed, ...P.closedAfter].map((r) => r.ms)), luaMsOpen: med(P.open.map((r) => r.ms)),
     gpuFrameClosed: med([...P.closed, ...P.closedAfter].map((r) => r.gpu?.frame)), gpuFrameOpen: med(P.open.map((r) => r.gpu?.frame)),
     gpuHudClosed: med([...P.closed, ...P.closedAfter].map((r) => r.gpu?.hud)), gpuHudOpen: med(P.open.map((r) => r.gpu?.hud)),
+    // Melange 0.18 fix-choam: gpuMs.screen is the GPU drawing of the "screen" stage alone (CHOAM draws there); the
+    // swap-to-swap frame also counts the GPU idling while the screen stage's Lua runs on the CPU at present time.
+    gpuScreenClosed: med([...P.closed, ...P.closedAfter].map((r) => r.gpu?.screen ?? 0)), gpuScreenOpen: med(P.open.map((r) => r.gpu?.screen)),
     fpsClosed: med([...P.closed, ...P.closedAfter].map((r) => r.fps)), fpsOpen: med(P.open.map((r) => r.fps)),
     bytesMax: Math.max(...P.open.map((r) => r.bytes || 0)), requests: (n1?.requests ?? 0) - (n0?.requests ?? 0), minutes: mins,
     choamPerf: P.choamPerf,
@@ -427,11 +430,14 @@ async function perf(scene, { seconds = 300, every = 20 } = {}) {
   S.reqPerMin = S.requests / mins;
   const drawMs = (() => { const m = String(P.choamPerf).match(/draw=([\d.]+)/); return m ? Number(m[1]) : null; })();
   S.choamDrawMs = drawMs;
-  S.gpuAdded = S.gpuFrameOpen != null && S.gpuFrameClosed != null ? S.gpuFrameOpen - S.gpuFrameClosed : null;
+  S.gpuFrameAdded = S.gpuFrameOpen != null && S.gpuFrameClosed != null ? S.gpuFrameOpen - S.gpuFrameClosed : null;
+  // the GPU's own added time: the screen region where the core times it, else (older cores) the frame difference
+  S.gpuAdded = S.gpuScreenOpen != null ? S.gpuScreenOpen - (S.gpuScreenClosed || 0) : S.gpuFrameAdded;
+  S.gpuBasis = S.gpuScreenOpen != null ? "screen region" : "frame difference";
   log("perf summary", S);
   P.checks = [
     { name: "perf-lua", pass: S.luaMsOpen != null && S.luaMsOpen < 1.5, detail: `lua.stats ms median open ${S.luaMsOpen} (closed ${S.luaMsClosed}); CHOAM draw ${drawMs} ms/frame` },
-    { name: "perf-gpu", pass: S.gpuAdded != null && S.gpuAdded < 0.3, detail: `gpu frame ${S.gpuFrameOpen} vs ${S.gpuFrameClosed} (hud ${S.gpuHudOpen} vs ${S.gpuHudClosed})` },
+    { name: "perf-gpu", pass: S.gpuAdded != null && S.gpuAdded < 0.3, detail: `gpu added ${S.gpuAdded} (${S.gpuBasis}: screen ${S.gpuScreenOpen} vs ${S.gpuScreenClosed}); frame ${S.gpuFrameOpen} vs ${S.gpuFrameClosed} = +${S.gpuFrameAdded} incl. CPU time in the frame (hud ${S.gpuHudOpen} vs ${S.gpuHudClosed})` },
     { name: "perf-memory", pass: S.bytesMax > 0 && S.bytesMax < 8 * 1024 * 1024, detail: `choam bytes max ${S.bytesMax}` },
     { name: "perf-network", pass: S.reqPerMin <= 4.5, detail: `${S.requests} requests in ${mins.toFixed(1)} min = ${S.reqPerMin.toFixed(2)}/min` },
   ];
@@ -638,6 +644,32 @@ function phaseBrand() {
 }
 
 process.on("SIGINT", async () => { if (LEASE) await ptRaw(["release", "--id", LEASE], 200); process.exit(130); });
+// fx-ch: how many symbols one Yahoo spark answers (CHOAM batches 20); one request each for 20, 30 and 40 symbols.
+async function probeYahoo() {
+  const syms = ["NVDA", "ANT", "AMD", "MSFT", "AAPL", "GOOGL", "AMZN", "META", "TSLA", "JPM", "V", "MA", "UNH", "HD", "PG",
+    "XOM", "KO", "PEP", "COST", "WMT", "^GSPC", "^NDX", "^DJI", "^IXIC", "^RUT", "^FTSE", "^GDAXI", "^FCHI", "^N225", "^HSI",
+    "EURUSD=X", "USDJPY=X", "GC=F", "CL=F", "BTC-USD", "ETH-USD", "^STOXX50E", "^AXJO", "^KS11", "^BVSP"];
+  const res = {};
+  for (const n of [20, 30, 40]) {
+    const list = syms.slice(0, n).join(",");
+    await lua(`CHOAM._probe = nil
+local id, why = wum.net.fetch("yahoo-chart", {path = "/v8/finance/spark", query = {symbols = "${list}", range = "1d", interval = "15m"}, decode = "json", ttl = 15}, function(r)
+  local got = 0
+  local sp = type(r.data) == "table" and r.data.spark
+  if type(sp) == "table" and type(sp.result) == "table" then got = #sp.result end
+  local desc = type(sp) == "table" and type(sp.error) == "table" and tostring(sp.error.description) or nil
+  CHOAM._probe = {ok = r.ok, status = r.status, error = r.error, got = got, desc = desc}
+end)
+return tostring(id) .. " " .. tostring(why)`);
+    let v = null;
+    for (let i = 0; i < 20 && !v; i++) { await sleep(1500); v = await luaJ("return CHOAM._probe"); if (v && typeof v !== "object") v = null; }
+    res[n] = v;
+    log("yahoo probe", n, JSON.stringify(v));
+    await sleep(2500);
+  }
+  return res;
+}
+
 async function phasePerf() {
   const out = { phase: "perf", tag: TAG };
   const checks = [];
@@ -650,6 +682,7 @@ async function phasePerf() {
     log("net-boot", nb.ok, "net-host", nh.ok);
     if (!nh.ok) throw new Error("no lobby");
     await lua("wum.config.set('debug', true) return 'ok'");
+    if (argv.includes("--probe-yahoo")) out.yahooProbe = await probeYahoo();
     out.perf = await perf("lobby");
     for (const c of out.perf.checks) checks.push(c);
     checks.push({ name: "perf-faults", pass: out.perf.end.faults === 0, detail: `faults ${out.perf.end.faults}` });
