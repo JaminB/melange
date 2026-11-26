@@ -45,6 +45,9 @@ public:
     virtual bool Land(float out[6]) = 0;                 // Land.MinBounds then Land.MaxBounds
     // Posts the engine's Worm.KillNow for the slot (0.16): the worm goes straight into its death throes.
     virtual bool Kill(int slot) { (void)slot; return false; }
+    // Told every new move scale (0.18); false refuses it with "unavailable". The engine side applies the scales
+    // itself, around the worm's own Update (MoveScaleOf).
+    virtual bool SetMove(int slot, uint16_t walk, uint16_t jump) { (void)slot, (void)walk, (void)jump; return false; }
 };
 void SetBackend(Backend* b);  // nullptr: every call answers "unavailable"
 Backend* GetBackend();
@@ -62,7 +65,7 @@ bool PinOf(int slot, float out[3]);
 // sink it. The engine hooks call this before and after the worm's own Update, and the sim tick hook calls RepinAll.
 void Repin(int slot);
 void RepinAll();
-void ResetMatch();                                       // forgets every anchor (match VM closed)
+void ResetMatch();                                       // forgets every anchor, kill and move scale (match VM closed)
 int AnchoredCount();
 // The anchor set as raw bytes for a Wormsign contributor (anchored/pinned flags and the pins); returns the count.
 size_t HashBytes(uint8_t* out, size_t cap);
@@ -97,6 +100,24 @@ using KillFn = void (*)(int slot, bool posted, void* user);  // posted: the kill
 void SetKillObserver(KillFn fn, void* user);
 size_t KillHashBytes(uint8_t* out, size_t cap);
 constexpr size_t kKillHashBytes = kMaxWorms * 10;
+
+// ---------------------------------------------------------------- move scales (0.18)
+// worm:moveScale(walk, jump): per-worm multipliers of the walk speed and of the jump (the height and the length of
+// jumps and flips), held in permille so every machine keeps the same integers. 1000 is vanilla; 100..1000 is allowed.
+constexpr uint16_t kMoveMin = 100, kMoveMax = 1000;
+// A scale given as a number (0.1 to 1) in permille, rounded to the nearest; 0 when outside 0.1..1 or not a number.
+uint16_t MovePermille(float v);
+// Sets the slot's scales (permille, each kMoveMin..kMoveMax). why: "no worm", "unavailable", "bad scale".
+bool SetMoveScale(int slot, uint16_t walk, uint16_t jump, const char** why);
+// The slot's scales (1000, 1000 when never set); true when either differs from 1000.
+bool MoveScaleOf(int slot, uint16_t* walk, uint16_t* jump);
+bool AnyMoveScaled();
+// The launch-speed factor for a jump scale: sqrt(jump / 1000), so a ballistic jump's height and length both scale by
+// jump/1000 (height v^2/2g, length 2 vx vy / g).
+float JumpSpeedFactor(uint16_t jump);
+// Per slot walk then jump (little-endian u16): the Wormsign contributor "melange.wormmove".
+size_t MoveHashBytes(uint8_t* out, size_t cap);
+constexpr size_t kMoveHashBytes = kMaxWorms * 4;
 
 
 // The wum.sim functions (Lua 5.0 trampolines; upvalue 1 = the mod index, unused).

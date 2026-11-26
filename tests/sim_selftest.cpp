@@ -1299,6 +1299,13 @@ struct FakeWorms final : sw::Backend {
         kills.push_back(slot);
         return true;
     }
+    bool moveOk = true;
+    std::vector<std::string> moves;
+    bool SetMove(int slot, uint16_t walk, uint16_t jump) override {
+        if (!moveOk) return false;
+        moves.push_back(std::to_string(slot) + ":" + std::to_string(walk) + "/" + std::to_string(jump));
+        return true;
+    }
     void Step() {  // the engine's physics: velocity moves the worm
         for (auto& s : slots)
             for (int i = 0; i < 3; ++i) s.w.pos[i] += s.w.vel[i];
@@ -1448,6 +1455,110 @@ void TestWorms() {
     sw::SetBackend(nullptr);
     sw::SetAnchorObserver(nullptr, nullptr);
     Expect(!sw::Anchor(1, true, &why) && std::string(why) == "unavailable", "no backend: unavailable");
+    core::SetSources({});
+}
+
+// worm:moveScale against the fake backend: the scales are permille integers, set only by sim calls, hashed, and reset
+// with the match. (The engine side, the swap around the worm's Update, is checked in game.)
+const char kMoveMod[] = R"(
+local s = wum.sim.storage
+local function pm(...) local t = {} for i = 1, arg.n do
+  if type(arg[i]) == "number" then t[i] = tostring(math.floor(arg[i] * 1000 + 0.5)) else t[i] = tostring(arg[i]) end
+end return table.concat(t, ",") end
+local w = wum.sim.worm(1)
+s.get0 = pm(w:moveScale())
+s.set = pm(w:moveScale(0.35, 0.6))
+s.get1 = pm(w:moveScale())
+s.walkOnly = pm(w:moveScale(0.5))
+s.jumpOnly = pm(w:moveScale(nil, 0.3))
+s.edges = pm(wum.sim.worm(2):moveScale(0.1, 1))
+s.other = pm(wum.sim.worm(0):moveScale())
+s.lo = tostring((pcall(function() return w:moveScale(0.05) end)))
+s.hi = tostring((pcall(function() return w:moveScale(1.5) end)))
+s.str = tostring((pcall(function() return w:moveScale("0.5") end)))
+s.badJump = tostring((pcall(function() return w:moveScale(0.5, true) end)))
+s.after = pm(w:moveScale())
+s.dot = tostring((pcall(w.moveScale)))
+wum.events.on("tick", function(t)
+  if t == 5 then s.t5 = pm(w:moveScale(1, 1)) end
+end)
+)";
+
+void TestMoveScale() {
+    Expect(sw::MovePermille(0.35f) == 350 && sw::MovePermille(0.6f) == 600 && sw::MovePermille(1.0f) == 1000 &&
+               sw::MovePermille(0.1f) == 100 && sw::MovePermille(0.0996f) == 100,
+           "MovePermille rounds to the nearest permille");
+    Expect(sw::MovePermille(0.09f) == 0 && sw::MovePermille(1.01f) == 0 && sw::MovePermille(-0.5f) == 0 &&
+               sw::MovePermille(std::nanf("")) == 0,
+           "MovePermille refuses scales outside 0.1..1");
+    Expect(sw::JumpSpeedFactor(1000) == 1.0f && std::fabs(sw::JumpSpeedFactor(600) - 0.7745967f) < 1e-6f &&
+               std::fabs(sw::JumpSpeedFactor(250) - 0.5f) < 1e-7f,
+           "the jump launch factor is sqrt(jump): height and length both scale by jump");
+
+    FakeWorms fake;
+    fake.Set(0, 10, 20, 30, 0, 100, sw::kAmbulatory, "Zero");
+    fake.Set(1, 1, 2, 3, 2, 77, sw::kAmbulatory, "One");
+    fake.Set(2, 4, 5, 6, 1, 100, sw::kAmbulatory, "Two");
+    sw::SetBackend(&fake);
+    sw::ResetMatch();  // the worm functions are still registered from TestWorms
+
+    g_modLog.clear();
+    fake::runState = 1;
+    fake::allowAll = false;
+    fake::sent.clear();
+    fake::halts.clear();
+    fake::data.clear();
+    fake::L = fake::NewMatchVM();
+    core::SetSources({{"mover", "1.0.0", "@mover/sim.lua", kMoveMod}});
+    core::ContextCreated(fake::L);
+    Expect(core::Init({"GameLogic.Turn.Ended"}, true), "move mod loaded");
+
+    Expect(Storage("mover", "get0") == "1000,1000", "an unscaled worm reads 1, 1: " + Storage("mover", "get0"));
+    Expect(Storage("mover", "set") == "350,600" && Storage("mover", "get1") == "350,600",
+           "moveScale(0.35, 0.6) sets and returns the scales: " + Storage("mover", "set"));
+    Expect(Storage("mover", "walkOnly") == "500,600", "moveScale(walk) keeps the jump: " + Storage("mover", "walkOnly"));
+    Expect(Storage("mover", "jumpOnly") == "500,300", "moveScale(nil, jump) keeps the walk: " + Storage("mover", "jumpOnly"));
+    Expect(Storage("mover", "edges") == "100,1000", "0.1 and 1 are allowed: " + Storage("mover", "edges"));
+    Expect(Storage("mover", "other") == "1000,1000", "another worm is not scaled");
+    Expect(Storage("mover", "lo") == "false" && Storage("mover", "hi") == "false" && Storage("mover", "str") == "false" &&
+               Storage("mover", "badJump") == "false" && Storage("mover", "dot") == "false",
+           "out-of-range, non-number and self-less calls raise");
+    Expect(Storage("mover", "after") == "500,300", "a raised call changes nothing: " + Storage("mover", "after"));
+    Expect(fake.moves == std::vector<std::string>({"1:350/600", "1:500/600", "1:500/300", "2:100/1000"}),
+           "the backend is told every new scale");
+
+    uint16_t wk = 0, jp = 0;
+    Expect(sw::MoveScaleOf(1, &wk, &jp) && wk == 500 && jp == 300, "MoveScaleOf: slot 1 is scaled");
+    Expect(!sw::MoveScaleOf(0, &wk, &jp) && wk == 1000 && jp == 1000, "MoveScaleOf: slot 0 is vanilla");
+    Expect(!sw::MoveScaleOf(-1, &wk, &jp) && !sw::MoveScaleOf(16, &wk, &jp) && sw::AnyMoveScaled(), "bad slots are vanilla");
+
+    uint8_t h1[sw::kMoveHashBytes], h2[sw::kMoveHashBytes];
+    Expect(sw::MoveHashBytes(h1, sizeof h1) == sw::kMoveHashBytes && sw::MoveHashBytes(h2, sizeof h2) == sw::kMoveHashBytes &&
+               memcmp(h1, h2, sizeof h1) == 0 && h1[4] == (500 & 0xff) && h1[5] == (500 >> 8) && h1[6] == (300 & 0xff) &&
+               h1[7] == (300 >> 8) && h1[0] == (1000 & 0xff) && h1[1] == (1000 >> 8),
+           "hash bytes: per slot walk and jump, little-endian, deterministic");
+    Expect(sw::MoveHashBytes(h1, 10) == 0, "hash bytes refuse a short buffer");
+
+    const char* why = nullptr;
+    Expect(!sw::SetMoveScale(9, 500, 500, &why) && std::string(why) == "no worm", "an empty slot: no worm");
+    Expect(!sw::SetMoveScale(1, 99, 500, &why) && std::string(why) == "bad scale", "C++ range check");
+    fake.moveOk = false;
+    Expect(!sw::SetMoveScale(0, 500, 500, &why) && std::string(why) == "unavailable" && !sw::MoveScaleOf(0, nullptr, nullptr),
+           "an engine without the move route: unavailable, nothing stored");
+    fake.moveOk = true;
+
+    for (int i = 1; i <= 6; ++i) core::Update();
+    Expect(Storage("mover", "t5") == "1000,1000" && !sw::MoveScaleOf(1, nullptr, nullptr), "moveScale(1, 1) restores vanilla");
+    Expect(sw::AnyMoveScaled(), "slot 2 is still scaled");
+    sw::ResetMatch();
+    Expect(!sw::AnyMoveScaled(), "ResetMatch forgets the move scales");
+    Expect(lua_gettop(fake::L) == 0 && fake::runState == 1 && fake::halts.empty(), "stack balanced, match running");
+    core::ContextClosing(fake::L);
+    lua_close(fake::L);
+    fake::L = nullptr;
+
+    sw::SetBackend(nullptr);
+    Expect(!sw::SetMoveScale(1, 500, 500, &why) && std::string(why) == "unavailable", "no backend: unavailable");
     core::SetSources({});
 }
 
@@ -1733,6 +1844,7 @@ int main() {
     TestLevelSims();
     TestTurnsAndWater();
     TestWorms();
+    TestMoveScale();
     TestTurnHold();
     TestSpade();
     printf("sim_selftest: %d passed, %d failed\n", g_pass, g_fail);

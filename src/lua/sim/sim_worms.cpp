@@ -42,6 +42,12 @@ KillState g_kills[kMaxWorms];
 KillFn g_killObserver = nullptr;
 void* g_killUser = nullptr;
 
+// Move scales in permille (0.18): sim state, changed only by sim-script calls.
+struct MoveState {
+    uint16_t walk = kMoveMax, jump = kMoveMax;
+};
+MoveState g_moves[kMaxWorms];
+
 bool ValidSlot(int slot) { return slot >= 0 && slot < kMaxWorms; }
 
 int Raise(l5::State* L) {
@@ -271,6 +277,35 @@ int __cdecl LAim(l5::State* L) {
     return 2 + Push3(L, d);
 }
 
+// worm:moveScale([walk[, jump]]) -> walk, jump (no arguments: read; nil keeps that scale)
+int __cdecl LMoveScale(l5::State* L) {
+    const int slot = SlotOf(L);
+    if (slot < 0) return BadSelf(L);
+    const auto& a = l5::A();
+    uint16_t walk = kMoveMax, jump = kMoveMax;
+    MoveScaleOf(slot, &walk, &jump);
+    const int tw = a.type(L, 2), tj = a.type(L, 3);
+    const bool hasW = tw != l5::kTNone && tw != l5::kTNil, hasJ = tj != l5::kTNone && tj != l5::kTNil;
+    if (hasW || hasJ) {
+        const uint16_t nw = !hasW ? walk : tw == l5::kTNumber ? MovePermille(a.tonumber(L, 2)) : 0;
+        const uint16_t nj = !hasJ ? jump : tj == l5::kTNumber ? MovePermille(a.tonumber(L, 3)) : 0;
+        if (!nw || !nj) {
+            snprintf(g_err, sizeof g_err, "worm:moveScale(walk, jump): each scale is a number from 0.1 to 1 (or nil to keep it)");
+            return Raise(L);
+        }
+        const char* why = nullptr;
+        if (!SetMoveScale(slot, nw, nj, &why)) return NilReason(L, why ? why : "failed");
+        walk = nw;
+        jump = nj;
+    } else {
+        WormInfo w;
+        if (!ReadSlot(slot, &w)) return NilReason(L, g_backend ? "no worm" : "unavailable");
+    }
+    a.pushnumber(L, static_cast<float>(walk) / 1000.0f);
+    a.pushnumber(L, static_cast<float>(jump) / 1000.0f);
+    return 2;
+}
+
 // Pushes the shared method table (also the worm tables' metatable, __index = itself), building it on first use in
 // this VM. The registry dies with the VM, so nothing needs freeing at match end.
 void PushMethods(l5::State* L) {
@@ -285,7 +320,7 @@ void PushMethods(l5::State* L) {
     } kMethods[] = {{"pos", &LPos},       {"vel", &LVel},       {"alive", &LAlive},   {"active", &LActive},
                     {"team", &LTeam},     {"health", &LHealth}, {"state", &LState},   {"yaw", &LYaw},
                     {"weapon", &LWeapon}, {"name", &LName},     {"anchor", &LAnchor}, {"anchored", &LAnchored},
-                    {"pin", &LPin},       {"kill", &LKill},     {"aim", &LAim}};
+                    {"pin", &LPin},       {"kill", &LKill},     {"aim", &LAim},       {"moveScale", &LMoveScale}};
     a.newtable(L);
     const int t = a.gettop(L);
     for (const auto& m : kMethods) {
@@ -390,6 +425,7 @@ void RepinAll() {
 void ResetMatch() {
     for (auto& s : g_anchors) s = AnchorState{};
     for (auto& k : g_kills) k = KillState{};
+    for (auto& m : g_moves) m = MoveState{};
 }
 
 // sin and cos from IEEE basic operations only (+, -, *, floor), so the result does not depend on the C runtime's
@@ -511,6 +547,54 @@ size_t KillHashBytes(uint8_t* out, size_t cap) {
         n += 4;
         memcpy(out + n, &k.tick, 4);
         n += 4;
+    }
+    return n;
+}
+
+uint16_t MovePermille(float v) {
+    if (!(v == v)) return 0;  // NaN
+    const double p = std::floor(static_cast<double>(v) * 1000.0 + 0.5);
+    return p >= kMoveMin && p <= kMoveMax ? static_cast<uint16_t>(p) : 0;
+}
+
+bool SetMoveScale(int slot, uint16_t walk, uint16_t jump, const char** why) {
+    if (!ValidSlot(slot)) return *why = "no worm", false;
+    if (walk < kMoveMin || walk > kMoveMax || jump < kMoveMin || jump > kMoveMax) return *why = "bad scale", false;
+    if (!g_backend) return *why = "unavailable", false;
+    WormInfo w;
+    if (!g_backend->Read(slot, &w)) return *why = "no worm", false;
+    if (!g_backend->SetMove(slot, walk, jump)) return *why = "unavailable", false;
+    g_moves[slot].walk = walk;
+    g_moves[slot].jump = jump;
+    return true;
+}
+
+bool MoveScaleOf(int slot, uint16_t* walk, uint16_t* jump) {
+    const MoveState m = ValidSlot(slot) ? g_moves[slot] : MoveState{};
+    if (walk) *walk = m.walk;
+    if (jump) *jump = m.jump;
+    return m.walk != kMoveMax || m.jump != kMoveMax;
+}
+
+bool AnyMoveScaled() {
+    for (int i = 0; i < kMaxWorms; ++i)
+        if (MoveScaleOf(i, nullptr, nullptr)) return true;
+    return false;
+}
+
+float JumpSpeedFactor(uint16_t jump) {
+    // sqrt is correctly rounded (IEEE), so the factor is the same bits on every machine.
+    return static_cast<float>(std::sqrt(static_cast<double>(jump) / 1000.0));
+}
+
+size_t MoveHashBytes(uint8_t* out, size_t cap) {
+    if (cap < kMoveHashBytes) return 0;
+    size_t n = 0;
+    for (const auto& m : g_moves) {
+        out[n++] = static_cast<uint8_t>(m.walk & 0xff);
+        out[n++] = static_cast<uint8_t>(m.walk >> 8);
+        out[n++] = static_cast<uint8_t>(m.jump & 0xff);
+        out[n++] = static_cast<uint8_t>(m.jump >> 8);
     }
     return n;
 }

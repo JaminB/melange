@@ -6,6 +6,10 @@
 
 ### Sandtide sim APIs
 
+- `worm:moveScale([walk[, jump]])`: one worm walks slower (`walk` 0.1 to 1 times the walk speed) and jumps lower and
+  shorter (`jump` 0.1 to 1 times the height and length of jumps and flips) until the match ends. Hashed as
+  `melange.wormmove`.
+
 ### Rules
 
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
