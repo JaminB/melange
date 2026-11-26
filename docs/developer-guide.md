@@ -844,6 +844,7 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.worms()` | The slots that have a worm container, as a list, then their count |
 | `wum.sim.land()` | The land bounds `minX, minY, minZ, maxX, maxY, maxZ` (`Land.MinBounds` and `Land.MaxBounds`), or `nil, reason` |
 | `wum.sim.holdTurn(ticks)`, `releaseTurn()`, `turnHold()` | Delays the next turn start by `ticks` sim ticks (1 to 3000, that is 60 s) on every machine alike; see [The turn-start hold](#the-turn-start-hold) |
+| `wum.sim.endTurn()` | Ends the turn in play now, the way its timer running out does, on every machine alike (Melange 0.18); see [Ending the turn](#ending-the-turn) |
 | `wum.sim.carve(x, y, z, radius)`, `carveLine(x0, y0, z0, x1, y1, z1, radius[, step])` | Removes land without an explosion (Melange 0.16); see [Carving the land](#carving-the-land) |
 | `wum.sim.melee.claim/on/off/held/reach/mode/strike/result/list` | Takes over a vanilla melee weapon's fire input and hits (Melange 0.16); see [Melee weapons](#melee-weapons-wumsimmelee) |
 | `wum.sim.announce(text[, seconds])` | Shows `text` (at most 160 bytes of UTF-8) centred near the top of the screen for `seconds` (0.5 to 15, default 4), up to three at once (a fourth replaces the oldest); returns `true`. Every machine runs the sim, so every player sees it. It only draws ([SimAnnounce], after the engine's HUD): the match, Wormsign and replays are untouched, so it is safe in deterministic code. Melange 0.14; check `if wum.sim.announce then` |
@@ -893,6 +894,42 @@ the same tick, and nothing waits on the camera, an active object or any other pe
   the vanilla end-of-turn and surrender paths use), and the spectator runs on to its own deferred turn start.
 
 With Wormsign on, every sim mod's state is part of the per-tick hash, so a mod that computes differently on two machines is caught at the tick it happens, with the mod named. Wormsign hashes the mod's globals and `wum.sim.storage` (three tables deep, in any key order; functions and userdata count by type only), and whatever the mod passes to `wum.sim.hash` in that tick. Locals and upvalues are not visible to it: a mod that keeps its state there can pass it to `wum.sim.hash`.
+
+### Ending the turn
+
+`wum.sim.endTurn()` (Melange 0.18; check `if wum.sim.endTurn then`) ends the turn in play now. In the current tick it
+sends `Timer.EndTurn`, which stops the turn clock as a fire press does, and then `Timer.TurnTimedOut`, the turn timer's
+own message. The match script then ends the turn exactly as when the timer runs out: the worm is deactivated, the
+post-activity settle runs (about 120 ticks, longer while things still move), then `GameLogic.Turn.Ended`, and the next
+team's turn starts. Every machine of an online match runs the same sim code, so every machine ends the turn at the
+same tick, and the online turn-end check (the active player's validation stamp against each spectator's own turn end)
+passes as it does for a timed-out turn.
+
+- Returns `true`, or `nil` and a reason:
+  - `"no turn"`: no turn is in play. That is outside a match; during a turn's "Ready?" intro (before
+    `Timer.HotSeatTimedOut`) and between turns, holds included; once anything has ended the play phase (`Weapon.Fired`,
+    `Timer.TurnTimedOut`, `Timer.RetreatTimedOut`, `Timer.PostActivityTimedOut`, `GameLogic.EndTurn.Immediate`,
+    `GameLogic.Turn.Ended`), so also a second call in the same turn; with `ActiveWormIndex` -1; while the turn clock
+    stands still after it ran in this turn (the fire press stops it before `Weapon.Fired`, so a shot is being charged
+    or launched); and when the clock reads 0 (its own `Timer.TurnTimedOut` is on the way).
+  - `"halted"`: the level script is halted.
+  - `"in hit"`: inside a `wum.sim.melee` `hit` handler; call it from the next tick.
+  - `"unavailable"`: the engine would refuse one of the two messages (nothing is sent then), or `ActiveWormIndex` is
+    unreadable.
+- Your own `Timer.TurnTimedOut` handlers run as for the timer (in the same tick), so a mod that counts time-outs sees
+  this one too. `wum.sim.turn()` does not change until the next turn starts.
+- The retreat after a shot is not a live turn: the turn ends by itself when the retreat runs out.
+- With a turn-start hold armed in the same tick (`wum.sim.holdTurn(n)` then `wum.sim.endTurn()`), the turn ends at once
+  and the next one starts `n` ticks after the turn end swallowed `StartTurn`: the pattern for a cinematic that takes
+  the rest of the turn. The turn clock stays stopped through the hold.
+- A turn clock that a mod pauses (`GameLogic.TurnTime.Pause`) after it ran reads as a stopped clock, so `endTurn`
+  answers `"no turn"` until it runs again. A turn time that never runs (no turn clock at all) is not a stopped clock.
+- The calls that ended a turn (their count, and the tick and turn of the last one) are the Wormsign contributor
+  `melange.endturn`, so a call that only one machine made is named at its tick. The JSONL log has an `end turn`
+  record (`mod`, `turn`, `tick`, `turnMsLeft`) per call, and `Melange.log` a line per call and per refusal (one per turn
+  and reason).
+- Melange tracks the play phase from the forwarded engine messages (the same on every machine) and reads
+  `TurnTimeRemaining` once a tick while a turn is in play.
 
 ### Worms and the anchor
 
@@ -1067,7 +1104,7 @@ direction for this hit only. Without a call the engine's own hit happens. The la
 A Bat strike can catch several worms: each gets its own `hit`.
 
 A `hit` handler runs inside the engine's strike loop, so everything that calls into the engine is refused there with
-`nil, "in hit"`: `strike()`, `wum.sim.carve`/`carveLine`, `worm:kill` and `wum.sim.holdTurn`. Record what you want in
+`nil, "in hit"`: `strike()`, `wum.sim.carve`/`carveLine`, `worm:kill`, `wum.sim.holdTurn` and `wum.sim.endTurn`. Record what you want in
 the handler and do it on the next tick. An instant execution is therefore `result{cancel = true}` in the handler, then
 `worm:kill{...}` (and the turn hold for the cinematic) from the next tick, not `result{kill = true}`, which waits for
 the turn-end death queue.

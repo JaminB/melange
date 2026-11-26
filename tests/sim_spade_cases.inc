@@ -73,6 +73,7 @@ wum.sim.melee.on("hit", "kWeaponBaseballBat", function(ev, w, tick, a, v, x, y, 
     s.inHitLine = r(wum.sim.carveLine(0, 0, 0, 10, 0, 0, 10))
     s.inHitKill = r(wum.sim.worm(v):kill())
     s.inHitHold = wum.sim.holdTurn and r(wum.sim.holdTurn(10)) or "absent"
+    s.inHitEnd = wum.sim.endTurn and r(wum.sim.endTurn()) or "absent"
   else
     wum.sim.melee.result({damage = 10, impulse = 0.15, level = true})
   end
@@ -167,6 +168,7 @@ void TestSpade() {
     Expect(Storage("spade", "inHitCarve") == "nil,in hit" && Storage("spade", "inHitLine") == "nil,in hit" &&
                Storage("spade", "inHitKill") == "nil,in hit" && Storage("spade", "inHitHold") == "nil,in hit",
            "carve, carveLine, kill and holdTurn are refused inside a hit: " + Storage("spade", "inHitHold"));
+    Expect(Storage("spade", "inHitEnd") == "nil,in hit", "endTurn is refused inside a hit: " + Storage("spade", "inHitEnd"));
     Expect(sl::GetStats().carves == 6, "a refused carve inside a hit spends nothing");
     const sm::HitResult h2 = sm::OnHit(1, 2, at, 30, 0.12f);
     Expect(!h2.cancel && h2.setDamage && h2.damage == 10 && h2.setImpulse && std::fabs(h2.impulse - 0.15f) < 1e-6f &&

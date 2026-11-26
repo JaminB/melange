@@ -6,6 +6,10 @@
 
 ### Sandtide sim APIs
 
+- `wum.sim.endTurn()`: a sim script ends the turn in play now, the way its timer running out does (`Timer.EndTurn`
+  then `Timer.TurnTimedOut`, in the current tick on every machine). Refused with `nil, "no turn"` during the intro,
+  between turns, after the shot or a second time in a turn, and with `"in hit"` inside a melee hit. A `holdTurn`
+  armed in the same tick holds the next turn start as usual. New Wormsign contributor `melange.endturn`.
 ### Rules
 
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.

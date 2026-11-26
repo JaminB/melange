@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/mem.h"
 #include "lua/sim/bridge_internal.h"
+#include "lua/sim/endturn.h"
 #include "lua/sim/sim_internal.h"
 
 namespace melange::simcore {
@@ -339,6 +340,7 @@ void Message(uint16_t id) {
     const auto it = g.forwarded.find(id);
     if (it == g.forwarded.end() || l5::RunState() == 2) return;
     const std::string name = it->second;
+    endturn::NoteMessage(name.c_str());  // the play phase wum.sim.endTurn ends, before any subscriber can call it
     DeliverEvent(name.c_str(), &PushName, name.c_str());
     Compact();
 }
@@ -389,6 +391,7 @@ void Update() {
             }
         }
     }
+    if (g.active) endturn::NoteTick(tick);  // the turn clock at the tick's end (one read, only while a turn is in play)
     Compact();
     if (g.active) {
         const int kb = HeapKB();
