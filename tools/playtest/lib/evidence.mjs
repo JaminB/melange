@@ -275,11 +275,10 @@ export async function video(cfg, { inst, info, runId, label, seconds = 10, start
   const ff = findFfmpeg(cfg);
   const t0 = Date.now();
   const child = spawn(ff, videoArgs({ hwnd, seconds, out, fps, crf, width }), { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-  let firstFrameMs = null, errText = "", frames = 0;
-  child.stdout.on("data", (d) => {
-    const m = /frame=(\d+)/.exec(String(d));
-    if (m) { frames = Number(m[1]); if (firstFrameMs === null && frames > 0) firstFrameMs = Date.now() - t0; }
-  });
+  let errText = "", frames = 0;
+  child.stdout.on("data", (d) => { const m = /frame=(\d+)/.exec(String(d)); if (m) frames = Number(m[1]); });
+  // gfxcapture delivers its first frame ~1 s after the spawn: onStarted runs startedAfterMs (default 1.5 s) in, so the action it triggers is on tape
+  if (onStarted) setTimeout(() => { Promise.resolve(onStarted(Date.now())).catch(() => {}); }, startedAfterMs);
   child.stderr.on("data", (d) => { errText += d; });
   const code = await new Promise((res) => { child.on("error", (e) => { errText += String(e); res(-1); }); child.on("close", res); });
   if (code !== 0 || !fs.existsSync(out)) return { ok: false, error: `ffmpeg exited ${code}: ${errText.trim().slice(-400)}`, file: out };
@@ -453,7 +452,7 @@ export async function command(cmd, a, cfg, timeoutSec, sys = realSys) {
   const rid = a["run-id"];
   if (cmd === "verdict") {
     const l = findLease(cfg, { id: a.lease || a.id, inst: a.inst }, sys);
-    const runId = safe(rid || l?.id || a.run || "");
+    const runId = safe(rid || l?.id || a.lease || a.id || a.run || ""); // an ended lease is no longer found: its id still names the run folder
     if (!runId) return { ok: false, error: "usage: pt verdict --lease <id>|--run-id <id> [--scenario name] --check name=pass|fail[:detail] ... [--finish]" };
     const checks = (a.check || []).map(parseCheck);
     const r = writeVerdict(cfg, runId, { scenario: a.scenario, checks, finish: !!a.finish, ...(a["save-touched"] ? { saveTouched: a["save-touched"] === "true" } : {}) });
