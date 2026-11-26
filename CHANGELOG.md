@@ -6,6 +6,10 @@
 
 ### Sandtide sim APIs
 
+- Sim event `sim.anchorInput` (`fn(name, slot, input, tick)`): an anchored worm's swallowed jump, backflip or walk
+  press (`"jump"`, `"backflip"`, `"forward"`, `"back"`), raised at the next sim tick on every machine alike. The
+  presses join the `melange.wormanchor` hash once a match has one.
+
 ### Rules
 
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.

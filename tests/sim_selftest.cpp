@@ -1344,6 +1344,10 @@ s.other = r(wum.sim.worm(0):anchored())
 s.badArg = tostring(pcall(function() return w:anchor(5) end))
 s.meta = tostring(getmetatable(w)) .. "," .. tostring((pcall(setmetatable, w, {}))) .. "," .. tostring(getmetatable(wum.sim.worm(0)) == getmetatable(w))
 s.dot = tostring((pcall(w.pos))) .. "," .. tostring((pcall(w.pos, {slot = 99}))) .. "," .. r(w.pos({slot = 0}))
+s.inputs = ""
+wum.events.on("sim.anchorInput", function(name, slot, input, tick)
+  s.inputs = s.inputs .. name .. ":" .. slot .. ":" .. input .. ":" .. tick .. "@" .. wum.sim.tick() .. ";"
+end)
 wum.events.on("tick", function(t)
   if t == 10 then s.pos10 = r(w:pos()) s.vel10 = r(w:vel()) end
   if t == 20 then s.pinned20 = r(w:anchored()) end
@@ -1375,7 +1379,11 @@ void TestWorms() {
     core::SetSources({{"worms", "1.0.0", "@worms/sim.lua", kWormMod}});
     core::ContextCreated(fake::L);
     Expect(core::Init({"GameLogic.Turn.Ended"}, true), "worm mod loaded");
-    const int th = melange::sim::AddTickHook([](uint32_t, void*) { sw::RepinAll(); }, nullptr, 10);
+    // WormAnchor's tick hook: re-pin, then raise the queued anchor inputs.
+    const int th = melange::sim::AddTickHook([](uint32_t, void*) {
+        sw::RepinAll();
+        sw::DispatchAnchorInputs();
+    }, nullptr, 10);
 
     Expect(Storage("worms", "has") == "true:1", "wum.sim.worm(1) is a table with its slot: " + Storage("worms", "has"));
     Expect(Storage("worms", "pos") == "1,2,3" && Storage("worms", "vel") == "1,0,0", "pos and vel read the container");
@@ -1397,10 +1405,10 @@ void TestWorms() {
     Expect(events == std::vector<std::string>({"1:on"}), "observer: one anchor");
 
     uint8_t h1[sw::kHashBytes], h2[sw::kHashBytes];
-    Expect(sw::HashBytes(h1, sizeof h1) == sw::kHashBytes && sw::HashBytes(h2, sizeof h2) == sw::kHashBytes &&
-               memcmp(h1, h2, sizeof h1) == 0 && h1[14 * 1] == 1 && h1[14 * 1 + 1] == 1 && h1[0] == 0,
-           "hash bytes: per slot anchored, pinned and the pin, deterministic");
-    Expect(sw::HashBytes(h1, 10) == 0, "hash bytes refuse a short buffer");
+    Expect(sw::HashBytes(h1, sizeof h1) == sw::kAnchorHashBytes && sw::HashBytes(h2, sizeof h2) == sw::kAnchorHashBytes &&
+               memcmp(h1, h2, sw::kAnchorHashBytes) == 0 && h1[14 * 1] == 1 && h1[14 * 1 + 1] == 1 && h1[0] == 0,
+           "hash bytes: per slot anchored, pinned and the pin, deterministic; no anchor input yet: the 0.17 length");
+    Expect(sw::HashBytes(h1, 10) == 0 && sw::HashBytes(h1, sw::kAnchorHashBytes) == 0, "hash bytes refuse a short buffer");
 
     // Each tick: the engine's physics step, the entity hook's post-step re-pin, then the script service's Update
     // (where the mod's tick handler reads) with the sim tick hook's RepinAll after it.
@@ -1414,6 +1422,65 @@ void TestWorms() {
     Expect(Storage("worms", "pos10") == "1,2,3" && Storage("worms", "vel10") == "0,0,0",
            "an anchored worm stays on its pin with zero velocity: " + Storage("worms", "pos10"));
     Expect(fake.slots[0].w.pos[0] == 25, "an unanchored worm moved 15 units");
+    Expect(Storage("worms", "inputs") == "" && sw::AnchorInputCount() == 0, "no anchor input yet");
+
+    // sim.anchorInput: presses the input hook swallowed for the pinned worm are raised at the next tick hook, with the
+    // tick they were swallowed at, in queue order. A free worm, None and an empty slot queue nothing.
+    using AI = sw::AnchorInput;
+    const uint32_t t15 = melange::sim::Tick();
+    Expect(sw::QueueAnchorInput(1, AI::Jump), "a jump of the pinned worm is queued");
+    Expect(!sw::QueueAnchorInput(0, AI::Jump) && !sw::QueueAnchorInput(1, AI::None) && !sw::QueueAnchorInput(7, AI::Jump) &&
+               !sw::QueueAnchorInput(-1, AI::Jump) && !sw::QueueAnchorInput(16, AI::Back),
+           "a free worm, None, an empty or out-of-range slot queue nothing");
+    {
+        uint8_t q1[sw::kHashBytes];
+        const size_t n = sw::HashBytes(q1, sizeof q1);
+        uint16_t pending = 0;
+        uint32_t total = 0;
+        memcpy(&pending, q1 + sw::kAnchorHashBytes, 2);
+        memcpy(&total, q1 + sw::kAnchorHashBytes + 2, 4);
+        Expect(n == sw::kHashBytes && pending == 1 && total == 1 && memcmp(q1, h1, sw::kAnchorHashBytes) == 0,
+               "hash bytes: once an input is queued the queue follows the anchor set (1 pending, 1 this match)");
+    }
+    Expect(Storage("worms", "inputs") == "", "nothing raised inside the input hook");
+    core::Update();
+    const std::string want1 = "sim.anchorInput:1:jump:" + std::to_string(t15) + "@" + std::to_string(t15 + 1) + ";";
+    Expect(Storage("worms", "inputs") == want1, "sim.anchorInput(name, slot, input, tick) at the next tick: " + Storage("worms", "inputs"));
+    Expect(sw::DispatchAnchorInputs() == 0, "the queue is empty after the tick hook");
+    Expect(sw::QueueAnchorInput(1, AI::Backflip) && sw::QueueAnchorInput(1, AI::Forward) && sw::QueueAnchorInput(1, AI::Back),
+           "backflip, forward and back queued in one tick");
+    core::Update();
+    const std::string t16 = std::to_string(t15 + 1), at17 = "@" + std::to_string(t15 + 2) + ";";
+    Expect(Storage("worms", "inputs") == want1 + "sim.anchorInput:1:backflip:" + t16 + at17 + "sim.anchorInput:1:forward:" + t16 +
+                                             at17 + "sim.anchorInput:1:back:" + t16 + at17,
+           "raised in queue order with their swallow tick: " + Storage("worms", "inputs"));
+    Expect(sw::AnchorInputCount() == 4, "4 anchor inputs this match");
+    {
+        // The fold covers slot, input and tick, in queue order: a recomputed FNV-1a matches.
+        uint8_t f1[sw::kHashBytes];
+        uint32_t fold = 2166136261u;
+        auto add = [&fold](uint8_t slot, uint8_t in, uint32_t tick) {
+            const uint8_t b[6] = {slot, in, static_cast<uint8_t>(tick), static_cast<uint8_t>(tick >> 8),
+                                  static_cast<uint8_t>(tick >> 16), static_cast<uint8_t>(tick >> 24)};
+            for (uint8_t c : b) fold = (fold ^ c) * 16777619u;
+        };
+        add(1, 1, t15);
+        add(1, 2, t15 + 1);
+        add(1, 3, t15 + 1);
+        add(1, 4, t15 + 1);
+        uint16_t pending = 9;
+        uint32_t total = 0, got = 0;
+        const size_t n = sw::HashBytes(f1, sizeof f1);
+        memcpy(&pending, f1 + sw::kAnchorHashBytes, 2);
+        memcpy(&total, f1 + sw::kAnchorHashBytes + 2, 4);
+        memcpy(&got, f1 + sw::kAnchorHashBytes + 6, 4);
+        Expect(n == sw::kHashBytes && pending == 0 && total == 4 && got == fold,
+               "hash bytes: 0 pending, 4 this match, the FNV-1a fold of slot, input and tick");
+    }
+    for (int i = 0; i < sw::kAnchorInputCap + 4; ++i) sw::QueueAnchorInput(1, AI::Jump);
+    Expect(sw::AnchorInputCount() == 4 + sw::kAnchorInputCap, "the queue holds 16 presses a tick, the rest are dropped");
+    Expect(sw::DispatchAnchorInputs() == sw::kAnchorInputCap, "16 raised");
+    Expect(melange::simbridge::EvalMatch("mods.worms.wum.sim.storage.inputs = ''").ok, "console clears the record");
     Expect(fake.slots[1].w.pos[0] == 1 && fake.slots[1].w.flags == sw::kNailFlags, "the fake physics could not move the anchored worm");
 
     fake.slots[1].w.state = sw::kDrownFloat;  // the engine's drowning check saw the pinned worm under water
@@ -1426,6 +1493,7 @@ void TestWorms() {
     Expect(Storage("worms", "pinned20") == "true,false", "the pin is released once the worm drowns, the anchor stays: " + Storage("worms", "pinned20"));
     Expect(fake.slots[1].w.pos[0] > 1, "a released worm follows the engine again (it sinks)");
     Expect(events == std::vector<std::string>({"1:on", "1:released"}), "observer: the release");
+    Expect(!sw::QueueAnchorInput(1, sw::AnchorInput::Jump), "a released (drowning) worm queues no anchor input");
 
     for (int i = 26; i <= 35; ++i) core::Update();
     Expect(Storage("worms", "unanchor") == "true" && Storage("worms", "after") == "false,false", "anchor(false) clears");
@@ -1437,8 +1505,11 @@ void TestWorms() {
     const char* why = nullptr;
     Expect(sw::Anchor(0, true, &why) && sw::AnchoredCount() == 1, "C++ Anchor on slot 0");
     Expect(!sw::Anchor(7, true, &why) && std::string(why) == "no worm", "C++ Anchor on an empty slot: no worm");
+    Expect(sw::QueueAnchorInput(0, sw::AnchorInput::Back), "an input queued just before the match closes");
     sw::ResetMatch();
     Expect(sw::AnchoredCount() == 0 && !sw::Anchored(0), "ResetMatch forgets the anchors");
+    Expect(sw::AnchorInputCount() == 0 && sw::DispatchAnchorInputs() == 0 && sw::HashBytes(h1, sizeof h1) == sw::kAnchorHashBytes,
+           "ResetMatch forgets the queued inputs and the count: the 0.17 hash length again");
     melange::sim::RemoveTickHook(th);
     Expect(lua_gettop(fake::L) == 0 && fake::runState == 1 && fake::halts.empty(), "stack balanced, match running");
     core::ContextClosing(fake::L);

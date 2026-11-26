@@ -62,11 +62,31 @@ bool PinOf(int slot, float out[3]);
 // sink it. The engine hooks call this before and after the worm's own Update, and the sim tick hook calls RepinAll.
 void Repin(int slot);
 void RepinAll();
-void ResetMatch();                                       // forgets every anchor (match VM closed)
+void ResetMatch();                                       // forgets every anchor and queued input (match VM closed)
 int AnchoredCount();
-// The anchor set as raw bytes for a Wormsign contributor (anchored/pinned flags and the pins); returns the count.
+
+// ---------------------------------------------------------------- anchor inputs (0.18)
+// sim.anchorInput(slot, input, tick): a walk, jump or backflip press the anchor swallowed for a pinned worm. The
+// engine reaches WormAnchor's input hook only for the active worm, on every machine at the same tick (the replicated
+// input stream), so the hook queues the press here and the anchor's sim tick hook raises the event after the engine's
+// Update. `tick` is the sim tick the press was swallowed at (the [worms] log line's tick); the handler runs at the
+// next tick hook.
+enum class AnchorInput : uint8_t { None = 0, Jump = 1, Backflip = 2, Forward = 3, Back = 4 };
+const char* AnchorInputName(AnchorInput in);             // "jump", "backflip", "forward", "back"; nullptr for None
+// Queues the press at the current sim tick. false: None, the slot is not pinned, or the queue is full (kAnchorInputCap
+// presses between two tick hooks; the rest are dropped).
+bool QueueAnchorInput(int slot, AnchorInput in);
+// The tick hook: raises the queued presses in queue order and empties the queue; returns how many were raised.
+int DispatchAnchorInputs();
+constexpr int kAnchorInputCap = 16;
+uint32_t AnchorInputCount();                             // presses queued this match
+
+// The anchor set as raw bytes for a Wormsign contributor (anchored/pinned flags and the pins); returns the count. Once
+// this match has queued an anchor input, the input queue follows (pending count, inputs queued this match, and an
+// FNV-1a fold of every queued slot, input and tick); before that the bytes are those of Melange 0.17.
 size_t HashBytes(uint8_t* out, size_t cap);
-constexpr size_t kHashBytes = kMaxWorms * (2 + 12);
+constexpr size_t kAnchorHashBytes = kMaxWorms * (2 + 12);
+constexpr size_t kHashBytes = kAnchorHashBytes + 2 + 4 + 4;
 
 bool Alive(const WormInfo& w);                           // active, health > 0, not DeathThroes/DrownFloat
 
