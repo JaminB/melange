@@ -469,7 +469,13 @@ unsigned LoadTexture(const wchar_t* pngPath) {
     unsigned char* pixels = stbi_load_from_file(f, &w, &h, &channels, STBI_rgb_alpha);
     fclose(f);
     if (!pixels) return 0;
+    const unsigned texture = CreateTexture(pixels, w, h);
+    stbi_image_free(pixels);
+    return texture;
+}
 
+unsigned CreateTexture(const uint8_t* pixels, int w, int h) {
+    if (!pixels || w < 1 || h < 1 || w > 8192 || h > 8192) return 0;
     GLint prev = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
     unsigned texture = 0;
@@ -497,7 +503,6 @@ unsigned LoadTexture(const wchar_t* pngPath) {
     }
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
-    stbi_image_free(pixels);
     g_texInfo[texture] = {GL_TEXTURE_2D, w0, h0, 0, false};
     return texture;
 }

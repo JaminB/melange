@@ -372,6 +372,13 @@ target_compile_definitions(rules_api_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINM
 target_compile_options(rules_api_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(rules_api_selftest PRIVATE melange_xom bcrypt)
 
+# The weapon catalog rows and the panel icon atlas of wum.rules.weapons / wum.draw.weaponIcon (src/rules/weapon_rows.*).
+add_executable(rules_weapons_selftest tests/rules_weapons_selftest.cpp src/rules/weapon_rows.cpp src/rules/fields.cpp)
+target_include_directories(rules_weapons_selftest PRIVATE src src/sdk ${stb_SOURCE_DIR})
+target_compile_definitions(rules_weapons_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(rules_weapons_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_weapons_selftest PRIVATE melange_xom)
+
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest
     tests/oasis_streams_selftest.cpp

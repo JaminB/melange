@@ -53,6 +53,10 @@
 - Wormsign records the applied rules in `SETP` (`rules`, `rulesHash`, `rulesFnv`) and the replay player applies them at
   its match VM creation; a build that cannot apply rules refuses such a recording and says why. The new contributor
   `melange.rules` hashes the document and the dereferencing scheme fnv (tick 1, each turn start) (docs/wormsign.md).
+- `wum.rules.weapons()`: the 58 weapon entries with the name the game shows now (weaponText renames included), help,
+  tags, panel cell, clones and a style's ammo, crate and delay; `wum.draw.weaponIcon` draws a weapon's panel icon (mod
+  replacements and clone icons included, initials while loading or when there is none) in the frontend, lobby and
+  match; `wum.rules.cardTexture(modeId)` loads a mode's card for the calling mod.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 - Oasis RPC `rules.schema`, `rules.get`, `rules.validate`, `rules.set` and `rules.presets.list/get/save/delete`, and the
   `rules` channel (docs/oasis.md): the harness and the MCP read and set the host's draft, and mods see the change as

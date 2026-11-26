@@ -711,9 +711,26 @@ bool parse(const uint8_t* d, size_t n, Document& doc, std::string* error, const 
     }
     if (seq.size() != nobjects) return bad("TYPE counts != nobjects");
 
+    // onlyTypes: the last object that is kept; nothing after it is decoded.
+    auto wanted = [&](const std::string& t) {
+        return opt.onlyTypes.empty() || std::find(opt.onlyTypes.begin(), opt.onlyTypes.end(), t) != opt.onlyTypes.end();
+    };
+    size_t lastWanted = seq.size();
+    if (!opt.onlyTypes.empty()) {
+        lastWanted = 0;
+        for (size_t i = 0; i < seq.size(); ++i)
+            if (wanted(seq[i])) lastWanted = i + 1;
+    }
+
     Reader r{d, n};
     r.strings = &doc.strings;
     for (size_t i = 0; i < seq.size(); ++i) {
+        if (i >= lastWanted) {
+            Object t;
+            t.type = seq[i];
+            doc.objects.push_back(std::move(t));
+            continue;
+        }
         bool last = i + 1 == seq.size();
         bool nextCtnr_ = !last && isContainerClass(seq[i + 1]);
         Object obj;
@@ -726,6 +743,7 @@ bool parse(const uint8_t* d, size_t n, Document& doc, std::string* error, const 
                 ok = r.fail("decoded size mismatch");
         }
         if (ok) {
+            if (!wanted(obj.type)) obj = Object{obj.type, obj.container};
             doc.objects.push_back(std::move(obj));
             o = r.o;
             continue;
@@ -737,7 +755,7 @@ bool parse(const uint8_t* d, size_t n, Document& doc, std::string* error, const 
             op.type = seq[i];
             op.opaque = true;
             op.error = r.err;
-            op.raw.assign(d + o + 4, d + nx);
+            if (wanted(seq[i])) op.raw.assign(d + o + 4, d + nx);
             doc.objects.push_back(std::move(op));
             o = nx;
         } else {
@@ -752,7 +770,7 @@ bool parse(const uint8_t* d, size_t n, Document& doc, std::string* error, const 
             return true;
         }
     }
-    if (o != n) doc.trailer.assign(d + o, d + n);
+    if (o != n && lastWanted == seq.size()) doc.trailer.assign(d + o, d + n);
     return true;
 }
 

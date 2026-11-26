@@ -741,12 +741,18 @@ void Shared(lua_State* L, int wum) {
                                       {"frontendScheme", RulesFrontendScheme}, {nullptr, nullptr}};
     static const luaL_Reg kPresets[] = {{"list", PresetsList}, {"load", PresetsLoad},     {"save", PresetsSave},
                                         {"delete", PresetsDelete}, {"rename", PresetsRename}, {nullptr, nullptr}};
-    lua_newtable(L);
+    // Get or create: wum_rules_weapons.cpp adds weapons and cardTexture to the same table, in either order.
+    if (lua_getfield(L, wum, "rules") != LUA_TTABLE) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, wum, "rules");
+    }
     RegisterFunctions(L, -1, kRules);
     lua_newtable(L);
     RegisterFunctions(L, -1, kPresets);
     lua_setfield(L, -2, "presets");
-    lua_setfield(L, wum, "rules");
+    lua_pop(L, 1);
 }
 const LibRegistrar g_reg(&Shared, nullptr);
 

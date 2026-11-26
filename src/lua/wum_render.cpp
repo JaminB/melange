@@ -2054,9 +2054,15 @@ void Shared(lua_State* L, int wum) {
                                        {"hideHud", HideHud}, {nullptr, nullptr}};
     static const luaL_Reg kPostfx[] = {{"list", PfxList}, {"enable", PfxEnable}, {"setParam", PfxSetParam},
                                        {"setTransient", PfxSetTransient}, {"getParam", PfxGetParam}, {nullptr, nullptr}};
-    lua_newtable(L);
+    // Get or create: wum.draw.weaponIcon (lua/wum_rules.cpp) is added by another registrar, in either order.
+    if (lua_getfield(L, wum, "draw") != LUA_TTABLE) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, wum, "draw");
+    }
     RegisterFunctions(L, -1, kDraw);
-    lua_setfield(L, wum, "draw");
+    lua_pop(L, 1);
     lua_newtable(L);
     RegisterFunctions(L, -1, kRender);
     lua_setfield(L, wum, "render");
@@ -2078,4 +2084,6 @@ void Shared(lua_State* L, int wum) {
 
 const LibRegistrar g_reg(&Shared, nullptr);
 }  // namespace
+
+uint32_t LuaColor(lua_State* L, int idx, uint32_t def) { return CheckColor(L, idx, def); }
 }  // namespace melange::sandbox

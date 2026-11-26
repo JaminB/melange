@@ -131,6 +131,11 @@ struct Document {
 
 struct ParseOptions {
     bool strict = false;               // fail instead of keeping undecodable objects opaque
+    // Reading only: when not empty, an object whose type is not listed is still decoded (objects carry no length, so
+    // that is how the next one is found) but then dropped, leaving just its type, and nothing after the last object of
+    // a listed type is decoded at all. A big bundle can so be searched for a few objects without holding the rest.
+    // Object indices (and so refs) stay valid; such a document must never be serialized.
+    std::vector<std::string> onlyTypes;
 };
 
 // Returns false and fills *error on malformed input.

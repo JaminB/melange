@@ -163,6 +163,16 @@ there are three markers. Object keys encode in sorted order, so the same table a
 | `wum.json.array(t)` | Tags `t` (a new table if omitted) as an array, so that an empty one encodes as `[]`. Returns `t`. Raises if `t` already has another metatable. |
 | `wum.json.object(t)` | Tags `t` as an object (keys must be strings), so an empty one is `{}`. Returns `t`. |
 
+## `wum.rules`
+
+The rules registry for lobby UIs (Melange 0.18, [rules.md](rules.md)). The draft, validation and lobby functions are
+listed with their own task; these three are the weapon catalog and the art.
+
+| Name | Description |
+|---|---|
+| `wum.rules.weapons([modeId])` | The 58 weapon entries of a game style, in the rules document's order, and the mode id whose style gave `base` (the argument; else the draft's mode; else `vanilla/FE.Scheme.Standard`; `nil` before the registry is built). A row: `key` (`"Bazooka"`, the rules document's name), `id` (the engine's weapon number), `kind` (`"weapon"` \| `"utility"` \| `"mystery"`), `cell` (weapons panel cell `row * 6 + col`, 0..41; `nil` for an item only crates give), `container` (`"kWeaponBazooka"`), `name` (what the game shows now: an enabled mod's `weaponText` rename, else the game's text), `vanillaName`, `help` (the help lines joined with newlines), `tags` (a list of `melee`, `airstrike`, `explosive`, `thrown`, `ballistic`, `fire`, `animal`, `utility`, `movement`), `hasIcon` (it has a panel icon), `clones` (the clones that share this weapon's values: `{name, title, mod, cell, ownIcon}`), `base = {ammo, crate, delay}` (the style's values; absent when unknown), and when they apply `renamedBy` / `iconBy` (the mod whose `weaponText` / `weaponIcons` changes it) and `takenBy` (a clone that takes its panel cell). The text is read once per launch. Unknown `modeId` raises. |
+| `wum.rules.cardTexture(modeId)` | A texture id of the calling mod for a mode's `card` (a PNG of at most 512x256 in the declaring mod's folder), for `wum.draw.hudImage` and friends; or `nil, reason` (unknown mode, no card, missing or too large). Loaded once per mod generation and counted in its 256 textures. |
+
 ## `wum.game`
 
 Read-only game state.
@@ -285,6 +295,7 @@ queued for the next frame; inside `wum.draw.on`, they are drawn at that stage.
 | `wum.draw.hudTris(verts[, opts])` | (Melange 0.18) A triangle list `{x, y, rgba, ...}` with an integer `0xRRGGBBAA` per vertex, at most 49152 vertices (a multiple of 3); colours blend across each triangle. `opts.format = "xy"` takes `{x, y, ...}` and draws all of it in `opts.color`. A triangle with a non-finite coordinate is skipped. Returns `true` or `false` as `hudPolyline`. |
 | `wum.draw.media(player, x0, y0, x1, y1[, opts])` | Draws a [`wum.media`](#wummedia) player's current frame into the rectangle and returns the picture rectangle `px0, py0, px1, py1`, or `nil` when there is no frame yet. `opts`: `fit = "contain"` (default, letterboxed) \| `"cover"` \| `"stretch"`, `alpha` 0..1. Only the mod that opened the player can draw it; drawing it is what keeps its frames uploading. (Melange 0.12) |
 | `wum.draw.off(handle)` | Removes a draw callback. |
+| `wum.draw.weaponIcon(name, x0, y0, x1, y1[, opts])` | Draws a weapon's weapons-panel icon into the rectangle: the game's own icon, or the replacement an enabled mod's `weaponIcons` gives it, or a clone's own `panelIcon` (a clone without one shows its base's). `name` is a catalog key (`"Bazooka"`), an engine name (`"kWeaponBazooka"`, `"kUtilityChangeWorm"`) or a clone name (`"kWeaponAcidSpitter"` or `"AcidSpitter"`). `opts`: `tint` (a colour), `state = "normal"` \| `"off"` (greyed, for an unavailable weapon), `fallback` (default `true`). Returns `true`; or `false, reason` (`"loading"`, `"no panel icon"`, `"unknown weapon"`, or why the icons could not be read) after drawing the name's initials on a dark tile instead, unless `fallback = false`. The icons are read once per launch from the game's `Data\Bundles\Bundl09.xom` (about a second, in the background, on the first call), so the first frames show the initials. Any mod may draw them; a HUD or `"screen"` stage. (Melange 0.18) |
 
 ### Batched HUD primitives
 

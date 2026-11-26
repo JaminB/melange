@@ -130,6 +130,24 @@ out of date).
 Test verbs (automation builds): `rules.modes` writes the registry to the log again, `rules.validate <json>` logs the
 problems or the `hash16`, and `rules.draft` logs the draft.
 
+## Weapons and art for a lobby UI
+
+`wum.rules.weapons([modeId])` lists the 58 weapon entries the way a player sees them on this machine: the name the game
+shows now (an enabled content mod's `weaponText` rename wins over the game's string table, so with Kindjal on the
+Bazooka reads "Ripper"), the help text, the tags of the field catalog, the panel cell, the clones that share the
+entry's values (Acid Spitter on the Bazooka row) and a style's `[ammo, crate, delay]`. `wum.draw.weaponIcon` draws an
+entry's weapons-panel icon, with the enabled mods' `weaponIcons` replacements and clone icons in, so a grid of cells
+`row * 6 + col` matches the panel of a match with the same mods. `wum.rules.cardTexture(modeId)` gives the calling mod a
+texture of a mode's card. See [lua-api.md](lua-api.md#wumrules).
+
+The icons come from our own copy of the game's three "Weapon Panel Icons" sheets, read from `Data\Bundles\Bundl09.xom`
+once per launch on the first call (a background thread, about a second; only the images are kept), with each
+replacement alpha-blended over the vanilla icon and each clone icon over an empty tile, as the panel does in a match.
+They are drawn from one 768x768 texture (and a greyed copy for `state = "off"`), so they need no game state and work in
+the frontend and the lobby. The panel's cells, icon codes and the engine's weapon names are build 1077's static tables
+(`src/rules/weapon_rows.cpp`; `rules_weapons_selftest` checks them against the catalog). Melange.log shows
+`[rules] weapon catalog: ...` and `[rules] weapon icons: 3 panel sheets, N replaced by mods, M clone icon(s) ...`.
+
 ## The draft folder
 
 The host's working rules (the **draft**) are kept across launches in `<[Rules] Dir>\draft.json` as

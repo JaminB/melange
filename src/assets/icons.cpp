@@ -164,6 +164,10 @@ bool Decode(const std::wstring& assetsDir, const std::string& relPng, std::vecto
 
 }  // namespace
 
+bool DecodeIcon(const std::wstring& assetsDir, const std::string& relPng, std::vector<uint8_t>* rgba64, std::string* err) {
+    return Decode(assetsDir, relPng, rgba64, err);
+}
+
 bool DecodePngFile(const std::wstring& path, int maxSide, std::vector<uint8_t>* rgba, int* w, int* h, std::string* err) {
     FILE* f = _wfopen(path.c_str(), L"rb");
     if (!f) {

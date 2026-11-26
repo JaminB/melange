@@ -130,6 +130,8 @@ void HudVideo(float x0, float y0, float x1, float y1, unsigned texture, float u0
 // A PNG loaded into a GL texture (RGBA8, trilinear with a full mip chain, clamp). 0 on failure. Mips average in
 // premultiplied space, unless every pixel already has r, g, b <= a (a premultiplied PNG), which averages as stored.
 unsigned LoadTexture(const wchar_t* pngPath);
+// The same from RGBA8 pixels in memory (top row first), w*h*4 bytes (Melange 0.18). 0 on failure.
+unsigned CreateTexture(const uint8_t* rgba, int w, int h);
 void FreeTexture(unsigned texture);
 
 // A PNG for shaders (shaders::SetOwnTexture): mips average every channel as stored, since alpha is data here.

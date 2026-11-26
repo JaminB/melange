@@ -211,6 +211,8 @@ struct LibRegistrar {
     LibRegistrar(SharedInit shared, EnvInit perEnv);
 };
 void RegisterFunctions(lua_State* L, int tableIdx, const luaL_Reg* fns);
+// A colour argument as wum.draw takes it (0xRRGGBBAA, "#RRGGBB[AA]", {r, g, b[, a]}), as draw::Rgba; def for none.
+uint32_t LuaColor(lua_State* L, int idx, uint32_t def);   // wum_render.cpp
 
 // ---- mod-facing logging (wum.log, print); jlog "mod"
 void ModLog(ModRec* m, int level, const std::string& text);  // level: 0 debug, 1 info, 2 warn, 3 error
