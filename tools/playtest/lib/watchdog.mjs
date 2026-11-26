@@ -5,6 +5,7 @@
 // guard (water, worms, results) fires within about 2 s of the probe line that shows it. A guard kill is written into the
 // lease record (guardFired, guardState) before the teardown, so the ended record names the guard that fired.
 import fs from "node:fs";
+import os from "node:os";
 import realSys from "./sys.mjs";
 import { readJson, writeJson, leaseFile, endLease, gamesOf, filterGames, sleep, dirs } from "./lease.mjs";
 
@@ -22,6 +23,9 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
     await sleep(100);
   }
   if (!rec || rec === "bad" || rec.watchdogPid !== process.pid) return { exited: "not-owner" };
+  // Above normal priority: with every core busy (four games, builds) a normal-priority pass took 8.8 s on 2026-11-26,
+  // and the guards are only as quick as this loop. The watchdog sleeps most of the time, so it costs the games nothing.
+  try { os.setPriority(0, os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* not allowed: run at normal */ }
   const guards = await loadGuards();
   const tracked = new Map(); // pid -> {pid, start, inst}
   let lastScan = 0;
