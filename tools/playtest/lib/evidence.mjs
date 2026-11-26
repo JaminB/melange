@@ -49,9 +49,12 @@ const SENSITIVE_KEY = /key|token|secret|passw|auth|cookie|credential|e-?mail|con
 const SECRET_RES = [
   ["oasis-key", /([?&]k=)[A-Za-z0-9_\-%.]{6,}/g, "$1***"],
   ["bearer", /(Bearer\s+)[A-Za-z0-9._~+\/\-]{10,}=*/g, "$1***"],
-  ["assignment", /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|authorization|cookie)\s*["']?\s*[=:]\s*["']?)[^\s"',;&]{6,}/gi, "$1***"],
+  // not pt's own masks: a --secret deploy writes "AI.ApiKey=<redacted>" into deploy-manifest.json
+  ["assignment", /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|authorization|cookie)\s*["']?\s*[=:]\s*["']?)(?!<redacted>|\*\*\*)[^\s"',;&]{6,}/gi, "$1***"],
   ["provider-key", /\b(sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_\-]{30,}|xox[abp]-[A-Za-z0-9\-]{10,})/g, "***"],
   ["email", /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "***@***"],
+  // a DPAPI-protected ini value (melange::secrets, [Thumper] GrantSalt, [AI] ApiKey): no "dpapi:" text is left behind
+  ["dpapi", /dpapi:[A-Za-z0-9+\/=_-]{8,}/g, "<dpapi-protected>"],
 ];
 /** {text, hits:[{kind, count}]} with every secret masked. */
 export function redactText(text) {
@@ -88,7 +91,8 @@ const TEXT_EXT = /\.(log|txt|json|jsonl|ini|cfg|xml|csv|md)$/i;
 export function copyEvidence(src, dst, { maxBytes = 4 << 20 } = {}) {
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   const st = fs.statSync(src);
-  if (!TEXT_EXT.test(src)) { fs.copyFileSync(src, dst); return { file: dst, bytes: st.size, redacted: 0 }; }
+  // the ini backups (Melange.ini.before) are text too, whatever their extension
+  if (!TEXT_EXT.test(src) && !/\.ini\.(before|after)$/i.test(src)) { fs.copyFileSync(src, dst); return { file: dst, bytes: st.size, redacted: 0 }; }
   let buf = fs.readFileSync(src);
   let cut = false;
   if (buf.length > maxBytes) { buf = buf.subarray(buf.length - maxBytes); const nl = buf.indexOf(10); if (nl >= 0) buf = buf.subarray(nl + 1); cut = true; }

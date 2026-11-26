@@ -9,15 +9,17 @@
 //          B's rules; then the match: turns played with the test_* tools, the inventory per turn, the digests, pt desync
 //   node landsraad-prompt.mjs local [--tag t]   W, the Local Game menu: the in-lobby prompt (claude-code) with Reject,
 //        Refine, Accept and Undo, and the claude child of the game (process tree) that exits
-//   node landsraad-prompt.mjs api   [--tag t]   W, Claude Code hidden from the game (PATH and USERPROFILE): the
-//        Messages API backend against a local replay ([AI] DevApiBase, private builds), then an invalid key against the
-//        real API (auth error, no crash); Oasis masks the key; no key text in logs, events, a log export or evidence;
-//        the ini key is gone after the lease ends
+//   node landsraad-prompt.mjs api   [--tag t] [--with-local]   W: Claude Code hidden from the game (PATH and
+//        USERPROFILE; when the game still finds it, [AI] Backend=api is set live), the Messages API backend against a
+//        local replay ([AI] DevApiBase, private builds), then an invalid key against the real API (auth error, no
+//        crash); Oasis masks the key; no key text in logs, events, a log export or evidence; the ini key is gone after
+//        the lease ends. --with-local runs the local steps first in the same lease (no hiding then).
+//   --inst W,A,B: solo instances tried in turn; --pair A,B: the net pair; --landsraad: a plugins worktree or mod folder
 //
 // Text entry and clicks: automation keys go to DirectInput and never reach a mod's text box, and the frontend cursor
-// does not follow injected mouse input on this box. So the scenario deploys a TEST-ONLY copy of Landsraad
-// (--landsraad <folder>, built by the caller: the plugin's mod folder with a debug appendix on client/init.lua that
-// exposes its namespaces as LANDSRAAD_DBG and claims a small region under the frontend cursor while D.gest is set).
+// does not follow injected mouse input on this box. So the scenario deploys a TEST-ONLY copy of Landsraad, made in the
+// evidence folder: the plugin's mod folder with landsraad-dbg.lua appended to client/init.lua, which exposes its
+// namespaces as LANDSRAAD_DBG and claims a small region under the frontend cursor while D.gest is set.
 // Typing calls the text box's own key handler W.textKey(box, {kind = "char"}) once per character, as a
 // melange.input.char event would; Ask is a posted automation click on that region (a real click delivered to the mod,
 // the consent-grade gesture wum.ai.ask needs) whose handler runs the panel's own Ask (AI.ui.ask). Accept, Reject,
@@ -204,7 +206,8 @@ async function clickAsk(inst) {
     await sleep(800);
     const st = uiState(inst);
     say(`ask click ${k + 1} on ${inst}`, st?.log, "job", st?.job, "notice", st?.notice);
-    if (st?.job) { lua(inst, DBG + "D.gest = false; D.onClick = nil; return true"); st.at = clickAt; return st; }
+    // Ask empties the box when the job starts (a job that fails at once is already over: no second click)
+    if (st?.job || (st && st.box === "")) { lua(inst, DBG + "D.gest = false; D.onClick = nil; return true"); st.at = clickAt; return st; }
   }
   lua(inst, DBG + "D.gest = false; D.onClick = nil; return true");
   return uiState(inst);
@@ -564,7 +567,22 @@ function startReplay(dummyKey) {
 // (no deploy, launch or lobby flows); --keep leaves the lease running at the end (for a later --reuse).
 const STEPS = new Set((opt("steps", "mcp,sec,lobby,ext,match")).split(","));
 const REUSE = opt("reuse", null), KEEP = argv.includes("--keep");
-const SOLO = opt("inst", "W").toUpperCase(); // the instance of the local and api parts (W; any idle instance works solo)
+// the instance of the local and api parts: W, or a list tried in turn ("W,B") when W is busy (any idle instance works solo)
+const SOLOS = opt("inst", "W").toUpperCase().split(",");
+const WITH_LOCAL = argv.includes("--with-local"); // api: run the local prompt steps first in the same lease
+let SOLO = SOLOS[0];
+async function leaseSolo(purpose) {
+  const end = Date.now() + WAIT_LEASE_MIN * 60000;
+  for (;;) {
+    for (const i of SOLOS) {
+      const r = pt(["lease", "--inst", i, "--guards", "on", "--max-minutes", "45", "--agent", "gt-ai", "--purpose", purpose, "--wait", "20"], { timeout: 40 });
+      if (r.ok) { LEASE = r.lease.id; SOLO = i; say("lease", LEASE, i); save("lease.json", r); return; }
+      say(`lease ${i} busy`, (r.reasons || []).join("; ").slice(0, 160));
+    }
+    if (Date.now() > end) throw new Error(`no solo lease on ${SOLOS.join(",")} within ${WAIT_LEASE_MIN} min`);
+    await sleep(15000);
+  }
+}
 async function runNet() {
   if (REUSE) { LEASE = REUSE; say("reusing lease", LEASE); }
   const [A, B] = opt("pair", "A,B").toUpperCase().split(","); // the host first (A or C), the joiner second (B or D)
@@ -610,18 +628,23 @@ async function toLocalMenu(inst) {
   await sleep(1500);
 }
 
+// The local prompt steps on a booted solo game in the Local Game menu (Claude Code found: the claude-code backend).
+async function localSteps() {
+  shot(SOLO, "local-menu");
+  let s; // the first status() starts the Claude Code detection ("checking"): ask again until it is done
+  for (let k = 0; k < 12; k++) { s = lua(SOLO, "local s = wum.ai.status(); return {backend = s.backend, reason = s.reason or false, model = s.model, claude = s.claude and s.claude.found or false, version = s.claude and s.claude.version or false}"); if (s && s.reason !== "checking") break; await sleep(1500); }
+  save("ai-status-local.json", s);
+  check("local.status-claude-code", s?.backend === "claude-code", JSON.stringify(s));
+  await lobbyPrompt(SOLO, null, "lobby-local");
+}
+
 async function runLocal() {
-  await lease(["--inst", SOLO, "--guards", "on"], "gt-ai local: in-lobby prompt on W (claude-code)");
+  await leaseSolo("gt-ai local: in-lobby prompt (claude-code), no peer");
   try {
     deploy("solo");
     launch(SOLO);
     await toLocalMenu(SOLO);
-    shot(SOLO, "local-menu");
-    let s; // the first status() starts the Claude Code detection ("checking"): ask again until it is done
-    for (let k = 0; k < 12; k++) { s = lua(SOLO, "local s = wum.ai.status(); return {backend = s.backend, reason = s.reason or false, model = s.model, claude = s.claude and s.claude.found or false, version = s.claude and s.claude.version or false}"); if (s && s.reason !== "checking") break; await sleep(1500); }
-    save("ai-status.json", s);
-    check("local.status-claude-code", s?.backend === "claude-code", JSON.stringify(s));
-    await lobbyPrompt(SOLO, null, "lobby-local");
+    await localSteps();
     pt(["collect", "--lease", LEASE, "--scenario", "landsraad-prompt-local"], { timeout: 120 });
   } catch (e) { check("local.flow", false, e.stack || e.message); } finally { release(); }
 }
@@ -631,19 +654,33 @@ async function runApi() {
   const invalid = `sk-ant-api03-gtai${crypto.randomBytes(20).toString("hex")}`;
   const rp = await startReplay(dummy);
   say("replay listening", rp.port);
-  await lease(["--inst", SOLO, "--guards", "on"], "gt-ai api: Messages API replay, invalid key, secrets");
+  await leaseSolo("gt-ai api: Messages API replay, invalid key, secrets");
   const iniFile = `${instDir(cfg, SOLO)}/Melange.ini`;
   try {
     deploy("solo", ["AI.Backend=auto", `AI.DevApiBase=http://127.0.0.1:${rp.port}`], ["AI.ApiKey=env:GTAI_DUMMY"]);
-    // Claude Code hidden from the game: no ~\.local\bin in PATH and a USERPROFILE without it
+    // Claude Code hidden from the game: no ~\.local\bin in PATH and a USERPROFILE without it. With --with-local the game
+    // starts normally instead, and the local prompt steps (which need Claude Code) run first.
     const prof = `${OUT}/profile`; fs.mkdirSync(prof, { recursive: true });
     const PATH = (process.env.PATH || process.env.Path || "").split(";").filter((p) => !/\.local[\\/]bin/i.test(p) && !/claude/i.test(p)).join(";");
-    launch(SOLO, { Path: PATH, USERPROFILE: prof.replace(/\//g, "\\") });
+    if (WITH_LOCAL) launch(SOLO); else launch(SOLO, { Path: PATH, USERPROFILE: prof.replace(/\//g, "\\") });
     await toLocalMenu(SOLO);
-    let s;
-    for (let k = 0; k < 10; k++) { s = lua(SOLO, "local s = wum.ai.status(); return {backend = s.backend, reason = s.reason or false, apiKey = s.apiKey, claude = s.claude and s.claude.found or false, checking = s.checking or false}"); if (s && !s.checking && s.reason !== "checking") break; await sleep(1500); }
-    save("ai-status.json", s);
-    check("api.status-api-claude-hidden", s?.backend === "api" && s?.claude === false && s?.apiKey === "set", JSON.stringify(s));
+    if (WITH_LOCAL) await localSteps();
+    const status = async () => {
+      let v;
+      for (let k = 0; k < 10; k++) { v = lua(SOLO, "local s = wum.ai.status(); return {backend = s.backend, reason = s.reason or false, apiKey = s.apiKey, claude = s.claude and s.claude.found or false, path = s.claude and s.claude.path or false, checking = s.checking or false}"); if (v && !v.checking && v.reason !== "checking") break; await sleep(1500); }
+      return v;
+    };
+    let s = await status();
+    save("ai-status.json", { hidden: !WITH_LOCAL, launchPathHasLocalBin: /\.local[\\/]bin/i.test(PATH), status: s });
+    if (!WITH_LOCAL) check("api.auto-picks-api-with-claude-hidden", s?.backend === "api" && s?.claude === false && s?.apiKey === "set", JSON.stringify(s));
+    if (s?.backend !== "api") {
+      // Claude Code is found (or could not be hidden from this launch): force the Messages API backend
+      await rpc(SOLO, "ini.set", { section: "AI", key: "Backend", value: "api" });
+      await sleep(1500);
+      s = await status();
+      save("ai-status-forced.json", s);
+      check("api.backend-api-forced", s?.backend === "api" && s?.apiKey === "set", JSON.stringify(s));
+    }
     // Oasis masks the key
     const ig = await rpc(SOLO, "ini.get", {});
     const k = (ig.keys || []).find((x) => x.section === "AI" && x.key === "ApiKey");
@@ -655,7 +692,8 @@ async function runApi() {
     typeText(SOLO, "Give every worm 50 health and make turns 30 seconds");
     const off = logSize(SOLO);
     const a = await clickAsk(SOLO);
-    check("api.ask-started", !!a?.job, JSON.stringify(a).slice(0, 200));
+    // the replay answers in milliseconds: the job may be over (a proposal or a result) before the first look
+    check("api.ask-started", !!(a?.job || a?.pending || a?.result), JSON.stringify(a).slice(0, 200));
     const j = await waitJob(SOLO, { sec: 90, label: "api", from: a?.at });
     const lg = gameLogSince(SOLO, off);
     save("api-log.txt", lg.split("\n").filter((l) => /\[ai\]/.test(l)).join("\n"));
@@ -683,7 +721,9 @@ async function runApi() {
     const lg2 = gameLogSince(SOLO, off2);
     save("api-invalid-log.txt", lg2.split("\n").filter((l) => /\[ai\]/.test(l)).join("\n"));
     const r2 = j2.st?.result;
-    check("api.invalid-key-error", !!a2?.job && r2 && r2.ok === false && r2.reason === "auth" && alive(infoOf(SOLO).pid), `${JSON.stringify(r2)} notice ${j2.st?.notice}`);
+    // the real API refuses the key in about 0.2 s: the job may be over before the first look
+    check("api.invalid-key-error", !!(a2?.job || a2?.result) && r2 && r2.ok === false && r2.reason === "auth" && !!j2.st?.notice && alive(infoOf(SOLO).pid) && /\[ai\] job \d+: Messages API, /.test(lg2),
+      `${JSON.stringify(r2)} notice ${j2.st?.notice}`);
     shot(SOLO, "api-invalid-key");
     // a log export (the in-game Save logs contents) for the secret scan
     const zip = `${OUT}/export.zip`.replace(/\//g, "\\");
@@ -720,7 +760,8 @@ if (part === "api" && !process.env.GTAI_DUMMY) {
 }
 try { await run(); } catch (e) { check(`${part}.error`, false, e.stack || e.message); }
 // the run's own evidence must not carry key text either
-const evHits = scanSecrets([OUT]).filter((p) => !/profile/.test(p));
+// (and pt's run folder, after collect; Melange.ini.before is pt's restore backup of the instance ini, never evidence)
+const evHits = scanSecrets([OUT, ...(LEASE ? [`${cfg.state}/runs/${LEASE}`] : [])]).filter((p) => !/[\\/]profile[\\/]/.test(p) && !/Melange\.ini\.before$/.test(p));
 check("sec.no-key-in-evidence", evHits.length === 0, evHits.join(","));
 if (LEASE && !LEASE_KEPT) {
   const v = pt(["verdict", "--lease", LEASE, "--scenario", `landsraad-prompt-${part}`, ...checks.flatMap((c) => ["--check", `${c.name}=${c.pass ? "pass" : "fail"}:${c.detail.replace(/[\r\n]/g, " ").slice(0, 200)}`]), "--finish"], { timeout: 120 });
