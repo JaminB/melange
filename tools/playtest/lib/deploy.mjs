@@ -28,6 +28,7 @@ export function profileEdits(info, { profile = "net", extra = [], secrets = [] }
     ["MirageTest", "Enabled", 1], ["DocShot", "Enabled", 1],
     ["TestIso", "Enabled", 1], ["TestIso", "ReplaysDir", "Melange\\replays-va"], ["TestIso", "UrlFile", "Melange\\oasis_url.txt"], ["TestIso", "Tag", info.inst],
     ["SaveSandbox", "Enabled", 1], ["SaveSandbox", "Dir", "Melange\\save"], ["SaveSandbox", "Seed", 1],
+    ["TestInput", "Enabled", 1], // va.press for `pt turn fire` online (private module; a build without it ignores the section)
     ["NetSession", "FixCameraHold", 1],
     ["Display", "Fullscreen", 0],
     ["Rules", "Dir", "Melange/rules-va"],
