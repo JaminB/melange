@@ -1,0 +1,559 @@
+// wum.ai (Melange 0.18): the in-game AI prompt's module and host (ai.h). It reads [AI], finds Claude Code once per
+// session (lazily, at the first wum.ai call), checks every ask (the mod list, the match, the lobby host, the backend,
+// one job per machine), runs the job on a worker thread (backend_claude.cpp) and delivers its events to the calling mod
+// only, from the main thread. Presentation and local configuration only: nothing here reaches the match, the handshake
+// or Wormsign, and the tools the job calls are the game's own MCP registry, with their own phase and host checks.
+//
+// One job per machine: a named mutex (Local\Melange.AI.Job) held by the main thread while a job runs, so two test
+// instances on one PC never run two jobs at once. A game that dies abandons it, which frees it.
+#include <windows.h>
+#include <shlobj.h>
+
+#include <atomic>
+#include <cstdlib>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "ai/ai.h"
+#include "ai/backend_claude.h"
+#include "ai/logic.h"
+#include "core/config.h"
+#include "core/config_schema.h"
+#include "core/events.h"
+#include "core/game.h"
+#include "core/log.h"
+#include "core/module.h"
+#include "lua/sandbox_core.h"
+#include "mcp/registry.h"
+#include "melange/oasis.h"
+#include "net/net.h"
+#include "net/peerbus_api.h"
+#include "tools/json_mini.h"
+
+namespace melange::ai {
+namespace {
+constexpr char kSection[] = "AI";
+constexpr uint64_t kGraceMs = 10000;         // after the result, claude gets this long to exit before it is killed
+constexpr uint64_t kRedetectMs = 60000;      // "not found" is checked again after this long
+constexpr uint64_t kExtraTimeoutMs = 25000;  // detection and Oasis start-up, on top of [AI] TimeoutSec
+
+std::atomic<bool> g_installed{false}, g_quit{false};
+Sink* g_sink = nullptr;
+
+uint64_t NowMs() { return GetTickCount64(); }
+
+// ---------------------------------------------------------------- [AI]
+logic::Config ReadConfig() {
+    logic::Config c;
+    c.backend = config::GetString(kSection, "Backend", "auto");
+    c.model = config::GetString(kSection, "Model", "claude-opus-5-5");
+    c.effort = config::GetString(kSection, "Effort", "medium");
+    c.claudePath = config::GetString(kSection, "ClaudePath", "");
+    c.toolMods = config::GetString(kSection, "ToolMods", "landsraad");
+    c.maxTurns = config::GetInt(kSection, "MaxTurns", 24);
+    c.maxBudgetUSD = std::strtod(config::GetString(kSection, "MaxBudgetUSD", "1.00").c_str(), nullptr);
+    c.timeoutSec = config::GetInt(kSection, "TimeoutSec", 240);
+    return logic::Sanitize(c);
+}
+
+void DeclareKeys() {
+    struct K {
+        const char* key;
+        const char* def;
+    };
+    static const K kKeys[] = {{"Backend", "auto"},   {"Model", "claude-opus-5-5"}, {"Effort", "medium"},
+                              {"ClaudePath", ""},    {"MaxTurns", "24"},           {"MaxBudgetUSD", "1.00"},
+                              {"TimeoutSec", "240"}};
+    for (const K& k : kKeys) {
+        config::EnsureKey(kSection, k.key, k.def);
+        config::schema::MarkLive(kSection, k.key);  // read at every ask
+    }
+    // ToolMods is declared by Oasis' mcp provider (the registry's allowlist); EnsureKey there.
+}
+
+// ---------------------------------------------------------------- paths
+std::wstring BaseDir() {
+    PWSTR p = nullptr;
+    std::wstring dir;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)) && p) dir = std::wstring(p) + L"\\Melange";
+    if (p) CoTaskMemFree(p);
+    if (dir.empty()) return dir;
+    CreateDirectoryW(dir.c_str(), nullptr);
+    dir += L"\\ai";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    CreateDirectoryW((dir + L"\\work").c_str(), nullptr);
+    return dir;
+}
+std::wstring MelangeExe() { return game::PluginDir().empty() ? std::wstring() : game::PluginDir() + L"\\Melange.exe"; }
+std::wstring UrlFile() { return game::DataDir().empty() ? std::wstring() : game::DataDir() + L"\\oasis_url.txt"; }
+bool FileExists(const std::wstring& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return !p.empty() && a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// ---------------------------------------------------------------- detection (once per session, on a worker)
+struct DetectState {
+    std::mutex mx;
+    bool running = false, done = false;
+    uint64_t doneAt = 0;
+    claude::Detected d;
+    std::string claudePath;  // the [AI] ClaudePath it ran with
+    // `claude mcp get melange`, for connectInfo().registered
+    bool regRunning = false, regDone = false;
+    int registered = -1;
+    bool addRunning = false;
+};
+DetectState& D() {
+    static DetectState* s = new DetectState();  // never destroyed: detached workers may still use it at exit
+    return *s;
+}
+
+// Starts detection when it never ran, or found nothing a while ago (or ClaudePath changed). Main thread.
+void EnsureDetect(const logic::Config& c) {
+    DetectState& s = D();
+    std::lock_guard lk(s.mx);
+    if (s.running) return;
+    if (s.done && (s.d.found || NowMs() - s.doneAt < kRedetectMs) && s.claudePath == c.claudePath) return;
+    if (g_quit) return;
+    s.running = true;
+    s.claudePath = c.claudePath;
+    const logic::SearchIn in = claude::SearchFromEnv(c.claudePath);
+    std::thread([in] {
+        claude::Detected d = claude::Detect(in);
+        DetectState& st = D();
+        std::lock_guard lk2(st.mx);
+        st.d = std::move(d);
+        st.done = true;
+        st.running = false;
+        st.doneAt = NowMs();
+    }).detach();
+    LOG_INFO("[ai] looking for Claude Code");
+}
+
+claude::Detected Detected(bool* done) {
+    DetectState& s = D();
+    std::lock_guard lk(s.mx);
+    *done = s.done && !s.running;
+    return s.d;
+}
+
+// ---------------------------------------------------------------- the job (main thread)
+struct Job {
+    uint32_t id = 0;
+    std::string mod, model;
+    std::shared_ptr<claude::JobState> st;
+    uint64_t deadline = 0;
+    uint64_t endedAt = 0;  // when the "done"/"error" event went out
+    bool ended = false;
+    std::vector<std::string> pendingTools;  // waiting for detection: the spec is completed then
+    claude::JobSpec spec;
+    bool launched = false;
+};
+std::unique_ptr<Job> g_job;
+// registerClaude() answers waiting for their worker
+struct PendingReg {
+    std::string mod;
+    std::shared_ptr<std::pair<bool, std::string>> result;
+    std::shared_ptr<std::atomic<bool>> finished;
+};
+std::vector<PendingReg> g_regs;
+uint32_t g_nextJob = 0;
+HANDLE g_machine = nullptr;  // Local\Melange.AI.Job, owned by the main thread while g_job runs
+bool g_machineHeld = false;
+
+bool AcquireMachine() {
+    if (!g_machine) g_machine = CreateMutexW(nullptr, FALSE, L"Local\\Melange.AI.Job");
+    if (!g_machine) return true;  // no mutex: this process' own check still holds
+    const DWORD w = WaitForSingleObject(g_machine, 0);
+    g_machineHeld = w == WAIT_OBJECT_0 || w == WAIT_ABANDONED;
+    return g_machineHeld;
+}
+void ReleaseMachine() {
+    if (g_machineHeld && g_machine) ReleaseMutex(g_machine);
+    g_machineHeld = false;
+}
+// Another game on this machine runs a job.
+bool MachineBusyElsewhere() {
+    if (g_job) return false;
+    if (!g_machine) g_machine = CreateMutexW(nullptr, FALSE, L"Local\\Melange.AI.Job");
+    if (!g_machine) return false;
+    const DWORD w = WaitForSingleObject(g_machine, 0);
+    if (w == WAIT_OBJECT_0 || w == WAIT_ABANDONED) {
+        ReleaseMutex(g_machine);
+        return false;
+    }
+    return true;
+}
+
+json::Value ToValue(const std::string& s) {
+    json::Value v;
+    json::Error e;
+    json::Parse(s, &v, &e);
+    return v;
+}
+
+void Emit(const std::string& mod, const std::string& payload) {
+    if (g_sink) g_sink->Event(mod, ToValue(payload));
+}
+
+std::string EventJson(const Job& j, const logic::Out& o) {
+    jsonmini::Obj e;
+    e.Str("type", o.type).UInt("job", j.id);
+    if (o.type == "started") {
+        e.Str("backend", "claude-code").Str("model", j.model);
+    } else if (o.type == "step") {
+        e.Str("kind", o.kind);
+        if (!o.tool.empty()) e.Str("tool", o.tool);
+        e.Str("summary", o.summary);
+    } else if (o.type == "done") {
+        e.Str("text", o.text)
+            .Raw("usage", jsonmini::Obj()
+                              .Int("inputTokens", o.inputTokens)
+                              .Int("outputTokens", o.outputTokens)
+                              .Int("cacheRead", o.cacheRead)
+                              .Float("costUSD", o.costUSD)
+                              .End())
+            .Int("turns", o.turns);
+    } else {
+        e.Str("reason", o.reason).Str("message", o.message);
+    }
+    return e.End();
+}
+
+void EndJob(Job& j, const logic::Out& o) {
+    j.ended = true;
+    j.endedAt = NowMs();
+    if (o.type == "done")
+        LOG_INFO("[ai] job %u done: %d turn(s), $%.4f", j.id, o.turns, o.costUSD);
+    else
+        LOG_INFO("[ai] job %u failed: %s (%s)", j.id, o.reason.c_str(), logic::Clip(o.message, 200).c_str());
+}
+
+// Hands the job to its worker once detection has finished.
+void Launch(Job& j, const claude::Detected& d) {
+    j.launched = true;
+    if (!d.found) {
+        logic::Out e;
+        e.type = "error";
+        e.reason = "no-backend";
+        e.message = "Claude Code was not found on this PC";
+        j.st->Push(e);
+        j.st->exited = true;
+        return;
+    }
+    j.spec.claude = d;
+    LOG_INFO("[ai] job %u: claude %s (%s), model %s, %zu tool(s)", j.id, d.versionText.c_str(),
+             d.viaCmd ? "cmd shim" : "exe", j.model.c_str(), j.spec.tools.size());
+    std::thread(&claude::RunJob, j.spec, j.st).detach();
+}
+
+void PumpRegs() {
+    for (size_t i = 0; i < g_regs.size();) {
+        if (!g_regs[i].finished->load()) {
+            ++i;
+            continue;
+        }
+        const PendingReg r = g_regs[i];
+        g_regs.erase(g_regs.begin() + static_cast<std::ptrdiff_t>(i));
+        Emit(r.mod, jsonmini::Obj().Str("type", "register").Bool("ok", r.result->first).Str("message", r.result->second).End());
+        LOG_INFO("[ai] claude mcp add: %s", r.result->first ? "ok" : "failed");
+    }
+}
+
+void Pump() {
+    if (!g_regs.empty()) PumpRegs();
+    if (!g_job) return;
+    Job& j = *g_job;
+    if (!j.launched) {
+        bool done = false;
+        const claude::Detected d = Detected(&done);
+        if (done) Launch(j, d);
+    }
+    std::vector<logic::Out> outs;
+    {
+        std::lock_guard lk(j.st->mx);
+        outs.swap(j.st->outs);
+    }
+    for (const logic::Out& o : outs) {
+        if (j.ended) break;  // one final event; anything after it (a late line) is dropped
+        if (o.type == "step") LOG_INFO("[ai] job %u step %s %s", j.id, o.kind.c_str(), o.tool.c_str());
+        if (o.type == "started") LOG_INFO("[ai] job %u: claude started (pid %d)", j.id, o.turns);
+        Emit(j.mod, EventJson(j, o));
+        if (o.type == "done" || o.type == "error") EndJob(j, o);
+    }
+    const uint64_t now = NowMs();
+    if (!j.ended && now > j.deadline && !j.st->timedOut) {
+        j.st->timedOut = true;
+        j.st->Kill();
+    }
+    if (j.ended && !j.st->exited && now - j.endedAt > kGraceMs) j.st->Kill();
+    if (j.st->exited && j.ended) {
+        g_job.reset();
+        ReleaseMachine();
+    }
+}
+
+// The pieces of AskEnv the game knows.
+void GameState(logic::AskEnv* e) {
+    const wum::SessionPhase ph = wum::Phase();
+    e->inMatch = sandbox::Game().inMatch || ph == wum::SessionPhase::Loading || ph == wum::SessionPhase::Match ||
+                 ph == wum::SessionPhase::Results;
+    peerbus::LobbyView v;
+    if (peerbus::Lobby(&v) && v.lobby) {
+        e->inLobby = true;
+        e->isHost = v.owner && v.owner == v.me;
+        if (v.phase == "loading" || v.phase == "match" || v.phase == "results") e->inMatch = true;
+    } else if (ph == wum::SessionPhase::Lobby) {
+        e->inLobby = true;  // a net lobby whose Steam view is not readable: not provably the host
+        e->isHost = false;
+    }
+}
+
+bool BackendUsable(const logic::Config& c, std::string* reason) {
+    if (c.backend == "off") {
+        *reason = "off";
+        return false;
+    }
+    if (c.backend == "api") {
+        *reason = "api-unavailable";  // the Messages API backend comes with ai-04
+        return false;
+    }
+    bool done = false;
+    const claude::Detected d = Detected(&done);
+    if (!done) {
+        *reason = "checking";
+        return true;  // the job waits for detection and fails with no-backend if nothing is found
+    }
+    if (!d.found) {
+        *reason = "no-claude";
+        return false;
+    }
+    return true;
+}
+
+class AiModule final : public Module {
+public:
+    const char* Name() const override { return "AI"; }
+    const char* Description() const override {
+        return "wum.ai: the in-game AI prompt for plugins in [AI] ToolMods, through the player's own Claude Code";
+    }
+    int Order() const override { return 62; }  // after the Sandbox (50)
+    // DllMain: only ini keys here; no process, file or thread work.
+    bool Install() override {
+        DeclareKeys();
+        events::Subscribe(events::Event::Frame, [] { Pump(); });
+        g_installed = true;
+        LOG_INFO("[ai] installed");
+        return true;
+    }
+    // Reached from DllMain at unload: end the job's processes (KILL_ON_JOB_CLOSE would too, once the handle closes).
+    void Uninstall() override {
+        g_quit = true;
+        g_installed = false;
+        if (g_job) g_job->st->Kill();
+    }
+};
+}  // namespace
+MELANGE_MODULE(AiModule);
+
+// ---------------------------------------------------------------- ai.h
+bool ModAllowed(const std::string& mod) { return logic::ToolModAllowed(config::GetString(kSection, "ToolMods", "landsraad"), mod); }
+
+void SetSink(Sink* sink) { g_sink = sink; }
+
+uint32_t ActiveJob() { return g_job && !g_job->ended ? g_job->id : 0; }
+
+Status GetStatus() {
+    Status s;
+    const logic::Config c = ReadConfig();
+    s.model = c.model;
+    s.oasis = oasis::Running();
+    s.busy = (g_job != nullptr) || MachineBusyElsewhere();
+    if (!g_installed) {
+        s.reason = "unavailable";
+        return s;
+    }
+    if (c.backend != "off" && c.backend != "api") EnsureDetect(c);
+    bool done = false;
+    const claude::Detected d = Detected(&done);
+    s.checking = !done;
+    s.claudeFound = d.found;
+    s.claudeVersion = d.versionText;
+    s.claudePath = d.path;
+    std::string why;
+    if (BackendUsable(c, &why) && why.empty()) {
+        s.backend = "claude-code";
+    } else {
+        s.reason = why;
+    }
+    return s;
+}
+
+uint32_t Ask(const AskReq& r, std::string* reason) {
+    if (!g_installed || g_quit) {
+        *reason = "unavailable";
+        return 0;
+    }
+    const logic::Config c = ReadConfig();
+    logic::AskEnv env;
+    env.modAllowed = logic::ToolModAllowed(c.toolMods, r.mod);
+    GameState(&env);
+    if (c.backend != "off" && c.backend != "api") EnsureDetect(c);
+    std::string why;
+    env.backend = BackendUsable(c, &why);
+    env.busy = g_job != nullptr;
+    env.gesture = r.gesture;
+    if (const char* refused = logic::AskRefusal(env); *refused) {
+        *reason = refused;
+        return 0;
+    }
+    if (!AcquireMachine()) {
+        *reason = "busy";
+        return 0;
+    }
+    if (!oasis::Running() && !oasis::Start()) LOG_WARN("[ai] Oasis could not start; the job will not reach the game");
+
+    // The job's tools: the registry's names that the specs cover, of mods in [AI] ToolMods (and core tools).
+    std::vector<std::string> specs = r.tools;
+    if (specs.empty()) specs.push_back(logic::ModToolPrefix(r.mod));
+    std::vector<std::string> names;
+    for (const mcp::registry::ToolInfo& t : mcp::registry::List().tools)
+        if (t.mod.empty() || logic::ToolModAllowed(c.toolMods, t.mod)) names.push_back(t.name);
+
+    auto j = std::make_unique<Job>();
+    j->id = ++g_nextJob;
+    j->mod = r.mod;
+    j->model = c.model;
+    j->st = std::make_shared<claude::JobState>();
+    j->deadline = NowMs() + static_cast<uint64_t>(c.timeoutSec) * 1000 + kExtraTimeoutMs;
+    claude::JobSpec& s = j->spec;
+    s.id = j->id;
+    s.model = c.model;
+    s.effort = c.effort;
+    s.maxTurns = r.maxTurns > 0 ? std::min(r.maxTurns, c.maxTurns) : c.maxTurns;
+    s.maxBudgetUSD = c.maxBudgetUSD;
+    s.tools = logic::SelectTools(specs, names);
+    s.prompt = r.prompt;
+    s.system = SystemPrompt(r.system);
+    s.baseDir = BaseDir();
+    s.urlFile = UrlFile();
+    s.melangeExe = claude::Narrow(MelangeExe());
+    LOG_INFO("[ai] job %u asked by %s (%zu tool(s), max %d turn(s), $%.2f)", j->id, r.mod.c_str(), s.tools.size(), s.maxTurns,
+             s.maxBudgetUSD);
+    const uint32_t id = j->id;
+    g_job = std::move(j);
+    Pump();  // launches now when detection is done (a failure is already queued as this job's error event)
+    return id;
+}
+
+bool Cancel(const std::string& mod, uint32_t job) {
+    if (!g_job || g_job->ended || g_job->id != job || g_job->mod != mod) return false;
+    g_job->st->cancel = true;
+    g_job->st->Kill();
+    if (!g_job->launched) {  // still waiting for detection: end it here
+        g_job->launched = true;
+        g_job->st->Push([] {
+            logic::Out e;
+            e.type = "error";
+            e.reason = "cancelled";
+            e.message = "cancelled";
+            return e;
+        }());
+        g_job->st->exited = true;
+    }
+    LOG_INFO("[ai] job %u cancelled", job);
+    return true;
+}
+
+ConnectInfo GetConnectInfo() {
+    ConnectInfo ci;
+    const std::wstring exe = MelangeExe();
+    ci.melangeExe = FileExists(exe) ? claude::Narrow(exe) : std::string();
+    ci.command = logic::RegisterCommand(ci.melangeExe.empty() ? claude::Narrow(exe) : ci.melangeExe);
+    const logic::Config c = ReadConfig();
+    if (!g_installed) return ci;
+    EnsureDetect(c);
+    bool done = false;
+    const claude::Detected d = Detected(&done);
+    ci.checking = !done;
+    ci.claudeFound = d.found;
+    ci.claudeVersion = d.versionText;
+    DetectState& s = D();
+    std::lock_guard lk(s.mx);
+    ci.registered = s.registered;
+    if (done && d.found && !s.regDone && !s.regRunning && !g_quit) {
+        s.regRunning = true;
+        std::thread([d] {
+            std::string out, err;
+            DWORD code = 1;
+            wchar_t tmp[MAX_PATH + 1] = {};
+            GetTempPathW(MAX_PATH, tmp);
+            const bool ran = claude::RunCaptured(d.path, d.viaCmd, {"mcp", "get", logic::kServerName}, tmp, 30000, &out, &code, &err);
+            DetectState& st = D();
+            std::lock_guard lk2(st.mx);
+            st.registered = ran ? (code == 0 ? 1 : 0) : -1;
+            st.regDone = true;
+            st.regRunning = false;
+        }).detach();
+    }
+    return ci;
+}
+
+bool RegisterClaude(const std::string& mod, bool gesture, std::string* reason) {
+    if (!g_installed || g_quit) {
+        *reason = "unavailable";
+        return false;
+    }
+    bool done = false;
+    const claude::Detected d = Detected(&done);
+    const std::wstring exe = MelangeExe();
+    if (!done || !d.found) {
+        *reason = "no-claude";
+        return false;
+    }
+    if (!FileExists(exe)) {
+        *reason = "no-exe";
+        return false;
+    }
+    DetectState& s = D();
+    {
+        std::lock_guard lk(s.mx);
+        if (s.addRunning) {
+            *reason = "busy";
+            return false;
+        }
+        if (!gesture) {
+            *reason = "gesture";
+            return false;
+        }
+        s.addRunning = true;
+    }
+    auto result = std::make_shared<std::pair<bool, std::string>>();
+    auto finished = std::make_shared<std::atomic<bool>>(false);
+    const std::string exeU8 = claude::Narrow(exe);
+    std::thread([d, exeU8, result, finished] {
+        std::string out, err;
+        DWORD code = 1;
+        wchar_t tmp[MAX_PATH + 1] = {};
+        GetTempPathW(MAX_PATH, tmp);
+        const bool ran = claude::RunCaptured(d.path, d.viaCmd, logic::RegisterArgs(exeU8), tmp, 30000, &out, &code, &err);
+        result->first = ran && code == 0;
+        result->second = logic::Clip(logic::OneLine(ran ? out : err), 300);
+        DetectState& st = D();
+        {
+            std::lock_guard lk(st.mx);
+            st.addRunning = false;
+            if (result->first) {
+                st.registered = 1;
+                st.regDone = true;
+            }
+        }
+        finished->store(true);
+    }).detach();
+    g_regs.push_back({mod, result, finished});  // the answer goes out from the frame pump (main thread)
+    return true;
+}
+}  // namespace melange::ai

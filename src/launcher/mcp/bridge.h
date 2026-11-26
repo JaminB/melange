@@ -42,6 +42,7 @@ struct LinkOpts {
     DiscoverIn discover;
     int connectTimeoutMs = 4000;
     int callTimeoutMs = 120000;
+    std::string job;  // --job <id>: the in-game AI job this server runs for (wum.ai), sent with every mcp.call
 };
 
 class GameLink : public Backend {

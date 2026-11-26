@@ -522,7 +522,7 @@ target_compile_options(sandbox_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc /w
 target_link_libraries(sandbox_selftest PRIVATE lua54 imgui)
 # Melange 0.12: each namespace's task adds the real (game-free) sources its cases need here; fakes go in
 # tests/sandbox_fakes_<ns>.inc. One file per owner so parallel work never edits the same file.
-foreach(part media peer input draw audio game spotify mcp)
+foreach(part media peer input draw audio game spotify mcp ai)
     include(${CMAKE_SOURCE_DIR}/cmake/holo/sandbox_${part}.cmake)
 endforeach()
 # Stock Lua 5.0.1 with float numbers, a stand-in for the engine's match VM in sim_selftest, and Melange.exe's level-script
@@ -687,6 +687,15 @@ add_executable(mcp_selftest tests/mcp_selftest.cpp src/mcp/registry.cpp src/tool
 target_include_directories(mcp_selftest PRIVATE src src/sdk)
 target_compile_definitions(mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
+# wum.ai's pure logic (Melange 0.18, src/ai/logic.h): settings, the Claude Code search and version gate, the claude
+# command line, the ask refusals, and the stream-json parser against transcripts recorded from a real claude -p.
+add_executable(ai_selftest tests/ai_selftest.cpp src/tools/json_read.cpp)
+target_include_directories(ai_selftest PRIVATE src)
+target_compile_definitions(ai_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(ai_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(ai_selftest PRIVATE shell32)
 
 add_executable(jlog_selftest
     tests/jlog_selftest.cpp

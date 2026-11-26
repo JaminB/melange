@@ -340,7 +340,10 @@ CallReply GameLink::Call(const std::string& name, const std::string& argsJson, c
         return r;
     }
     Slot s;
-    const std::string params = jm::Obj().Str("name", name).Raw("arguments", argsJson).End();
+    jm::Obj po;
+    po.Str("name", name).Raw("arguments", argsJson);
+    if (!opt_.job.empty()) po.Str("job", opt_.job);
+    const std::string params = po.End();
     if (!Rpc("mcp.call", params, cancelled, opt_.callTimeoutMs, &s, &err)) {
         if (err.empty()) {
             r.cancelled = true;

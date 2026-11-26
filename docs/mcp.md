@@ -144,6 +144,9 @@ own `--game`, and each reaches its own game.
 - `notifications/cancelled` drops the pending call's answer (the game still finishes the tool). A call that gets no
   answer for 120 s ends with an error result.
 - `--list-tools` prints what `tools/list` would return (JSON) and exits, for checking the setup by hand.
+- `--job <id>` is what the in-game prompt's own Claude Code runs it with ([`wum.ai`](lua-api.md#wumai)): every
+  `mcp.call` carries that id, and while that job runs the tool handlers see `ctx.caller == "lobby-prompt"` and
+  `ctx.job`. Any other client's calls are `"external"`.
 - It runs before the window, WebView2, the updater and the single-instance check, so it never disturbs a launcher that
   is open. Diagnostics go to stderr and `%LOCALAPPDATA%\Melange\mcp.log` (the launch token is masked); stdout carries
   only the protocol.

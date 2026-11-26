@@ -65,6 +65,7 @@ int Main(const std::vector<std::wstring>& args) {
         if (a == L"--url" && more) lo.discover.url = Narrow(args[++i]);
         else if (a == L"--url-file" && more) lo.discover.urlFile = args[++i];
         else if (a == L"--game" && more) lo.discover.gameDir = FullPath(args[++i]);
+        else if (a == L"--job" && more) lo.job = Narrow(args[++i]).substr(0, 16);
         else if (a == L"--list-tools") listTools = true;
         else if (a == L"--version") version = true;
     }

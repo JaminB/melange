@@ -565,6 +565,7 @@ void Release(const void* owner) {
 #include "sandbox_fakes_game.inc"
 #include "sandbox_fakes_spotify.inc"
 #include "sandbox_fakes_mcp.inc"
+#include "sandbox_fakes_ai.inc"
 }  // namespace melange
 
 // ---------------------------------------------------------------- helpers
@@ -1957,6 +1958,7 @@ void TestOwnerEvents() {
 #include "sandbox_cases_game.inc"
 #include "sandbox_cases_spotify.inc"
 #include "sandbox_cases_mcp.inc"
+#include "sandbox_cases_ai.inc"
 
 void TestDocs() {
     const std::string doc = ReadText(W(MELANGE_SOURCE_DIR) + L"\\docs\\lua-api.md");
@@ -2012,7 +2014,7 @@ int main() {
         {"input", TestInput}, {"audio", TestAudio},
         {"owner events", TestOwnerEvents}, {"media", TestMedia}, {"peer", TestPeer}, {"mod input", TestModInput},
         {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn},
-        {"spotify", TestSpotify}, {"mcp tools", TestMcp},
+        {"spotify", TestSpotify}, {"mcp tools", TestMcp}, {"ai", TestAi},
         {"docs", TestDocs}};
     for (const auto& [name, fn] : tests) {
         const int before = g_fail;

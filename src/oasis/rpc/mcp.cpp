@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 
+#include "ai/ai.h"
 #include "core/config.h"
 #include "core/config_schema.h"
 #include "core/events.h"
@@ -86,6 +87,9 @@ void CallTool(const Call& c, Result& r, void*) {
     ctx.client = "mcp";
     ctx.caller = "external";
     if (const json::Value* j = p.Get("job"); j && j->IsString()) ctx.job = j->string;
+    // The in-game prompt's own Claude Code passes its job id (Melange.exe --mcp --job <id>): its calls are the lobby
+    // prompt's while that job runs. Any other job value is only passed through.
+    if (const uint32_t active = ai::ActiveJob(); active && ctx.job == std::to_string(active)) ctx.caller = "lobby-prompt";
     // Mutating tools are refused when [Oasis] ReadOnly=1, like a kRpcMutating method (a flag is per method, not per tool).
     if (reg::IsMutating(name) && core::router::ReadOnly()) {
         r.ok = false;
