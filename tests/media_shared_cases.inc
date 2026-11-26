@@ -577,11 +577,235 @@ inline void Pipe() {
     CHECK(accepted > 0, "fuzz: some mutations still decode (the run covers the accept path too)");
 }
 
+// ---------------------------------------------------------------- protocol 2 on the pipe
+inline void Pipe2() {
+    using D = pipe::Dir;
+    pipe::Message m;
+    // Round trips of every protocol 2 form.
+    pipe::HelloCmd h;
+    h.httpRadio = true;
+    pipe::OpenCmd a;  // audio only: no section
+    a.id = 2;
+    a.gen = 1;
+    a.audio = true;
+    a.kind = "soundcloud";
+    a.url = "https://soundcloud.com/forss/flickermood";
+    pipe::OpenCmd ay = a;
+    ay.kind = "youtube";
+    ay.url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+    pipe::OpenCmd ar = a;
+    ar.kind = "radio";
+    ar.url.clear();
+    ar.stream = "https://ice4.somafm.com/groovesalad-128-mp3";
+    pipe::OpenCmd aa = a;
+    aa.kind = "archive";
+    aa.url = "https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf/gd77-05-08eaton-d1t01.mp3";
+    pipe::OpenCmd ab = a;
+    ab.kind = "bandcamp";
+    ab.url = "https://benprunty.bandcamp.com/track/lanius-battle";
+    pipe::OpenCmd aj = a;
+    aj.kind = "jamendo";
+    aj.url = "https://www.jamendo.com/track/1032333";
+    pipe::OpenCmd atr;  // a torrent file, audio only
+    atr.id = 3;
+    atr.audio = true;
+    atr.ih = std::string(40, 'c');
+    atr.file = 1;
+    pipe::ResolveCmd rs{5, "https://soundcloud.com/forss/sets/soulhack"};
+    pipe::ResolveCmd rq;
+    rq.rid = 6;
+    rq.q = "lofi hip hop";
+    rq.n = 20;
+    pipe::PropEvt icy;
+    icy.id = 2;
+    icy.name = "icy-title";
+    icy.kind = pipe::PropEvt::Kind::String;
+    icy.str = "Bonobo - Kerala";
+    pipe::ResolvedEvt rv;
+    rv.rid = 5;
+    rv.title = "Soulhack";
+    rv.items = {{"https://soundcloud.com/forss/city-ports", "", "", 0, "Forss", false},
+                {"https://www.youtube.com/watch?v=rFZHOHl-L8A", "rFZHOHl-L8A", "lofi radio", 0, "Lofi Girl", true}};
+    CHECK(RoundTrip(h, D::ToHelper), "p2 hello with httpRadio");
+    CHECK(RoundTrip(a, D::ToHelper) && RoundTrip(ay, D::ToHelper) && RoundTrip(ar, D::ToHelper) && RoundTrip(aa, D::ToHelper) &&
+              RoundTrip(ab, D::ToHelper) && RoundTrip(aj, D::ToHelper) && RoundTrip(atr, D::ToHelper),
+          "p2 open audio only: soundcloud, youtube, radio stream, archive file, bandcamp, jamendo, torrent");
+    CHECK(RoundTrip(rs, D::ToHelper) && RoundTrip(rq, D::ToHelper), "p2 resolve: a set, a search");
+    CHECK(RoundTrip(icy, D::ToCore) && RoundTrip(rv, D::ToCore), "p2 icy-title, resolved with artist and live");
+    CHECK(pipe::Encode(pipe::OpenCmd{}).find("audio") == std::string::npos && pipe::Encode(pipe::OpenCmd{}).find("kind") == std::string::npos &&
+              pipe::Encode(rv).find("\"id\":\"\"") == std::string::npos,
+          "p2 fields are written only when set (a protocol 1 line is unchanged)");
+
+    // A protocol 1 reader's view: the hello and a YouTube video open still decode (unknown fields are ignored).
+    CHECK(Dec(R"({"t":"hello","proto":1,"hwdec":"auto-copy","audioDelayMs":25,"maxHeight":1080})", D::ToHelper, &m) &&
+              !std::get<pipe::HelloCmd>(m).httpRadio,
+          "a hello without httpRadio refuses http radio");
+
+    // open: the section rule.
+    const std::string sc = R"("url":"https://soundcloud.com/forss/flickermood")";
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"shm":"Local\\melange-holo-1-a-1","audio":true,)" + sc + "}", D::ToHelper),
+          "open: audio only with a section is refused");
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"shm":"",)" + sc + "}", D::ToHelper) &&
+              !Dec(R"({"t":"open","id":1,"gen":0,"url":"https://youtu.be/dQw4w9WgXcQ"})", D::ToHelper),
+          "open: a video player without a section is refused");
+    CHECK(Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"url":"https://youtu.be/dQw4w9WgXcQ"})", D::ToHelper, &m) &&
+              std::get<pipe::OpenCmd>(m).shm.empty() && std::get<pipe::OpenCmd>(m).url == "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          "open: audio only needs no shm field at all");
+    // open: which links.
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"shm":"x",)" + sc + "}", D::ToHelper), "open: a soundcloud track needs audio");
+    for (const char* list : {"https://soundcloud.com/forss/sets/soulhack", "https://benprunty.bandcamp.com/album/ftl",
+                             "https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf", "https://www.jamendo.com/album/121486",
+                             "https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG", "radio:960cf833-0601-11e8-ae97-52543be04c81",
+                             "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "https://on.soundcloud.com/AbCd"})
+        CHECK(!Dec(std::string(R"({"t":"open","id":1,"gen":0,"audio":true,"url":")") + list + "\"}", D::ToHelper),
+              std::string("open: not a playable track: ") + list);
+    CHECK(Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"url":"https://M.SoundCloud.com/Forss/Flickermood?in=x#t=1"})", D::ToHelper, &m) &&
+              std::get<pipe::OpenCmd>(m).url == "https://soundcloud.com/forss/flickermood",
+          "open: an audio link is rebuilt canonical");
+    // open: kind confirms, never decides.
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"kind":"radio",)" + sc + "}", D::ToHelper) &&
+              !Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"kind":"youtube",)" + sc + "}", D::ToHelper) &&
+              !Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"kind":"radio","bt":{"ih":")" + std::string(40, 'a') + R"(","index":0}})", D::ToHelper),
+          "open: a kind that disagrees with the source is refused");
+    // open: radio streams.
+    CHECK(Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"kind":"radio","stream":"HTTP://Ice4.SomaFM.com:8000/groovesalad#x"})", D::ToHelper, &m) &&
+              std::get<pipe::OpenCmd>(m).stream == "http://ice4.somafm.com:8000/groovesalad",
+          "open: a stream is canonicalised");
+    for (const char* bad : {"file:///C:/Windows/win.ini", "http://127.0.0.1/x", "http://192.168.1.10:8000/x", "http://localhost/x",
+                            "https://[::1]/x", "http://user:pw@radio.example.com/x", "https://radio.local/x", "http://2130706433/x",
+                            "http://0x7f.0.0.1/x", "concat:http://a.example/x", "data:audio/mp3;base64,AAAA", "https://169.254.169.254/latest"})
+        CHECK(!Dec(std::string(R"({"t":"open","id":1,"gen":0,"audio":true,"stream":")") + bad + "\"}", D::ToHelper),
+              std::string("open: a hostile stream is refused: ") + bad);
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"shm":"x","stream":"https://ice4.somafm.com/groovesalad-128-mp3"})", D::ToHelper),
+          "open: a stream needs audio");
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"stream":"https://a.example/x",)" + sc + "}", D::ToHelper),
+          "open: url and stream together are refused");
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"audio":true,"stream":")" + std::string("https://a.example/") + std::string(1020, 'x') + "\"}",
+               D::ToHelper),
+          "open: a stream over 1024 bytes is refused");
+    CHECK(!Dec(R"({"t":"open","id":1,"gen":0,"audio":"yes",)" + sc + "}", D::ToHelper), "open: audio must be a boolean");
+
+    // resolve: links and searches.
+    CHECK(Dec(R"({"t":"resolve","rid":1,"url":"https://www.jamendo.com/album/121486/duck-on-cover"})", D::ToHelper, &m) &&
+              std::get<pipe::ResolveCmd>(m).url == "https://www.jamendo.com/album/121486",
+          "resolve: an album link, canonical");
+    CHECK(!Dec(R"({"t":"resolve","rid":1,"url":"radio:960cf833-0601-11e8-ae97-52543be04c81"})", D::ToHelper) &&
+              !Dec(R"({"t":"resolve","rid":1,"url":"magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})", D::ToHelper),
+          "resolve: radio and magnets are not yt-dlp's");
+    CHECK(Dec(R"({"t":"resolve","rid":1,"search":{"q":"  --exec calc\u0001\n ","n":5}})", D::ToHelper, &m) &&
+              std::get<pipe::ResolveCmd>(m).q == "--exec calc" && std::get<pipe::ResolveCmd>(m).n == 5,
+          "resolve.search: control characters stripped, trimmed (it stays one argument after --)");
+    CHECK(Dec(R"({"t":"resolve","rid":1,"search":{"q":")" + std::string(150, 'q') + R"(","n":1}})", D::ToHelper, &m) &&
+              std::get<pipe::ResolveCmd>(m).q.size() == proto::kMaxSearchBytes,
+          "resolve.search: q capped at 100 bytes");
+    CHECK(!Dec(R"({"t":"resolve","rid":1,"search":{"q":"x","n":31}})", D::ToHelper) &&
+              !Dec(R"({"t":"resolve","rid":1,"search":{"q":"x","n":0}})", D::ToHelper) &&
+              !Dec(R"({"t":"resolve","rid":1,"search":{"q":" \u0002 ","n":3}})", D::ToHelper) &&
+              !Dec(R"({"t":"resolve","rid":1,"search":{"q":"x","n":3},"url":"https://youtu.be/dQw4w9WgXcQ"})", D::ToHelper) &&
+              !Dec(R"({"t":"resolve","rid":1,"search":"x"})", D::ToHelper) &&
+              !Dec(R"({"t":"resolve","rid":1,"search":{"q":")" + std::string(401, 'q') + R"(","n":3}})", D::ToHelper),
+          "resolve.search: n out of range, an empty query, both forms, a bare string, a huge query");
+
+    // resolved: protocol 2 items.
+    CHECK(Dec(R"({"t":"resolved","rid":2,"items":[{"url":"https://soundcloud.com/Forss/City-Ports?x=1","title":"a","artist":" Forss\u0007 "},
+        {"url":"https://soundcloud.com/forss/sets/x"},{"url":"https://evil.example/a.mp3"},{"url":"radio:960cf833-0601-11e8-ae97-52543be04c81"},
+        {"url":"https://archive.org/details/item1/t1.flac","live":true},{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+        {"id":"","url":"https://soundcloud.com/forss/a"},{"url":"https://soundcloud.com/forss/b","live":"yes"}]})",
+              D::ToCore, &m) &&
+              std::get<pipe::ResolvedEvt>(m).items.size() == 2 &&
+              std::get<pipe::ResolvedEvt>(m).items[0].url == "https://soundcloud.com/forss/city-ports" &&
+              std::get<pipe::ResolvedEvt>(m).items[0].artist == "Forss" && std::get<pipe::ResolvedEvt>(m).items[1].live,
+          "resolved: an item without an id must be a canonical track; lists, foreign hosts, radio, id-less YouTube, empty ids and "
+          "bad types are skipped");
+    // icy-title: sanitised, capped.
+    CHECK(Dec(R"({"t":"prop","id":1,"gen":0,"name":"icy-title","value":"  Caf\u00e9\u0007 \u0085del Mar  "})", D::ToCore, &m) &&
+              std::get<pipe::PropEvt>(m).str == "Caf\xC3\xA9 del Mar",
+          "icy-title: control characters (C0 and C1) removed, trimmed");
+    CHECK(url::CleanTitle("Mot\xF6rhead - Ace", 512) == "Mot\xC3\xB6rhead - Ace" && url::CleanTitle("\xE2\x82\xAC 5", 512) == "\xE2\x82\xAC 5",
+          "CleanTitle: Latin-1 bytes become UTF-8, UTF-8 stays");
+    CHECK(url::CleanTitle("\xE2\x82", 512) == "\xC3\xA2", "CleanTitle: a cut sequence is read as Latin-1, its C1 byte dropped");
+    const std::string longIcy = std::string(600, 'a');
+    CHECK(Dec(R"({"t":"prop","id":1,"gen":0,"name":"icy-title","value":")" + longIcy + "\"}", D::ToCore, &m) &&
+              std::get<pipe::PropEvt>(m).str.size() == proto::kMaxIcyTitleBytes,
+          "icy-title: capped at 512 bytes");
+    CHECK(!Dec(R"({"t":"prop","id":1,"gen":0,"name":"icy-title","value":")" + std::string(proto::kMaxIcyTitleBytes * 4 + 1, 'a') + "\"}", D::ToCore) &&
+              !Dec(R"({"t":"prop","id":1,"gen":0,"name":"icy-title","value":5})", D::ToCore),
+          "icy-title: a huge value or a number is refused");
+    CHECK(Dec(R"({"t":"prop","id":1,"gen":0,"name":"icy-title","value":null})", D::ToCore, &m) &&
+              std::get<pipe::PropEvt>(m).kind == pipe::PropEvt::Kind::None,
+          "icy-title: null when the stream has none");
+    std::string cut = std::string(511, 'a') + "\xC3\xA9";  // a 2-byte character across the cap
+    CHECK(url::CleanTitle(cut, 512).size() == 511, "CleanTitle cuts on a UTF-8 boundary");
+    for (const char* t : {"", "a", "  x  ", "Mot\xF6rhead", "\x01\x02", "\xC2\x85", "\xF0\x9F\x98\x80 ok"}) {
+        const std::string once = url::CleanTitle(t, 512);
+        CHECK(url::CleanTitle(once, 512) == once && url::ValidUtf8(once), "CleanTitle is idempotent and gives UTF-8");
+    }
+    // archive.org download paths.
+    CHECK(url::ArchiveDownloadUrl("https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf/a%20b.mp3") ==
+                  "https://archive.org/download/gd77-05-08.sbd.hicks.4982.sbeok.shnf/a%20b.mp3" &&
+              url::ArchiveDownloadUrl("https://archive.org/details/item1").empty() &&
+              url::ArchiveDownloadUrl("https://evil.example/details/item1/a.mp3").empty(),
+          "archive.org: a file's download path; nothing for a whole item or another host");
+    url::Classified c;
+    CHECK(url::ArchiveFromDownload("https://archive.org/download/item1/a%20b.mp3", &c) && !url::ArchiveFromDownload("https://archive.org/download/item1/a b.mp3", &c) && c.url == "https://archive.org/details/item1/a%20b.mp3" &&
+              c.kind == url::Kind::Archive && !url::ArchiveFromDownload("https://archive.org/download/item1/sub/a.mp3", &c) &&
+              !url::ArchiveFromDownload("https://archive.org/download/item1/a.shn", &c) &&
+              !url::ArchiveFromDownload("https://archive.org.evil.example/download/item1/a.mp3", &c) &&
+              !url::ArchiveFromDownload("https://archive.org/download/item1", &c),
+          "archive.org: download paths back to canonical file links");
+
+    // Mutation fuzz over the protocol 2 forms.
+    const std::string seeds[] = {pipe::Encode(a), pipe::Encode(ar), pipe::Encode(aa), pipe::Encode(rq), pipe::Encode(rv), pipe::Encode(icy)};
+    uint32_t rng = 777;
+    auto next = [&] { return rng = rng * 1664525u + 1013904223u; };
+    const char alphabet[] = "{}[]\":,\\u0123456789abcdefnull-+.eE truefalse/:@#%\x01\xff";
+    int accepted = 0;
+    for (int i = 0; i < 20000; ++i) {
+        std::string s = seeds[next() % 6];
+        s.pop_back();
+        const int edits = 1 + static_cast<int>(next() % 4);
+        for (int k = 0; k < edits && !s.empty(); ++k) {
+            const size_t at = next() % s.size();
+            switch (next() % 3) {
+                case 0: s[at] = alphabet[next() % (sizeof alphabet - 1)]; break;
+                case 1: s.erase(at, 1 + next() % 8); break;
+                default: s.insert(at, 1, alphabet[next() % (sizeof alphabet - 1)]); break;
+            }
+        }
+        for (pipe::Dir d : {D::ToHelper, D::ToCore}) {
+            pipe::Message out;
+            if (!pipe::Decode(s, d, &out)) continue;
+            ++accepted;
+            if (auto* p = std::get_if<pipe::OpenCmd>(&out)) {
+                const bool sourceOk = !p->stream.empty() ? url::ValidStreamUrl(p->stream, true) && p->url.empty()
+                                                         : (p->url.empty() || url::Classify(p->url, &c, url::Options{true}));
+                CHECK((p->audio ? p->shm.empty() : !p->shm.empty()) && sourceOk && (p->stream.empty() || p->audio),
+                      "fuzz p2: an accepted open keeps the section rule and a checked source");
+            }
+            if (auto* p = std::get_if<pipe::ResolveCmd>(&out)) {
+                CHECK(p->url.empty() ? (!p->q.empty() && p->q.size() <= proto::kMaxSearchBytes && p->n >= 1 && p->n <= proto::kMaxSearchResults)
+                                     : p->q.empty(),
+                      "fuzz p2: an accepted resolve is a link or a capped search");
+            }
+            if (auto* p = std::get_if<pipe::PropEvt>(&out); p && p->name == proto::prop::kIcyTitle) {
+                CHECK(p->str.size() <= proto::kMaxIcyTitleBytes && url::ValidUtf8(p->str), "fuzz p2: an accepted icy-title is capped UTF-8");
+            }
+            if (auto* p = std::get_if<pipe::ResolvedEvt>(&out)) {
+                for (const auto& it : p->items)
+                    CHECK(url::Classify(it.url, &c, url::Options{true}) && !c.audio.list && it.artist.size() <= proto::kMaxArtistBytes,
+                          "fuzz p2: accepted resolved items are canonical tracks");
+            }
+        }
+    }
+    CHECK(accepted > 0, "fuzz p2: some mutations still decode");
+}
+
 inline void All() {
     Url();
     UrlAudio();
     ShmRules();
     ShmThreads();
     Pipe();
+    Pipe2();
 }
 }  // namespace shared_cases

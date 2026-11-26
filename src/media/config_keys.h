@@ -22,6 +22,7 @@ struct Media {
     std::wstring cacheDir;          // CacheDir: "" = %USERPROFILE%\AppData\LocalLow\Melange\media-cache
     bool allowCustomLibmpv = false; // AllowCustomLibmpv (LGPL relink right)
     std::wstring customLibmpv;      // CustomLibmpvPath: the user's libmpv-2.dll when AllowCustomLibmpv=1
+    bool allowHttpRadio = true;     // AllowHttpRadio (0.18): plain-http radio streams (many Icecast stations have no https)
 };
 
 // [Media]: defaults written, values range-checked and clamped (an out-of-range value logs once and uses the clamp).

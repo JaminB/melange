@@ -1,4 +1,5 @@
 // holo-media.exe --selftest [--libmpv <dll>] [--cache <dir>] [--ytdlp <exe>] [--deno <exe>] [--play <video file>]
+// Protocol 2: the last player check plays a lavfi sine audio only (no section mapped, audio-pts advancing).
 // Run by media-pack.yml (C6c) and by tests/lowil_harness.cpp at Low integrity. Offline: it plays lavfi test sources
 // through the real player path (hardened options, software renderer, frame section, props) and checks frames and
 // time-pos; with --ytdlp it proves that planted yt-dlp configs and plugins are ignored (S1); at Low integrity it proves
@@ -215,6 +216,68 @@ void PlayFile(Player& p, PlayerEnv& env, Sink& sink, shm::Reader& reader, const 
     Info("--play video-params", std::to_string(videoW) + "x" + std::to_string(videoH));
 }
 
+// Protocol 2: an audio-only load (open.audio) of a 440 Hz sine on the same player, which had a section: the section is
+// unmapped, nothing is rendered, and audio-pts (what core follows) advances. Its own prop lines decode on the core side.
+void AudioOnlyChecks(Player& p, PlayerEnv& env, Sink& sink) {
+    {
+        std::lock_guard lk(sink.mu);
+        sink.msgs.clear();
+    }
+    const uint64_t framesBefore = p.FramesPublished();
+    LoadSpec s;
+    s.gen = 4;
+    s.audio = true;  // no shm
+    s.url = "av://lavfi:sine=frequency=440:duration=3";
+    s.paused = false;
+    s.mute = false;
+    s.volume = 1;  // the real output path (WASAPI on a desktop), barely audible
+    std::string code, why;
+    Check(p.Load(s, &code, &why), "audio only: loadfile without a section", code + " " + why);
+    Check(!p.HasSection(), "audio only: no frame section mapped");
+    bool loaded = false, eof = false, videoParams = false;
+    int pts = 0, back = 0;
+    double last = -1, maxPts = -1;
+    const ULONGLONG until = GetTickCount64() + 15000;
+    while (GetTickCount64() < until && !eof) {
+        WaitForSingleObject(env.wake, 20);
+        p.Drain();
+        p.Tick();
+        std::vector<pipe::Message> got;
+        {
+            std::lock_guard lk(sink.mu);
+            got.swap(sink.msgs);
+        }
+        for (auto& m : got) {
+            pipe::Message dec;
+            std::string dw;
+            const std::string line = pipe::Encode(m);
+            if (!pipe::Decode(std::string_view(line).substr(0, line.size() - 1), pipe::Dir::ToCore, &dec, &dw))
+                Check(false, "audio only: a helper line decodes on the core side", dw);
+            if (auto* e = std::get_if<pipe::EventEvt>(&m)) {
+                loaded = loaded || (e->name == proto::event::kFileLoaded && e->gen == 4);
+                eof = eof || (e->name == proto::event::kEndFile && e->reason == "eof" && e->gen == 4);
+            } else if (auto* pr = std::get_if<pipe::PropEvt>(&m); pr && pr->gen == 4) {
+                if (pr->name == proto::prop::kAudioPts && pr->kind == pipe::PropEvt::Kind::Number) {
+                    ++pts;
+                    if (pr->number + 1e-6 < last) ++back;
+                    last = pr->number;
+                    maxPts = (std::max)(maxPts, pr->number);
+                }
+                if (pr->name == proto::prop::kVideoParams && pr->kind == pipe::PropEvt::Kind::Video) videoParams = true;
+            } else if (auto* er = std::get_if<pipe::ErrorEvt>(&m)) {
+                Check(false, "audio only: no player error", er->code + ": " + er->message);
+            }
+        }
+    }
+    const std::string ao = p.GetString("current-ao");
+    Check(loaded, "audio only: file-loaded event");
+    Check(eof, "audio only: end-file eof event");
+    Check(pts >= 5 && back == 0 && maxPts >= 2.0, "audio only: audio-pts advances (sine 440 Hz, 3 s)",
+          std::to_string(pts) + " values, max " + std::to_string(maxPts) + ", ao " + (ao.empty() ? "none" : ao));
+    Check(!videoParams && p.FramesPublished() == framesBefore && !p.HasSection(), "audio only: no video track, no frame rendered",
+          std::to_string(p.FramesPublished() - framesBefore) + " frames");
+}
+
 void PlayerChecks(const std::wstring& cache, const Args& a) {
     std::string why;
     if (!mpv::Load(a.libmpv, &why)) {
@@ -354,6 +417,7 @@ void PlayerChecks(const std::wstring& cache, const Args& a) {
     ao = p->GetString("current-ao");
     Info("audio output", ao.empty() ? "none" : ao);
     if (!a.play.empty()) PlayFile(*p, env, sink, reader, Utf8(name), a.play);
+    AudioOnlyChecks(*p, env, sink);
     Player::Close(std::move(p));
     Check(Player::WaitTeardowns(5000), "player teardown");
     UnmapViewOfFile(view);

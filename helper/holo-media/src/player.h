@@ -1,5 +1,6 @@
 #pragma once
-// One player = one mpv core with the software render API, a render thread and the player's frame section.
+// One player = one mpv core with the software render API, a render thread and the player's frame section (none while
+// it plays audio only: protocol 2's open.audio maps nothing and renders nothing).
 // The main thread owns the mpv handle's events (wakeup callback -> the main loop's event) and every command, all
 // sent asynchronously so the main loop never waits on mpv. The render thread waits for mpv's update callback, renders
 // bgr0 into the triple buffer's free slot (shm::Writer) at the fitted size and publishes it. Closing hands the whole
@@ -19,6 +20,7 @@
 
 #include "media/pipe_codec.h"
 #include "media/shm_logic.h"
+#include "media/url_logic.h"
 
 struct mpv_handle;
 struct mpv_render_context;
@@ -37,13 +39,14 @@ struct PlayerEnv {
     BtBridge* bt = nullptr;        // holobt:// streams; nullptr = none
 };
 
-// One load of a player (an `open`, or the selftest's own item). url is already canonical (or holobt://, or the
-// selftest's lavfi source).
+// One load of a player (an `open`, or the selftest's own item). url is what mpv opens, built by the helper: a canonical
+// link, archive.org's download path, a checked radio stream, holobt://, or the selftest's lavfi source.
 struct LoadSpec {
     uint32_t gen = 0;
-    std::string shm;
+    std::string shm;  // "" for an audio-only load
     std::string url;
-    bool ytdl = false;
+    melange::media::url::Kind kind = melange::media::url::Kind::None;  // the per-item options (mpv_opts.h ItemOptions)
+    bool audio = false;                                                 // no section, vid=no, the audio format
     double start = 0;
     bool paused = true, mute = false;
     int volume = 70;
@@ -60,7 +63,7 @@ public:
     uint32_t Id() const { return id_; }
     const std::string& Ih() const { return ih_; }
 
-    // False with error code/message ("shm" when the section cannot be mapped).
+    // False with error code/message ("shm" when the section cannot be mapped). An audio-only load unmaps any section.
     bool Load(const LoadSpec& s, std::string* code, std::string* why);
     void Set(const melange::media::pipe::SetCmd& c);
     void Seek(const melange::media::pipe::SeekCmd& c);
@@ -77,6 +80,7 @@ public:
 
     // selftest
     uint64_t FramesPublished() const { return frames_.load(); }
+    bool HasSection();  // a frame section is mapped (never while the load is audio only)
     std::string GetString(const char* prop);
 
 private:

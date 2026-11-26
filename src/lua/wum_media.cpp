@@ -239,6 +239,9 @@ int PState(lua_State* L) {
     if (s.hasDrift) SetNum(L, "drift", s.drift);
     SetStr(L, "syncAction", s.syncAction);
     SetStr(L, "helper", s.helper);
+    SetBool(L, "audioOnly", s.audioOnly);
+    if (!s.icyTitle.empty()) SetStr(L, "icyTitle", s.icyTitle);
+    SetStr(L, "kind", s.kind);
     return 1;
 }
 
@@ -407,8 +410,11 @@ int Resolve(lua_State* L) {
     const char* s = luaL_checklstring(L, 1, &n);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     ModRec* m = NeedMod(L, "resolve");
+    // YouTube as in 0.12; protocol 2 also lists a SoundCloud set, a Bandcamp or Jamendo album and an archive.org item
+    // (or one track of them). Radio and magnets are not yt-dlp's.
     url::Classified c;
-    if (!url::Classify(std::string_view(s, n), &c) || c.kind != url::Kind::YouTube) return Fail(L, "unsupported-url");
+    if (!url::Classify(std::string_view(s, n), &c, url::Options{true}) || c.kind == url::Kind::Magnet || c.kind == url::Kind::Radio)
+        return Fail(L, "unsupported-url");
     Callback* cb = NewCallback(L, 2, CbKind::Media, "resolve");
     Activate(cb);
     std::string why;
@@ -509,14 +515,24 @@ int Open(lua_State* L) {
     spec.speed = std::clamp(OptNum(L, "speed", 1), 0.25, 4.0);
     spec.alang = OptStr(L, "audioLang");
     spec.slang = OptStr(L, "subLang");
+    spec.audioOnly = OptBool(L, "audioOnly", false);
     if (!url::ValidLang(spec.alang)) spec.alang.clear();  // a bad code is dropped, never passed on (S1)
     if (!url::ValidLang(spec.slang)) spec.slang.clear();
     if (link.empty() == (tud == nullptr)) return Fail(L, "unsupported-url");  // exactly one source
     if (!link.empty()) {
+        // Without audioOnly: a YouTube video, as in 0.12. With it (protocol 2): also one track of SoundCloud, Bandcamp,
+        // Jamendo or archive.org, or radio:<uuid> (the core resolves the stream). Sets and albums go through resolve.
         url::Classified c;
-        if (!url::Classify(link, &c) || c.kind != url::Kind::YouTube || c.yt.id.empty()) return Fail(L, "unsupported-url");
-        spec.url = url::CanonicalVideoUrl(c.yt.id);
-        spec.live = c.yt.live;
+        if (!url::Classify(link, &c, url::Options{spec.audioOnly})) return Fail(L, "unsupported-url");
+        if (c.kind == url::Kind::YouTube && !c.yt.id.empty()) {
+            spec.url = url::CanonicalVideoUrl(c.yt.id);
+            spec.live = c.yt.live;
+        } else if (spec.audioOnly && c.kind != url::Kind::YouTube && c.kind != url::Kind::Magnet && !c.audio.list) {
+            spec.url = c.url;
+            spec.live = c.kind == url::Kind::Radio;
+        } else {
+            return Fail(L, "unsupported-url");
+        }
     } else {
         if (tud->id == 0 || tud->serial != g->serial) return Closed(L);
         if (file < 0 || file != std::floor(file)) return Fail(L, "unsupported-url");

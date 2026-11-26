@@ -617,6 +617,69 @@ inline const char* KindName(Kind k) {
     }
 }
 
+// ---------------------------------------------------------------- archive.org files (protocol 2)
+// An archive.org file plays straight from archive.org's download path (no yt-dlp): the canonical
+// https://archive.org/details/<id>/<file> becomes https://archive.org/download/<id>/<file>, rebuilt from the parsed
+// parts. "" for anything that is not a canonical archive file link.
+inline std::string ArchiveDownloadUrl(std::string_view canonical) {
+    Classified c;
+    if (ParseArchive(canonical, &c) != Match::Yes || c.audio.list) return {};
+    constexpr std::string_view kDetails = "https://archive.org/details/";
+    return "https://archive.org/download/" + c.url.substr(kDetails.size());
+}
+// The other way round, for yt-dlp's archive.org entries (their url is the download path): the canonical file link, or
+// false (a file in a subfolder, a non-audio file, another host).
+inline bool ArchiveFromDownload(std::string_view u, Classified* out) {
+    std::string_view rest;
+    for (const char* pre : {"https://archive.org/download/", "https://www.archive.org/download/"})
+        if (IStarts(u, pre)) rest = u.substr(std::string_view(pre).size());
+    if (rest.empty()) return false;
+    Classified c;
+    if (ParseArchive("https://archive.org/details/" + std::string(rest), &c) != Match::Yes || c.audio.list) return false;
+    c.kind = Kind::Archive;
+    *out = std::move(c);
+    return true;
+}
+
+// A display line from a source we do not control (a radio station's ICY title, yt-dlp metadata): control characters
+// removed, bytes that are not UTF-8 read as Latin-1 (what most Shoutcast servers send), spaces trimmed, then cut to
+// `cap` bytes on a UTF-8 boundary.
+inline std::string CleanTitle(std::string_view in, size_t cap) {
+    std::string out;
+    out.reserve(in.size() < cap ? in.size() : cap);
+    for (size_t i = 0; i < in.size() && out.size() <= cap + 4;) {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        size_t n = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        if (n > 1 && (i + n > in.size() || !ValidUtf8(in.substr(i, n)))) n = 0;
+        if (n == 0) {  // not UTF-8 here: the byte as Latin-1 (C1 controls dropped)
+            if (c >= 0xA0) {
+                out.push_back(static_cast<char>(0xC0 | (c >> 6)));
+                out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+            }
+            ++i;
+            continue;
+        }
+        if (n == 1) {
+            if (c >= 0x20 && c != 0x7F) out.push_back(static_cast<char>(c));
+            else if (c == '\t') out.push_back(' ');
+        } else if (!(n == 2 && c == 0xC2 && static_cast<unsigned char>(in[i + 1]) < 0xA0)) {  // U+0080..U+009F
+            out.append(in.data() + i, n);
+        }
+        i += n;
+    }
+    size_t a = 0, b = out.size();
+    while (a < b && out[a] == ' ') ++a;
+    while (b > a && out[b - 1] == ' ') --b;
+    out = out.substr(a, b - a);
+    if (out.size() > cap) {
+        size_t n = cap;
+        while (n > 0 && (static_cast<unsigned char>(out[n]) & 0xC0) == 0x80) --n;
+        out.resize(n);
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------- stream URLs (protocol 2, radio)
 // The resolved stream URL of a radio station, checked by the core before it sends it and again by the helper before
 // mpv opens it: http(s) only (http only with allowHttp, [Media] AllowHttpRadio), at most kMaxStreamUrlBytes, printable

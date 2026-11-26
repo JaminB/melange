@@ -54,6 +54,7 @@ Media ReadMedia() {
     m.cacheDir = Wide(StrKey(S, "CacheDir", ""));
     m.allowCustomLibmpv = BoolKey(S, "AllowCustomLibmpv", false);
     m.customLibmpv = Wide(StrKey(S, "CustomLibmpvPath", ""));
+    m.allowHttpRadio = BoolKey(S, "AllowHttpRadio", true);
     return m;
 }
 

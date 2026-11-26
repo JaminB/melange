@@ -206,6 +206,211 @@ void TestResolve() {
     Check(holo::resolve::ErrorMessage("just text\n") == "just text", "plain message");
 }
 
+// ---------------------------------------------------------------- protocol 2: the option lists, pinned per kind
+std::string Dump(const std::vector<holo::opts::ItemProp>& v) {
+    std::string s;
+    for (const auto& p : v) {
+        s += p.name + "=";
+        if (p.isMap) {
+            s += "{";
+            for (const auto& [k, x] : p.map) s += k + (x.empty() ? "" : ":" + x) + ";";
+            s += "}";
+        } else {
+            s += p.value;
+        }
+        s += "\n";
+    }
+    return s;
+}
+
+void TestItemOptions() {
+    using K = melange::media::url::Kind;
+    namespace o = holo::opts;
+    auto spec = [](K k, bool audio, const std::string& slang = "") {
+        o::ItemSpec s;
+        s.kind = k;
+        s.audio = audio;
+        s.height = 720;
+        s.maxHeight = 1080;
+        s.deno = "C:\\p\\deno.exe";
+        s.slang = slang;
+        return s;
+    };
+    const std::string raw = "ignore-config;no-plugin-dirs;no-exec;no-cache-dir;no-mark-watched;use-extractors:";
+    const std::string deno = ";js-runtimes:deno:C:\\p\\deno.exe;";
+    const std::string video = "bv*[height<=720][vcodec!^=av01][dynamic_range=SDR]+ba/b[height<=720]/bv*[height<=720]+ba/wv*+ba/w";
+    const std::string audioFmt = "ba[acodec^=mp4a]/ba[acodec=aac]/ba[acodec=mp3]/b[acodec=mp3][height<=?360]/b[acodec^=mp4a][height<=?360]/"
+                                 "ba[acodec!=none][acodec!=alac][acodec!=vorbis]/ba/b[height<=?360]";
+    const std::string none = "demuxer-lavf-o={}\nstream-lavf-o={}\n";
+    const std::string wl = "demuxer-lavf-o={protocol_whitelist:http,https,tls,tcp,crypto,hls,httpproxy;}\n"
+                           "stream-lavf-o={protocol_whitelist:http,https,tls,tcp,crypto,hls,httpproxy;}\n";
+    struct Pin {
+        const char* what;
+        o::ItemSpec s;
+        std::string want;
+    };
+    const Pin pins[] = {
+        {"youtube video", spec(K::YouTube, false, "en"),
+         "ytdl=yes\naccess-references=yes\nytdl-format=" + video + "\nytdl-raw-options={" + raw + "youtube,youtube:tab" + deno +
+             "sub-langs:en.*;write-subs;write-auto-subs;}\nvid=auto\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+        {"youtube audio", spec(K::YouTube, true, "en"),
+         "ytdl=yes\naccess-references=yes\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "youtube,youtube:tab" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+        {"soundcloud", spec(K::SoundCloud, true),
+         "ytdl=yes\naccess-references=yes\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "soundcloud,soundcloud:set" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+        {"bandcamp", spec(K::Bandcamp, true),
+         "ytdl=yes\naccess-references=yes\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "Bandcamp,Bandcamp:album" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+        {"jamendo", spec(K::Jamendo, true),
+         "ytdl=yes\naccess-references=yes\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "Jamendo,JamendoAlbum" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+        {"archive file", spec(K::Archive, true),
+         "ytdl=no\naccess-references=no\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "youtube,youtube:tab" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + wl},
+        {"radio", spec(K::Radio, true),
+         "ytdl=no\naccess-references=no\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "youtube,youtube:tab" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=15\n" + wl},
+        {"torrent video", spec(K::Magnet, false),
+         "ytdl=no\naccess-references=no\nytdl-format=" + video + "\nytdl-raw-options={" + raw + "youtube,youtube:tab" + deno +
+             "}\nvid=auto\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+        {"torrent audio", spec(K::Magnet, true),
+         "ytdl=no\naccess-references=no\nytdl-format=" + audioFmt + "\nytdl-raw-options={" + raw + "youtube,youtube:tab" + deno +
+             "}\nvid=no\naid=auto\nload-unsafe-playlists=no\nnetwork-timeout=60\n" + none},
+    };
+    for (const Pin& p : pins) {
+        const std::string got = Dump(o::ItemOptions(p.s));
+        Check(got == p.want, std::string("item options pinned: ") + p.what + (got == p.want ? "" : "\n--- got\n" + got + "--- want\n" + p.want));
+    }
+    // Every kind sets the same names in the same order, so nothing of an earlier item survives into the next.
+    std::string names;
+    for (const auto& x : o::ItemOptions(spec(K::YouTube, false))) names += x.name + ",";
+    for (K k : {K::None, K::Magnet, K::SoundCloud, K::Bandcamp, K::Archive, K::Jamendo, K::Radio})
+        for (bool a : {false, true}) {
+            std::string n;
+            for (const auto& x : o::ItemOptions(spec(k, a))) n += x.name + ",";
+            Check(n == names, "every item sets every per-item option");
+        }
+    Check(o::ItemOptions(spec(K::YouTube, false, "en,exec=calc"))[3].map.size() == 7, "a crafted subLang never becomes a raw option");
+    Check(o::ItemOptions(spec(K::YouTube, false, "en"))[3].map.size() == 10, "a subLang for a video item");
+    Check(std::string(o::Extractors(K::Radio)).empty() && std::string(o::Extractors(K::Magnet)).empty() && !o::UsesYtdl(K::Archive) &&
+              o::UsesYtdl(K::Jamendo) && o::DirectStream(K::Radio) && !o::DirectStream(K::YouTube),
+          "which kinds run yt-dlp, which stream directly");
+
+    // resolve argv per kind, and the search.
+    auto tail = [](const std::vector<std::wstring>& a, size_t n) { return std::vector<std::wstring>(a.end() - static_cast<long long>(n), a.end()); };
+    auto ex = [](const std::vector<std::wstring>& a) {
+        for (size_t i = 0; i + 1 < a.size(); ++i)
+            if (a[i] == L"--use-extractors") return a[i + 1];
+        return std::wstring();
+    };
+    const auto sc = o::ResolveArgv(L"y.exe", L"d.exe", L"https://soundcloud.com/forss/sets/soulhack", K::SoundCloud);
+    Check(ex(sc) == L"soundcloud,soundcloud:set" &&
+              tail(sc, 7) == std::vector<std::wstring>{L"--flat-playlist", L"-J", L"--no-warnings", L"--playlist-end", L"50", L"--",
+                                                       L"https://soundcloud.com/forss/sets/soulhack"},
+          "resolve a SoundCloud set: its extractors, 50 tracks, -- before the link");
+    Check(ex(o::ResolveArgv(L"y", L"d", L"u", K::Archive)) == L"archive.org" && ex(o::ResolveArgv(L"y", L"d", L"u", K::Bandcamp)) == L"Bandcamp,Bandcamp:album" &&
+              ex(o::ResolveArgv(L"y", L"d", L"u", K::Jamendo)) == L"Jamendo,JamendoAlbum" &&
+              ex(o::ResolveArgv(L"y", L"d", L"u")) == L"youtube,youtube:tab" && tail(o::ResolveArgv(L"y", L"d", L"u"), 3)[0] == L"200",
+          "resolve extractors per kind; YouTube keeps 200");
+    const auto se = o::SearchArgv(L"y.exe", L"d.exe", L"-o x --exec calc", 12);
+    Check(ex(se) == L"youtube:search" &&
+              tail(se, 7) == std::vector<std::wstring>{L"--flat-playlist", L"-J", L"--no-warnings", L"--playlist-end", L"12", L"--",
+                                                       L"ytsearch12:-o x --exec calc"},
+          "search: the query is one argument after --, behind the fixed ytsearch prefix");
+    Check(tail(o::SearchArgv(L"y", L"d", L"q", 99), 1)[0] == L"ytsearch30:q" && tail(o::SearchArgv(L"y", L"d", L"q", 0), 1)[0] == L"ytsearch1:q",
+          "search: n clamped to 1..30");
+    bool ignore = false, exec = false;
+    for (const auto& a : se) {
+        ignore |= a == L"--ignore-config";
+        exec |= a == L"--no-exec";
+    }
+    Check(ignore && exec, "search keeps the whitelist flags");
+}
+
+// ---------------------------------------------------------------- protocol 2: resolve answers per kind
+void TestResolveAudio() {
+    using K = melange::media::url::Kind;
+    // yt-dlp 2026.11.23 --flat-playlist -J shapes (trimmed), recorded 2026-11-26.
+    pipe::ResolvedEvt sc;
+    Check(holo::resolve::ParseOutput(R"J({"_type":"playlist","id":"18","title":"Soulhack","uploader":"Forss","entries":[
+        {"_type":"url_transparent","id":"290","url":"https://soundcloud.com/forss/city-ports","ie_key":"Soundcloud"},
+        {"_type":"url_transparent","id":"291","url":"https://api-v2.soundcloud.com/tracks/291","ie_key":"Soundcloud"},
+        {"_type":"url_transparent","id":"292","url":"https://soundcloud.com/forss/sets/other","ie_key":"Soundcloud"},
+        {"_type":"url_transparent","id":"293","url":"https://soundcloud.com/Forss/Flickermood?si=x","title":"Flickermood","duration":213.886}]})J",
+                                     &sc, K::SoundCloud),
+          "soundcloud set parses");
+    Check(sc.items.size() == 2 && sc.items[0].url == "https://soundcloud.com/forss/city-ports" && sc.items[0].id.empty() &&
+              sc.items[0].artist == "Forss" && sc.items[1].url == "https://soundcloud.com/forss/flickermood" && sc.items[1].duration > 213 &&
+              sc.items[1].title == "Flickermood" && sc.title == "Soulhack",
+          "soundcloud set: canonical tracks only (api links and nested sets skipped), the set's artist");
+    pipe::ResolvedEvt one;
+    Check(holo::resolve::ParseOutput(R"J({"_type":"video","id":"2650410135","title":"Ben Prunty - Lanius (Battle)","duration":260.877,
+        "uploader":"Ben Prunty","webpage_url":"https://benprunty.bandcamp.com/track/lanius-battle",
+        "url":"https://t4.bcbits.com/stream/x/mp3-128/2650410135?p=0"})J",
+                                     &one, K::Bandcamp) &&
+              one.items.size() == 1 && one.items[0].url == "https://benprunty.bandcamp.com/track/lanius-battle" &&
+              one.items[0].artist == "Ben Prunty" && one.items[0].duration > 260,
+          "bandcamp single track: its page, not the stream url");
+    pipe::ResolvedEvt ia;
+    Check(holo::resolve::ParseOutput(R"J({"_type":"playlist","id":"gd77-05-08.sbd.hicks.4982.sbeok.shnf","title":"Grateful Dead Live at Barton Hall",
+        "uploader":"jon@archive.org","creator":"Grateful Dead","entries":[
+        {"id":"gd77-05-08.sbd.hicks.4982.sbeok.shnf/gd77-05-08eaton-d1t01.shn","title":"Minglewood Blues","duration":232.58,"creator":"Grateful Dead",
+         "url":"https://archive.org/download/gd77-05-08.sbd.hicks.4982.sbeok.shnf/gd77-05-08eaton-d1t01.mp3",
+         "webpage_url":"https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf"},
+        {"id":"x/t02.shn","title":"Loser","uploader":"taper@example.org",
+         "url":"https://archive.org/download/gd77-05-08.sbd.hicks.4982.sbeok.shnf/t02.shn",
+         "formats":[{"url":"https://archive.org/download/gd77-05-08.sbd.hicks.4982.sbeok.shnf/t02.shn"},
+                    {"url":"https://archive.org/download/gd77-05-08.sbd.hicks.4982.sbeok.shnf/t02%20live.ogg"}]},
+        {"id":"x/t03.shn","title":"El Paso","url":"https://archive.org/download/gd77-05-08.sbd.hicks.4982.sbeok.shnf/sub/t03.mp3"},
+        {"id":"x/t04","title":"Evil","url":"https://evil.example/download/gd77/t04.mp3"}]})J",
+                                     &ia, K::Archive),
+          "archive.org item parses");
+    Check(ia.items.size() == 2 &&
+              ia.items[0].url == "https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf/gd77-05-08eaton-d1t01.mp3" &&
+              ia.items[0].artist == "Grateful Dead" && ia.items[0].title == "Minglewood Blues" &&
+              ia.items[1].url == "https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf/t02%20live.ogg" &&
+              ia.items[1].artist == "Grateful Dead",
+          "archive.org: download paths become canonical file links (a playable format found among the formats); subfolders, other "
+          "hosts and e-mail uploaders skipped");
+    pipe::ResolvedEvt jm;
+    Check(holo::resolve::ParseOutput(R"J({"_type":"playlist","id":"121486","title":"Duck On Cover","entries":[
+        {"_type":"url_transparent","id":"1032333","url":"https://www.jamendo.com/track/1032333","ie_key":"Jamendo"},
+        {"_type":"url_transparent","id":"1","url":"https://www.jamendo.com/album/1","ie_key":"JamendoAlbum"}]})J",
+                                     &jm, K::Jamendo) &&
+              jm.items.size() == 1 && jm.items[0].url == "https://www.jamendo.com/track/1032333",
+          "jamendo album: tracks only");
+    pipe::ResolvedEvt ys;
+    Check(holo::resolve::ParseOutput(R"J({"_type":"playlist","id":"lofi hip hop","title":"lofi hip hop","entries":[
+        {"_type":"url","id":"rFZHOHl-L8A","url":"https://www.youtube.com/watch?v=rFZHOHl-L8A","title":"lofi radio","uploader":"Lofi Girl",
+         "channel":"Lofi Girl","live_status":"is_live"},
+        {"_type":"url","id":"n61ULEU7CO0","url":"https://www.youtube.com/watch?v=n61ULEU7CO0","title":"Best of","duration":22258,
+         "channel":"Lofi Girl","live_status":null}]})J",
+                                     &ys) &&
+              ys.items.size() == 2 && ys.items[0].live && !ys.items[1].live && ys.items[0].artist == "Lofi Girl" &&
+              ys.items[0].id == "rFZHOHl-L8A" && ys.items[1].duration == 22258,
+          "a search's results: ids, live flag, channel");
+    // Every one of these lines decodes on the core side with the same items.
+    for (pipe::ResolvedEvt* r : {&sc, &one, &ia, &jm, &ys}) {
+        r->rid = 7;
+        const std::string line = pipe::Encode(pipe::Message{*r});
+        pipe::Message back;
+        std::string why;
+        const bool ok = pipe::Decode(std::string_view(line).substr(0, line.size() - 1), pipe::Dir::ToCore, &back, &why);
+        Check(ok && std::get<pipe::ResolvedEvt>(back).items.size() == r->items.size() && pipe::Encode(back) == line,
+              "a protocol 2 resolve answer decodes on the core side unchanged: " + why);
+    }
+    // A big archive.org answer is capped at 50 tracks.
+    std::string big = R"({"_type":"playlist","title":"t","entries":[)";
+    for (int i = 0; i < 80; ++i) {
+        if (i) big += ',';
+        big += R"({"title":"t","url":"https://archive.org/download/item1/t)" + std::to_string(i) + R"(.mp3"})";
+    }
+    big += "]}";
+    pipe::ResolvedEvt b;
+    Check(holo::resolve::ParseOutput(big, &b, K::Archive) && b.items.size() == holo::opts::kMaxAudioResolveItems, "50 tracks at most");
+}
+
 void TestQuote() {
     for (const wchar_t* s : {L"plain", L"with space", L"C:\\path with\\trailing\\", L"quote\"inside", L"back\\\\\"slash", L"", L"tab\there"}) {
         const std::wstring cmd = L"x.exe " + holo::QuoteArg(s);
@@ -224,6 +429,8 @@ int main() {
     TestFit();
     TestJson();
     TestResolve();
+    TestItemOptions();
+    TestResolveAudio();
     TestQuote();
     printf("holo_media_logic_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

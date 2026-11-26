@@ -18,6 +18,14 @@
 
 - `wum.media.classify(text, {audio = true})` also accepts SoundCloud, Bandcamp, archive.org and Jamendo links and `radio:<uuid>` station ids, with their canonical forms. Without the option it answers exactly as in 0.17.
 - The media helper protocol is 2. Melange still uses a protocol 1 helper (media pack v1).
+- `wum.media.open{audioOnly = true}`: a player with no picture (no frame section or texture), which can also play one
+  SoundCloud, Bandcamp, Jamendo or archive.org track or a `radio:<uuid>` station; `p:state()` adds `audioOnly`, `kind`
+  and `icyTitle` (the station's now-playing line). With media pack v1 it answers `"pack-update"`.
+- `wum.media.resolve` also lists SoundCloud sets, Bandcamp and Jamendo albums and archive.org items (up to 50 tracks),
+  and its items may carry `artist` and `live`.
+- Media helper protocol 2: per-site yt-dlp extractors for every item, radio streams with a protocol whitelist and a
+  15 s network timeout, the `icy-title` property and a YouTube search for `wum.media.search`. New `[Media]
+  AllowHttpRadio` (default 1).
 
 ### Changed
 

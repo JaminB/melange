@@ -234,6 +234,50 @@ void TestMedia() {
     ExpectEq(Eval("med", "local n = 0 for i = 1, 5 do if wum.media.torrent('magnet:?xt=urn:btih:000000000000000000000000000000000000000' .. i) "
                          "then n = n + 1 end end return n"),
              "4", "at most 4 torrents per mod");
+
+    // ---- protocol 2 (0.18.0): audio-only players, the audio kinds, audio resolves
+    SetMod("med3", "");
+    Expect(sandbox::LoadMod("med3"), "a third media mod loads");
+    auto ret = [](const char* call) { return std::string("local a, b = ") + call + " return tostring(a) .. ':' .. tostring(b)"; };
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://soundcloud.com/forss/flickermood'}")), "nil:unsupported-url",
+             "open: an audio kind needs audioOnly");
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://soundcloud.com/forss/sets/soulhack', audioOnly = true}")),
+             "nil:unsupported-url", "open: a set is resolved first");
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567', audioOnly = true}")),
+             "nil:unsupported-url", "open: a magnet goes through torrent()");
+    Expect(starts(Eval("med3", "return pcall(wum.media.open, {url = 'https://youtu.be/dQw4w9WgXcQ', audioOnly = 1})"), "false"),
+           "open: audioOnly must be a boolean");
+    fm::g_packProto = 1;
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ', audioOnly = true}")), "nil:pack-update",
+             "open: audioOnly on media pack v1 answers pack-update");
+    ExpectEq(Eval("med3", ret("wum.media.resolve('https://soundcloud.com/forss/sets/soulhack', print)")), "nil:pack-update",
+             "resolve: a set on media pack v1 answers pack-update");
+    fm::g_packProto = 2;
+    ExpectEq(Eval("med3", "A = wum.media.open{url = 'https://M.SoundCloud.com/Forss/Flickermood?x=1', audioOnly = true} "
+                          "local s = A:state() return tostring(s.audioOnly) .. ' ' .. s.kind .. ' ' .. tostring(s.icyTitle)"),
+             "true soundcloud nil", "open: an audio-only SoundCloud track; state() says so");
+    for (const auto& [id, p] : fm::g_players)
+        if (p.mod == "med3")
+            Expect(p.spec.audioOnly && p.spec.url == "https://soundcloud.com/forss/flickermood" && !p.spec.live,
+                   "open: the canonical track and audioOnly reach the host");
+    ExpectEq(Eval("med3", "A:close() R = wum.media.open{url = 'radio:960cf833-0601-11e8-ae97-52543be04c81', audioOnly = true} "
+                          "local s = R:state() return s.kind .. ' / ' .. s.icyTitle"),
+             "radio / Fake Artist - Fake Song", "open: a radio station by UUID; state().icyTitle");
+    for (const auto& [id, p] : fm::g_players)
+        if (p.mod == "med3") Expect(p.spec.live && p.spec.url == "radio:960cf833-0601-11e8-ae97-52543be04c81", "open: radio is live");
+    ExpectEq(Eval("med3", "R:close() local P2 = wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ'} local s = P2:state() P2:close() "
+                          "return tostring(s.audioOnly) .. ' ' .. s.kind"),
+             "false youtube", "a video player: audioOnly false, kind youtube");
+    ExpectEq(Eval("med3", "return math.type(wum.media.resolve("
+                          "'https://benprunty.bandcamp.com/album/ftl-advanced-edition-soundtrack', print))"),
+             "integer", "resolve: a Bandcamp album");
+    bool albumSent = false;
+    for (const auto& [id, r] : fm::g_resolves)
+        albumSent |= r.mod == "med3" && r.url == "https://benprunty.bandcamp.com/album/ftl-advanced-edition-soundtrack";
+    Expect(albumSent, "resolve: the canonical album reaches the host");
+    ExpectEq(Eval("med3", ret("wum.media.resolve('radio:960cf833-0601-11e8-ae97-52543be04c81', print)")), "nil:unsupported-url",
+             "resolve: radio is not a yt-dlp link");
+    sandbox::UnloadMod("med3");
     sandbox::UnloadMod("med");
     sandbox::UnloadMod("med2");
     size_t left = 0;

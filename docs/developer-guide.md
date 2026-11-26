@@ -558,6 +558,7 @@ newly discovered mod without that flag starts enabled.
 | `HelperLowIntegrity` | 1 | run `holo-media.exe` at Low integrity (it can write only its cache folder) |
 | `CacheDir` | empty | empty = `%USERPROFILE%\AppData\LocalLow\Melange\media-cache`; must stay writable at Low integrity |
 | `AllowCustomLibmpv`, `CustomLibmpvPath` | 0, empty | 1 = load that library instead of the pack's `libmpv-2.dll`, unchecked (the LGPL's relinking right); logged |
+| `AllowHttpRadio` | 1 | 0 = refuse radio streams over plain `http` (many Icecast stations have no `https`); checked by the core and again by the helper (Melange 0.18) |
 
 - **Privacy.** Melange itself downloads nothing unless a mod calls `wum.media.install()` within two seconds of a click the
   user made on that mod's own button, which shows the size and the source. The pack and yt-dlp come only from this

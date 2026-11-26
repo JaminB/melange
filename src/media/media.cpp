@@ -6,6 +6,11 @@
 // only change the model here; when its hello arrives every torrent and player is replayed, which is also how a
 // restart after a crash or a hang reopens each item where it was. At most one automatic restart a minute, then the
 // helper is "dead" until a later open.
+//
+// Protocol 2 (Melange 0.18.0): audio-only players (no frame section, no texture), the audio kinds and radio streams,
+// icy-title, resolve of sets and albums, and resolve.search. A protocol 1 helper (media pack v1) never receives any of
+// them: wum.media answers "pack-update" while it is the pack (PackProto), and a player that still meets one (a pack
+// whose helper turned out to be protocol 1) gets an error event "pack-update" instead of its open.
 #include "media/media.h"
 
 #include <windows.h>
@@ -31,6 +36,7 @@
 #include "media/media_sync.h"
 #include "media/pack.h"
 #include "media/shm.h"
+#include "media/station.h"
 #include "media/upload_gl.h"
 #include "media/url_logic.h"
 #include "melange/jlog.h"
@@ -85,6 +91,11 @@ struct Player {
     // source
     std::string url;
     bool live = false;
+    bool audio = false;                  // protocol 2: audio only (no section)
+    url::Kind kind = url::Kind::None;    // YouTube, Magnet (torrent), an audio kind or Radio
+    std::string uuid, stream;            // radio: the station, and its stream once the resolver answered
+    bool packUpdateSent = false;         // the "pack-update" error was posted for this player
+    std::string icy;                     // protocol 2: icy-title of the current gen
     uint32_t torrent = 0;
     std::string ih;
     int file = -1;
@@ -133,6 +144,8 @@ struct Torrent {
 struct ResolveReq {
     uint32_t rid = 0;
     std::string mod, url;
+    std::string q;  // a search (protocol 2), with url empty
+    int n = 0;
     uint32_t token = 0;
     uint64_t deadline = 0;
 };
@@ -181,6 +194,7 @@ uint64_t g_idleSince = 0;
 bool g_lowHelper = true;
 bool g_noYtdlp = false;      // the running helper has no yt-dlp (relaunched once the lane installs one)
 int g_helperProto = 0;       // the running helper's hello.proto (kProtoV1..kProto), 0 before hello
+station::Resolver g_station;  // radio:<uuid> -> stream URL (station.h); none = "radio"
 uint64_t g_ytdlpPoll = 0;
 
 // pack events
@@ -240,8 +254,18 @@ pipe::HelloCmd HelloFromConfig() {
     h.hwdec = SafeHwdec(g_cfg.hwdec);
     h.audioDelayMs = g_cfg.audioDelayMs;
     h.maxHeight = g_cfg.maxHeight;
+    h.httpRadio = g_cfg.allowHttpRadio;
     return h;
 }
+
+// What the helper speaks: its hello once it runs; before that, the pack's (media pack v1's helper is protocol 1, every
+// later pack's this build's). host::PackProto.
+int PackProtoNow() {
+    if (g_helperProto) return g_helperProto;
+    return pack::Get().version == "1" ? proto::kProtoV1 : proto::kProto;
+}
+// A player whose open only a protocol 2 helper understands.
+bool NeedsProto2(const Player& p) { return p.audio || (p.kind != url::Kind::YouTube && p.kind != url::Kind::Magnet); }
 
 sync::Clock ClockFor(uint64_t hostId) {
     sync::Clock c;
@@ -316,8 +340,14 @@ pipe::OpenCmd OpenMessage(const Player& p) {
     pipe::OpenCmd c;
     c.id = p.id;
     c.gen = p.gen;
-    c.shm = p.section ? p.section->Name() : std::string();
-    if (!p.url.empty()) {
+    c.shm = p.section && !p.audio ? p.section->Name() : std::string();
+    if (NeedsProto2(p)) {  // protocol 2 fields (Reload never sends these to a protocol 1 helper)
+        c.audio = p.audio;
+        c.kind = url::KindName(p.kind);
+    }
+    if (p.kind == url::Kind::Radio) {
+        c.stream = p.stream;
+    } else if (!p.url.empty()) {
         c.url = p.url;
     } else {
         c.ih = p.ih;
@@ -361,7 +391,22 @@ void Reload(Player& p, double at) {
     p.tracks.clear();
     if (p.section) p.section->Reader().Reset();
     p.follower.Reopened();
+    p.icy.clear();
     if (g_hstate != HState::Ready) return;
+    if (NeedsProto2(p) && g_helperProto < proto::kProto) {
+        // A protocol 1 helper refuses (or worse, misreads) these: the mod learns that the pack needs its update.
+        if (!p.packUpdateSent) {
+            p.packUpdateSent = true;
+            LOG_WARN("[media] player %u: the media helper speaks protocol %d, an audio-only or %s item needs %d", p.id, g_helperProto,
+                     url::KindName(p.kind), proto::kProto);
+            json::Value o = TypeObj("error");
+            JSet(o, "code", JStr("pack-update"));
+            JSet(o, "message", JStr("this item needs the updated media pack"));
+            Post(p.mod, o);
+        }
+        return;
+    }
+    if (p.kind == url::Kind::Radio && p.stream.empty()) return;  // the station resolver has not answered yet
     SendNow(OpenMessage(p));
     if (p.sizeW) {
         pipe::SizeCmd z;
@@ -407,6 +452,9 @@ void Replay() {
         pipe::ResolveCmd c;
         c.rid = rid;
         c.url = r.url;
+        c.q = r.q;
+        c.n = r.n;
+        if (g_helperProto < proto::kProto && !r.q.empty()) continue;  // a search needs protocol 2: it times out as "timeout"
         SendNow(c);
     }
 }
@@ -414,6 +462,7 @@ void Replay() {
 void EndSession(const std::string& why) {
     if (g_session) g_session->Stop(500);
     g_session.reset();
+    g_helperProto = 0;  // the next helper says its own (a pack update may have replaced it)
     pack::ReleaseHeld(&g_held);
     LOG_WARN("[media] helper session ended: %s", why.c_str());
 }
@@ -498,6 +547,8 @@ void OnProp(const pipe::PropEvt& e) {
         if (num) p->repSpeed = e.number;
     } else if (e.name == pr::kMediaTitle) {
         p->title = e.kind == K::String ? e.str : std::string();
+    } else if (e.name == pr::kIcyTitle) {
+        p->icy = e.kind == K::String ? e.str : std::string();
     } else if (e.name == pr::kVideoParams) {
         if (e.kind == K::Video) {
             p->vw = e.video.w;
@@ -616,9 +667,11 @@ void OnResolved(const pipe::ResolvedEvt& e) {
         for (const pipe::ResolveItem& i : e.items) {
             json::Value one = JObj();
             JSet(one, "url", JStr(i.url));
-            JSet(one, "id", JStr(i.id));
+            if (!i.id.empty()) JSet(one, "id", JStr(i.id));  // a YouTube video's; the audio kinds have none
             JSet(one, "title", JStr(i.title));
             JSet(one, "duration", JNum(i.duration));
+            if (!i.artist.empty()) JSet(one, "artist", JStr(i.artist));
+            if (i.live) JSet(one, "live", JBool(true));
             items.items.push_back(std::move(one));
         }
         JSet(o, "items", std::move(items));
@@ -659,6 +712,7 @@ void Dispatch(std::vector<pipe::Message>& msgs) {
                      shown(h->libtorrent).c_str(), shown(h->hwdec).c_str(), g_session && g_session->Low() ? ", low integrity" : "");
             g_helperProto = h->proto;
             if (h->proto < proto::kProto) LOG_INFO("[media] the helper speaks protocol %d: no protocol %d features", h->proto, proto::kProto);
+            else LOG_INFO("[media] the helper speaks protocol %d", h->proto);
             SetHState(HState::Ready);
             Replay();
         } else if (auto* p = std::get_if<pipe::PropEvt>(&m)) {
@@ -734,6 +788,7 @@ void PumpHelper() {
         if (Tick() - g_idleSince > 20000) {
             g_session->Stop();
             g_session.reset();
+            g_helperProto = 0;
             pack::ReleaseHeld(&g_held);
             SetHState(HState::Off);
             g_idleSince = 0;
@@ -987,15 +1042,36 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
         return 0;
     }
     auto p = std::make_unique<Player>();
+    p->audio = s.audioOnly;
+    if (s.audioOnly && PackProtoNow() < proto::kProto) {
+        *reason = "pack-update";  // the installed pack's helper (media pack v1) has no audio-only player
+        return 0;
+    }
     Torrent* t = nullptr;
     if (!s.url.empty()) {
         url::Classified c;
-        if (!url::Classify(s.url, &c) || c.kind != url::Kind::YouTube || c.yt.id.empty()) {
+        if (!url::Classify(s.url, &c, url::Options{s.audioOnly})) {
             *reason = "unsupported-url";
             return 0;
         }
-        p->url = url::CanonicalVideoUrl(c.yt.id);  // a raw string never reaches the helper
-        p->live = c.yt.live || s.live;
+        p->kind = c.kind;
+        if (c.kind == url::Kind::YouTube && !c.yt.id.empty()) {
+            p->url = url::CanonicalVideoUrl(c.yt.id);  // a raw string never reaches the helper
+            p->live = c.yt.live || s.live;
+        } else if (c.kind == url::Kind::Radio) {
+            if (!g_station) {
+                *reason = "radio";  // no station resolver in this build (ho-core-search installs it)
+                return 0;
+            }
+            p->uuid = c.audio.uuid;
+            p->url = c.url;
+            p->live = true;
+        } else if (c.kind != url::Kind::YouTube && c.kind != url::Kind::Magnet && !c.audio.list) {
+            p->url = c.url;  // a SoundCloud, Bandcamp, Jamendo or archive.org track (audioOnly only: Classify above)
+        } else {
+            *reason = "unsupported-url";  // a playlist, set or album is resolved first; a magnet goes through torrent()
+            return 0;
+        }
     } else {
         t = OwnTorrent(mod, s.torrent);
         if (!t) {
@@ -1024,6 +1100,7 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
         p->torrent = t->id;
         p->ih = t->ih;
         p->file = s.file;
+        p->kind = url::Kind::Magnet;
     }
     if (!HelperUsable(reason)) return 0;
     p->id = g_nextPlayer++;
@@ -1036,12 +1113,17 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
     p->speed = p->sentSpeed = std::clamp(s.speed, 0.25, 4.0);
     p->alang = url::ValidLang(s.alang) ? s.alang : std::string();
     p->slang = url::ValidLang(s.slang) ? s.slang : std::string();
-    p->section = std::make_unique<shmio::Section>();
-    std::string err;
-    if (!p->section->Create(shmio::SectionName(GetCurrentProcessId(), g_rand, p->id), g_lowHelper, &err)) {
-        LOG_ERROR("[media] frame section: %s", err.c_str());
-        *reason = "helper";
-        return 0;
+    if (p->audio) {
+        // Audio only: no frame section and no texture, so no 11 MB of the game's 32-bit address space.
+        LOG_INFO("[media] player %u (%s): audio only (%s), no frame section", p->id, mod.c_str(), url::KindName(p->kind));
+    } else {
+        p->section = std::make_unique<shmio::Section>();
+        std::string err;
+        if (!p->section->Create(shmio::SectionName(GetCurrentProcessId(), g_rand, p->id), g_lowHelper, &err)) {
+            LOG_ERROR("[media] frame section: %s", err.c_str());
+            *reason = "helper";
+            return 0;
+        }
     }
     if (t) t->touched.insert(s.file);
     if (t && t->selected != s.file) {
@@ -1051,13 +1133,37 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
         sel.index = s.file;
         SendNow(sel);
     }
-    if (!p->url.empty()) pack::CheckYtdlpLane(false);  // at most once a day ([Media] YtDlpUpdate)
+    if (!p->url.empty() && p->kind != url::Kind::Radio) pack::CheckYtdlpLane(false);  // at most once a day ([Media] YtDlpUpdate)
     const uint32_t id = p->id;
     Player& ref = *p;
     g_players[id] = std::move(p);
     Reload(ref, std::max(0.0, s.start));
+    if (ref.kind == url::Kind::Radio) {
+        // The stream comes from the station resolver only. Its answer reloads the player (a new gen); a closed player
+        // ignores it.
+        const std::string uuid = ref.uuid;
+        g_station(uuid, [id, uuid](bool ok, const std::string& text) {
+            auto it = g_players.find(id);
+            if (it == g_players.end() || it->second->uuid != uuid) return;
+            Player& p = *it->second;
+            std::string canon;
+            if (!ok || !url::ValidStreamUrl(text, g_cfg.allowHttpRadio, &canon)) {
+                LOG_WARN("[media] player %u: radio %s: %s", id, uuid.c_str(), ok ? "the stream URL is not a public http(s) URL" : text.c_str());
+                json::Value o = TypeObj("error");
+                JSet(o, "code", JStr("radio"));
+                JSet(o, "message", JStr(ok ? "this station's stream address is not allowed" : "this station could not be found"));
+                Post(p.mod, o);
+                return;
+            }
+            p.stream = canon;
+            LOG_INFO("[media] player %u: radio %s resolved", id, uuid.c_str());
+            Reload(p, 0);
+        });
+    }
     return id;
 }
+
+int PackProto() { return PackProtoNow(); }
 
 bool SetPaused(const std::string& mod, uint32_t id, bool paused) {
     Player* p = Own(mod, id);
@@ -1202,6 +1308,9 @@ bool State(const std::string& mod, uint32_t id, PlayerState* out) {
     out->drift = p->follower.Drift();
     out->syncAction = p->following ? sync::ActionName(p->follower.LastAction()) : "none";
     out->helper = HStateName(g_hstate);
+    out->audioOnly = p->audio;
+    out->icyTitle = p->icy;
+    out->kind = url::KindName(p->kind);
     return true;
 }
 
@@ -1227,8 +1336,12 @@ uint32_t Resolve(const std::string& mod, const std::string& canonicalUrl, uint32
         return 0;
     }
     url::Classified c;
-    if (!url::Classify(canonicalUrl, &c) || c.kind != url::Kind::YouTube) {
+    if (!url::Classify(canonicalUrl, &c, url::Options{true}) || c.kind == url::Kind::Magnet || c.kind == url::Kind::Radio) {
         *reason = "unsupported-url";
+        return 0;
+    }
+    if (c.kind != url::Kind::YouTube && PackProtoNow() < proto::kProto) {
+        *reason = "pack-update";  // sets, albums and archive.org items need the protocol 2 helper
         return 0;
     }
     if (!HelperUsable(reason)) return 0;
@@ -1242,6 +1355,42 @@ uint32_t Resolve(const std::string& mod, const std::string& canonicalUrl, uint32
     cmd.rid = r.rid;
     cmd.url = r.url;
     SendNow(cmd);  // or at hello (Replay)
+    g_resolves[r.rid] = r;
+    return r.rid;
+}
+
+uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint32_t token, std::string* reason) {
+    if (!Available(reason)) return 0;
+    const std::string clean = url::CleanTitle(q, proto::kMaxSearchBytes);
+    if (clean.empty() || n < 1 || n > proto::kMaxSearchResults) {
+        *reason = "invalid";
+        return 0;
+    }
+    if (CountOf(g_resolves, mod) >= proto::kMaxResolvesPerMod) {
+        *reason = "busy";
+        return 0;
+    }
+    if (!PackReady()) {
+        *reason = "pack";
+        return 0;
+    }
+    if (PackProtoNow() < proto::kProto) {
+        *reason = "pack-update";
+        return 0;
+    }
+    if (!HelperUsable(reason)) return 0;
+    ResolveReq r;
+    r.rid = g_nextRid++;
+    r.mod = mod;
+    r.q = clean;
+    r.n = n;
+    r.token = token;
+    r.deadline = Tick() + proto::kResolveTimeoutMs;
+    pipe::ResolveCmd cmd;
+    cmd.rid = r.rid;
+    cmd.q = r.q;
+    cmd.n = r.n;
+    if (g_helperProto >= proto::kProto) SendNow(cmd);  // or at hello (Replay)
     g_resolves[r.rid] = r;
     return r.rid;
 }
@@ -1347,4 +1496,9 @@ bool CloseTorrent(const std::string& mod, uint32_t id) {
 
 void SetSink(Sink* sink) { g_sink = sink; }
 }  // namespace host
+
+namespace station {
+void SetResolver(Resolver r) { g_station = std::move(r); }
+bool HaveResolver() { return static_cast<bool>(g_station); }
+}  // namespace station
 }  // namespace melange::media

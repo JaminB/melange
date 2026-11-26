@@ -1,7 +1,9 @@
 #pragma once
 // The pipe's wire format: one JSON object per line, "t" names the message (media_proto.h). Typed messages, a bounded
 // JSON reader and writer, and the line splitter. Pure and header-only; compiled into the x86 core and the x64 helper.
-// Frozen for Melange 0.12.0 (docs/media-helper.md).
+// Protocol 1 was frozen for Melange 0.12.0; protocol 2 (Melange 0.18.0) adds fields a protocol 1 reader ignores
+// (hello.httpRadio, resolved items' artist and live) and forms the core only sends to a protocol 2 helper (open.audio
+// with no section, open.stream, the audio kinds' urls, resolve.search, the icy-title property). docs/media-helper.md.
 //
 // Every line is untrusted input on both sides (the helper parses hostile media; Critique S11): the reader caps the
 // line, the depth and the node count, Decode range-checks every number, caps every string, refuses names it does not
@@ -269,13 +271,17 @@ struct HelloCmd {
     std::string hwdec = "auto-copy";  // [Media] Hwdec: auto-copy | auto | no | d3d11va-copy | dxva2-copy | nvdec-copy
     int audioDelayMs = 25;            // [Media] AudioDelayMs, -500..500
     int maxHeight = 1080;             // [Media] MaxHeight
+    bool httpRadio = false;           // protocol 2: [Media] AllowHttpRadio (plain-http radio streams; absent = refused)
 };
 struct OpenCmd {
     uint32_t id = 0, gen = 0;  // player id (core-assigned) and load generation (each open/reopen of that player)
-    std::string shm;           // the player's frame section name, created by the core (Local\melange-holo-...)
-    std::string url;           // canonical YouTube video URL, or empty for a torrent item
+    std::string shm;           // the player's frame section name, created by the core (Local\melange-holo-...); "" if audio
+    std::string url;           // canonical YouTube video URL (protocol 2: or an audio kind's track), or empty
     std::string ih;            // torrent infohash (bt.add'ed before), or empty
     int file = -1;             // torrent file index
+    std::string stream;        // protocol 2: a radio station's stream URL (url::ValidStreamUrl), or empty
+    bool audio = false;        // protocol 2: audio only (no section, no video track); needed by every non-YouTube url
+    std::string kind;          // protocol 2: url::KindName of the source ("youtube", "magnet", "radio", ...), or empty
     double start = 0;
     bool paused = true, mute = false;
     int volume = 70;
@@ -302,7 +308,9 @@ struct SizeCmd {
 struct CloseCmd { uint32_t id = 0; };
 struct ResolveCmd {
     uint32_t rid = 0;
-    std::string url;  // canonical video or playlist URL
+    std::string url;  // canonical video or playlist URL (protocol 2: or an audio kind's track, set or album); or empty
+    std::string q;    // protocol 2, with url empty: a YouTube search ("ytsearch<n>:<q>"), at most kMaxSearchBytes
+    int n = 0;        // search results, 1..kMaxSearchResults
 };
 struct BtAddCmd {
     std::string ih, magnet;  // magnet: canonical (url::CanonicalMagnet)
@@ -356,8 +364,10 @@ struct ErrorEvt {
     std::string code, message;
 };
 struct ResolveItem {
-    std::string url, id, title;
-    double duration = 0;  // seconds, 0 = unknown
+    std::string url, id, title;  // id: the YouTube video id ("" for the audio kinds, whose url is the canonical track)
+    double duration = 0;         // seconds, 0 = unknown
+    std::string artist;          // protocol 2: uploader, channel or creator, at most kMaxArtistBytes
+    bool live = false;           // protocol 2: a live stream
 };
 struct ResolvedEvt {
     uint32_t rid = 0;
@@ -407,12 +417,15 @@ std::string ArrayJson(const std::vector<T>& v, F&& one) {
 
 inline std::string Enc(const HelloCmd& m) {
     return Line(Obj().Str("t", proto::msg::kHello).Num("proto", m.proto).Str("hwdec", m.hwdec).Num("audioDelayMs", m.audioDelayMs)
-                    .Num("maxHeight", m.maxHeight));
+                    .Num("maxHeight", m.maxHeight).Bool("httpRadio", m.httpRadio));
 }
 inline std::string Enc(const OpenCmd& m) {
     Obj o;
     o.Str("t", proto::msg::kOpen).Num("id", m.id).Num("gen", m.gen).Str("shm", m.shm);
+    if (m.audio) o.Bool("audio", true);
+    if (!m.kind.empty()) o.Str("kind", m.kind);
     if (!m.url.empty()) o.Str("url", m.url);
+    else if (!m.stream.empty()) o.Str("stream", m.stream);
     else o.Raw("bt", Obj().Str("ih", m.ih).Num("index", m.file).End());
     o.Num("start", m.start).Bool("paused", m.paused).Num("volume", m.volume).Bool("mute", m.mute).Num("speed", m.speed)
         .Num("height", m.height).Str("alang", m.alang).Str("slang", m.slang);
@@ -428,7 +441,13 @@ inline std::string Enc(const SetCmd& m) {
 inline std::string Enc(const SeekCmd& m) { return Line(Obj().Str("t", proto::msg::kSeek).Num("id", m.id).Num("pos", m.t).Str("mode", m.mode)); }
 inline std::string Enc(const SizeCmd& m) { return Line(Obj().Str("t", proto::msg::kSize).Num("id", m.id).Num("w", m.w).Num("h", m.h)); }
 inline std::string Enc(const CloseCmd& m) { return Line(Obj().Str("t", proto::msg::kClose).Num("id", m.id)); }
-inline std::string Enc(const ResolveCmd& m) { return Line(Obj().Str("t", proto::msg::kResolve).Num("rid", m.rid).Str("url", m.url)); }
+inline std::string Enc(const ResolveCmd& m) {
+    Obj o;
+    o.Str("t", proto::msg::kResolve).Num("rid", m.rid);
+    if (!m.url.empty()) o.Str("url", m.url);
+    else o.Raw("search", Obj().Str("q", m.q).Num("n", m.n).End());
+    return Line(std::move(o));
+}
 inline std::string Enc(const BtAddCmd& m) {
     return Line(Obj().Str("t", proto::msg::kBtAdd).Str("ih", m.ih).Str("magnet", m.magnet).Num("uploadKBps", m.uploadKBps)
                     .Bool("upnp", m.upnp).Num("port", m.port));
@@ -471,7 +490,13 @@ inline std::string Enc(const ResolvedEvt& m) {
         o.Str("error", m.error).Str("message", m.message);
     } else {
         o.Str("title", m.title).Raw("items", ArrayJson(m.items, [](const ResolveItem& i) {
-            return Obj().Str("url", i.url).Str("id", i.id).Str("title", i.title).Num("duration", i.duration).End();
+            Obj e;
+            e.Str("url", i.url);
+            if (!i.id.empty()) e.Str("id", i.id);
+            e.Str("title", i.title).Num("duration", i.duration);
+            if (!i.artist.empty()) e.Str("artist", i.artist);
+            if (i.live) e.Bool("live", true);
+            return e.End();
         }));
     }
     return Line(std::move(o));
@@ -570,29 +595,45 @@ inline bool DecToHelper(const std::string& t, In& in, Message* out) {
     if (t == m::kHello) {
         HelloCmd c;
         if (!in.IntIn("proto", 0, 1000, &c.proto) || !in.Str("hwdec", proto::kMaxShortBytes, &c.hwdec, true) ||
-            !in.IntIn("audioDelayMs", -500, 500, &c.audioDelayMs, true) || !in.IntIn("maxHeight", 144, 2160, &c.maxHeight, true))
+            !in.IntIn("audioDelayMs", -500, 500, &c.audioDelayMs, true) || !in.IntIn("maxHeight", 144, 2160, &c.maxHeight, true) ||
+            !in.Bool("httpRadio", &c.httpRadio, true))
             return false;
         for (char ch : c.hwdec)
             if (!url::IdChar(ch)) return in.Fail("hwdec");
         *out = c;
     } else if (t == m::kOpen) {
         OpenCmd c;
-        if (!in.IntIn("id", 1, 4294967295.0, &c.id) || !in.IntIn("gen", 0, 4294967295.0, &c.gen) || !in.Str("shm", 128, &c.shm) ||
-            !ShmName(c.shm))
+        if (!in.IntIn("id", 1, 4294967295.0, &c.id) || !in.IntIn("gen", 0, 4294967295.0, &c.gen) || !in.Str("shm", 128, &c.shm, true) ||
+            !in.Bool("audio", &c.audio, true) || !in.Str("kind", proto::kMaxShortBytes, &c.kind, true))
             return in.Fail("open");
+        // A video player names its section; an audio-only player has none (the helper maps nothing).
+        if (c.audio ? !c.shm.empty() : !ShmName(c.shm)) return in.Fail("shm");
         const JValue* u = in.o.Get("url");
         const JValue* bt = in.o.Get("bt");
-        if ((u != nullptr) == (bt != nullptr)) return in.Fail("exactly one of url and bt");
+        const JValue* st = in.o.Get("stream");
+        if ((u != nullptr) + (bt != nullptr) + (st != nullptr) != 1) return in.Fail("exactly one of url, bt and stream");
+        url::Kind kind = url::Kind::Magnet;
         if (u) {
             url::Classified cl;
-            if (u->type != JType::String || !url::Classify(u->s, &cl) || cl.kind != url::Kind::YouTube || cl.yt.id.empty())
-                return in.Fail("url");
-            c.url = cl.url;  // rebuilt from the parsed id, never the text as sent
+            if (u->type != JType::String || !url::Classify(u->s, &cl, url::Options{true})) return in.Fail("url");
+            const bool video = cl.kind == url::Kind::YouTube && !cl.yt.id.empty();
+            const bool track = (cl.kind == url::Kind::SoundCloud || cl.kind == url::Kind::Bandcamp || cl.kind == url::Kind::Archive ||
+                                cl.kind == url::Kind::Jamendo) &&
+                               !cl.audio.list;  // a set, album or whole archive item is resolved first
+            if (!video && !(track && c.audio)) return in.Fail("url");
+            kind = cl.kind;
+            c.url = cl.url;  // rebuilt from the parsed id or parts, never the text as sent
+        } else if (st) {
+            std::string canon;
+            if (st->type != JType::String || !c.audio || !url::ValidStreamUrl(st->s, true, &canon)) return in.Fail("stream");
+            kind = url::Kind::Radio;
+            c.stream = std::move(canon);
         } else {
             if (bt->type != JType::Object) return in.Fail("bt");
             In b{*bt};
             if (!b.Ih("ih", &c.ih) || !b.IntIn("index", 0, static_cast<double>(proto::kMaxTorrentFiles - 1), &c.file)) return in.Fail("bt");
         }
+        if (!c.kind.empty() && c.kind != url::KindName(kind)) return in.Fail("kind");  // the source decides, a name only confirms
         if (!in.NumIn("start", 0, 1e7, &c.start, true) || !in.Bool("paused", &c.paused, true) ||
             !in.IntIn("volume", 0, 100, &c.volume, true) || !in.Bool("mute", &c.mute, true) || !in.NumIn("speed", 0.25, 4, &c.speed, true) ||
             !in.IntIn("height", 144, 2160, &c.height, true) || !in.Str("alang", proto::kMaxShortBytes, &c.alang, true) ||
@@ -644,12 +685,26 @@ inline bool DecToHelper(const std::string& t, In& in, Message* out) {
         *out = c;
     } else if (t == m::kResolve) {
         ResolveCmd c;
-        std::string u;
-        url::Classified cl;
-        if (!in.IntIn("rid", 1, 4294967295.0, &c.rid) || !in.Str("url", proto::kMaxUrlBytes, &u) || !url::Classify(u, &cl) ||
-            cl.kind != url::Kind::YouTube)
-            return in.Fail("resolve");
-        c.url = cl.url;  // a playlist link resolves the list, a video link the one video
+        if (!in.IntIn("rid", 1, 4294967295.0, &c.rid)) return false;
+        const JValue* search = in.o.Get("search");
+        if ((in.o.Get("url") != nullptr) == (search != nullptr)) return in.Fail("exactly one of url and search");
+        if (search) {
+            // A search query is text, never a link or an option: control characters stripped, capped, and the helper puts
+            // it after "--" behind its own fixed "ytsearch<n>:" prefix.
+            if (search->type != JType::Object) return in.Fail("search");
+            In si{*search};
+            std::string q;
+            if (!si.Str("q", proto::kMaxSearchBytes * 4, &q) || !si.IntIn("n", 1, proto::kMaxSearchResults, &c.n)) return in.Fail("search");
+            c.q = url::CleanTitle(q, proto::kMaxSearchBytes);
+            if (c.q.empty()) return in.Fail("search");
+        } else {
+            std::string u;
+            url::Classified cl;
+            if (!in.Str("url", proto::kMaxUrlBytes, &u) || !url::Classify(u, &cl, url::Options{true}) || cl.kind == url::Kind::Magnet ||
+                cl.kind == url::Kind::Radio)
+                return in.Fail("resolve");
+            c.url = cl.url;  // a playlist, set or album link resolves the list, a video or track link the one item
+        }
         *out = c;
     } else if (t == m::kBtAdd) {
         BtAddCmd c;
@@ -739,6 +794,10 @@ inline bool DecToCore(const std::string& t, In& in, Message* out) {
             if (v->type != JType::String || v->s.size() > proto::kMaxTitleBytes * 4) return in.Fail("value");
             e.kind = K::String;
             e.str = CleanText(v->s, proto::kMaxTitleBytes);
+        } else if (e.name == pr::kIcyTitle) {  // protocol 2: whatever the radio station sends
+            if (v->type != JType::String || v->s.size() > proto::kMaxIcyTitleBytes * 4) return in.Fail("value");
+            e.kind = K::String;
+            e.str = url::CleanTitle(v->s, proto::kMaxIcyTitleBytes);
         } else if (e.name == pr::kTrackList) {
             e.kind = K::Tracks;
             if (!DecTracks(*v, &e.tracks)) return in.Fail("value");
@@ -786,11 +845,25 @@ inline bool DecToCore(const std::string& t, In& in, Message* out) {
                 if (it.type != JType::Object) return in.Fail("items");
                 In ii{it};
                 ResolveItem r;
-                if (!ii.Str("id", 11, &r.id) || !url::ValidVideoId(r.id) || !ii.Str("title", proto::kMaxTitleBytes * 4, &r.title, true) ||
-                    !ii.NumIn("duration", 0, 1e7, &r.duration, true))
+                if (!ii.Str("id", 11, &r.id, true) || !ii.Str("title", proto::kMaxTitleBytes * 4, &r.title, true) ||
+                    !ii.NumIn("duration", 0, 1e7, &r.duration, true) || !ii.Str("artist", proto::kMaxArtistBytes * 4, &r.artist, true) ||
+                    !ii.Bool("live", &r.live, true))
                     continue;  // one bad entry (a deleted video) does not spoil the list
-                r.url = url::CanonicalVideoUrl(r.id);
+                if (ii.o.Get("id")) {
+                    if (!url::ValidVideoId(r.id)) continue;
+                    r.url = url::CanonicalVideoUrl(r.id);
+                } else {
+                    // Protocol 2: an audio kind's track, its url classified again (a set inside a set is not a track).
+                    std::string u;
+                    url::Classified cl;
+                    if (!ii.Str("url", proto::kMaxUrlBytes, &u) || !url::Classify(u, &cl, url::Options{true}) || cl.audio.list ||
+                        !(cl.kind == url::Kind::SoundCloud || cl.kind == url::Kind::Bandcamp || cl.kind == url::Kind::Archive ||
+                          cl.kind == url::Kind::Jamendo))
+                        continue;
+                    r.url = cl.url;
+                }
                 r.title = CleanText(std::move(r.title), proto::kMaxTitleBytes);
+                r.artist = url::CleanTitle(r.artist, proto::kMaxArtistBytes);
                 e.items.push_back(std::move(r));
             }
         }

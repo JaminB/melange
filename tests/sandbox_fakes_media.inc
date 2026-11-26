@@ -5,6 +5,7 @@
 }  // namespace melange
 #include "input/gesture.h"  // not among the test file's own includes (the cases mark clicks)
 #include "media/host.h"
+#include "media/url_logic.h"
 namespace melange {
 namespace fake_media {
 struct Player {
@@ -26,10 +27,13 @@ struct Torrent {
 struct Resolve {
     std::string mod, url;
     uint32_t token = 0;
+    std::string q;  // a search
+    int n = 0;
 };
 inline bool g_available = true;
 inline std::string g_reason = "unavailable";
 inline media::pack::State g_packState = media::pack::State::Missing;
+inline int g_packProto = 2;  // the fake helper's protocol (1 = media pack v1)
 inline int g_installs = 0;
 inline std::string g_installMod;
 inline bool g_inMatchSeen = false;
@@ -119,6 +123,10 @@ uint32_t Open(const std::string& mod, const OpenSpec& spec, std::string* reason)
         }
     if (!PackOk()) {
         *reason = "pack";
+        return 0;
+    }
+    if (spec.audioOnly && fake_media::g_packProto < 2) {
+        *reason = "pack-update";
         return 0;
     }
     if (spec.torrent) {
@@ -217,6 +225,10 @@ bool State(const std::string& mod, uint32_t id, PlayerState* out) {
     out->drift = p->following ? 0.05 : 0;
     out->syncAction = p->following ? "nudge" : "none";
     out->helper = "ready";
+    out->audioOnly = p->spec.audioOnly;
+    if (p->spec.url.rfind("radio:", 0) == 0) out->icyTitle = "Fake Artist - Fake Song";
+    media::url::Classified c;
+    out->kind = p->spec.torrent ? "magnet" : media::url::Classify(p->spec.url, &c, media::url::Options{true}) ? media::url::KindName(c.kind) : "";
     return true;
 }
 bool Close(const std::string& mod, uint32_t id) {
@@ -236,8 +248,29 @@ uint32_t Resolve(const std::string& mod, const std::string& canonicalUrl, uint32
         *reason = "pack";
         return 0;
     }
+    media::url::Classified c;
+    if (media::url::Classify(canonicalUrl, &c, media::url::Options{true}) && c.kind != media::url::Kind::YouTube &&
+        fake_media::g_packProto < 2) {
+        *reason = "pack-update";
+        return 0;
+    }
     const uint32_t rid = fake_media::g_next++;
-    fake_media::g_resolves[rid] = {mod, canonicalUrl, token};
+    fake_media::g_resolves[rid] = {mod, canonicalUrl, token, "", 0};
+    return rid;
+}
+int PackProto() { return fake_media::g_packProto; }
+uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint32_t token, std::string* reason) {
+    if (!Available(reason)) return 0;
+    if (q.empty() || n < 1 || n > 30) {
+        *reason = "invalid";
+        return 0;
+    }
+    if (fake_media::g_packProto < 2) {
+        *reason = "pack-update";
+        return 0;
+    }
+    const uint32_t rid = fake_media::g_next++;
+    fake_media::g_resolves[rid] = {mod, "", token, q, n};
     return rid;
 }
 void CancelResolve(const std::string& mod, uint32_t rid) {

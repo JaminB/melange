@@ -163,6 +163,8 @@ void App::Handle(pipe::Message& m) {
     if (auto* c = std::get_if<pipe::HelloCmd>(&m)) {
         if (c->proto != proto::kProto) HLOG("core speaks protocol %d, this helper %d", c->proto, proto::kProto);
         env_.hello = *c;
+        HLOG("hello: protocol %d, hwdec %s, max height %d, http radio %s", c->proto, c->hwdec.c_str(), c->maxHeight,
+             c->httpRadio ? "allowed" : "refused");
     } else if (auto* o = std::get_if<pipe::OpenCmd>(&m)) {
         OnOpen(*o);
     } else if (auto* s = std::get_if<pipe::SetCmd>(&m)) {
@@ -180,7 +182,7 @@ void App::Handle(pipe::Message& m) {
             players_.erase(it);
         }
     } else if (auto* rs = std::get_if<pipe::ResolveCmd>(&m)) {
-        resolver_->Start(rs->rid, rs->url);
+        resolver_->Start(*rs);
     } else if (auto* ba = std::get_if<pipe::BtAddCmd>(&m)) {
         OnBtAdd(*ba);
     } else if (auto* bs = std::get_if<pipe::BtSelectCmd>(&m)) {
@@ -203,23 +205,47 @@ void App::Handle(pipe::Message& m) {
 void App::OnOpen(const pipe::OpenCmd& c) {
     LoadSpec s;
     s.gen = c.gen;
-    s.shm = c.shm;
+    s.audio = c.audio;
+    s.shm = c.audio ? std::string() : c.shm;
     if (!c.url.empty()) {
-        // Rebuilt from the parsed id once more: mpv only ever sees https://www.youtube.com/watch?v=<id11>.
+        // Classified once more and rebuilt from the parsed parts: mpv only ever sees https://www.youtube.com/watch?v=<id11>,
+        // a canonical SoundCloud, Bandcamp or Jamendo track page (protocol 2, audio only), or archive.org's download path
+        // of a canonical archive.org file.
         url::Classified cl;
-        if (!url::Classify(c.url, &cl) || cl.kind != url::Kind::YouTube || !url::ValidVideoId(cl.yt.id)) {
-            Error(c.id, c.gen, "", proto::err::kProto, "not a YouTube video link");
+        if (!url::Classify(c.url, &cl, url::Options{true})) {
+            Error(c.id, c.gen, "", proto::err::kProto, "not a playable link");
             return;
         }
-        s.url = url::CanonicalVideoUrl(cl.yt.id);
-        s.ytdl = true;
+        if (cl.kind == url::Kind::YouTube && url::ValidVideoId(cl.yt.id)) {
+            s.url = url::CanonicalVideoUrl(cl.yt.id);
+        } else if (c.audio && !cl.audio.list &&
+                   (cl.kind == url::Kind::SoundCloud || cl.kind == url::Kind::Bandcamp || cl.kind == url::Kind::Jamendo)) {
+            s.url = cl.url;
+        } else if (c.audio && cl.kind == url::Kind::Archive) {
+            s.url = url::ArchiveDownloadUrl(cl.url);  // "" for a whole item: it is resolved first
+        }
+        if (s.url.empty()) {
+            Error(c.id, c.gen, "", proto::err::kProto, "not a playable link");
+            return;
+        }
+        s.kind = cl.kind;
+    } else if (!c.stream.empty()) {
+        // A radio station's stream (protocol 2): the core resolved it from the station UUID and checked it; checked again
+        // here against the same rule (public host, http only when the core allows it).
+        std::string canon;
+        if (!c.audio || !url::ValidStreamUrl(c.stream, env_.hello.httpRadio, &canon)) {
+            Error(c.id, c.gen, "", proto::err::kProto, "not a public radio stream");
+            return;
+        }
+        s.url = canon;
+        s.kind = url::Kind::Radio;
     } else {
         if (!engine_ || !url::ValidInfohash(c.ih) || c.file < 0) {
             Error(c.id, c.gen, c.ih, proto::err::kTorrent, engine_ ? "bad torrent item" : "this helper has no torrent engine");
             return;
         }
         s.url = bt::StreamUrl(c.ih, c.file);
-        s.ytdl = false;
+        s.kind = url::Kind::Magnet;
         s.ih = c.ih;
     }
     s.start = c.start;
