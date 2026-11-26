@@ -1,0 +1,405 @@
+// Menu and lobby flows for a leased, launched game: boot to the main menu, quick match, local custom match,
+// LocalNet host / join / ready up, results screen, idle demo. Ported from the private e2e.ps1 and the m1 scripts.
+//
+// Every step is verified by a log line (Melange.log) or by the va-probe scene (events.jsonl). A failing step returns
+// {ok:false, failed:{step, why, shot}} with a screenshot (mt.grab) taken at the failure: flows never throw for a game
+// that did not do what was asked. Nothing here kills; the lease owns kill and restore.
+import fs from "node:fs";
+import * as G from "./game.mjs";
+import * as P from "./png.mjs";
+import { sleep } from "./lease.mjs";
+import { instDir } from "./config.mjs";
+
+// ---------------------------------------------------------------- routes (keys; each carries its own verification)
+/** Key routes recorded from e2e.ps1 and the m1 scripts. `wait N` is milliseconds. */
+export const ROUTES = {
+  // main menu -> Local Game > Quick Game > 4 Players (QuickStartHvHvHvH): RETURN, RETURN, DOWN x3, RETURN, RETURN
+  quick4: ["key RETURN", "wait 1500", "key RETURN", "wait 1500", "key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "wait 300", "key RETURN", "wait 1500", "key RETURN"],
+  // main menu -> Network Game -> team pick (A: 1st, B: 2nd, C: 3rd, D: 4th) -> NETWORK GAME submenu
+  bootNet: {
+    A: ["key DOWN", "key RETURN", "wait 3000", "key RETURN", "wait 4000"],
+    B: ["key DOWN", "key RETURN", "wait 3000", "key DOWN", "key RETURN", "wait 4000"],
+    C: ["key DOWN", "key RETURN", "wait 3000", "key DOWN", "wait 300", "key DOWN", "key RETURN", "wait 4000"],
+    D: ["key DOWN", "key RETURN", "wait 3000", "key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "key RETURN", "wait 4000"],
+  },
+  // NETWORK GAME submenu -> Create Match (Deathmatch / Standard / Max Players 2) -> lobby
+  host: ["key DOWN", "key DOWN", "key DOWN", "key RETURN", "wait 3000", "key UP", "key UP", "key UP", "key UP",
+    "key DOWN", "key DOWN", "key RETURN", "wait 1500", "key RETURN", "wait 1000", "key DOWN", "key DOWN", "key RETURN", "wait 5000"],
+  // NETWORK GAME submenu -> Custom Match (any) -> search -> join the first result
+  join: ["key DOWN", "key DOWN", "key RETURN", "wait 3000", "key RETURN", "wait 6000", "key RETURN", "wait 5000"],
+  // main menu -> Local Game > Versus (custom setup): filled in from the recorded walk (see CUSTOM below)
+};
+/** Local Game > Versus custom setup for 2 human teams. Recorded by pt flow custom --record; see recordCustom(). */
+export const CUSTOM = { keys: null };
+
+const sleepMs = sleep;
+const BS = String.fromCharCode(92);
+
+export class FlowError extends Error {
+  constructor(step, why) { super(`${step}: ${why}`); this.step = step; this.why = why; }
+}
+
+// ---------------------------------------------------------------- context
+/**
+ * A driving context for one launched instance. `drv` can replace the real game access (tests): keys(lines, {waitSec}),
+ * grab(name) -> png Buffer|null, lines() -> Melange.log lines so far, probe() -> latest va-probe status | null.
+ */
+export function makeCtx(cfg, inst, info, { runId, shotDir, drv } = {}) {
+  runId = runId || `f${Date.now().toString(36)}`;
+  const log = G.melangeLog(cfg, inst);
+  const ctx = {
+    cfg, inst, info, runId, shotDir: shotDir || null, steps: [], t0: Date.now(), shots: [],
+    base: 0, off: 0, all: [],
+  };
+  ctx.pump = () => {
+    if (drv?.lines) { ctx.all = drv.lines(); return; }
+    const r = G.readFrom(log, ctx.off);
+    ctx.off = r.next;
+    if (r.text) for (const l of r.text.split("\n")) if (l) ctx.all.push(l.replace(/\r$/, ""));
+  };
+  /** Melange.log lines since the flow mark (ctx.mark()) matching re. */
+  ctx.since = (re, from = ctx.base) => { ctx.pump(); const out = []; for (let i = from; i < ctx.all.length; i++) if (re.test(ctx.all[i])) out.push(ctx.all[i]); return out; };
+  ctx.mark = () => { ctx.pump(); ctx.base = ctx.all.length; return ctx.base; };
+  ctx.keys = async (lines, { waitSec = 90 } = {}) => {
+    if (drv?.keys) return drv.keys(lines, { waitSec });
+    const r = await G.runSequence(cfg, inst, info, lines, { waitSec });
+    if (r.found === false) throw new FlowError("keys", r.error || "marker not seen");
+    return r;
+  };
+  ctx.probe = () => (drv?.probe ? drv.probe() : probeLast(cfg, info));
+  ctx.alive = () => (drv?.alive ? drv.alive() : info?.pid ? realAlive(info.pid) : true);
+  /** mt.grab a screenshot; returns {name, file, img}. File lands in <inst>/Melange/m1t (and in shotDir when given). */
+  ctx.grab = async (label) => {
+    const name = `va-${runId}-${inst}-${label}`.replace(/[^\w.-]/g, "_");
+    let buf = null, file = null;
+    if (drv?.grab) buf = await drv.grab(name);
+    else {
+      file = `${G.dataDir(cfg, inst)}/m1t/${name}.png`;
+      try { fs.unlinkSync(file); } catch { /* none yet */ }
+      await G.runSequence(cfg, inst, info, [`mt.grab ${name}`], { waitSec: 15 });
+      for (let i = 0; i < 40 && !fs.existsSync(file); i++) await sleepMs(150);
+      await sleepMs(150); // the file is written at the next frame event: let it finish
+      if (fs.existsSync(file)) buf = fs.readFileSync(file);
+    }
+    if (!buf) return { name, file: null, img: null };
+    if (ctx.shotDir) { fs.mkdirSync(ctx.shotDir, { recursive: true }); file = `${ctx.shotDir}/${name}.png`; fs.writeFileSync(file, buf); }
+    ctx.shots.push(file || name);
+    let img = null; try { img = P.decode(buf); } catch { /* not a PNG we read */ }
+    return { name, file, img };
+  };
+  return ctx;
+}
+
+const realAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+
+// ---------------------------------------------------------------- probe
+/** The latest va-probe status line of this session (events.jsonl tail), or null (probe not loaded / no line yet). */
+export function probeLast(cfg, info) {
+  if (!info?.sessionDir) return null;
+  const files = G.eventFiles(info.sessionDir);
+  for (let k = files.length - 1; k >= 0; k--) {
+    const f = `${info.sessionDir}/${files[k]}`;
+    let size = 0; try { size = fs.statSync(f).size; } catch { continue; }
+    const r = G.readFrom(f, Math.max(0, size - 60000));
+    const ls = r.text.split("\n");
+    for (let i = ls.length - 1; i >= 0; i--) {
+      const l = ls[i];
+      if (!l || !l.includes("va-probe") || !l.includes('"cat":"mod"')) continue;
+      let j; try { j = JSON.parse(l); } catch { continue; }
+      if (j.data?.mod !== "va-probe" || typeof j.msg !== "string") continue;
+      let s; try { s = JSON.parse(j.msg); } catch { continue; }
+      if (s && s.scene) return { ...s, _t: j.t, _wall: j.wall };
+    }
+  }
+  return null;
+}
+
+/** Poll until pred() is truthy or sec elapse. Returns the truthy value or null. */
+export async function until(pred, sec, everyMs = 400) {
+  const end = Date.now() + sec * 1000;
+  for (;;) {
+    const v = await pred();
+    if (v) return v;
+    if (Date.now() >= end) return null;
+    await sleepMs(everyMs);
+  }
+}
+
+// ---------------------------------------------------------------- step runner
+/**
+ * Run one named step. `fn` returns truthy/data when its verification passed, falsy when it did not; a throw is a
+ * failure too. A failed step takes a screenshot and ends the flow (FlowError carrying it).
+ */
+export async function step(ctx, name, fn) {
+  const t = Date.now();
+  let res, err = null;
+  try { res = await fn(); } catch (e) { err = e; }
+  const ok = !err && !!res;
+  ctx.steps.push({ step: name, ok, ms: Date.now() - t, ...(err ? { error: String(err.message || err) } : {}) });
+  if (ok) return res;
+  let shot = null;
+  try { shot = (await ctx.grab(`fail-${name}`)).file; } catch { /* the game may be gone */ }
+  const e = new FlowError(name, err ? String(err.message || err) : "verification did not pass");
+  e.shot = shot;
+  throw e;
+}
+
+/** Wrap a flow body: returns {ok, flow, inst, steps, ms, ...result} or {ok:false, failed:{step, why, shot}}. */
+export async function runFlow(ctx, flow, body) {
+  const t = Date.now();
+  try {
+    const extra = await body();
+    return { ok: true, flow, inst: ctx.inst, ms: Date.now() - t, steps: ctx.steps, ...(extra || {}) };
+  } catch (e) {
+    if (!(e instanceof FlowError)) throw e;
+    return { ok: false, flow, inst: ctx.inst, ms: Date.now() - t, steps: ctx.steps, failed: { step: e.step, why: e.why, shot: e.shot || null } };
+  }
+}
+
+// ---------------------------------------------------------------- flows
+/** Seconds after process start at which the main menu takes input (measured ~35 s; the idle demo starts ~60 s). */
+export const MENU_AT_SEC = 36;
+export const DEMO_AT_SEC = 58;
+
+/** Teams of the current match as {n, humans} from the va-probe hooks (null when it cannot be read). */
+export async function teamCounts(ctx) {
+  const code = 'local n,h=0,0 for _,t in ipairs(PROBE.teams() or {}) do n=n+1 if not t.ai then h=h+1 end end return n..","..h';
+  let text = null;
+  if (ctx.drvTeams) return ctx.drvTeams();
+  try { text = (await G.rpc(ctx.cfg, ctx.inst, ctx.info, "lua.eval", { target: "mod", mod: "va-probe", code }, { waitSec: 8 })).result?.text; }
+  catch {
+    const v = await G.runSequence(ctx.cfg, ctx.inst, ctx.info, [`lua.eval @va-probe ${code}`], { waitSec: 20 });
+    text = G.verbLuaResult(v.lines).text;
+  }
+  const m = /(\d+),(\d+)/.exec(String(text ?? ""));
+  return m ? { n: Number(m[1]), humans: Number(m[2]) } : null;
+}
+
+/**
+ * Main menu, ready for input. The menu takes input ~36 s after process start and a CPU-vs-CPU demo match starts ~58 s
+ * without input: the flow waits until the menu is up, then moves the mouse (that counts as input and keeps the demo
+ * away). If the probe already reports a match (the demo won the race), ESCAPE leaves it. Verified: probe scene menu.
+ */
+export async function boot(ctx, { menuAtSec = MENU_AT_SEC } = {}) {
+  return runFlow(ctx, "boot", async () => {
+    ctx.mark();
+    await step(ctx, "menu-wait", async () => {
+      const sinceStart = () => (Date.now() - (ctx.info?.startedMs ?? ctx.t0)) / 1000;
+      const left = menuAtSec - sinceStart();
+      if (left > 0) await sleepMs(left * 1000);
+      return ctx.alive();
+    });
+    await ctx.keys(["moveto 20 740", "wait 500"]);
+    await step(ctx, "menu-scene", async () => {
+      const p = ctx.probe();
+      if (!(p && p.scene === "match")) {
+        const ok = await until(() => { const q = ctx.probe(); return q && (q.scene === "menu" || q.scene === "match") ? q : null; }, 20);
+        if (ok && ok.scene === "menu") return ok;
+      }
+      const p2 = ctx.probe();
+      if (p2 && p2.scene === "match") { // the demo started: leave it
+        await ctx.keys(["key ESCAPE", "wait 2500"]);
+        return until(() => { const q = ctx.probe(); return q && q.scene === "menu" ? q : null; }, 15);
+      }
+      return !p2; // no probe loaded: cannot verify by scene, the menu is assumed (the next flow verifies its own result)
+    });
+    return { scene: ctx.probe()?.scene ?? null };
+  });
+}
+
+/** Menu -> Local Game > Quick Game > 4 Players. Verified: probe scene match and (probe hook) 4 teams, 4 human. */
+export async function quickMatch(ctx, { humans = 4, matchSec = 60 } = {}) {
+  return runFlow(ctx, "quick", async () => {
+    ctx.mark();
+    await step(ctx, "keys", async () => { await ctx.keys(["moveto 20 740", "wait 300", ...ROUTES.quick4], { waitSec: 60 }); return true; });
+    const p = await step(ctx, "scene-match", () => until(() => { const q = ctx.probe(); return q && q.scene === "match" ? q : null; }, matchSec));
+    await sleepMs(1500);
+    const tc = await teamCounts(ctx);
+    await step(ctx, "teams", async () => tc && tc.n === humans && tc.humans === humans);
+    return { scene: p.scene, teams: tc };
+  });
+}
+
+/** Menu -> Local Game > Versus custom setup (2 human teams). The key route is recorded in CUSTOM.keys. */
+export async function customMatch(ctx, { humans = 2, matchSec = 60, keys = CUSTOM.keys } = {}) {
+  return runFlow(ctx, "custom", async () => {
+    ctx.mark();
+    await step(ctx, "route-known", async () => Array.isArray(keys) && keys.length > 0);
+    await step(ctx, "keys", async () => { await ctx.keys(["moveto 20 740", "wait 300", ...keys], { waitSec: 90 }); return true; });
+    const p = await step(ctx, "scene-match", () => until(() => { const q = ctx.probe(); return q && q.scene === "match" ? q : null; }, matchSec));
+    await sleepMs(1500);
+    const tc = await teamCounts(ctx);
+    await step(ctx, "teams", async () => tc && tc.humans === humans && tc.n === humans);
+    return { scene: p.scene, teams: tc };
+  });
+}
+
+const STATE_HOSTED = /\[net\] state WaitingSimChannel -> WaitingGameStart/;
+
+/** Boot keys for the instance's team slot (A..D) into the NETWORK GAME submenu; verified by the keys' completion marker. */
+export async function netBoot(ctx, slot) {
+  return runFlow(ctx, "net-boot", async () => {
+    ctx.mark();
+    const keys = ROUTES.bootNet[slot];
+    await step(ctx, "known-slot", async () => !!keys);
+    await step(ctx, "keys", async () => { await ctx.keys(["moveto 20 740", "wait 300", ...keys], { waitSec: 60 }); return true; });
+    return {};
+  });
+}
+
+/** Host: Create Match -> lobby. Verified: net state WaitingSimChannel -> WaitingGameStart on the host. */
+export async function netHost(ctx, { sec = 60 } = {}) {
+  return runFlow(ctx, "net-host", async () => {
+    ctx.mark();
+    await step(ctx, "keys", async () => { await ctx.keys(ROUTES.host, { waitSec: 90 }); return true; });
+    await step(ctx, "lobby", () => until(() => ctx.since(STATE_HOSTED).length > 0, sec));
+    return {};
+  });
+}
+
+/** Join: Custom Match -> first result. Verified: the same net state line on the joiner. */
+export async function netJoin(ctx, { sec = 60 } = {}) {
+  return runFlow(ctx, "net-join", async () => {
+    ctx.mark();
+    await step(ctx, "keys", async () => { await ctx.keys(ROUTES.join, { waitSec: 90 }); return true; });
+    await step(ctx, "lobby", () => until(() => ctx.since(STATE_HOSTED).length > 0, sec));
+    return {};
+  });
+}
+
+// Lobby look (half-scale coordinates, ported from e2e.ps1): own and other teams' ready icons at x=333, y=95/127/161/195
+// (orange = ready, purple = not ready or an empty slot); the grenade (ready) button at (515, 299) is yellow when focused.
+export const LOBBY = { rowsX: 333, rowsY: [95, 127, 161, 195], grenade: [515, 299] };
+
+/** Classify a lobby frame: {rows, orange, lobby, grenade}. `lobby` is true when all four icon rows are orange or purple. */
+export function lobbyLook(img) {
+  const rows = LOBBY.rowsY.map((y) => P.pixelClass(P.sample640(img, LOBBY.rowsX, y)));
+  return {
+    rows,
+    orange: rows.filter((r) => r === "orange").length,
+    lobby: rows.every((r) => r === "orange" || r === "purple"),
+    grenade: P.pixelClass(P.sample640(img, LOBBY.grenade[0], LOBBY.grenade[1])),
+  };
+}
+
+const LEFT_LOBBY = /\[net\] state WaitingGameStart\(lobby\) ->/;
+
+/**
+ * Ready up: walk the focus to the grenade button (DOWN), then RETURN. Verified: the number of orange ready icons goes up
+ * or the net state leaves the lobby (match loading). A results screen in the way is dismissed (RETURN, then ESCAPE).
+ */
+export async function readyUp(ctx, { maxSteps = 8 } = {}) {
+  return runFlow(ctx, "ready", async () => {
+    ctx.mark();
+    const left0 = () => ctx.since(LEFT_LOBBY).length;
+    let dismissed = 0, final = null;
+    await step(ctx, "ready-icon", async () => {
+      for (let i = 0; i < maxSteps; i++) {
+        if (left0() > 0) { final = "loading"; return true; }
+        const shot = await ctx.grab(`ready${i}`);
+        if (!shot.img || P.isBlack(shot.img)) { await sleepMs(1000); continue; }
+        const look = lobbyLook(shot.img);
+        if (!look.lobby) {
+          if (++dismissed > 2) return false;
+          await ctx.keys([`key ${dismissed === 1 ? "RETURN" : "ESCAPE"}`, "wait 3000"]);
+          continue;
+        }
+        if (look.grenade === "yellow") {
+          const before = look.orange;
+          await ctx.keys(["key RETURN", "wait 2500"]);
+          if (left0() > 0) { final = "loading"; return true; }
+          const after = lobbyLook((await ctx.grab(`ready${i}b`)).img || shot.img);
+          if (after.orange > before) { final = "ready"; return true; }
+          return false;
+        }
+        await ctx.keys(["key DOWN", "wait 1200"]);
+      }
+      return false;
+    });
+    return { result: final };
+  });
+}
+
+/** Results screen ("<team> wins the match!") up: dismiss it (RETURN, then ESCAPE) until the lobby look returns. */
+export async function dismissResults(ctx) {
+  return runFlow(ctx, "results", async () => {
+    await step(ctx, "dismiss", async () => {
+      for (let k = 0; k < 3; k++) {
+        const shot = await ctx.grab(`res${k}`);
+        if (shot.img && lobbyLook(shot.img).lobby) return true;
+        await ctx.keys([`key ${k === 0 ? "RETURN" : "ESCAPE"}`, "wait 3000"]);
+      }
+      return false;
+    });
+    return {};
+  });
+}
+
+/** Leave an unwanted match (the idle demo, or a finished test match view) by ESCAPE until the probe scene is the menu. */
+export async function leaveMatch(ctx) {
+  return runFlow(ctx, "leave", async () => {
+    await step(ctx, "menu", async () => {
+      for (let k = 0; k < 3; k++) {
+        const p = ctx.probe();
+        if (p && p.scene === "menu") return true;
+        await ctx.keys(["key ESCAPE", "wait 2500"]);
+      }
+      const p = ctx.probe();
+      return p && p.scene === "menu";
+    });
+    return {};
+  });
+}
+
+/** True when this instance's match is in progress by the net log: "===== match N in progress" seen since launch. */
+export const matchStarted = (ctx, n = 1) => ctx.since(new RegExp(`\\[net\\] ===== match ${n} in progress`), 0).length > 0;
+
+/**
+ * One LocalNet pair from launch to match start: launch both (in parallel), boot keys, host on the first instance, join on
+ * the second, ready both, wait for "===== match 1 in progress" on both. Returns per-instance flow results and timings.
+ * The lease must be a pair lease (or hold both instances). Nothing is killed here: the caller releases the lease before
+ * the match can end.
+ */
+export async function localnetPair(cfg, { lease, host, join, ptMjs, shotDir, runId, readySec = 120, launched = false, deadlineSec = 180 } = {}) {
+  const t0 = Date.now();
+  runId = runId || `n${Date.now().toString(36)}`;
+  const out = { ok: false, flow: "localnet", host, join, runId, phases: {} };
+  const mark = (k) => { out.phases[k] = Date.now() - t0; };
+  let infos;
+  try {
+    infos = launched
+      ? [host, join].map((i) => G.readInfo(cfg, lease, i))
+      : await Promise.all([host, join].map((i) => G.launch(cfg, { lease, inst: i, ptMjs, readySec })));
+  } catch (e) { out.failed = { step: "launch", why: String(e.message || e), shot: null }; return out; }
+  mark("launched");
+  const H = makeCtx(cfg, host, infos[0], { runId, shotDir }), J = makeCtx(cfg, join, infos[1], { runId, shotDir });
+  const fail = (r) => { out.failed = { ...r.failed, inst: r.inst, flow: r.flow }; out.steps = { [host]: H.steps, [join]: J.steps }; out.ms = Date.now() - t0; return out; };
+  // boot both menus at the same time (each waits for its own menu time), then host, then join
+  const slot = (i) => i.toUpperCase();
+  const boots = await Promise.all([
+    boot(H).then((r) => (r.ok ? netBoot(H, slot(host)) : r)),
+    boot(J).then((r) => (r.ok ? netBoot(J, slot(join)) : r)),
+  ]);
+  for (const r of boots) if (!r.ok) return fail(r);
+  mark("booted");
+  const hr = await netHost(H); if (!hr.ok) return fail(hr);
+  mark("hosted");
+  await sleepMs(3000);
+  const jr = await netJoin(J); if (!jr.ok) return fail(jr);
+  mark("joined");
+  await sleepMs(3000);
+  // ready: joiner then host, as the host's ready starts the countdown
+  const rj = await readyUp(J); if (!rj.ok) return fail(rj);
+  const rh = await readyUp(H); if (!rh.ok) return fail(rh);
+  mark("readied");
+  const start = await until(() => matchStarted(H) && matchStarted(J), Math.max(10, deadlineSec - (Date.now() - t0) / 1000 + 60));
+  mark("match");
+  out.steps = { [host]: H.steps, [join]: J.steps };
+  out.ms = Date.now() - t0;
+  if (!start) { let shot = null; try { shot = (await H.grab("fail-match-start")).file; } catch { /* gone */ } out.failed = { step: "match-start", why: `match 1 did not start on both (host ${matchStarted(H)}, joiner ${matchStarted(J)})`, shot, flow: "localnet" }; return out; }
+  out.ok = true;
+  out.underBudget = out.ms < deadlineSec * 1000;
+  return out;
+}
+
+export { BS, instDir };

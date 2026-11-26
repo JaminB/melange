@@ -9,10 +9,12 @@ import { build } from "./lib/build.mjs";
 import { deploy, parseMods } from "./lib/deploy.mjs";
 import * as D from "./lib/doctor.mjs";
 import * as G from "./lib/game.mjs";
+import { parseGuardSpec } from "./lib/guards.mjs";
+import * as F from "./lib/flows.mjs";
 import sys from "./lib/sys.mjs";
 import fs from "node:fs";
 
-const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb"]);
+const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record"]);
 const MULTI = new Set(["ini", "secret"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
@@ -32,7 +34,7 @@ const log = (...m) => process.stderr.write(m.join(" ") + "\n");
 const brief = (l) => l && ({
   id: l.id, mode: l.mode, inst: l.inst, insts: l.insts, pair: l.pair, pool: l.pool, basePort: l.basePort, oasisPort: l.oasisPort,
   ports: l.ports, slots: l.slots, agent: l.agent, purpose: l.purpose, acquired: l.acquired, deadline: l.deadline,
-  watchdogPid: l.watchdogPid, launch: l.launch, state: l.state, games: l.games, heartbeat: l.heartbeat, stale: l.stale,
+  watchdogPid: l.watchdogPid, launch: l.launch, guards: l.guards, guardState: l.guardState, guardFired: l.guardFired, state: l.state, games: l.games, heartbeat: l.heartbeat, stale: l.stale,
 });
 
 async function main() {
@@ -51,11 +53,11 @@ async function main() {
   }
   if (cmd === "lease") {
     const mode = a.pair ? "pair" : a.solo ? "solo" : a.inst ? "inst" : null;
-    if (!mode) { out({ ok: false, error: "usage: pt lease --pair|--solo|--inst A,B [--wait s] [--agent id] [--purpose text] [--max-minutes n] [--timeout s]" }); return 1; }
+    if (!mode) { out({ ok: false, error: "usage: pt lease --pair|--solo|--inst A,B [--wait s] [--agent id] [--purpose text] [--guards allowKills,allowWater=60,stopOnDesync,matchStarted] [--max-minutes n] [--timeout s]" }); return 1; }
     const req = {
       mode, insts: a.inst ? a.inst.split(",").map((s) => s.trim().toUpperCase()) : [], agent: a.agent, purpose: a.purpose,
       maxMinutes: a["max-minutes"] ? Number(a["max-minutes"]) : undefined, maxSeconds: a["max-seconds"] ? Number(a["max-seconds"]) : undefined,
-      hooks: a["on-end-json"] ? [JSON.parse(a["on-end-json"])] : [], crashAfter: a["test-crash-after"] ? Number(a["test-crash-after"]) : undefined,
+      hooks: a["on-end-json"] ? [JSON.parse(a["on-end-json"])] : [], crashAfter: a["test-crash-after"] ? Number(a["test-crash-after"]) : undefined, guards: parseGuardSpec(a.guards),
     };
     const r = await L.acquire(cfg, req, { waitSec: Math.min(Number(a.wait ?? 0), timeout - 5), onPoll: (x) => log("busy:", x.reasons.join("; ")) });
     if (!r.ok) { out({ ok: false, error: r.error, reasons: r.reasons, done: true }); return 1; }
@@ -79,6 +81,13 @@ async function main() {
     } catch (e) { r = { ok: false, error: String(e.message || e) }; }
     out({ done: true, ...r }); return r.ok ? 0 : 1;
   }
+  if (cmd === "guards") { // change a lease's guard options while it runs: pt guards --lease <id> --set allowKills,stopOnDesync=false
+    const l = L.findLease(cfg, { id: a.lease || a.id, inst: a.inst });
+    if (!l) { out({ ok: false, error: "no such lease" }); return 1; }
+    const f = L.leaseFile(cfg, l.id), rec = L.readJson(f);
+    if (a.set) { rec.guards = { ...(rec.guards || {}), ...parseGuardSpec(a.set) }; L.writeJson(f, rec); }
+    out({ ok: true, id: l.id, guards: rec.guards, guardState: rec.guardState, guardFired: rec.guardFired }); return 0;
+  }
   if (cmd === "release") {
     const l = L.findLease(cfg, { id: a.id, inst: a.inst });
     if (!l) { out({ ok: false, error: "no such lease", id: a.id, inst: a.inst }); return 1; }
@@ -92,6 +101,7 @@ async function main() {
     if (a.normalise) { res.normalised = D.normalise(cfg); Object.assign(res, { after: D.census(cfg).instances }); }
     out(res); return 0;
   }
+  if (cmd === "flow") return await flowCommand(a, cfg, timeout);
   if (["launch", "keys", "verb", "lua", "rpc", "logs"].includes(cmd) || (cmd === "status" && (a.inst || a.lease))) {
     return await gameCommand(cmd, a, cfg, timeout);
   }
@@ -101,7 +111,7 @@ async function main() {
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs" });
+  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, flow" });
   return 1;
 }
 const leaseArg = (a) => a.lease || a.id;
@@ -163,6 +173,37 @@ async function gameCommand(cmd, a, cfg, timeout) {
   } catch (e) {
     out({ ok: false, error: String(e.message || e), ...(e.info ? { game: e.info } : {}), ...(e.code !== undefined ? { code: e.code, data: e.data } : {}) }); return 1;
   }
+}
+
+// Menu and lobby flows (lib/flows.mjs): boot, quick, custom, net-boot, net-host, net-join, ready, results, leave, localnet.
+async function flowCommand(a, cfg, timeout) {
+  const name = a._[0];
+  const NAMES = ["boot", "quick", "custom", "net-boot", "net-host", "net-join", "ready", "results", "leave", "localnet", "shot"];
+  try {
+    if (!NAMES.includes(name)) { out({ ok: false, error: `usage: pt flow <${NAMES.join("|")}> --inst X [--lease id] [--humans n] [--shot-dir dir] [--run-id id]` }); return 1; }
+    const shotDir = a["shot-dir"];
+    if (name === "localnet") {
+      const l = G.resolveTarget(cfg, { lease: leaseArg(a), inst: a.host || (a.inst || "").split(",")[0] || undefined }).lease;
+      const [host, join] = a.host && a.join ? [a.host.toUpperCase(), a.join.toUpperCase()] : l.insts;
+      const r = await F.localnetPair(cfg, { lease: l.id, host, join, ptMjs: PT, shotDir, runId: a["run-id"], launched: !!a.launched, deadlineSec: Number(a.budget ?? 180) });
+      out(r); return r.ok ? 0 : 1;
+    }
+    const t = G.resolveTarget(cfg, { lease: leaseArg(a), inst: a.inst });
+    if (!t.info) { out({ ok: false, error: `${t.inst} has not been launched under ${t.lease.id}` }); return 1; }
+    const ctx = F.makeCtx(cfg, t.inst, t.info, { runId: a["run-id"], shotDir });
+    let r;
+    if (name === "shot") { const s = await ctx.grab(a._[1] || "shot"); r = { ok: !!s.file || !!s.img, flow: "shot", inst: t.inst, name: s.name, file: s.file }; }
+    else if (name === "boot") r = await F.boot(ctx);
+    else if (name === "quick") r = await F.quickMatch(ctx, { humans: Number(a.humans ?? 4) });
+    else if (name === "custom") r = await F.customMatch(ctx, { humans: Number(a.humans ?? 2), keys: a.keys ? a.keys.split(";") : undefined });
+    else if (name === "net-boot") r = await F.netBoot(ctx, (a.slot || t.inst).toUpperCase());
+    else if (name === "net-host") r = await F.netHost(ctx);
+    else if (name === "net-join") r = await F.netJoin(ctx);
+    else if (name === "ready") r = await F.readyUp(ctx);
+    else if (name === "results") r = await F.dismissResults(ctx);
+    else if (name === "leave") r = await F.leaveMatch(ctx);
+    out(r); return r.ok ? 0 : 1;
+  } catch (e) { out({ ok: false, error: String(e.message || e) }); return 1; }
 }
 
 main().then((c) => process.exit(c ?? 0), (e) => { out({ ok: false, error: String(e?.stack || e) }); process.exit(1); });

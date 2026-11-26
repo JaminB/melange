@@ -4,3 +4,5 @@ require('./guards.test.mjs');
 require('./doctor.test.mjs');
 require('./deploy.test.mjs');
 require('./game.test.mjs');
+require('./flows.test.mjs');
+require('./watchdog-guards.test.mjs');
