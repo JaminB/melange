@@ -272,8 +272,48 @@ queued for the next frame; inside `wum.draw.on`, they are drawn at that stage.
 | `wum.draw.font(atlasPng, metricsJson)` | Loads a bitmap font from two files in the mod folder (format `holo-font-1`, see [Mod fonts](#mod-fonts)); returns a font id, or `nil, reason`. At most 4 per mod; freed on unload and reload. (Melange 0.12) |
 | `wum.draw.textSize(text, size[, opts])` | `w, h` in pixels of `text` drawn by `hudText` at `size`, with `opts.font` for a mod font. (Melange 0.12) |
 | `wum.draw.hudClip(x0, y0, x1, y1)` | Clips the following HUD primitives of this callback to the rectangle (nests 4 deep, intersecting); `wum.draw.hudClipEnd()` ends the innermost clip. Clips still open end with the callback. (Melange 0.12) |
+| `wum.draw.hudPolyline(pts, color[, width[, opts]])` | (Melange 0.18) One anti-aliased stroke through `pts = {x1, y1, x2, y2, ...}` (2 to 8192 points, window pixels), as one GL draw. `width` defaults to 1 (at most 512). `opts`: `join = "round"` (default), `"miter"` (limit 4, a sharper corner falls back to a bevel) or `"bevel"`; `cap = "round"` (default) or `"butt"`; `closed = true` joins the last point to the first; `outline` (a colour) with `outlineWidth` (default 2, extra pixels on each side) strokes a wider line under it first, the cartoon outline. Returns `true`, or `false` when the mod is over its vertex budget (nothing is drawn). See [Batched HUD primitives](#batched-hud-primitives). |
+| `wum.draw.hudSegments(segs, color[, width])` | (Melange 0.18) Independent segments `{x0, y0, x1, y1, ...}` (at most 16384) in one batch, anti-aliased, butt caps; for grid lines, wicks and ticks. Returns `true` or `false` as `hudPolyline`. |
+| `wum.draw.hudRects(rects, colors[, opts])` | (Melange 0.18) Filled rectangles `{x0, y0, x1, y1, ...}` (at most 16384), corners in either order. `colors` is one colour (a number or a string), or a table with one colour per rectangle (integers `0xRRGGBBAA` or `"#RRGGBB[AA]"` strings; a `{r, g, b}` table is read as that per-rect list, not as one colour). `opts.outline` (a colour) and `opts.outlineWidth` (default 1) draw a border inside each rectangle; a fill with alpha 0 is skipped, so an outline alone gives a hollow box. Not anti-aliased. Returns `true` or `false` as `hudPolyline`. |
+| `wum.draw.hudTris(verts[, opts])` | (Melange 0.18) A triangle list `{x, y, rgba, ...}` with an integer `0xRRGGBBAA` per vertex, at most 49152 vertices (a multiple of 3); colours blend across each triangle. `opts.format = "xy"` takes `{x, y, ...}` and draws all of it in `opts.color`. A triangle with a non-finite coordinate is skipped. Returns `true` or `false` as `hudPolyline`. |
 | `wum.draw.media(player, x0, y0, x1, y1[, opts])` | Draws a [`wum.media`](#wummedia) player's current frame into the rectangle and returns the picture rectangle `px0, py0, px1, py1`, or `nil` when there is no frame yet. `opts`: `fit = "contain"` (default, letterboxed) \| `"cover"` \| `"stretch"`, `alpha` 0..1. Only the mod that opened the player can draw it; drawing it is what keeps its frames uploading. (Melange 0.12) |
 | `wum.draw.off(handle)` | Removes a draw callback. |
+
+### Batched HUD primitives
+
+`hudPolyline`, `hudSegments`, `hudRects` and `hudTris` (Melange 0.18) draw many shapes as **one** HUD primitive and one
+GL draw, so a chart of thousands of points costs a few Lua calls instead of thousands. Each call is drawn in call order
+with the other HUD primitives, at `"hud"` or `"screen"` (inside a `wum.draw.on` callback, at that callback's stage), and
+inside the open `hudClip` rectangles, which cut the strokes cleanly.
+
+- **Budget.** A mod may expand 262144 vertices per frame across the four calls (a rectangle is 6, a segment 18, a
+  straight polyline segment 18 and an outlined polyline twice that; a sharp corner adds a wedge). A call that would pass
+  the budget draws nothing and returns `false`; the budget starts again every frame.
+- **Unchanged data is cheap.** A call whose arguments are the same as one of the last few frames reuses that frame's
+  geometry instead of expanding it again (it still reads the table, still counts against the budget and is drawn as before),
+  so a chart that redraws the same arrays every frame costs a fraction of one that changes. Reading a table is fastest
+  when it is a plain array built with `t[#t + 1] = v` or a constructor.
+- **Errors.** Bad arguments raise: a table that is not a flat array of numbers, the wrong count (segments and rectangles
+  come in fours, triangles in threes), a width of 0 or less, an unknown option or option value. A point or rectangle
+  with a non-finite coordinate (`nan`, `inf`) is skipped, not raised; repeated points collapse.
+- **Pixels.** Coordinates are window pixels with the pixel centre at `+ 0.5`. A 1 px line at an integer `y` straddles two
+  pixel rows at half strength; use `y + 0.5` for a crisp one.
+- **Strokes** have a 1 px feather (half a pixel of fade on each side of the width). A gentle bend (under about 20 degrees)
+  is stitched without extra geometry, so a smooth curve of 4000 points costs 18 vertices per segment; a sharper corner
+  ends both segments flat and adds the join. Translucent colours overlap slightly on the inside of a sharp corner;
+  use opaque colours for strokes with many sharp turns.
+
+```lua
+local t = {}
+for i = 0, 399 do t[#t + 1] = 40 + i * 2; t[#t + 1] = 200 + 60 * math.sin(i / 20) end
+wum.draw.on("screen", function()
+  wum.draw.hudRects({30, 120, 830, 340}, 0x101820d0, {outline = 0x3a506bff, outlineWidth = 2})
+  wum.draw.hudPolyline(t, "#ffd166", 2, {outline = 0x000000c0, outlineWidth = 1.5})
+end)
+```
+
+![The batched HUD primitives: a smooth outlined polyline, mitered, bevelled and round joins, rectangles with outlines, a
+vertex-coloured triangle fan and a gradient fill](images/draw/hud-batch.png)
 
 ### Mod fonts
 

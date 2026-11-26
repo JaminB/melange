@@ -60,6 +60,8 @@ bool HudClip(float, float, float, float) {
 void HudClipEnd() {
     if (g_clipDepth > 0) --g_clipDepth;
 }
+std::vector<std::vector<BatchVertex>> g_batches;
+void HudBatch(std::shared_ptr<const std::vector<BatchVertex>> tris, int) { g_batches.push_back(*tris); }
 struct VideoCall {
     float r[4];
     unsigned tex;

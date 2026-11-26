@@ -341,6 +341,15 @@ void HudRect(float x0, float y0, float x1, float y1, Rgba c, bool filled, float 
     Submit(Kind::HudRect, 0, std::move(p));
 }
 
+void HudBatch(std::shared_ptr<const std::vector<BatchVertex>> tris, int frames) {
+    if (!tris || tris->size() < 3) return;
+    Primitive p;
+    p.kind = Kind::HudBatch;
+    p.framesLeft = ClampFrames(frames);
+    p.batch = std::move(tris);
+    Submit(Kind::HudBatch, 0, std::move(p));
+}
+
 void HudText(float x, float y, const char* utf8, Rgba c, float sizePx, int frames) {
     Primitive p;
     p.kind = Kind::HudText;

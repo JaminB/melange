@@ -218,7 +218,102 @@ void TestDrawClipAndMedia() {
     sandbox::UnloadMod("clp2");
 }
 
+// Melange 0.18 batched HUD primitives: hudPolyline, hudSegments, hudRects, hudTris.
+size_t BatchVertsDrawn() {
+    size_t n = 0;
+    for (const auto& b : draw::g_batches) n += b.size();
+    return n;
+}
+
+void TestDrawBatch() {
+    SetMod("bat", "");
+    Expect(sandbox::LoadMod("bat"), "batch mod loads");
+    for (const char* f : {"hudPolyline", "hudSegments", "hudRects", "hudTris"})
+        ExpectEq(Eval("bat", std::string("return type(wum.draw.") + f + ")"), "function", std::string("wum.draw.") + f + " exists");
+    ++draw::g_frame;
+    draw::g_batches.clear();
+
+    // hudPolyline: one primitive per call, an outline adds a stroke under it, the options are checked.
+    ExpectEq(Eval("bat", "return wum.draw.hudPolyline({10, 10, 50, 10, 90, 40}, '#ff0000', 4)"), "true", "hudPolyline draws");
+    Expect(draw::g_batches.size() == 1 && draw::g_batches[0].size() % 3 == 0 && !draw::g_batches[0].empty(), "one triangle list per call");
+    const size_t plain = draw::g_batches[0].size();
+    Eval("bat", "wum.draw.hudPolyline({10, 10, 50, 10, 90, 40}, '#ff0000', 4, {outline = '#000000', outlineWidth = 1})");
+    Expect(draw::g_batches.size() == 2 && draw::g_batches[1].size() > plain && draw::g_batches[1].size() < 3 * plain, "an outline draws a second, wider stroke of the same shape");
+    Expect((draw::g_batches[1][0].c & 0x00ffffffu) == 0 && draw::g_batches[1][0].c >> 24 != 0xffu + 1, "the outline is drawn first (black)");
+    ExpectEq(Eval("bat", "return wum.draw.hudPolyline({1, 1, 20, 1, 20, 20}, 0xffffffff, 3, {join = 'miter', cap = 'butt', closed = true})"),
+             "true", "join, cap and closed options");
+    ExpectEq(Eval("bat", "return wum.draw.hudPolyline({1, 1, 1/0, 5, 20, 1, 0/0, 0, 9, 9}, 0xffffffff)"), "true",
+             "non-finite points are skipped, not raised");
+    const size_t afterOk = draw::g_batches.size();
+    for (const char* bad : {"{1, 2}", "{1, 2, 3}", "{1, 2, 3, 'x'}", "5", "nil", "{1, 2, 3, 4}, 0xffffffff, 0",
+                            "{1, 2, 3, 4}, 0xffffffff, -1", "{1, 2, 3, 4}, 0xffffffff, 1, {join = 'sharp'}",
+                            "{1, 2, 3, 4}, 0xffffffff, 1, {cap = 'square'}", "{1, 2, 3, 4}, 0xffffffff, 1, {closed = 1}",
+                            "{1, 2, 3, 4}, 0xffffffff, 1, {bogus = 1}", "{1, 2, 3, 4}, 0xffffffff, 1, {outlineWidth = 0}",
+                            "{1, 2, 3, 4}, 'red'"})
+        Expect(Eval("bat", std::string("wum.draw.hudPolyline(") + bad + ")").rfind("ERR:", 0) == 0, std::string("hudPolyline raises for ") + bad);
+    Expect(draw::g_batches.size() == afterOk, "bad arguments draw nothing");
+    Expect(Eval("bat", "local t = {} for i = 1, 16386 do t[i] = i end wum.draw.hudPolyline(t, 0xffffffff)").find("2 to 8192 points") != std::string::npos,
+           "8193 points raise");
+
+    // hudSegments
+    draw::g_batches.clear();
+    ExpectEq(Eval("bat", "return wum.draw.hudSegments({0, 0, 10, 0, 0, 5, 10, 5}, '#00ff00', 2)"), "true", "hudSegments draws");
+    Expect(draw::g_batches.size() == 1 && draw::g_batches[0].size() == 2 * 18, "two segments, one list (18 vertices each)");
+    ExpectEq(Eval("bat", "return wum.draw.hudSegments({}, 0xffffffff)"), "true", "an empty segment list is fine");
+    Expect(Eval("bat", "wum.draw.hudSegments({0, 0, 1}, 0xffffffff)").rfind("ERR:", 0) == 0, "segments come in fours");
+    Expect(Eval("bat", "wum.draw.hudSegments({0, 0, 1, 1}, 0xffffffff, 0)").rfind("ERR:", 0) == 0, "segment width above 0");
+
+    // hudRects
+    draw::g_batches.clear();
+    ExpectEq(Eval("bat", "return wum.draw.hudRects({0, 0, 10, 10, 20, 0, 30, 10}, {0xff0000ff, 0x00ff00ff})"), "true", "hudRects, a colour per rect");
+    Expect(draw::g_batches.size() == 1 && draw::g_batches[0].size() == 12, "two filled rects are 12 vertices");
+    Expect(draw::g_batches[0][0].c == 0xff0000ffu && draw::g_batches[0][6].c == 0xff00ff00u, "each rect gets its own colour (0xRRGGBBAA to ABGR)");
+    Eval("bat", "wum.draw.hudRects({0, 0, 10, 10}, '#ffffff', {outline = '#000000', outlineWidth = 2})");
+    Expect(draw::g_batches.size() == 2 && draw::g_batches[1].size() == 30, "an outlined rect is the inset fill plus four border quads");
+    for (const char* bad : {"{0, 0, 10}, 0xffffffff", "{0, 0, 10, 10}, {1, 2}", "{0, 0, 10, 10}, {{1, 2, 3}}", "{0, 0, 10, 10}, 'nope'",
+                            "{0, 0, 10, 10}, 0xffffffff, {outlineWidth = -1}", "{0, 0, 10, 10}, 0xffffffff, {thick = 1}"})
+        Expect(Eval("bat", std::string("wum.draw.hudRects(") + bad + ")").rfind("ERR:", 0) == 0, std::string("hudRects raises for ") + bad);
+
+    // hudTris
+    draw::g_batches.clear();
+    ExpectEq(Eval("bat", "return wum.draw.hudTris({0, 0, 0xff0000ff, 10, 0, 0x00ff00ff, 0, 10, 0x0000ffff})"), "true", "hudTris, rgba per vertex");
+    Expect(draw::g_batches.size() == 1 && draw::g_batches[0].size() == 3 && draw::g_batches[0][1].c == 0xff00ff00u, "three vertices with their colours");
+    ExpectEq(Eval("bat", "return wum.draw.hudTris({0, 0, 10, 0, 0, 10, 5, 5, 6, 6, 7, 5}, {format = 'xy', color = '#336699'})"), "true", "hudTris xy");
+    Expect(draw::g_batches.size() == 2 && draw::g_batches[1].size() == 6 && draw::g_batches[1][4].c == 0xff996633u, "xy takes opts.color");
+    ExpectEq(Eval("bat", "return wum.draw.hudTris({0, 0, 1, 1/0, 0, 1, 0, 10, 1})"), "true", "a non-finite triangle is skipped");
+    Expect(draw::g_batches.size() == 2, "and queues nothing");
+    for (const char* bad : {"{0, 0, 1, 2, 3, 4}", "{0, 0, 1, 1, 1, 1, 1, 1}", "{0, 0, 1.5, 1, 0, 2, 0, 1, 3}", "{0, 0, -1, 1, 0, 2, 0, 1, 3}",
+                            "{0, 0, 1}, {format = 'abgr'}", "{0, 0, 1}, {bogus = 1}", "{0, 0, 'x'}"})
+        Expect(Eval("bat", std::string("wum.draw.hudTris(") + bad + ")").rfind("ERR:", 0) == 0, std::string("hudTris raises for ") + bad);
+    Expect(Eval("bat", "local t = {} for i = 1, 49155 * 2 do t[i] = 0 end wum.draw.hudTris(t, {format = 'xy'})").rfind("ERR:", 0) == 0,
+           "more than 49152 vertices raise");
+
+    // The vertex budget: 262144 expanded vertices per mod and frame, then false (and nothing drawn); a new frame resets it.
+    ++draw::g_frame;
+    draw::g_batches.clear();
+    const std::string rects = "local r = {0, 0, 1, 1} for i = 1, 14 do table.move(r, 1, #r, #r + 1) end ";  // 16384 rects
+    const std::string four = "return tostring(wum.draw.hudRects(r, 0xffffffff)) .. tostring(wum.draw.hudRects(r, 0xffffffff)) .. "
+                             "tostring(wum.draw.hudRects(r, 0xffffffff)) .. tostring(wum.draw.hudRects(r, 0xffffffff))";
+    ExpectEq(Eval("bat", rects + four), "truetruefalsefalse", "16384 rects is 98304 vertices: two fit in 262144, the third does not");
+    Expect(draw::g_batches.size() == 2 && BatchVertsDrawn() == 2 * 98304, "the refused call drew nothing");
+    ++draw::g_frame;
+    ExpectEq(Eval("bat", rects + "return tostring(wum.draw.hudRects(r, 0xffffffff))"), "true", "a new frame has a fresh budget");
+    SetMod("bat2", "");
+    Expect(sandbox::LoadMod("bat2"), "second batch mod loads");
+    ExpectEq(Eval("bat2", rects + four), "truetruefalsefalse", "the budget is per mod");
+    // A polyline that does not fit is refused whole.
+    ++draw::g_frame;
+    draw::g_batches.clear();
+    ExpectEq(Eval("bat", "local t = {0, 0, 3, 40} for i = 1, 12 do table.move(t, 1, #t, #t + 1) end "
+                         "return tostring(wum.draw.hudPolyline(t, 0xffffffff, 3, {outline = 0x000000ff}))"),
+             "false", "a 8192-point zigzag with an outline needs more than 262144 vertices and is refused");
+    Expect(draw::g_batches.empty(), "a refused polyline queues nothing");
+    sandbox::UnloadMod("bat");
+    sandbox::UnloadMod("bat2");
+}
+
 void TestDrawScreen() {
+    TestDrawBatch();
     TestDrawScreenStage();
     TestDrawImages();
     TestDrawFonts();
