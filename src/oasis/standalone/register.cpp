@@ -385,9 +385,19 @@ std::wstring LogsDir(const std::wstring& gameDir) {
     return out;
 }
 
+// mcp.tools / mcp.call: the tools of mods and core modules live in the running game; Melange.exe says so instead of
+// answering "unknown method", so an MCP client can tell the user to start the game.
+constexpr char kNoMcp[] = "MCP tools are served by the running game (Melange.exe has none of its own).";
+void McpTools(const oa::Call&, oa::Result& r, void*) {
+    r.json = jsonmini::Obj().Bool("available", false).Str("why", kNoMcp).UInt("rev", 0).Str("phase", "none").Raw("tools", "[]").Str("instructions", "").End();
+}
+void McpCall(const oa::Call&, oa::Result& r, void*) { Refuse(r, -32001, kNoMcp); }
+
 void RegisterStandalone(const StandaloneHost& host) {
     g_host = host;
     melange::oasis::providers::InstallWebPanels();
+    MustAddMethod("mcp.tools", &McpTools, oa::kRpcServerThread);
+    MustAddMethod("mcp.call", &McpCall, oa::kRpcServerThread);
     MustAddMethod("log.sessions", &LogSessions, oa::kRpcServerThread);
     oc::AddRoute("/logs/", &RouteLogs, nullptr);
     MustAddMethod("capture.list", &CaptureList, oa::kRpcServerThread);

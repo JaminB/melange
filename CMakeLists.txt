@@ -175,6 +175,10 @@ set_target_properties(melange PROPERTIES SUFFIX ".asi" PREFIX "")
 # src/sdk is on the include path so public headers include as "melange/<name>.h".
 target_include_directories(melange PRIVATE src src/sdk ${CMAKE_BINARY_DIR}/generated ${stb_SOURCE_DIR} ${minimp3_SOURCE_DIR})
 target_compile_definitions(melange PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+# A build with the private modules (build.ps1 -PrivateDir) is a test build: wum.ai reads [AI] DevApiBase only there.
+if(MELANGE_PRIVATE_DIR)
+    target_compile_definitions(melange PRIVATE MELANGE_PRIVATE_BUILD=1)
+endif()
 target_compile_options(melange PRIVATE /W4 /utf-8 /permissive- /Zi /wd4100)
 target_link_options(melange PRIVATE /DEBUG /OPT:REF /OPT:ICF /SAFESEH:NO)
 # wintrust/crypt32: the media helper's Authenticode check; advapi32/userenv: its Low-integrity token and environment.
@@ -287,7 +291,8 @@ set(LOG_EXPORT_CORE_SOURCES
 include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
-    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/update_host.cpp
+    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp
+    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp src/launcher/mcp/bridge.cpp
     ${LAUNCHER_CORE_SOURCES}
     src/oasis/standalone/register.cpp src/core/secrets.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
     src/oasis/standalone/json_write.cpp src/oasis/standalone/wormsign_provider.cpp src/oasis/standalone/level_provider.cpp
@@ -306,6 +311,15 @@ target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
     comctl32 dwmapi winhttp wintrust crypt32 lua50_ref)
+
+# Melange.exe --mcp: the JSON-RPC server with a fake game behind it, error mapping, discovery order, URL parsing, and a
+# WinHTTP WebSocket round trip against a throwaway local server.
+add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp
+    src/launcher/mcp/bridge.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/oasis/standalone/json_write.cpp)
+target_include_directories(launcher_mcp_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_options(launcher_mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_mcp_selftest PRIVATE winhttp bcrypt version shlwapi shell32 ole32 ws2_32)
 
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)
@@ -509,7 +523,7 @@ add_executable(sandbox_selftest
     tests/sandbox_selftest.cpp
     src/lua/sandbox.cpp src/lua/sandbox_limits.cpp
     src/lua/wum_core.cpp src/lua/wum_ui.cpp src/lua/wum_render.cpp src/lua/wum_unsafe.cpp src/lua/wum_input.cpp src/lua/wum_audio.cpp
-    src/lua/wum_media.cpp src/lua/wum_peer.cpp src/lua/wum_json.cpp src/lua/lua_fastarray.cpp src/input/gesture.cpp
+    src/lua/wum_media.cpp src/lua/wum_peer.cpp src/lua/wum_json.cpp src/lua/lua_fastarray.cpp src/mcp/registry.cpp src/input/gesture.cpp
     src/audio/wav.cpp src/audio/clips.cpp
     src/tools/json_read.cpp)
 target_include_directories(sandbox_selftest PRIVATE src src/sdk)
@@ -519,7 +533,7 @@ target_compile_options(sandbox_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc /w
 target_link_libraries(sandbox_selftest PRIVATE lua54 imgui)
 # Melange 0.12: each namespace's task adds the real (game-free) sources its cases need here; fakes go in
 # tests/sandbox_fakes_<ns>.inc. One file per owner so parallel work never edits the same file.
-foreach(part media peer input draw audio game spotify net)
+foreach(part media peer input draw audio game spotify net mcp ai)
     include(${CMAKE_SOURCE_DIR}/cmake/holo/sandbox_${part}.cmake)
 endforeach()
 # Stock Lua 5.0.1 with float numbers, a stand-in for the engine's match VM in sim_selftest, and Melange.exe's level-script
@@ -678,6 +692,29 @@ add_executable(console_selftest EXCLUDE_FROM_ALL
     src/lua/console_history.cpp)
 target_include_directories(console_selftest PRIVATE src)
 target_compile_options(console_selftest PRIVATE /W4 /utf-8 /permissive-)
+
+# The MCP tool registry (src/mcp) without Lua, Oasis or the game.
+add_executable(mcp_selftest tests/mcp_selftest.cpp src/mcp/registry.cpp src/tools/json_read.cpp)
+target_include_directories(mcp_selftest PRIVATE src src/sdk)
+target_compile_definitions(mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
+# wum.ai's pure logic (Melange 0.18, src/ai/logic.h): settings, the Claude Code search and version gate, the claude
+# command line, the ask refusals, and the stream-json parser against transcripts recorded from a real claude -p.
+add_executable(ai_selftest tests/ai_selftest.cpp src/tools/json_read.cpp)
+target_include_directories(ai_selftest PRIVATE src)
+target_compile_definitions(ai_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(ai_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(ai_selftest PRIVATE shell32)
+
+# wum.ai's Messages API backend, pure part (src/ai/api_logic.h): the tool loop as a state machine, driven by a scripted
+# transport (two tool rounds, parallel tool_use, refusal, max_tokens, 401, 429, 5xx, budget and turn stops, the request
+# JSON and the byte-identical history, strict tools, DevApiBase).
+add_executable(ai_api_selftest tests/ai_api_selftest.cpp src/tools/json_read.cpp)
+target_include_directories(ai_api_selftest PRIVATE src)
+target_compile_definitions(ai_api_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(ai_api_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 add_executable(jlog_selftest
     tests/jlog_selftest.cpp

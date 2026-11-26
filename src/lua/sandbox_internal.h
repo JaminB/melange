@@ -16,6 +16,7 @@ void Complete(const char* modIdOrNull, const std::string& prefix, std::vector<st
 struct ModStatus {
     bool loaded = false;
     std::string error;               // last load or reload error ("" if none), with the chunk line number
+    std::string mcpError;            // the mod's MCP tools are off for this reason ("" if none)
     uint32_t callbacks = 0, disabledCallbacks = 0, faults = 0;
     uint64_t bytes = 0, instructions = 0;
     double msLastFrame = 0;

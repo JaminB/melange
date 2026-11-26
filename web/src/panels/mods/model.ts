@@ -9,7 +9,7 @@ export interface ModInfo {
   // "store": installed from the Store (a record in Mods\.store\installed.json, or a map pack a Store importer made);
   // "local": put in Mods\ by hand. Undefined from a server that does not say: never hidden.
   source?: "store" | "local";
-  sandbox?: { loaded: boolean; error: string; callbacks: number; disabledCallbacks: number; faults: number; bytes: number };
+  sandbox?: { loaded: boolean; error: string; mcpError?: string; callbacks: number; disabledCallbacks: number; faults: number; bytes: number };
 }
 
 export function modsOf(v: unknown): ModInfo[] {

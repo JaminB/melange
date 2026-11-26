@@ -185,6 +185,17 @@
       }
     },
 
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tools"],
+      "description": "Melange 0.18+. The mod's AI/MCP tools (client mods): the tools are declared in a file here and bound to Lua with wum.web.tool. See docs/mcp.md.",
+      "properties": {
+        "tools": { "type": "string", "maxLength": 96, "pattern": "^[^:\\\\]+\\.[jJ][sS][oO][nN]$", "description": "A melange-mcp-tools-1 file in the mod folder: at most 64 tools, each input schema at most 32 KB." },
+        "instructions": { "type": "string", "maxLength": 96, "pattern": "^[^:\\\\]+\\.[mM][dD]$", "description": "Optional guidance for the model that uses these tools, a Markdown file of at most 4 KB." }
+      }
+    },
+
     "levels": {
       "type": "array",
       "maxItems": 32,

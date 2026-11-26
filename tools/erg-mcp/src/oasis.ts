@@ -3,8 +3,10 @@
 // (?k=) instead (src/oasis/auth.cpp CheckUpgrade).
 //   1. connect {url}, or --url <url> on the command line
 //   2. ERG_MCP_URL
-//   3. Documents\Melange\oasis_url.txt (the game writes it while its Oasis runs)
-//   4. Melange.exe --serve --game <dir>, started here: connect {gameDir}, or MELANGE_GAME_DIR (MELANGE_EXE overrides
+//   3. <MELANGE_GAME_DIR>\Melange\oasis_url.txt, the file that one install's game writes beside its own (several games
+//      can run at once: this one is never another game's)
+//   4. Documents\Melange\oasis_url.txt (the game writes it while its Oasis runs; the last game to start wins)
+//   5. Melange.exe --serve --game <dir>, started here: connect {gameDir}, or MELANGE_GAME_DIR (MELANGE_EXE overrides
 //      <dir>\Melange.exe); the server lives as long as erg-mcp
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -39,6 +41,12 @@ export function urlFile(): string | null {
   const d = documentsDir();
   const f = d && join(d, "Melange", "oasis_url.txt");
   return f && existsSync(f) ? f : null;
+}
+
+/** <gameDir>\Melange\oasis_url.txt, the per-instance copy of the launch URL (null when there is none). */
+export function instanceUrlFile(gameDir: string): string | null {
+  const f = join(gameDir, "Melange", "oasis_url.txt");
+  return existsSync(f) ? f : null;
 }
 
 function argUrl(): string | undefined {
@@ -123,15 +131,16 @@ export async function connect(o: ConnectOptions = {}): Promise<Connection> {
   const cli = argUrl();
   if (cli) return open(cli, "--url");
   if (process.env.ERG_MCP_URL) return open(process.env.ERG_MCP_URL, "ERG_MCP_URL");
-  const file = urlFile();
-  if (file) {
+  const game = process.env.MELANGE_GAME_DIR;
+  // This install's own file first, then the shared one; a file can be left behind by a game that has closed.
+  for (const file of [game ? instanceUrlFile(game) : null, urlFile()]) {
+    if (!file) continue;
     try {
       return await open(readFileSync(file, "utf8"), file);
     } catch (e) {
-      tried.push(`${file}: ${(e as Error).message}`);   // left behind by a game that has closed
+      tried.push(`${file}: ${(e as Error).message}`);
     }
   }
-  const game = process.env.MELANGE_GAME_DIR;
   if (game) return open(await serve(game, o.exe), `Melange.exe --serve (${game})`);
   throw new Error(["no Oasis server: pass connect {url} or {gameDir}, or set ERG_MCP_URL or MELANGE_GAME_DIR", ...tried].join("; "));
 }

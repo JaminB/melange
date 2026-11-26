@@ -48,6 +48,7 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `music` | MP3 tracks for the sudden-death music, allowed for client-only mods; see [`music`](#music-sudden-death-music). |
 | `meshes` | Mesh banks (`.xom`) under the assets root that give a weapon clone or a `wum.sim.weapon():set` its own 3D model, `kind: "content"` mods only — see [`meshes`](#meshes-custom-3d-models). |
 | `vehicleMeshes` | The mesh the Airstrike and Super Airstrike helicopters are drawn with, `kind: "content"` mods with a `meshes` bank only — see [`vehicleMeshes`](#vehiclemeshes-the-airstrike-helicopters). |
+| `mcp` | `{tools, instructions?}`: the mod's AI/MCP tools, client mods. `tools` is a `melange-mcp-tools-1` file, `instructions` a Markdown guide for the model (at most 4 KB). Both are relative paths. See [mcp.md](mcp.md). |
 | `graphics` | Client-side rendering requests, honoured for any mod kind: `anisotropy`, `trilinearFilter`, `lodBias` (texture clarity), `shadowMapSize`, and `textureTags`, a texture-tag table for the mod's GLSL replacements (a relative path to a `.json` file, no `..`) — see [Graphics layer](developer-guide.md#texture-tags) and [`graphics.textureTags`](#graphicstexturetags-texture-tags). |
 | `defaultEnabled` | Honoured only the first time Thumper ever sees this mod id (default `true`). The shipped samples set it to `false`. |
 

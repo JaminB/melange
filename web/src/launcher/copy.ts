@@ -1,6 +1,6 @@
 // The wizard's words (spec §5.3) as pure data: one function per family of states, each returning {title, body}.
 // A unit test asserts every member of every union this file switches on produces non-empty title and body.
-import type { Candidate, DisplaySize, DisplayState, DllInfo, GameCheck, LaaState, ImportContent, MapPack, MapsStatus, ImportJob, ImportSource, Importer, Plan, SetupProgress, SetupStatus, Store, UpdateApplied, UpdateStatus, VanillaGroup, Verdict } from "./api";
+import type { AiState, Candidate, DisplaySize, DisplayState, DllInfo, GameCheck, LaaState, ImportContent, MapPack, MapsStatus, ImportJob, ImportSource, Importer, Plan, SetupProgress, SetupStatus, Store, UpdateApplied, UpdateStatus, VanillaGroup, Verdict } from "./api";
 import { LauncherErrorCode, fingerprintShort, hashShort, sizeText, whenText } from "./api";
 
 export interface Copy { title: string; body: string[]; }
@@ -400,6 +400,24 @@ export const laaStatus =(s: LaaState): string =>
   : s.enabled ? "On. It takes effect the next time you start the game from Melange."
   : s.active ? "Off. The game file still has it from something other than Melange."
   : "Off: the game uses up to 2 GB.";
+
+// -- Settings > AI --------------------------------------------------------------------------------------------------
+export const AI_RUNNING = "Close the game to change the API key: it rewrites Melange.ini when it exits.";
+export const AI_NO_MELANGE = "Install Melange first.";
+export const AI_KEY_HINT = "Used only when Claude Code is not installed. Melange stores it encrypted for this Windows account and no plugin can read it.";
+export const AI_MODELS: { id: string; label: string }[] = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (default)" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (faster, cheaper)" },
+];
+export const aiBackendLine = (s: AiState): string =>
+  s.backend === "off" ? "Off: [AI] Backend=off in Melange.ini."
+  : s.active === "claude-code" ? "Claude Code on this PC runs the in-game AI prompt."
+  : s.active === "api" ? "The Anthropic API runs the in-game AI prompt."
+  : "No AI backend yet: install Claude Code, or set an API key.";
+export const aiClaudeLine = (s: AiState): string =>
+  s.claude.found ? `Found${s.claude.version ? `: ${s.claude.version}` : ""}` : "Not found";
+export const aiKeyLine = (s: AiState): string =>
+  s.apiKey === "set" ? "Set" : s.apiKey === "unreadable" ? "Stored by another Windows account: set it again" : "Not set";
 
 // -- Map packs Melange.exe builds by itself (autobuild) ------------------------------------------------------------
 // The quiet status line over every page while packs are built, or after a build failed; undefined when there is

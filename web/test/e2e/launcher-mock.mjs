@@ -143,6 +143,8 @@ export function launcherService(state, broadcast, initialScenario) {
     // Settings › Display: the game folder's local.cfg text and Melange.ini's [Display] keys, on a 1920x1080 monitor.
     l.display = { localCfg: f.localCfg ?? "/W:1280 /H:720 /REFRESH:59 /SSAA:1 /SHADOWMAP:1024 /CONFIG:user.cfg\r\n",
       fullscreen: false, enabled: true, hotkey: "Alt+RETURN", writes: 0 };
+    // Settings > AI: Claude Code found or not, the key (only whether it is set: ai.status never returns it), [AI] Model.
+    l.ai = { claude: f.claude ?? { found: false }, key: "", model: "claude-opus-5-5", backend: "auto", writes: 0, keys: [] };
     l.laa = { enabled: false, active: false };   // Melange.ini [Game] LargeAddressAware and the exe bit
     // maps.status: the packs Melange.exe builds (src/launcher/autobuild.h); `launched` counts game starts.
     l.maps = { enabled: true, active: false, step: 0, of: 0, current: "", waitingLaunch: false, packs: [], ...(f.maps ?? {}) };
@@ -180,6 +182,12 @@ export function launcherService(state, broadcast, initialScenario) {
   // Mirrors the real server: setup.*/plugins.setSettings refuse with -32002 while a recommended-plugins batch
   // holds the setup lock (l.status.busy), naming what is busy instead of a plain "try again".
   const busyGuard = () => { if (l.status.busy) throw [-32002, `Installing plugins — this finishes in a moment. ${l.status.busy.label}`]; };
+  const aiState = () => {
+    const a = l.ai, has = a.key !== "";
+    const out = { backend: a.backend, active: a.claude.found ? "claude-code" : has ? "api" : "none", model: a.model,
+      claude: a.claude, apiKey: has ? "set" : "unset", melangeIni: true, running: !!l.status.running };
+    return out;
+  };
   const laaState = () => ({ ...l.laa, byMelange: l.laa.active, melangeIni: true, running: !!l.status.running });
   const displayState = (removedFs) => {
     const d = l.display;
@@ -356,6 +364,33 @@ export function launcherService(state, broadcast, initialScenario) {
       return displayState(p.fullscreen && hadFs);
     },
     // Mirrors src/launcher/rpc_laa.cpp: the ini key and the exe bit follow the toggle; refused while the game runs.
+    // Mirrors src/launcher/rpc_ai.cpp: the key is write-only, refused while the game runs, tested with a GET (a key
+    // that is not "sk-ant-good" is refused).
+    "ai.status": () => aiState(),
+    "ai.setKey": (p) => {
+      if (typeof p?.key !== "string" || !/^sk-ant-[A-Za-z0-9_-]{8,}$/.test(p.key.trim())) throw [-32602, "That does not look like an Anthropic API key: it starts with sk-ant- and has no spaces."];
+      if (l.status.running) throw [-32000, "Close the game to change the API key: it rewrites Melange.ini when it exits."];
+      busyGuard();
+      l.ai.key = p.key.trim();
+      l.ai.writes++;
+      return aiState();
+    },
+    "ai.clearKey": () => {
+      if (l.status.running) throw [-32000, "Close the game to change the API key: it rewrites Melange.ini when it exits."];
+      l.ai.key = "";
+      l.ai.writes++;
+      return aiState();
+    },
+    "ai.testKey": () => {
+      if (!l.ai.key) throw [-32000, "No API key is set."];
+      return l.ai.key === "sk-ant-good-key-1234"
+        ? { ok: true, state: "ok", message: "The key works." }
+        : { ok: false, state: "refused", message: "Key refused by Anthropic." };
+    },
+    "ini.set": (p) => {
+      if (p?.section === "AI" && p?.key === "Model") { l.ai.model = String(p.value); l.ai.writes++; return { live: true, restart: false }; }
+      throw [-32601, "mock: ini.set is only mocked for [AI] Model"];
+    },
     "launcher.laa.get": () => laaState(),
     "launcher.laa.set": (p) => {
       if (typeof p?.enabled !== "boolean") throw [-32602, "expected {enabled}"];
@@ -375,7 +410,7 @@ export function launcherService(state, broadcast, initialScenario) {
   return {
     methods: Object.keys(handlers),
     mutating: ["launcher.setTheme", "launcher.shortcuts", "launcher.quit", "setup.vanillaApply", "setup.select", "setup.apply", "setup.restore", "setup.deleteBackup",
-      "setup.setMelangeEnabled", "plugins.setSettings", "plugins.resetSettings", "defaults.set", "recommended.apply", "update.apply", "update.setAuto", "display.set", "launcher.laa.set"],
+      "setup.setMelangeEnabled", "plugins.setSettings", "plugins.resetSettings", "defaults.set", "recommended.apply", "update.apply", "update.setAuto", "display.set", "launcher.laa.set", "ai.setKey", "ai.clearKey"],
     handlers,
     status: publicStatus,
     updateStatus,

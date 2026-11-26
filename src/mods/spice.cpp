@@ -1227,6 +1227,24 @@ bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manife
             ok = false;
         }
     }
+    if (const json::Value* mcp = v.Get("mcp")) {
+        auto rel = [](const json::Value* x, const char* ext) {
+            return x && x->IsString() && x->string.size() <= 96 && ToLower(x->string).ends_with(ext) && SafeRelRoot(x->string);
+        };
+        const json::Value* t = mcp->IsObject() ? mcp->Get("tools") : nullptr;
+        const json::Value* ins = mcp->IsObject() ? mcp->Get("instructions") : nullptr;
+        bool shape = mcp->IsObject() && t && rel(t, ".json") && (!ins || rel(ins, ".md"));
+        if (shape)
+            for (const auto& [k, x] : mcp->members) shape = shape && (k == "tools" || k == "instructions");
+        if (!shape) {
+            AddError(errs, mcp, "mcp",
+                     "mcp must be {\"tools\": \"<file>.json\", \"instructions\": \"<file>.md\"} (instructions optional), relative paths with no '..' or drive letter");
+            ok = false;
+        } else {
+            out->mcpTools = t->string;
+            if (ins) out->mcpInstructions = ins->string;
+        }
+    }
     if (const json::Value* imp = v.Get("importer")) {
         const json::Value* r = imp->IsObject() ? imp->Get("recipe") : nullptr;
         if (!r || imp->members.size() != 1 || !r->IsString() || !ValidRecipePath(r->string)) {

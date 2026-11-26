@@ -64,6 +64,9 @@ struct Manifest {
     // (netDropped, for the Mods page); internal ids and a content-kind mod with "network" are load errors.
     bool netDeclared = false;
     std::vector<std::string> netSources, netDropped;
+    // Optional "mcp" block (Melange 0.18): the mod's AI/MCP tools, a manifest file and an instructions file, both relative
+    // to the mod folder. mcp/registry.h validates the file's content when the mod loads (a bad file turns the tools off).
+    std::string mcpTools, mcpInstructions;
 };
 struct Error { std::string field; int line = 0, col = 0; std::string text; };
 bool Parse(const std::wstring& dir, Manifest* out, std::vector<Error>* errs);  // synthesises the implicit manifest
