@@ -7,6 +7,7 @@
 //                Deathmatch level, measured 2026-11-26): "rose" means above the lowest level seen since the match began,
 //                or the probe's `sudden` flag (sudden death started; a Raise Water scheme lifts the sea from then on).
 //   allowKills   true             worms may die (no "one or fewer living worms on a side" kill)
+//   allowEnd     true             the match may be decided (one team left) and reach its end; WaitingUnload / results still kill
 //   stopOnDesync true             `[wormsign] DESYNC` kills; otherwise it is only recorded in lease.guardState
 //   matchStarted true             the harness started the match itself (disables the CPU demo guard)
 //   freezeSec 30, minAlive 1, demoIdleSec 20, demoKillSec 3, probe "va-probe", off true
@@ -107,7 +108,16 @@ export default async function guards(lease, { cfg, sys }) {
     };
     const fire = (reason, detail) => { verdict ||= { kill: true, reason: `guard-${reason}`, detail: { inst, guard: reason, probeWall: s.wall, at: new Date(now).toISOString(), ...detail } }; };
 
-    // 1. the match is over: kill before the results screen writes statistics
+    // 1. the match is decided or over: kill before the results screen writes statistics.
+    //    Measured on P2 (2026-11-26, SaveSandbox off): the game had already written the real SaveGame.xom when
+    //    "[net] state InGame -> WaitingUnload" appeared, although the kill followed within 4 ms (the guardian put the
+    //    save back). So the guard also fires as soon as at most one team still has living worms (the match is decided
+    //    and ends at that team's turn end), unless `allowEnd` lets the match run on to its end screen.
+    if (inMatch && !o.allowEnd && Array.isArray(status.alive)) {
+      const had = status.alive.map((_, i) => i).filter((i) => (s.maxAlive[i] || 0) > 0);
+      const left = had.filter((i) => status.alive[i] > 0);
+      if (had.length >= 2 && left.length <= 1) fire("results", { why: left.length ? `match decided: only team ${left[0]} has living worms` : "match decided: no team has living worms", alive: status.alive, lagMs: lagOf(s.wall, now) });
+    }
     if (status?.scene === "results" || s.unload) fire("results", { why: s.unload ? s.unload.why : "probe scene results", lineWall: s.unload ? s.unload.wall : s.wall, lagMs: lagOf(s.unload ? s.unload.wall : s.wall, now), sinceMs: s.unload ? now - s.unload.at : 0 });
 
     // 2. water: sudden death or the round timer (allowWater true | seconds)

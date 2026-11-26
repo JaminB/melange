@@ -28,7 +28,7 @@ export function ensureSaveBackup(cfg, { freshSession = true } = {}) {
 /** Put the real save back (bytes + mtime) from a backup record. */
 export function restoreSave(rec) {
   fs.copyFileSync(rec.backup, rec.path);
-  if (rec.mtimeMs) { const t = new Date(rec.mtimeMs); fs.utimesSync(rec.path, t, t); }
+  if (rec.mtimeMs) { const t = rec.mtimeMs / 1000; fs.utimesSync(rec.path, t, t); } // seconds as a double keep the sub-millisecond part a Date would drop
 }
 
 /** {replays: {name: size}, logs: {name: size|"dir"}} of the user's Documents\Melange (absent folder = empty). */

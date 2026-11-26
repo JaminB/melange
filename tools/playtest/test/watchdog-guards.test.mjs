@@ -157,7 +157,7 @@ test("guard worms: a team down to one living worm kills; allowKills suppresses i
   assert.equal(e.guardFired.team, 1);
   assert.deepEqual(e.guardFired.alive, [4, 1, 0, 0]);
 
-  const u = setup({ allowKills: true });
+  const u = setup({ allowKills: true, allowEnd: true, matchStarted: true });
   const wd2 = u.run();
   u.match({ tick: 1 }, [4, 4, 0, 0]); u.match({ tick: 2 }, [4, 0, 0, 0]); await settle(400);
   assert.equal(u.game.dead, false, "allowKills");
@@ -191,6 +191,26 @@ test("guard results: a '[net] state ... -> WaitingUnload' line in Melange.log ki
   const e = ended(t.cfg, t.id);
   assert.match(e.guardFired.why, /Melange\.log/);
   assert.ok(e.killedAt, "the ended record carries the kill time");
+});
+
+test("guard results: a decided match (one team with living worms left) kills even with allowKills; allowEnd waits for the end", async () => {
+  const t = setup({ allowKills: true, matchStarted: true });
+  const wd = t.run();
+  t.match({ tick: 1 }, [4, 4, 0, 0]); await settle();
+  t.match({ tick: 2 }, [4, 1, 0, 0]); await settle(300);
+  assert.equal(t.game.dead, false, "allowKills: a side at one worm is fine");
+  t.match({ tick: 3 }, [4, 0, 0, 0]);
+  assert.deepEqual(await wd, { ended: "guard-results" });
+  const g = ended(t.cfg, t.id).guardFired;
+  assert.match(g.why, /only team 0 has living worms/);
+  assert.deepEqual(g.alive, [4, 0, 0, 0]);
+
+  const u = setup({ allowKills: true, matchStarted: true });
+  const wd2 = u.run();
+  u.match({ tick: 1 }, [4, 0, 0, 0]); await settle(300); // a team whose worms never showed is not counted
+  assert.equal(u.game.dead, false);
+  L.endLease(u.cfg, u.id, "released", u.sys);
+  await wd2;
 });
 
 test("guard results: the probe's results scene kills", async () => {
@@ -272,7 +292,7 @@ test("guardian: a touched save is restored (bytes and mtime) with no user game, 
   assert.equal(e.failed, true);
   assert.match(e.failures[0], /SaveGame\.xom changed/);
   assert.deepEqual(fs.readFileSync(cfg.steamSave), before);
-  assert.ok(Math.abs(fs.statSync(cfg.steamSave).mtimeMs - mtime) < 5, "mtime put back");
+  assert.ok(Math.abs(fs.statSync(cfg.steamSave).mtimeMs - mtime) < 0.01, `mtime put back to the sub-millisecond (${fs.statSync(cfg.steamSave).mtimeMs} vs ${mtime})`);
 });
 
 test("guardian: with the user's own game running the save is reported, never restored", () => {
