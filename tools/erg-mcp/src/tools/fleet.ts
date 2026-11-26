@@ -293,11 +293,32 @@ export const tools: Tool[] = [
     },
   },
   {
+    name: "lobby_boot",
+    description:
+      "Boots every launched instance of a pair to the Network Game menu with its team picked, all at the same time (`pt flow boot` and `net-boot` in parallel). Do this before " +
+      "lobby_host and lobby_join: the main menu starts a CPU demo match after about a minute idle, which an instance waiting there for the other one's lobby would fall into. " +
+      "Then call lobby_host and lobby_join with skipBoot:true. About 50 s.",
+    inputSchema: { type: "object", properties: { lease: leaseProp, instances: instsProp }, additionalProperties: false },
+    async handler(_s, a: Any) {
+      const p = await pt();
+      const lease = leaseOf(p, a.lease);
+      const insts = instsOf(lease, a.instances);
+      const run = `fb${Date.now().toString(36)}`;
+      const rs = await Promise.all(insts.map(async (inst) => {
+        const t = target(p, lease.id, inst);
+        const ctx = p.F.makeCtx(p.cfg, inst, t.info, { runId: run });
+        const b = await p.F.boot(ctx);
+        return b.ok ? p.F.netBoot(ctx, inst) : b;
+      }));
+      return out({ ok: rs.every((r: Any) => r.ok), lease: lease.id, flows: rs });
+    },
+  },
+  {
     name: "lobby_host",
     description:
       "Walks one launched instance of a pair from its title screen to a hosted LocalNet lobby (Create Match): boots to the main menu, picks the instance's team, hosts " +
-      "(`pt flow boot`, `net-boot`, `net-host`). Every step is verified by a log line; a failure names the step and saves a screenshot. About 60 s. Run it before lobby_join.",
-    inputSchema: { type: "object", properties: { lease: leaseProp, instance: instProp, skipBoot: { type: "boolean", description: "The menu is already up and the team picked" } }, required: ["instance"], additionalProperties: false },
+      "(`pt flow boot`, `net-boot`, `net-host`). Every step is verified by a log line; a failure names the step and saves a screenshot. About 60 s. Run it before lobby_join. For a pair call lobby_boot first and pass skipBoot:true here.",
+    inputSchema: { type: "object", properties: { lease: leaseProp, instance: instProp, skipBoot: { type: "boolean", description: "lobby_boot already booted this instance to the Network Game menu with its team picked" } }, required: ["instance"], additionalProperties: false },
     async handler(_s, a: Any) {
       const p = await pt();
       const t = target(p, a.lease, a.instance);

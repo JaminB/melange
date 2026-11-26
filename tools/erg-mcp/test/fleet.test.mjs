@@ -14,7 +14,7 @@ import { spawnMcp } from "./harness.mjs";
 const root = fileURLToPath(new URL("../../../web/dist", import.meta.url));
 const sha = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
 
-const NAMES = ["fleet_prepare", "fleet_launch", "fleet_status", "fleet_restore", "game_tools", "game_tool", "lobby_host", "lobby_join", "lobby_ready", "match_start_local", "match_play", "match_end"];
+const NAMES = ["fleet_prepare", "fleet_launch", "fleet_status", "fleet_restore", "game_tools", "game_tool", "lobby_boot", "lobby_host", "lobby_join", "lobby_ready", "match_start_local", "match_play", "match_end"];
 
 function scratch() {
   const dir = fs.mkdtempSync(`${os.tmpdir()}/fleet-test-`).replace(/\\/g, "/");
