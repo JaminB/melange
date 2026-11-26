@@ -3,3 +3,4 @@ require('./lease.test.mjs');
 require('./guards.test.mjs');
 require('./doctor.test.mjs');
 require('./deploy.test.mjs');
+require('./game.test.mjs');

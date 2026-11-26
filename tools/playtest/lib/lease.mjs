@@ -280,6 +280,7 @@ function restoreAll(cfg, lease, sys) {
   for (const i of lease.insts || []) { // plugin sets from `pt deploy`: put back once the game is closed
     try { const x = plugins.restore(`${instDir(cfg, i)}/Mods`, plugins.backupDirOf(r.run || `${dirs(cfg).runs}/${lease.id}`, i)); if (x.restored) out.plugins.push({ inst: i, ...x }); }
     catch (e) { out.plugins.push({ inst: i, error: String(e.message || e) }); }
+  }
   for (const f of r.files || []) {
     try {
       const now = fs.existsSync(f.path) ? sha256(f.path) : null;
@@ -298,6 +299,16 @@ function restoreAll(cfg, lease, sys) {
       }
     } catch (e) { out.save = { error: String(e.message || e) }; }
   }
+  // `pt launch` may have saved the user's Documents oasis_url.txt (the game deletes and rewrites it at every launch).
+  try {
+    const uf = readJson(`${r.run || `${dirs(cfg).runs}/${lease.id}`}/urlfile.json`);
+    if (uf && uf !== "bad") {
+      const userRoot = norm(cfg.steamInstallDir) + "/";
+      if (sys.listGames().some((g) => g.path.startsWith(userRoot))) out.urlfile = { restored: false, note: "user game running: left alone" };
+      else if (uf.backup && fs.existsSync(uf.backup)) { fs.copyFileSync(uf.backup, uf.path); out.urlfile = { restored: true }; }
+      else { unlink(uf.path); out.urlfile = { restored: false, removed: true }; }
+    }
+  } catch (e) { out.urlfile = { error: String(e.message || e) }; }
   for (const h of lease.hooks || []) {
     try {
       const x = spawnSync(h[0], h.slice(1), { env: { ...process.env, PT_LEASE: lease.id }, timeout: 60000, windowsHide: true, encoding: "utf8" });

@@ -58,8 +58,14 @@ export function boundPorts() {
   return { udp: parse("UDP"), tcp: parse("TCP") };
 }
 
+/** Main window handle of a process as a number string ("0" until the window exists). */
+export function mainWindow(pid) {
+  const out = ps(`$ErrorActionPreference='SilentlyContinue'; $p=Get-Process -Id ${Number(pid)}; if($p){[int64]$p.MainWindowHandle}`, 15000).trim();
+  return /^\d+$/.test(out) ? out : "0";
+}
+
 export function killTree(pid) {
   spawnSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true, timeout: 20000 });
 }
 
-export default { procStart, procAlive, pidExists, listGames, boundPorts, killTree };
+export default { procStart, procAlive, pidExists, listGames, boundPorts, killTree, mainWindow };

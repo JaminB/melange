@@ -8,8 +8,11 @@ import { runWatchdog } from "./lib/watchdog.mjs";
 import { build } from "./lib/build.mjs";
 import { deploy, parseMods } from "./lib/deploy.mjs";
 import * as D from "./lib/doctor.mjs";
+import * as G from "./lib/game.mjs";
+import sys from "./lib/sys.mjs";
+import fs from "node:fs";
 
-const BOOL = new Set(["pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist"]);
+const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist"]);
 const MULTI = new Set(["ini", "secret"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
@@ -29,7 +32,7 @@ const log = (...m) => process.stderr.write(m.join(" ") + "\n");
 const brief = (l) => l && ({
   id: l.id, mode: l.mode, inst: l.inst, insts: l.insts, pair: l.pair, pool: l.pool, basePort: l.basePort, oasisPort: l.oasisPort,
   ports: l.ports, slots: l.slots, agent: l.agent, purpose: l.purpose, acquired: l.acquired, deadline: l.deadline,
-  watchdogPid: l.watchdogPid, state: l.state, games: l.games, heartbeat: l.heartbeat, stale: l.stale,
+  watchdogPid: l.watchdogPid, launch: l.launch, state: l.state, games: l.games, heartbeat: l.heartbeat, stale: l.stale,
 });
 
 async function main() {
@@ -89,13 +92,76 @@ async function main() {
     if (a.normalise) { res.normalised = D.normalise(cfg); Object.assign(res, { after: D.census(cfg).instances }); }
     out(res); return 0;
   }
+  if (["launch", "keys", "verb", "lua", "rpc", "logs"].includes(cmd) || (cmd === "status" && (a.inst || a.lease))) {
+    return await gameCommand(cmd, a, cfg, timeout);
+  }
   if (cmd === "status") {
     const leases = L.listLeases(cfg).map(brief);
     const ended = a.id ? L.readJson(`${L.dirs(cfg).ended}/${a.id}.json`) : undefined;
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, release, status, build, deploy, doctor" });
+  out({ ok: false, error: "commands: lease, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs" });
   return 1;
 }
+const leaseArg = (a) => a.lease || a.id;
+const PT = fileURLToPath(import.meta.url);
+
+// Game commands (lib/game.mjs): launch, keys, verb, lua, rpc, logs and `status --inst|--lease`.
+async function gameCommand(cmd, a, cfg, timeout) {
+  try {
+    if (cmd === "launch") {
+      const info = await G.launch(cfg, { lease: leaseArg(a), inst: a.inst, size: a.size || "1280x720", ptMjs: PT, noIni: !!a["no-ini"], readySec: Math.min(Number(a["ready-sec"] ?? 120), timeout - 10) });
+      out({ ok: true, ...info, oasis: G.oasisUrl(cfg, info.inst, info)?.source ?? null }); return 0;
+    }
+    const t = G.resolveTarget(cfg, { lease: leaseArg(a), inst: a.inst });
+    const info = t.info;
+    const waitSec = Math.min(Number(a["wait-sec"] ?? 60), timeout - 5);
+    if (cmd === "status") {
+      const alive = info?.pid ? sys.pidExists(info.pid) : false;
+      const lf = G.melangeLog(cfg, t.inst);
+      const tail = fs.existsSync(lf) ? G.readFrom(lf, Math.max(0, fs.statSync(lf).size - 12000)).text.split("\n").filter((l) => l.includes("[auto] status:")).pop() : null;
+      out({ ok: true, lease: brief(t.lease), inst: t.inst, game: info && { ...info, alive }, lastStatus: tail || null, oasis: G.oasisUrl(cfg, t.inst, info)?.source ?? null }); return 0;
+    }
+    if (!info) { out({ ok: false, error: `${t.inst} has not been launched under ${t.lease.id}` }); return 1; }
+    if (cmd === "keys" || cmd === "verb") {
+      let lines = [];
+      if (cmd === "verb") lines = [a._.join(" ")];
+      else { if (a.file) lines.push(fs.readFileSync(a.file, "utf8")); if (a.seq) lines.push(a.seq.split(";").join("\n")); lines.push(...a._); }
+      if (!G.cleanLines(lines).length) { out({ ok: false, error: `usage: pt ${cmd} --inst X ${cmd === "verb" ? "<testcmd ...>" : "--file seq.txt | --seq \"key A;wait 200\""}` }); return 1; }
+      const r = await G.runSequence(cfg, t.inst, info, lines, { waitSec, wait: !a["no-wait"] });
+      out({ ok: r.found !== false, inst: t.inst, ...r }); return r.found === false ? 1 : 0;
+    }
+    if (cmd === "logs") {
+      if (a.mark) { out({ ok: true, mark: G.takeMark(cfg, t.inst, info) }); return 0; }
+      const r = G.readLogs(cfg, t.inst, info, { since: a.since, src: a.src || "events", cat: a.cat, mod: a.mod, grep: a.grep, limit: a.limit ? Number(a.limit) : 500 });
+      out({ ok: true, inst: t.inst, ...r }); return 0;
+    }
+    if (cmd === "lua") {
+      const code = a._.join(" ");
+      if (!code) { out({ ok: false, error: "usage: pt lua --inst X [--mod <id>] [--target client|match|mod] '<code>'" }); return 1; }
+      const target = a.target || (a.mod ? "mod" : "client");
+      let r;
+      try { r = await G.rpc(cfg, t.inst, info, "lua.eval", { target, ...(a.mod ? { mod: a.mod } : {}), code }, { waitSec: 10 }); }
+      catch (e) {
+        if (a["no-verb"] || e.code !== undefined) throw e;
+        // no Oasis: fall back to the testcmd verb `lua.eval @<mod> <code>` through the automation queue
+        const v = await G.runSequence(cfg, t.inst, info, [`lua.eval ${a.mod ? "@" + a.mod + " " : ""}${code.replace(/\r?\n/g, " ")}`], { waitSec });
+        out({ ok: v.found !== false, via: "verb", rpcError: String(e.message || e), lines: v.lines }); return v.found === false ? 1 : 0;
+      }
+      const res = r.result || {};
+      let value; try { value = JSON.parse(res.text); } catch { value = res.text; }
+      out({ ok: res.ok !== false, via: "rpc", source: r.source, text: res.text, value }); return res.ok === false ? 1 : 0;
+    }
+    if (cmd === "rpc") {
+      const [method, json] = a._;
+      if (!method) { out({ ok: false, error: "usage: pt rpc --inst X <method> '<json params>'" }); return 1; }
+      const r = await G.rpc(cfg, t.inst, info, method, json ? JSON.parse(json) : {}, { waitSec: 10, timeoutMs: Number(a["call-ms"] ?? 15000) });
+      out({ ok: true, source: r.source, result: r.result }); return 0;
+    }
+  } catch (e) {
+    out({ ok: false, error: String(e.message || e), ...(e.info ? { game: e.info } : {}), ...(e.code !== undefined ? { code: e.code, data: e.data } : {}) }); return 1;
+  }
+}
+
 main().then((c) => process.exit(c ?? 0), (e) => { out({ ok: false, error: String(e?.stack || e) }); process.exit(1); });
