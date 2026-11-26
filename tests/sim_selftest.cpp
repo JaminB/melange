@@ -30,6 +30,7 @@ extern "C" {
 #include "lua/sim/sim_weapons.h"
 #include "lua/sim/sim_worms.h"
 #include "lua/sim/turnhold.h"
+#include "lua/sim/endturn.h"
 #include "melange/sim.h"
 #include "melange/wormsign.h"
 #include "weapons/behaviour.h"
@@ -1736,6 +1737,7 @@ void TestTurnHold() {
 }
 
 #include "sim_spade_cases.inc"
+#include "sim_endturn_cases.inc"
 
 int main() {
     melange::log::SetTap(&Tap);
@@ -1747,12 +1749,14 @@ int main() {
         fake::CollectLib(S, "table", fake::tablib);
     }
     for (const char* n : {"GameLogic.Turn.Ended", "GameLogic.Turn.Started", "GameLogic.PauseGame", "Weapon.Fired",
-                          "GameLogic.RoundTime.Pause", "GameLogic.RoundTime.Resume"})
+                          "GameLogic.RoundTime.Pause", "GameLogic.RoundTime.Resume", "Timer.TurnTimedOut",
+                          "Timer.HotSeatTimedOut", "Timer.PostActivityTimedOut", "Timer.EndTurn"})
         fake::Reg(n);
     melange::simbridge::AddSimFunction("probe", &ProbeFn);
     melange::simbridge::AddSimFunction("holdTurn", &melange::turnhold::LHoldTurn);
     melange::simbridge::AddSimFunction("releaseTurn", &melange::turnhold::LReleaseTurn);
     melange::simbridge::AddSimFunction("turnHold", &melange::turnhold::LTurnHold);
+    melange::simbridge::AddSimFunction("endTurn", &melange::endturn::LEndTurn);
     melange::simland::AddSimFunctions();
     core::SetLogSink(&Sink);
     core::Config cfg;
@@ -1806,6 +1810,7 @@ int main() {
     TestWorms();
     TestTurnHold();
     TestSpade();
+    TestEndTurn();
     printf("sim_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
