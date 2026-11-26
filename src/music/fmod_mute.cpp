@@ -46,6 +46,7 @@ bool g_installed = false, g_failed = false, g_live = false;
 bool g_haveV0 = false, g_volDirty = false, g_muteSet = false, g_msMuted = false;
 float g_v0 = 1.0f;
 int g_sinceCheck = 0;
+float g_prevLevel = 1.0f, g_loggedLevel = 1.0f;  // the settled level last reported (a ramp is not logged frame by frame)
 
 template <class T>
 T Export(HMODULE m, const char* name) {
@@ -127,9 +128,26 @@ void Apply(void* es, float level, bool* live) {
     }
 }
 
+// Once a level has settled (it did not move since the previous update) and differs from the last one reported: what FMOD
+// itself says the category is at, read back through the same exports. Evidence that a duck or mute really took hold.
+void ReportSettled(void* es, float level) {
+    const bool settled = level == g_prevLevel;
+    g_prevLevel = level;
+    if (!settled || level == g_loggedLevel) return;
+    void* cat = Category(es);
+    if (!cat) return;
+    float v = -1.0f;
+    int m = -1;
+    pCatGetVolume(cat, &v);
+    pCatGetMute(cat, &m);
+    g_loggedLevel = level;
+    LOG_INFO("[audio] FMOD music category: level %.3f, volume %.3f (the player's %.3f), mute %d", level, v, g_v0, m);
+}
+
 bool SafeApply(void* es, float level, bool* live) {
     __try {
         Apply(es, level, live);
+        ReportSettled(es, level);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;

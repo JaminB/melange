@@ -867,8 +867,8 @@ silently (so nothing that waits on it changes), and the player's saved music vol
 | Name | Description |
 |---|---|
 | `wum.audio.music.available()` | `true` once the game's music category was found (a request made earlier is kept and applied then). |
-| `wum.audio.music.suppress(on[, opts])` | Asks for the game music to be silenced (`true`) or released (`false`). `opts.fade` = seconds (default 0.4, 0 = at once). Returns `true`, or `nil, "unavailable"` / `nil, "disabled"` (`[Audio] AllowMusicSuppress=0`). Each mod has one request; the music is silent while any mod asks. A mod's request is released when it unloads, reloads or is disabled. |
-| `wum.audio.music.suppressed()` | `effective, mine`: whether the music is silenced (by any mod), and whether this mod asks for it. |
+| `wum.audio.music.suppress(on[, opts])` | Asks for the game music to be silenced (`true`) or released (`false`). `opts.fade` = seconds (default 0.4, 0 = at once). `opts.level` (Melange 0.18, a number from 0 to 1, default 0) ducks instead of silencing: the music is ramped to that fraction of the player's own volume, never muted, and restored on release; 0 silences. A level outside 0..1 is clamped and a non-number is an error. Melange before 0.18 ignores `level` and silences. Returns `true`, or `nil, "unavailable"` / `nil, "disabled"` (`[Audio] AllowMusicSuppress=0`). Each mod has one request; the effective level is the lowest any mod asks (so one mod asking for 0 silences it whatever the others ask). A mod's request is released when it unloads, reloads or is disabled. |
+| `wum.audio.music.suppressed()` | `effective, mine`: whether the music is silenced or ducked (by any mod), and whether this mod asks for it. |
 
 `wum.audio.play` also takes `{kind = "music"}` in Melange 0.12: such a sound is silenced together with the game music.
 
