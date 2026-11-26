@@ -21,6 +21,7 @@ struct Recording {
     std::vector<TickHash> ticks;                              // index tick - firstTick
     std::vector<uint8_t> have;                                // per index: 0 for a gap
     std::string setup;                                        // SETP JSON, "" if none
+    std::string rules, rulesHash;                             // SETP: the match's resolved rules document and its SHA-256, "" for none
     std::vector<std::string> contribNames;                    // HEAD contributors, in name order
     std::vector<rec::ContribChange> contribChanges;           // CTRB, in tick order
 
@@ -38,6 +39,7 @@ struct ArmEnv {
     std::string contentHash;          // ours, "" when vanilla
     bool anyContent = false;          // [Wormsign] ReplayAnyContent
     bool inLobby = false, online = false, inMatch = false;
+    bool rulesAvailable = false;      // this build applies match rules (rules::ApplyReady)
 };
 // Why this recording cannot be armed here, or "" when it can.
 std::string ArmRefusal(const Recording& rec, const ArmEnv& env);

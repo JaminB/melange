@@ -18,6 +18,9 @@ struct Data {
     std::string levelSim;            // sha256 of the level script text the match loaded; "" for none
     uint64_t scheme = 0, init = 0;   // FNV of GM.SchemeData / GM.GameInitData (strings dereferenced, refs skipped)
     std::string schemeRaw;           // hex of the scheme's integer settings, for diagnosing a mismatch
+    // Match rules (Melange 0.18): the applied resolved document (canonical JSON), its SHA-256 and the dereferencing
+    // scheme fnv read back at tick 1 (hex). Empty when the match had no rules.
+    std::string rules, rulesHash, rulesFnv;
     bool haveScheme = false, haveInit = false;
     std::vector<Team> teams;
 };

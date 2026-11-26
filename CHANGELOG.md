@@ -21,6 +21,9 @@
   and put back after the match (docs/rules.md, "Applying the rules"). Offline, the document freezes at the local start.
   Melange.log and the session log (`rules.applied`) record the hash, the changes and a pointer-free scheme fnv.
   `[Rules] Enabled=0` turns the Rules module off.
+- Wormsign records the applied rules in `SETP` (`rules`, `rulesHash`, `rulesFnv`) and the replay player applies them at
+  its match VM creation; a build that cannot apply rules refuses such a recording and says why. The new contributor
+  `melange.rules` hashes the document and the dereferencing scheme fnv (tick 1, each turn start) (docs/wormsign.md).
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 
 ### AI/MCP

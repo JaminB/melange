@@ -216,10 +216,11 @@ public:
         testcmd::Register("rules.modes", &VerbModes);
         testcmd::Register("rules.validate", &VerbValidate);
         testcmd::Register("rules.draft", &VerbDraft);
-        apply::Install();
+        if (apply::Install()) contrib::Register();
         LOG_INFO("[rules] installed; folder %s", game::Narrow(Dir()).c_str());
         return true;
     }
+    void Uninstall() override { contrib::Unregister(); }
 };
 MELANGE_MODULE(Rules);
 }  // namespace
