@@ -58,6 +58,10 @@ void FoldInput(const QueuedInput& q) {
                           static_cast<uint8_t>(q.tick >> 24)};
     for (uint8_t c : b) g_inputFold = (g_inputFold ^ c) * 16777619u;
 }
+// Scripted damage per slot (worm:damage), cleared with the match.
+DamageLedger g_damage[kMaxWorms];
+// WormDataContainer +0xec bit 4: "waiting to die" (0x5a70e0, set with health 0 when damage or Worm.KillNow kills it).
+constexpr uint32_t kWaitingToDie = 0x4;
 
 bool ValidSlot(int slot) { return slot >= 0 && slot < kMaxWorms; }
 
@@ -274,6 +278,40 @@ int __cdecl LKill(l5::State* L) {
     return 1;
 }
 
+// worm:damage(points[, {show = bool}]) -> newHealth | nil, reason
+int __cdecl LDamage(l5::State* L) {
+    const int slot = SlotOf(L);
+    if (slot < 0) return BadSelf(L);
+    const auto& a = l5::A();
+    const float f = a.type(L, 2) == l5::kTNumber ? a.tonumber(L, 2) : -1.f;
+    if (!(std::floor(f) == f) || f < 0 || f > static_cast<float>(kMaxDamagePoints)) {
+        snprintf(g_err, sizeof g_err, "worm:damage(points[, opts]): points must be an integer 0..%u",
+                 static_cast<unsigned>(kMaxDamagePoints));
+        return Raise(L);
+    }
+    bool show = false;
+    const int t = a.type(L, 3);
+    if (t == l5::kTTable) {
+        a.pushstring(L, "show");
+        a.rawget(L, 3);
+        const int ts = a.type(L, -1);
+        if (ts == l5::kTBoolean) show = a.toboolean(L, -1) != 0;
+        a.settop(L, 3);
+        if (ts != l5::kTNil && ts != l5::kTBoolean) {
+            snprintf(g_err, sizeof g_err, "worm:damage(points, opts): opts.show must be a boolean");
+            return Raise(L);
+        }
+    } else if (t != l5::kTNone && t != l5::kTNil) {
+        snprintf(g_err, sizeof g_err, "worm:damage(points, opts): opts must be a table");
+        return Raise(L);
+    }
+    uint16_t hp = 0;
+    const char* why = nullptr;
+    if (!Damage(slot, static_cast<uint32_t>(f), show, &hp, &why)) return NilReason(L, why ? why : "failed");
+    a.pushnumber(L, static_cast<float>(hp));
+    return 1;
+}
+
 // worm:aim() -> pitch, yaw, dx, dy, dz
 int __cdecl LAim(l5::State* L) {
     const int slot = SlotOf(L);
@@ -302,7 +340,7 @@ void PushMethods(l5::State* L) {
     } kMethods[] = {{"pos", &LPos},       {"vel", &LVel},       {"alive", &LAlive},   {"active", &LActive},
                     {"team", &LTeam},     {"health", &LHealth}, {"state", &LState},   {"yaw", &LYaw},
                     {"weapon", &LWeapon}, {"name", &LName},     {"anchor", &LAnchor}, {"anchored", &LAnchored},
-                    {"pin", &LPin},       {"kill", &LKill},     {"aim", &LAim}};
+                    {"pin", &LPin},       {"kill", &LKill},     {"aim", &LAim},       {"damage", &LDamage}};
     a.newtable(L);
     const int t = a.gettop(L);
     for (const auto& m : kMethods) {
@@ -410,6 +448,7 @@ void ResetMatch() {
     g_inputCount = 0;
     g_inputTotal = g_inputDropped = 0;
     g_inputFold = 2166136261u;
+    for (auto& d : g_damage) d = DamageLedger{};
 }
 
 const char* AnchorInputName(AnchorInput in) {
@@ -574,6 +613,49 @@ size_t KillHashBytes(uint8_t* out, size_t cap) {
         n += 4;
         memcpy(out + n, &k.tick, 4);
         n += 4;
+    }
+    return n;
+}
+
+bool Damage(int slot, uint32_t points, bool show, uint16_t* newHealth, const char** why) {
+    if (!ValidSlot(slot)) return *why = "no worm", false;
+    if (!g_backend) return *why = "unavailable", false;
+    // Inside the engine's strike loop: the hit records it iterates would see the health change mid-loop. Next tick.
+    if (simmelee::InHit()) return *why = "in hit", false;
+    WormInfo w;
+    if (!g_backend->Read(slot, &w)) return *why = "no worm", false;
+    if (!w.active) return *why = "dead", false;
+    if (w.state == kDrownFloat) return *why = "drowning", false;
+    if (w.state == kDeathThroes || w.health == 0 || (w.flags & kWaitingToDie) || KillPending(slot, nullptr))
+        return *why = "dying", false;
+    // Never below 1: a worm at 0 health that the engine did not kill would stay alive (see worm:kill).
+    const uint32_t room = w.health - 1u;
+    const uint16_t amount = static_cast<uint16_t>(points < room ? points : room);
+    if (amount == 0) {
+        *newHealth = w.health;
+        return true;
+    }
+    if (!g_backend->Damage(slot, w.health, amount, show)) return *why = "unavailable", false;
+    DamageLedger& d = g_damage[slot];
+    d.points += amount;
+    ++d.calls;
+    d.lastTick = sim::Tick();
+    d.last = amount;
+    *newHealth = static_cast<uint16_t>(w.health - amount);
+    return true;
+}
+
+DamageLedger DamageOf(int slot) { return ValidSlot(slot) ? g_damage[slot] : DamageLedger{}; }
+
+size_t DamageHashBytes(uint8_t* out, size_t cap) {
+    if (cap < kDamageHashBytes) return 0;
+    size_t n = 0;
+    for (const auto& d : g_damage) {
+        memcpy(out + n, &d.points, 4);
+        memcpy(out + n + 4, &d.calls, 4);
+        memcpy(out + n + 8, &d.lastTick, 4);
+        memcpy(out + n + 12, &d.last, 2);
+        n += 14;
     }
     return n;
 }

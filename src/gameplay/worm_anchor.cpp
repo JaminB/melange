@@ -30,6 +30,17 @@
 // (set by sim scripts and the engine at the same tick everywhere) and hashed as "melange.wormkill".
 // Notes: docs/gravespade-re-worm.md.
 //
+// Scripted damage (0.18, worm:damage): the engine's own damage application, ApplyDamage 0x5abc50 (thiscall on the
+// logic entity, run for every worm by the GameLogic.ApplyDamage broadcast at the turn end and after poison at the
+// turn start), is not called: it applies the worm's whole pending damage (+0x118, every explosion of the turn so far)
+// and moves a share of it to a vampire worm. What it does for damage that does not kill is done here instead, in the
+// same order of effects: the u16 health at +0x11e is lowered (the worm's label reads it every frame), the floating
+// number is the engine's own GSS.CreateDamageGraphic with DamageGraphic.Amount/Position/Offset set as ApplyDamage
+// sets them (only with show), and DamagedWorm.Id / DamageTypeTaken (6, poison's type) plus Worm.Damaged are what
+// AddDamage leaves; Worm.Damaged also makes the EnergyBarManager recompute the team bars (health minus +0xcc).
+// The health is always left at 1 or more, so the death queue is never involved. The ledger is "melange.wormdamage".
+// Notes: docs/sandtide-re-damage.md.
+//
 // Dying and drowning worms (states 7 and 8) are left to the engine: its drowning check reads the pinned position, so
 // a worm the water rises over (feet + Worm.Drown.HeightOffset) enters DrownFloat by itself and the pin lets go
 // (sim_worms.cpp, Repin). Verified in game on 2026-10-24: walk and jump inputs swallowed, A/D turned the worm with
@@ -65,12 +76,21 @@ constexpr uintptr_t kMsgFactory = 0x96d14c, kMsgAlloc = 0x691705, kIntMsgInit = 
 constexpr uintptr_t kXomRoot = 0x966d98, kDataGuid = 0x888288;
 constexpr uintptr_t kWeaponNames = 0x90c920;
 constexpr int kWeaponNameCount = 0x45;
+// Scripted damage: the data store's by-name accessors (cdecl(const char** name, value); the int, uint, float and
+// vector setters check the data type 0/1/2/3 and return an HRESULT), the plain Message vtable ApplyDamage builds
+// its GSS.CreateDamageGraphic with, and the DamageGraphic.Offset it gives a worm that is not the active one
+// ([0x829550] = 17.0f; 0 for the active worm).
+constexpr uintptr_t kGetIntByName = 0x50b790, kSetIntByName = 0x50b940, kSetUintByName = 0x50ba00,
+                    kSetFloatByName = 0x50bac0, kSetVecByName = 0x50bc40, kMessageVt = 0x81aa14;
+constexpr float kOtherWormGraphicOffset = 17.0f;
+constexpr int32_t kPoisonDamageType = 6;
 constexpr uint32_t kEntitySlot = 0x30;  // WXWormLogicEntity +0x30: the worm index (m_bWormIndexSet at +0x45)
 constexpr int kDataVector = 3;
 
 SafetyHookInline g_hUpdate, g_hInput, g_hChangeState, g_hTimeToDie, g_hDeathExpl, g_hGrave;
 bool g_installed = false, g_hooksOn = false, g_logInputs = false, g_killHooksOn = false, g_killOk = false;
-int g_tickHook = 0, g_contrib = 0, g_context = 0, g_killContrib = 0, g_killTick = 0;
+bool g_damageOk = false, g_graphicOk = false;
+int g_tickHook = 0, g_contrib = 0, g_context = 0, g_killContrib = 0, g_killTick = 0, g_damageContrib = 0;
 uint32_t g_idsSerial = 0;
 
 // Guarded container writes: the containers live on the heap, so a plain store under SEH is enough.
@@ -150,6 +170,7 @@ public:
         return ReadData("Land.MinBounds", kDataVector, out, 12) && ReadData("Land.MaxBounds", kDataVector, out + 3, 12);
     }
     bool Kill(int slot) override;
+    bool Damage(int slot, uint16_t health, uint16_t amount, bool show) override;
 };
 EngineBackend g_backend;
 
@@ -183,6 +204,83 @@ bool EngineBackend::Kill(int slot) {
     SetKillHooks(true);
     if (!PostInt(g_killNowId, slot)) return false;
     if (!g_killTick) g_killTick = melange::sim::AddTickHook(&KillTick, nullptr, 11);
+    return true;
+}
+
+// ---------------------------------------------------------------- scripted damage
+melange::bus::MsgId g_graphicId = melange::bus::kInvalidId, g_damagedId = melange::bus::kInvalidId;
+uint32_t g_damageIdSerial = ~0u;
+
+// A payload-less engine Message (vtable 0x81aa14, id at +4), built and posted the way ApplyDamage posts
+// GSS.CreateDamageGraphic.
+bool PostPlain(melange::bus::MsgId id) {
+    if (id == melange::bus::kInvalidId) return false;
+    __try {
+        const uintptr_t factory = *reinterpret_cast<uintptr_t*>(kMsgFactory);
+        if (!factory) return false;
+        const uintptr_t msg = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t, uint32_t)>(kMsgAlloc)(factory, 8);
+        if (!msg) return false;
+        *reinterpret_cast<uint32_t*>(msg) = static_cast<uint32_t>(kMessageVt);
+        *reinterpret_cast<uint16_t*>(msg + 4) = static_cast<uint16_t>(id);
+        reinterpret_cast<int(__cdecl*)(uintptr_t)>(kMsgPost)(msg);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+template <class T>
+bool SetByName(uintptr_t fn, const char* name, T v) {
+    const char* n = name;
+    __try {
+        return reinterpret_cast<int(__cdecl*)(const char**, T)>(fn)(&n, v) >= 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int32_t ActiveWormIndex() {
+    const char* n = "ActiveWormIndex";
+    int32_t v = -1;
+    __try {
+        reinterpret_cast<void(__cdecl*)(const char**, int32_t*)>(kGetIntByName)(&n, &v);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return v;
+}
+
+void DamageContrib(melange::wormsign::Hasher& h, uint32_t, void*) {
+    uint8_t b[sw::kDamageHashBytes];
+    h.Bytes(b, sw::DamageHashBytes(b, sizeof b));
+}
+
+bool EngineBackend::Damage(int slot, uint16_t health, uint16_t amount, bool show) {
+    if (!g_damageOk || amount == 0 || amount >= health) return false;
+    const uintptr_t c = ContainerOf(slot);
+    if (!c || Rd<uint16_t>(c + 0x11e) != health) return false;
+    const uint32_t serial = melange::sim::MatchSerial();
+    if (serial != g_damageIdSerial) {
+        g_damageIdSerial = serial;
+        g_graphicId = melange::bus::IdOf("GSS.CreateDamageGraphic");
+        g_damagedId = melange::bus::IdOf("Worm.Damaged");
+    }
+    const uint16_t after = static_cast<uint16_t>(health - amount);
+    if (!Poke(c + 0x11e, &after, 2)) return false;
+    bool shown = false;
+    if (show && g_graphicOk && g_graphicId != melange::bus::kInvalidId) {
+        float pos[3] = {0, 0, 0};
+        melange::gamestate::detail::Copy(c + 0x38, pos, 12);
+        const float offset = ActiveWormIndex() == slot ? 0.f : kOtherWormGraphicOffset;
+        shown = SetByName<int32_t>(kSetIntByName, "DamageGraphic.Amount", amount) &&
+                SetByName<float>(kSetFloatByName, "DamageGraphic.Offset", offset) &&
+                SetByName<const float*>(kSetVecByName, "DamageGraphic.Position", pos) && PostPlain(g_graphicId);
+    }
+    SetByName<int32_t>(kSetUintByName, "DamagedWorm.Id", slot);
+    SetByName<int32_t>(kSetUintByName, "DamageTypeTaken", kPoisonDamageType);
+    const bool bars = PostPlain(g_damagedId);  // the EnergyBarManager recomputes the team bars on it
+    LOG_INFO("[worms] slot %d: scripted damage %u (health %u -> %u), number %s, bars %s, tick %u", slot, amount, health,
+             after, shown ? "shown" : show ? "FAILED" : "off", bars ? "refreshed" : "FAILED", melange::sim::Tick());
     return true;
 }
 
@@ -436,6 +534,29 @@ bool Check() {
         ok = ok && melange::gamestate::detail::Rtti(kWormVt, name, sizeof name, &payload) &&
              strcmp(name, "WormDataContainer") == 0;
         if (!ok) LOG_WARN("[worms] layout differs from build #1077: wum.sim.worm and the anchor are off");
+        // Scripted damage (optional: without it worm:damage answers "unavailable"). ApplyDamage's health compare
+        // (movzx eax, word [ebp+0x11e] at its subtract-or-die branch) and its plain Message build (mov dword [esi],
+        // 0x81aa14; mov word [esi+4], ax), RTTI "Message" on that vtable, the message alloc and Post. The floating
+        // number also needs the four by-name data setters (one shared prologue; the vector one's cmp eax, 3) and
+        // ApplyDamage's 17.0f offset for a worm that is not the active one.
+        char msgName[64];
+        bool msgPayload = false;
+        g_damageOk = ok && Expect(0x5abf09, {0x0f, 0xb7, 0x85, 0x1e, 0x01, 0x00, 0x00}) &&
+                     Expect(0x5abe1a, {0xc7, 0x06, 0x14, 0xaa, 0x81, 0x00, 0x66, 0x89, 0x46, 0x04}) &&
+                     Expect(kMsgAlloc, {0x55, 0x8b, 0xec, 0x83, 0xec, 0x10}) &&
+                     (*reinterpret_cast<const unsigned char*>(kMsgPost) == 0xe9 ||
+                      Expect(kMsgPost, {0x55, 0x8b, 0xec, 0x51, 0x51})) &&
+                     melange::gamestate::detail::Rtti(kMessageVt, msgName, sizeof msgName, &msgPayload) &&
+                     strcmp(msgName, "Message") == 0;
+        auto setter = [](uintptr_t a) {
+            return Expect(a, {0x6a, 0xff, 0x68, 0x38, 0x93, 0x7c, 0x00, 0x64, 0xa1, 0x00, 0x00, 0x00, 0x00});
+        };
+        g_graphicOk = g_damageOk && setter(kSetIntByName) && setter(kSetUintByName) && setter(kSetFloatByName) &&
+                      setter(kSetVecByName) && Expect(0x50bcaa, {0x83, 0xf8, 0x03}) &&
+                      Expect(0x5abd99, {0xd9, 0x05, 0x50, 0x95, 0x82, 0x00}) &&  // fld dword [0x829550]
+                      Rd<uint32_t>(0x829550) == 0x41880000u;
+        if (ok && !g_damageOk) LOG_WARN("[worms] the damage path differs from build #1077: worm:damage answers \"unavailable\"");
+        else if (g_damageOk && !g_graphicOk) LOG_WARN("[worms] the damage-number data differ from build #1077: worm:damage shows no number");
     });
     return ok;
 }
@@ -483,9 +604,11 @@ public:
         g_context = melange::lua50::OnContext(&OnContext, nullptr);
         g_contrib = melange::wormsign::AddContributor("melange.wormanchor", &Contrib, nullptr);
         g_killContrib = melange::wormsign::AddContributor("melange.wormkill", &KillContrib, nullptr);
+        g_damageContrib = melange::wormsign::AddContributor("melange.wormdamage", &DamageContrib, nullptr);
         g_installed = true;
-        LOG_INFO("[worms] installed: wum.sim.worm/worms/land, anchor hooks armed per match, kill %s",
-                 g_hTimeToDie ? "ready" : "unavailable");
+        LOG_INFO("[worms] installed: wum.sim.worm/worms/land, anchor hooks armed per match, kill %s, damage %s",
+                 g_hTimeToDie ? "ready" : "unavailable",
+                 g_graphicOk ? "ready" : g_damageOk ? "ready (no damage number)" : "unavailable");
         return true;
     }
     void Uninstall() override {
@@ -494,8 +617,9 @@ public:
         SetKillHooks(false);
         sw::SetBackend(nullptr);
         if (g_killContrib) melange::wormsign::RemoveContributor(g_killContrib);
+        if (g_damageContrib) melange::wormsign::RemoveContributor(g_damageContrib);
         if (g_killTick) melange::sim::RemoveTickHook(g_killTick);
-        g_killContrib = g_killTick = 0;
+        g_killContrib = g_killTick = g_damageContrib = 0;
         g_hTimeToDie = {};
         g_hDeathExpl = {};
         g_hGrave = {};

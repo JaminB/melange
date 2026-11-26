@@ -13,6 +13,8 @@
   then `Timer.TurnTimedOut`, in the current tick on every machine). Refused with `nil, "no turn"` during the intro,
   between turns, after the shot or a second time in a turn, and with `"in hit"` inside a melee hit. A `holdTurn`
   armed in the same tick holds the next turn start as usual. New Wormsign contributor `melange.endturn`.
+- `worm:damage(points[, {show = true}])` in sim scripts: takes health from a worm at once, never below 1, with the game's own label, team-bar refresh and (with `show`) floating number. It never ends the turn. Refused for drowning and dying worms and inside a melee hit. Hashed as `melange.wormdamage`.
+
 
 ### Rules
 

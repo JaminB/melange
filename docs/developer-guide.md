@@ -952,6 +952,7 @@ allocates one table. Call the methods with `:` (`w:pos()`); `w.pos()` raises:
 | `:anchored()` | `anchored, pinned`: the flag, and whether the pin is still applied (see below) |
 | `:pin()` | `x, y, z` of the pin, or `nil` when not anchored |
 | `:kill([opts])` | Kills the worm through the engine's own death (Melange 0.16); see [Scripted kills](#scripted-kills) |
+| `:damage(points[, opts])` | Takes health from the worm, never below 1, with the engine's own HUD (Melange 0.18); see [Scripted damage](#scripted-damage) |
 | `:aim()` | `pitch, yaw, dx, dy, dz`: the aim pitch (radians, container `+0xd0`, the angle an aimed weapon fires at), the facing angle, and the direction `(sin yaw cos pitch, sin pitch, cos yaw cos pitch)`. The sine and cosine are Melange's own (basic float operations only, not the C runtime's), so the direction is bit-identical on every peer running the same Melange (Melange 0.16; the pitch sign is to be confirmed in game: up is expected to be positive) |
 
 An anchored worm keeps its turns and can turn (A and D rotate it in place), aim, change weapon and fire, but it
@@ -1069,6 +1070,36 @@ This section (N) must be explicitly loaded` that sometimes follows it is the eng
 deaths (explosions, no script) in the same test sessions, online and offline, for teams whose grave style's resource
 section was not loaded. It is not caused by `worm:kill`.
 
+### Scripted damage
+
+`w:damage(points[, opts])` takes `points` health from the worm at once (Melange 0.18; a worm
+table has the method `w.damage` only from 0.18 on). It never kills: the amount is cut to
+`health - 1`, so `damage(999)` leaves the worm on 1 health and alive, the way the game's own poison never kills. It
+returns the new health, the same value `w:health()` reads afterwards.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `show` | `false` | `true`: the game's floating damage number rises from the worm, as for poison or an explosion |
+
+What everyone sees is the game's own: the worm's label counts down to the new health, the team bars are recomputed at
+once (also between turns, inside a `holdTurn`), and with `show` the floating number appears. The call does not end the
+turn, even for the worm whose turn it is, plays no hurt animation and feeds no turn or match damage statistics.
+Damage the worm already took from explosions earlier in the turn is not touched: the game still applies it at the
+turn end, and that can kill the worm as usual. Client and sim mods that listen for `Worm.Damaged` hear the call (with
+the data `DamagedWorm.Id` set to the slot and `DamageTypeTaken` to 6, poison's type).
+
+Returns `nil, reason`: `"in hit"` (called from a `wum.sim.melee` `hit` handler: damage on the next tick instead),
+`"drowning"`, `"dying"` (in its death throes, at 0 health, waiting to die, or killed by `worm:kill`), `"dead"` (no
+longer in the match), `"no worm"`, `"unavailable"` (another game build, or the WormAnchor module off). `points` must
+be an integer from 0 to 2^24 and `opts` a table with a boolean `show`, or the call raises. `damage(0)`, and any
+damage to a worm already on 1 health, changes nothing and returns the health.
+
+The call runs inside the sim tick on every machine, so the health (part of the engine's own worm hash) changes at the
+same tick everywhere. Melange keeps a per-worm ledger of the health its scripts took (total, calls, the tick and size
+of the last call), cleared with the match: the Wormsign contributor `melange.wormdamage`. The game's own damage
+application is not called, because it would also apply the worm's pending explosion damage early; notes:
+`docs/sandtide-re-damage.md`.
+
 ### Melee weapons: `wum.sim.melee`
 
 `wum.sim.melee` puts one of the four vanilla melee weapons (`kWeaponBaseballBat`, `kWeaponFirePunch`, `kWeaponProd`,
@@ -1143,6 +1174,7 @@ belongs to the active worm. Notes: `docs/gravespade-re-input.md`.
 
 The new Wormsign contributors (`melange.land`, `melange.wormkill`, `melange.melee`) are registered whenever their
 modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player needs the same Melange.
+Melange 0.18 adds `melange.wormdamage` the same way.
 
 ## Building from source
 
