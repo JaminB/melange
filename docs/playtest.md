@@ -271,6 +271,42 @@ node $PT verdict --lease $L --scenario <task> --check "desync=$( [ "$D" = PASS ]
 For a solo run, lease W (`--inst W` or `--solo`), deploy with `--profile solo`, then `pt launch`, `pt flow boot` and
 `pt flow quick` (or `custom`), and play turns with `--via panel` and `--via drive`.
 
+## Scenarios
+
+`tools/playtest/scenarios/*.mjs` are feature tests written as Node scripts over `pt` (they call `pt.mjs` and read the
+games through `lib/game.mjs`). Each prints one JSON line (`ok`, `failed`, `out`) and writes its checks into the run's
+`verdict.json`.
+
+### `landsraad-prompt.mjs` (gt-ai: the Landsraad MCP tools and the in-lobby prompt)
+
+```sh
+node tools/playtest/scenarios/landsraad-prompt.mjs net   --landsraad <test copy> [--pair A,B] [--steps mcp,sec,lobby,ext,match] [--reuse <lease> --keep]
+node tools/playtest/scenarios/landsraad-prompt.mjs local --landsraad <test copy>
+node tools/playtest/scenarios/landsraad-prompt.mjs api   --landsraad <test copy>
+```
+
+- `net` (P1): `Melange.exe --mcp` over stdio with no LLM (initialize, tools/list against Landsraad's manifest plus
+  the `test_*` tools, a proposal patch read back through MCP and through the mod); the guest's `propose` and
+  `proposal_patch` answer `not-host`; `[AI] ToolMods=""` lists no mod tool; the in-lobby prompt on the host
+  (claude-code backend) with Ask, Reject, Refine, Accept (the guest sees the rules) and Undo; an external
+  `claude -p` with a throwaway `--mcp-config` (never `claude mcp add`) and the example prompt, the proposal card,
+  Accept, equal `hash16` on both; then the match, played with the `test_*` tools on the machine whose turn it is,
+  with the active inventory per turn, the turn-start digests of both peers and `pt desync`.
+- `local` (W, the Local Game menu): the same in-lobby prompt sequence without a peer.
+- `api` (W): Claude Code hidden from the game (`Path` without `.local\bin`, `USERPROFILE` set to an empty folder for
+  that launch), `[AI] DevApiBase` pointing at a Messages API replay inside the scenario (private builds only), a dummy
+  key from the environment (`pt deploy --secret`), then an invalid key against the real API (the `auth` error, no
+  crash). It also checks that `ini.get` shows `********`, that no `sk-ant` or `dpapi:` text is in the game's logs,
+  events or a `savelogs` export, and that the instance ini has no key after the lease ends.
+- `--landsraad` is a test-only copy of the plugin's `mod` folder with a debug appendix on `client/init.lua` (never
+  committed): it exposes the panel's namespaces as `LANDSRAAD_DBG` and, while `D.gest` is set, claims a small region
+  under the frontend cursor whose click runs `D.onClick`. Text goes in through the text box's own handler
+  (`W.textKey(box, {kind = "char"})`, what a `melange.input.char` event does), because automation keys never reach a
+  mod's text box; Ask is a posted automation `click` on that region, which is a real click delivered to the mod (the
+  gesture `wum.ai.ask` needs) and runs the panel's own Ask. Accept, Reject, Refine and Undo call the panel's functions.
+- "3 turns" is per team: a weapon delay counts the team's own turns, so with two teams team turn 4 is match turn 7 or 8.
+- The `net` and `local` parts run real Claude jobs (about $0.05 to $0.30 each, Opus 5.5) on the user's Claude Code login.
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
