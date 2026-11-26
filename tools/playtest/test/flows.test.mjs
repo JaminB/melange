@@ -270,6 +270,25 @@ test("lobbyIsolation: own pair names pass; a foreign peer name or a second lobby
   assert.equal(r.ok, false);
 });
 
+test("matchStartWhy: a lifted start hold is not the cause; a member timeout and the abort are (va-10 run d3, 2026-11-26)", () => {
+  const host = [
+    "07:33:35.065 [+ 133.187] [50728] INFO  [starthold] levels holds the start: Caldera is a mod map; JoinB doesn't have foldspace",
+    "07:33:35.372 [+ 133.531] [50728] INFO  [starthold] levels released",
+    "07:34:02.639 [+ 160.797] [55748] WARN  LocalNet: lobby member JoinB timed out",
+    "07:34:09.990 [+ 168.156] [50728] ERROR [net] ===== AbortGame(8021012d Net.NotViable) from 0070ad01 WormsMayhem.exe+0x30ad01  [site B: session not viable] match 1",
+  ];
+  const w = F.matchStartWhy(host);
+  assert.deepEqual(w.holds, []);
+  assert.deepEqual(w.timeouts, ["LocalNet: lobby member JoinB timed out"]);
+  assert.match(w.aborts[0], /^\[net\] ===== AbortGame\(8021012d Net\.NotViable\)  \[site B/);
+  const still = F.matchStartWhy(host.slice(0, 1));
+  assert.equal(still.holds.length, 1);
+  const why = F.matchStartReason({ A: still, B: F.matchStartWhy(["07:34:31 [+ 1] [4120] WARN  LocalNet: P2P session with HostA timed out -> P2PSessionConnectFail"]) });
+  assert.match(why, /^A: start held: \[starthold\] levels holds the start: Caldera/);
+  assert.match(why, /\| B: LocalNet: P2P session with HostA timed out/);
+  assert.equal(F.matchStartReason({ A: F.matchStartWhy([]) }), "");
+});
+
 test("lastFrame: newest status frame counter; boot waits for the menu frame count", async () => {
   assert.equal(F.lastFrame(["x", "03:00 [+ 1] [1] INFO  [auto] status: fps=34.7 frame=1078 focused=0 | kb"]), 1078);
   assert.equal(F.lastFrame(["03:00 [+ 1] [1] INFO  [auto] status: fps=34.7 frame=900 focused=0", "03:00 [+ 6] [1] INFO  [auto] status: fps=11.2 frame=1829 focused=0"]), 1829);

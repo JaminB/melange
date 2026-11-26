@@ -439,6 +439,36 @@ export async function leaveMatch(ctx) {
 /** "[starthold] <holder> holds the start: <why>" lines of this instance (for example a level that is not installed). */
 export const startHolds = (ctx) => ctx.since(/\[starthold\] .*holds the start/, 0).map((l) => G.logMsg(l));
 
+/**
+ * Why a LocalNet match did not start, from one instance's Melange.log lines. A start hold counts only while it is still
+ * on: a hold that a later "[starthold] <holder> released" lifted (the host checks the joiner's mod list a moment before
+ * the joiner publishes it, measured 0.3 s) is not the cause. Also reports a timed-out lobby member or P2P session and
+ * the net abort, which is what a peer frozen during the level load (a loaded machine) looks like.
+ * Returns {holds: [still-on hold messages], timeouts: [...], aborts: [...]}.
+ */
+export function matchStartWhy(lines) {
+  const on = new Map(), timeouts = [], aborts = [];
+  for (const l of lines) {
+    let m = /\[starthold\] (\S+) holds the start/.exec(l);
+    if (m) { on.set(m[1], G.logMsg(l)); continue; }
+    m = /\[starthold\] (\S+) released/.exec(l);
+    if (m) { on.delete(m[1]); continue; }
+    if (/LocalNet: lobby member \S+ timed out|LocalNet: P2P session with \S+ timed out/.test(l)) timeouts.push(G.logMsg(l));
+    else if (/\[net\] ===== AbortGame\(/.test(l)) aborts.push(G.logMsg(l).replace(/ from \S+ WormsMayhem\.exe\+\S+/, ""));
+  }
+  return { holds: [...on.values()], timeouts, aborts };
+}
+
+/** One line for a failed match start: the still-on holds first, then timeouts, then aborts, per instance. */
+export function matchStartReason(byInst) {
+  const parts = [];
+  for (const [inst, w] of Object.entries(byInst)) {
+    const x = [...w.holds.map((h) => `start held: ${h}`), ...w.timeouts.slice(0, 2), ...w.aborts.slice(0, 1)];
+    if (x.length) parts.push(`${inst}: ${x.join("; ")}`);
+  }
+  return parts.join(" | ");
+}
+
 /** True when this instance's match is in progress by the net log: "===== match N in progress" seen since launch. */
 export const matchStarted = (ctx, n = 1) => ctx.since(new RegExp(`\\[net\\] ===== match ${n} in progress`), 0).length > 0;
 
@@ -504,8 +534,12 @@ export async function localnetPair(cfg, { lease, host, join, ptMjs, shotDir, run
   H.pump(); J.pump();
   const names = [host, join].map((i) => cfg.instances?.[i]?.name).filter(Boolean);
   out.isolation = { [host]: lobbyIsolation(H.all, names), [join]: lobbyIsolation(J.all, names) };
-  if (!start) { let shot = null; try { shot = (await H.grab("fail-match-start")).file; } catch { /* gone */ } const holds = [...startHolds(H), ...startHolds(J)];
-    out.failed = { step: "match-start", why: `match 1 did not start on both (host ${matchStarted(H)}, joiner ${matchStarted(J)})${holds.length ? "; start held: " + holds[0] : ""}`, shot, flow: "localnet" }; return out; }
+  if (!start) {
+    let shot = null; try { shot = (await H.grab("fail-match-start")).file; } catch { /* gone */ }
+    const reason = matchStartReason({ [host]: matchStartWhy(H.all), [join]: matchStartWhy(J.all) });
+    out.failed = { step: "match-start", why: `match 1 did not start on both (host ${matchStarted(H)}, joiner ${matchStarted(J)})${reason ? "; " + reason : ""}`, shot, flow: "localnet" };
+    return out;
+  }
   if (!out.isolation[host].ok || !out.isolation[join].ok) { out.failed = { step: "isolation", why: `a foreign LocalNet peer or lobby was seen: ${JSON.stringify(out.isolation)}`, shot: null, flow: "localnet" }; return out; }
   out.ok = true;
   out.underBudget = out.ms < deadlineSec * 1000;
