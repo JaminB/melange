@@ -1,5 +1,14 @@
 {
-  "undocumented": [],
+  "undocumented": [
+    {
+      "name": "wum.json.__metatable",
+      "reason": "A metatable field that protects wum.json.null and the array/object markers, not a function a mod calls."
+    },
+    {
+      "name": "wum.json.__tostring",
+      "reason": "A metatable field that prints wum.json.null, not a function a mod calls."
+    }
+  ],
   "unregistered": [
     {
       "name": "wum.mod.onReload",

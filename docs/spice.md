@@ -405,6 +405,16 @@ them on. The consent modal lists each one as its own checkbox, unchecked by defa
 
 **Ini.** `[NetFeeds] Enabled=0` turns `wum.net` off entirely (`available()` returns `false, "disabled"`).
 
+**Keys and contacts.** A source with a key slot (Twelve Data, FRED) takes the player's own free key, pasted with
+`wum.net.pasteKey` and kept encrypted (`[NetKeys]`); the SEC sources need a contact the player types once
+(`wum.net.setContact("sec")`). The mod never sees either. See the [developer guide](developer-guide.md#network-feeds).
+
+**The published list.** [`net-sources.json`](net-sources.json) lists every source a mod may declare (id, name, host,
+risk, whether it needs a key or a contact, its rate, size cap, terms and attribution). It is generated from
+`src/netfeed/sources.json` by `python scripts/gen_net_sources.py`. A plugin published in the Store lists the same ids,
+and the Store repeats them as `versions[].network`: the Store page shows "Fetches public data from: ..." in the
+install confirm and a `[network]` badge, and the Mods page shows the badge for any installed mod that declares sources.
+
 ## Resolution
 
 Thumper resolves the whole `Mods\` folder as one pass, deterministically:
