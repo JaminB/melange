@@ -38,7 +38,7 @@ bool g_opened = false, g_focus = false;
 char g_buf[kBuf];
 ImGuiID g_inputId = 0;
 std::string g_error;
-bool g_debugFill = false, g_debugSaved = false;
+int g_debugAuto = 0;  // secrets.debug: 1 fill and Save, 2 Clear, 3 Cancel, each pressed by itself at frame 5
 int g_frames = 0;
 
 constexpr const char* kDebugDummy = "F02-DUMMY-VALUE-9f3a";  // not an sk-ant-/dpapi: pattern, so a grep for it means something
@@ -65,7 +65,7 @@ void Finish(EntryResult r) {
     if (!g_prevVisible) overlay::SetVisible(false);
     else if (!g_prevCapture) overlay::SetCapture(false);
     g_error.clear();
-    g_debugFill = g_debugSaved = false;
+    g_debugAuto = 0;
     g_req = EntryRequest{};
     g_hasRe = false;
     g_active.store(false, std::memory_order_release);
@@ -172,11 +172,11 @@ void DrawSecureEntry() {
         ImGui::TextUnformatted(g_req.label.c_str());
         ImGui::PopTextWrapPos();
     }
-    if (g_debugFill && g_frames == 3) {
-        strncpy_s(g_buf, kDebugDummy, _TRUNCATE);
-    }
+    // Debug automation: the box is not focused (a focused ImGui box keeps its own copy of the text), so the dummy put into
+    // the buffer here is what the box shows and what Save takes.
+    if (g_debugAuto == 1 && g_frames == 3) strncpy_s(g_buf, kDebugDummy, _TRUNCATE);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30.f);
-    if (g_focus) {
+    if (g_focus && !g_debugAuto) {
         ImGui::SetKeyboardFocusHere();
         g_focus = false;
     }
@@ -194,14 +194,16 @@ void DrawSecureEntry() {
 
     bool save = false, clear = false, cancel = false;
     ImGui::BeginDisabled(!valid);
-    save = ImGui::Button("Save", ImVec2(90, 0)) || (enter && valid) || (g_debugFill && g_frames == 5 && valid);
+    if (g_debugAuto && g_frames == 5)
+        LOG_INFO("[secrets] debug entry: %zu characters in the box, valid=%d (the text is never logged)", strlen(g_buf), valid ? 1 : 0);
+    save = ImGui::Button("Save", ImVec2(90, 0)) || (enter && valid) || (g_debugAuto == 1 && g_frames == 5 && valid);
     ImGui::EndDisabled();
     if (g_req.allowClear) {
         ImGui::SameLine();
-        clear = ImGui::Button("Clear", ImVec2(90, 0));
+        clear = ImGui::Button("Clear", ImVec2(90, 0)) || (g_debugAuto == 2 && g_frames == 5);
     }
     ImGui::SameLine();
-    cancel = ImGui::Button("Cancel", ImVec2(90, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    cancel = ImGui::Button("Cancel", ImVec2(90, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (g_debugAuto == 3 && g_frames == 5);
 
     EntryResult result = EntryResult::Cancelled;
     bool done = false;
@@ -231,6 +233,7 @@ void DebugDone(EntryResult r, void*) { LOG_INFO("[secrets] debug entry result: %
 
 // secrets.debug             open the modal for [Debug] SecretProbe (type a value, Save)
 // secrets.debug fill        the same, but the modal fills in a fixed dummy value and presses Save by itself
+// secrets.debug autoclear   opens the modal and presses Clear by itself; autocancel: Cancel
 // secrets.debug check       log whether the key is set, protected, and equals the dummy (never the value)
 // secrets.debug clear       empty the key
 bool VerbDebug(std::string_view args, void*) {
@@ -244,7 +247,7 @@ bool VerbDebug(std::string_view args, void*) {
         return true;
     }
     if (args == "clear") return SetConfigSecret("Debug", "SecretProbe", "");
-    if (!args.empty() && args != "fill") return false;
+    if (!args.empty() && args != "fill" && args != "autoclear" && args != "autocancel") return false;
     EntryRequest r;
     r.title = "Debug secret";
     r.label = "Test of the secure-entry modal. Type any value of 4 to 40 letters, digits or dashes.";
@@ -255,7 +258,7 @@ bool VerbDebug(std::string_view args, void*) {
     r.validationMessage = "4 to 40 letters, digits, '_' or '-'.";
     r.done = &DebugDone;
     if (!RequestEntry(r)) return false;
-    g_debugFill = args == "fill";
+    g_debugAuto = args == "fill" ? 1 : args == "autoclear" ? 2 : args == "autocancel" ? 3 : 0;
     return true;
 }
 
