@@ -312,6 +312,16 @@ target_compile_definitions(rules_fields_selftest PRIVATE WIN32_LEAN_AND_MEAN NOM
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
 
+# The rules document (src/rules/doc.*): validation, resolution, canonical hash and schema; the registry of modes; the
+# draft file; spice.json "modes" / "matchSettings" (fixtures: tests/fixtures/rules).
+add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp
+    src/rules/draft.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+target_include_directories(rules_doc_selftest PRIVATE src src/sdk)
+target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_doc_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_doc_selftest PRIVATE melange_xom bcrypt)
+
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest
     tests/oasis_streams_selftest.cpp

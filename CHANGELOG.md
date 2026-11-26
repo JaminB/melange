@@ -8,6 +8,14 @@
 
 ### Rules
 
+- The rules document `melange-rules-1` (docs/rules.md): validation with a path and a code for every problem, resolution
+  against the chosen mode's game style, canonical JSON, a SHA-256 `rulesHash` and its 16-digit `hash16`, and a 24 KB cap.
+- spice.json `modes` and `matchSettings` (docs/spice.md): a mod declares game modes (base style, locked fields, featured
+  fields, presets, an optional card) and host-decided match settings (int, bool or enum; integers within 2^24). Melange
+  0.17 and older ignore both. Built-in styles are listed as `vanilla/<style>`, mod styles as `scheme/<style>`, and
+  Melange.log lists every mode when the mods change.
+- `permissions.rules` (`none` or `edit`) and `permissions.modSettings`, shown on the Mods page.
+- `[Rules] Dir`: where the host's rules draft is kept across launches (default `Documents\Melange\rules`).
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 
 ### AI/MCP

@@ -1,0 +1,1409 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "melange-rules-1 (authoring form; docs/rules.md)",
+  "type": "object",
+  "required": [
+    "format",
+    "mode"
+  ],
+  "properties": {
+    "format": {
+      "const": "melange-rules-1"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 280
+    },
+    "mode": {
+      "description": "A mode id of the machine's registry: vanilla/<style>, scheme/<style> or <mod>/<mode>",
+      "type": "string",
+      "pattern": "^(vanilla/|scheme/|[a-z0-9][a-z0-9_-]{0,63}/)[A-Za-z0-9._-]+$"
+    },
+    "scheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "AssistedShotLevel": {
+          "title": "Assisted shot",
+          "description": "How much the game helps a player line up a shot. The editor calls the middle level \"Standard\".",
+          "type": "string",
+          "enum": [
+            "AssistedShot.Beginner",
+            "AssistedShot.Intermediate",
+            "AssistedShot.Pro"
+          ],
+          "x-group": "match"
+        },
+        "ArtileryMode": {
+          "title": "Artillery mode",
+          "description": "Worms do not walk; they aim and fire from where they stand (the editor's \"Artillery Mode\"). On in the Root'n'Shoot-style built-in.",
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "x-group": "worms"
+        },
+        "TeleportIn": {
+          "title": "Worm placement",
+          "description": "Whether worms are placed by the players at the start (the game's tip calls the field \"Worm Placement\"). Every built-in style has it off.",
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "x-group": "worms"
+        },
+        "Wins": {
+          "title": "Rounds to win",
+          "description": "Rounds a team must win to win the match; the editor offers 1 to 9. Marked early-read to be safe: the round loop may read it after a match VM closes, and no traced run reached a round end.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "x-group": "match",
+          "x-earlyRead": true
+        },
+        "WormSelect": {
+          "title": "Worm select",
+          "description": "Whether the player picks which worm plays (the editor's \"Worm Select\"). Every built-in style has it off.",
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "x-group": "worms"
+        },
+        "WormHealth": {
+          "title": "Worm health",
+          "description": "Starting health of every worm. The editor offers 50, 100, 150 and 200; the built-in styles use 100 to 250.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "x-unit": "hp",
+          "x-group": "worms"
+        },
+        "RoundTime": {
+          "title": "Round time",
+          "description": "When it runs out, sudden death starts (see Sudden death). The editor offers 5 to 30 minutes in 5-minute steps (and a 0:00 whose effect was not measured); the built-in styles use 10 to 45 minutes, Kanly and Sandworms 5.",
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 3600000,
+          "multipleOf": 1000,
+          "x-unit": "ms",
+          "x-group": "time"
+        },
+        "TurnTime": {
+          "title": "Turn time",
+          "description": "Time a worm has to act. The editor offers 15, 20, 30, 45, 60 and 90 seconds; the built-in styles use 30 to 90; 15 and 30 were played in game.",
+          "type": "integer",
+          "minimum": 5000,
+          "maximum": 300000,
+          "multipleOf": 1000,
+          "x-unit": "ms",
+          "x-group": "time"
+        },
+        "Objects": {
+          "title": "Mines and oil drums",
+          "description": "The editor's \"Land Objects\": None, Mines, Oil Drums or Full (both), placed when the level is built.",
+          "type": "integer",
+          "enum": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "x-group": "objects"
+        },
+        "RandomCrateChancePerTurn": {
+          "title": "Crate chance per turn",
+          "description": "Chance that a crate falls at the start of a turn (the editor's \"Chance of Crate\", 0 to 100% in steps of 10).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "x-unit": "%",
+          "x-group": "crates"
+        },
+        "MysteryChance": {
+          "title": "Mystery crate weight",
+          "description": "Weight of a mystery crate among the crate kinds.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "x-group": "crates"
+        },
+        "WeaponChance": {
+          "title": "Weapon crate weight",
+          "description": "Weight of a weapon crate among the crate kinds.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "x-group": "crates"
+        },
+        "UtilityChance": {
+          "title": "Utility crate weight",
+          "description": "Weight of a utility crate among the crate kinds.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "x-group": "crates"
+        },
+        "HealthChance": {
+          "title": "Health crate weight",
+          "description": "Weight of a health crate among the crate kinds.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "x-group": "crates"
+        },
+        "HealthInCrates": {
+          "title": "Health per crate",
+          "description": "Health a health crate gives. The editor offers 25, 50, 75 and 100.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500,
+          "x-unit": "hp",
+          "x-group": "crates"
+        },
+        "Stockpiling": {
+          "title": "Stockpiling",
+          "description": "Normal or Additive (1 in two built-in styles). The editor's row offers Normal, Additive and Limited; the value it stores for Limited was not read, so the catalog leaves it out.",
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "x-group": "match"
+        },
+        "SuddenDeath": {
+          "title": "Sudden death",
+          "description": "What happens when the round time runs out: worms drop to 1 health, the water rises, or the round is a draw (the editor's three options, in this order).",
+          "type": "integer",
+          "enum": [
+            0,
+            1,
+            2
+          ],
+          "x-group": "suddendeath"
+        },
+        "WaterSpeed": {
+          "title": "Water speed",
+          "description": "How fast the water rises in sudden death (only with Raise water): the editor's Slow, Medium, Fast.",
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "x-group": "suddendeath"
+        },
+        "DisplayTime": {
+          "title": "Display time",
+          "description": "A switch; every built-in style but one has it on. Its exact effect was not measured.",
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "x-group": "time"
+        },
+        "LandTime": {
+          "title": "Land time",
+          "description": "A time of 0 to 8 seconds in the built-in styles. Possibly the editor's \"Retreat Time\" (0, 3, 5 or 10 s); not confirmed.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000,
+          "multipleOf": 1000,
+          "x-unit": "ms",
+          "x-group": "time"
+        },
+        "RopeTime": {
+          "title": "Rope time",
+          "description": "A time of 0, 5 or 10 seconds in the built-in styles. Its exact effect was not measured.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20000,
+          "multipleOf": 1000,
+          "x-unit": "ms",
+          "x-group": "time"
+        },
+        "FallDamage": {
+          "title": "Fall damage",
+          "description": "Whether falling hurts (the editor's Yes or No). Every built-in style has it on.",
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "x-group": "worms"
+        },
+        "HotSeat": {
+          "title": "Hot seat time",
+          "description": "A time of 5 or 10 seconds in the built-in styles. Its exact effect was not measured.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000,
+          "multipleOf": 1000,
+          "x-unit": "ms",
+          "x-group": "time"
+        },
+        "MineFuse": {
+          "title": "Mine fuse",
+          "description": "Mine fuse in seconds; -1 is the editor's \"Random\". The editor offers Random and 0 to 5; the built-in styles use -1 and 1 to 8.",
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 10,
+          "x-unit": "s",
+          "x-group": "objects"
+        },
+        "HelpPanelDelay": {
+          "title": "Weapon help delay",
+          "description": "How long a weapon stays highlighted on the panel before its help card shows; 0 to 5 seconds in the built-in styles.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "multipleOf": 1000,
+          "x-unit": "ms",
+          "x-group": "time"
+        },
+        "MineFactoryOn": {
+          "title": "Mine factory",
+          "description": "Whether the level's mine factories produce mines (the editor's \"Mine Factory\").",
+          "type": "boolean",
+          "x-group": "objects"
+        },
+        "TelepadsOn": {
+          "title": "Telepads",
+          "description": "Whether the level's telepads work (the editor's \"Telepads\").",
+          "type": "boolean",
+          "x-group": "objects"
+        },
+        "WindMaxStrength": {
+          "title": "Wind strength",
+          "description": "The strongest wind, 0 (none) to 10; the built-in styles use 0, 3 and 10, the editor offers Off, \"1 to 5\" and \"1 to 10\". The HUD wind gauge reads it before the match VM exists (display only).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "x-group": "match",
+          "x-earlyRead": true
+        }
+      }
+    },
+    "weapons": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "*": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Airstrike": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "BananaBomb": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "BaseballBat": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Bazooka": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "ClusterGrenade": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "ConcreteDonkey": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "CrateShower": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "CrateSpy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "DoubleDamage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Dynamite": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "FirePunch": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "GasCanister": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Girder": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Grenade": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "HolyHandGrenade": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "HomingMissile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Jetpack": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Landmine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "NinjaRope": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "OldWoman": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Parachute": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Prod": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "SelectWorm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Sheep": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Shotgun": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "SkipGo": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "SuperSheep": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Redbull": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Flood": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Armour": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "WeaponFactoryWeapon": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "AlienAbduction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Fatkins": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Scouser": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "NoMoreNails": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "PoisonArrow": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "SentryGun": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "SniperRifle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "SuperAirstrike": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "BubbleTrouble": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Starburst": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Surrender": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "Binoculars": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ammo": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 99
+            },
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            }
+          }
+        },
+        "MineLayerMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "MineTripletMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "BarrelTripletMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "FloodMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "DisarmMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "TeleportMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "QuickWalkMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "LowGravityMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "DoubleTurnTimeMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "HealthMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "DamageMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "SuperHealthMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "SpecialWeaponMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "BadPoisonMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "GoodPoisonMystery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "crate": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        }
+      }
+    },
+    "mods": {
+      "description": "mod id -> {match setting key: value}; the keys and ranges are the mods' own (spice.json)",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "integer",
+            "boolean",
+            "string"
+          ]
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^x-": {}
+  },
+  "additionalProperties": false
+}

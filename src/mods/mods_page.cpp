@@ -171,6 +171,22 @@ void DrawModsPanel(void*) {
             ImGui::TextColored(StateColor(e.state), "%s", StateLabel(e.state));
         ImGui::PushTextWrapPos(0.f);
         if (!e.reason.empty()) ImGui::TextDisabled("%s", e.reason.c_str());
+        // Melange 0.18 Rules permissions (spice.json permissions.rules / permissions.modSettings).
+        if (e.manifest.rulesPermission == "edit" || e.manifest.modSettingsPermission) {
+            std::string perms = "Permissions:";
+            if (e.manifest.rulesPermission == "edit") perms += " edits the host's game rules";
+            if (e.manifest.modSettingsPermission)
+                perms += std::string(e.manifest.rulesPermission == "edit" ? ";" : "") + " changes other plugins' settings";
+            ImGui::TextColored(ImVec4(0.85f, 0.8f, 0.55f, 1.f), "%s", perms.c_str());
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Game rules: may change the match rules draft (only while you host or play offline).\n"
+                                  "Other plugins' settings: may read and change other plugins' own (player) settings.");
+        }
+        if (!e.manifest.modes.empty()) {
+            std::string modes = "Modes:";
+            for (const auto& m : e.manifest.modes) modes += " " + m.title + (&m == &e.manifest.modes.back() ? "" : ",");
+            ImGui::TextDisabled("%s", modes.c_str());
+        }
         if (auto le = g_liveErr.find(e.manifest.id); le != g_liveErr.end() && e.state == mods::State::RestartRequired)
             ImGui::TextDisabled("not changed now: %s", le->second.c_str());
         sandbox::ModStatus st;
