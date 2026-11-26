@@ -246,6 +246,7 @@ int MusicSuppress(lua_State* L) {
     luaL_checktype(L, 1, LUA_TBOOLEAN);
     const bool on = lua_toboolean(L, 1) != 0;
     float fade = -1.0f;  // the default
+    float level = 0.0f;  // silent
     if (!lua_isnoneornil(L, 2)) {
         luaL_checktype(L, 2, LUA_TTABLE);
         lua_getfield(L, 2, "fade");
@@ -255,9 +256,17 @@ int MusicSuppress(lua_State* L) {
             if (!std::isnan(d)) fade = static_cast<float>(std::clamp(d, 0.0, 10.0));
         }
         lua_pop(L, 1);
+        lua_getfield(L, 2, "level");
+        if (!lua_isnil(L, -1)) {
+            if (lua_type(L, -1) != LUA_TNUMBER) luaL_error(L, "wum.audio.music.suppress: level must be a number");
+            const double d = lua_tonumber(L, -1);
+            if (std::isnan(d)) luaL_error(L, "wum.audio.music.suppress: level must be a number from 0 to 1");
+            level = static_cast<float>(std::clamp(d, 0.0, 1.0));
+        }
+        lua_pop(L, 1);
     }
     Hook(CurrentGen());  // the request must be released when this generation goes
-    if (const char* why = au::MusicSuppress(Owner(), on, fade)) return Fail(L, why);
+    if (const char* why = au::MusicSuppress(Owner(), on, fade, level)) return Fail(L, why);
     lua_pushboolean(L, 1);
     return 1;
 }

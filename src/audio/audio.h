@@ -53,9 +53,10 @@ uint32_t LoadVoice(const void* owner, const std::string& bank, const std::string
 // True once the FMOD music category was found (a request made earlier is kept and applied then).
 bool MusicAvailable();
 // Returns nullptr, or "unavailable" (FMOD cannot be driven in this process) or "disabled" ([Audio] AllowMusicSuppress=0).
-// fade < 0 = the default 0.4 s.
-const char* MusicSuppress(const void* owner, bool on, float fade);
+// fade < 0 = the default 0.4 s. level 0 silences (the default), 0 < level < 1 ducks the music to that fraction of the
+// player's volume; the lowest level any owner asks wins.
+const char* MusicSuppress(const void* owner, bool on, float fade, float level = 0.0f);
 void MusicState(const void* owner, bool* effective, bool* mine);
-// 1 = audible, 0 = silent, in between while fading; advances the fade to the current time. For fmod_mute.cpp.
+// 1 = audible, 0 = silent, in between while fading or ducked; advances the fade to the current time. For fmod_mute.cpp.
 float MusicLevel();
 }  // namespace melange::audio

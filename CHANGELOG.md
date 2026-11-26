@@ -16,6 +16,8 @@
 
 ### Media
 
+- `wum.audio.music.suppress(on, {level = 0..1})` ducks the game music to a fraction of the player's volume instead of muting it; the lowest level any mod asks wins and 0 silences. The saved music volume is never written.
+
 ### Changed
 
 - `[Oasis] MaxClients` now defaults to 6.

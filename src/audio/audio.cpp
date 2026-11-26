@@ -109,8 +109,8 @@ void MusicFrame() {
     if (g_mixer && g_mixer->Ready()) g_mixer->SetMusicGain(g_music.Level());
     if (g_music.Wanted() != g_musicWas) {
         g_musicWas = g_music.Wanted();
-        LOG_INFO("[audio] game music %s", g_musicWas ? "silenced by a mod" : "restored");
-        jlog::Rec("audio", jlog::Level::Info, "music_suppress").Bool("on", g_musicWas).Bool("fmod", fmodmute::Live());
+        LOG_INFO("[audio] game music %s", g_musicWas ? "silenced or ducked by a mod" : "restored");
+        jlog::Rec("audio", jlog::Level::Info, "music_suppress").Bool("on", g_musicWas).Float("target", g_music.Target()).Bool("fmod", fmodmute::Live());
     }
 }
 
@@ -315,10 +315,10 @@ uint32_t LoadVoice(const void* owner, const std::string& bank, const std::string
 
 bool MusicAvailable() { return g_installed && fmodmute::Live(); }
 
-const char* MusicSuppress(const void* owner, bool on, float fade) {
+const char* MusicSuppress(const void* owner, bool on, float fade, float level) {
     if (!media::cfg::AllowMusicSuppress()) return "disabled";
     if (!g_installed || fmodmute::Failed()) return "unavailable";
-    g_music.Set(owner, on, fade);
+    g_music.Set(owner, on, fade, level);
     return nullptr;
 }
 

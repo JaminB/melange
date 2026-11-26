@@ -5,16 +5,18 @@ bool g_musicAllow = true;  // [Audio] AllowMusicSuppress
 bool g_musicDead = false;  // FMOD cannot be driven
 bool g_musicLive = true;   // the music category was found
 float g_musicFade = -2.0f; // the fade of the last accepted request
+float g_musicLevel = -2.0f; // the level of the last accepted request
 // owner -> g_audioReleases when it asked. The Audio fake above does not tell who was released; a release since the
 // request counts as this owner's release (the cases keep one requesting mod alive at a time around unloads).
 std::map<const void*, int> g_musicReq;
 }  // namespace fakemusic
 namespace audio {
 bool MusicAvailable() { return fakemusic::g_musicLive; }
-const char* MusicSuppress(const void* owner, bool on, float fade) {
+const char* MusicSuppress(const void* owner, bool on, float fade, float level) {
     if (!fakemusic::g_musicAllow) return "disabled";
     if (fakemusic::g_musicDead) return "unavailable";
     fakemusic::g_musicFade = fade;
+    fakemusic::g_musicLevel = level;
     if (on) fakemusic::g_musicReq[owner] = ::fake::g_audioReleases;
     else fakemusic::g_musicReq.erase(owner);
     return nullptr;
