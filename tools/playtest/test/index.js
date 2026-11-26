@@ -7,3 +7,4 @@ require('./game.test.mjs');
 require('./flows.test.mjs');
 require('./watchdog-guards.test.mjs');
 require('./evidence.test.mjs');
+require('./assert.test.mjs');

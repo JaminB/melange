@@ -1,0 +1,122 @@
+// pt desync (lib/assert.mjs) on recorded logs: a good LocalNet pair (the va-08 sim turn-end run, 7 turns, kit lines) and a real desync
+// (a 0.3.3 girder run: DESYNC at tick 6191, worms). Logs are filtered to the lines the check reads.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadConfig } from "../lib/config.mjs";
+import * as A from "../lib/assert.mjs";
+
+const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "desync");
+const rd = (n) => fs.readFileSync(path.join(FIX, n), "utf8");
+const peerA = A.parsePeers(rd("good-A.Melange.log")), peerB = A.parsePeers(rd("good-B.Melange.log"));
+const good = () => [
+  { name: "A", melange: rd("good-A.Melange.log"), peers: peerA, jsonl: [], bundles: [] },
+  { name: "B", melange: rd("good-B.Melange.log"), peers: peerB, jsonl: [], bundles: [] },
+];
+const names = (v) => v.checks.filter((c) => !c.pass).map((c) => c.name);
+
+test("parsePeers reads the wormsign.peers rows", () => {
+  assert.deepEqual(peerA.map((r) => [r.peer, r.state, r.mods, r.compared, r.diverged]), [["JoinB", "exchanging", 1, 7387, 0]]);
+  assert.equal(peerB[0].peer, "HostA");
+  const r = A.parsePeers("[wormsign]   X: diverged mods=2 compared=10 lastCommon=9 theirs=11 lag=1 diverged=9 apart=3 | mod digest differs");
+  assert.equal(r[0].diverged, 9); assert.match(r[0].note, /digest/);
+  assert.deepEqual(A.lastPeersBlock("a\n[wormsign] peers: exchange=1\n[wormsign]   Q: exchanging mods=1 compared=5 lastCommon=5 theirs=6 lag=0 diverged=0 apart=0\n").map((x) => x.compared), [5]);
+});
+
+test("a known-good LocalNet pair (7 turns, kit lines) is PASS", () => {
+  const [a, b] = good();
+  const v = A.evaluate(a, b, { minTurns: 3 });
+  assert.equal(v.verdict, "PASS", JSON.stringify(v.checks.filter((c) => !c.pass)));
+  assert.deepEqual(names(v), []);
+  assert.match(v.checks.find((c) => c.name === "turnEnds").detail, /921,1841,2993,4145,5065,6217,7137/);
+  assert.match(v.checks.find((c) => c.name === "lines:va-kit").detail, /lines identical/);
+});
+
+test("a known desync (DESYNC at tick 6191, worms) is FAIL and names the tick and the component", () => {
+  const bad = (n) => ({ name: n, melange: rd(`bad-${n}.Melange.log`), jsonl: n === "A" ? rd("bad-A.events.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [], bundles: n === "A" ? ["desync-20261005-012707-p3444-m1-t6191.zip"] : [],
+    peers: A.parsePeers(`[wormsign]   X: diverged mods=1 compared=6191 lastCommon=6190 theirs=6200 lag=-9 diverged=6191 apart=12`) });
+  const v = A.evaluate(bad("A"), bad("B"), { minTicks: 1500 });
+  assert.equal(v.verdict, "FAIL");
+  for (const n of ["noDesync", "noBundle", "peers A"]) assert.ok(names(v).includes(n), n);
+  assert.match(v.checks.find((c) => c.name === "noDesync").detail, /tick 6191.*worms/);
+});
+
+test("every abort line fails the pair", () => {
+  for (const line of ["INFO  [net] time-sync check: our t=5 is past the queued validation for t=4 (sov 1, queued 1) -> abort", "ERR NETWORK TIMES NOT IN SYNC", "WARN AbortGame called", "ENG MissingTurnEndVal x", "ENG InvalidValTimestamp y"]) {
+    const [a, b] = good();
+    b.melange += `\n04:30:00.000 [+ 1.000] [1] ${line}\n`;
+    const v = A.evaluate(a, b, {});
+    assert.ok(names(v).includes("noAbort"), line);
+  }
+});
+
+test("different Turn.Ended ticks, different kit lines and a short run fail; one turn in flight does not", () => {
+  let [a, b] = good();
+  b.melange = b.melange.replace("Turn.Ended at 2993 turn 3", "Turn.Ended at 2994 turn 3");
+  let v = A.evaluate(a, b, {});
+  assert.ok(names(v).includes("turnEnds")); assert.ok(names(v).includes("lines:va-kit"));
+  [a, b] = good();
+  b.melange = b.melange.split("\n").filter((l) => !/Turn\.Ended at 7137|turn end at t=142720|turn 8|@7637|@7647|@7653/.test(l)).join("\n");
+  v = A.evaluate(a, b, {});
+  assert.equal(v.verdict, "PASS"); assert.match(v.checks.find((c) => c.name === "turnEnds").detail, /in flight/);
+  [a, b] = good();
+  v = A.evaluate(a, b, { minTurns: 12 });
+  assert.ok(names(v).includes("turnsStarted"));
+  [a, b] = good();
+  b.melange = b.melange.split("\n").filter((l) => !/\[net\] turn started/.test(l)).join("\n");
+  assert.ok(names(A.evaluate(a, b, {})).includes("turnsStarted"));
+});
+
+test("a scenario's own line set must match on both peers and may not be empty", () => {
+  const [a, b] = good();
+  let v = A.evaluate(a, b, { lines: ["kit: pick turn"] });
+  assert.equal(v.verdict, "PASS");
+  assert.equal(A.evaluate(a, b, { lines: ["no such feature line"] }).verdict, "FAIL");
+  b.melange = b.melange.replace("pick turn 2 weapon 1", "pick turn 2 weapon 9");
+  assert.ok(names(A.evaluate(a, b, { lines: ["kit: pick turn"] })).includes("lines:kit: pick turn"));
+});
+
+test("no wormsign.peers rows, too few compared ticks and a differing mods count fail", () => {
+  let [a, b] = good();
+  a.peers = [];
+  assert.ok(names(A.evaluate(a, b, {})).includes("peers A"));
+  [a, b] = good();
+  assert.ok(names(A.evaluate(a, b, { minTicks: 99999 })).includes("peers A"));
+  [a, b] = good();
+  b.peers = [{ ...b.peers[0], mods: 2 }];
+  assert.ok(names(A.evaluate(a, b, {})).includes("modsCompared"));
+});
+
+test("a differing content hash and Mods folders fail and name the mods", () => {
+  const [a, b] = good();
+  b.melange = b.melange.replace(/content ed21e3cd322aaa47/g, "content 0000000000000001");
+  assert.ok(names(A.evaluate(a, b, {})).includes("contentHash"));
+  const [c, d] = good();
+  const v = A.evaluate(c, d, { modDiffs: ["va-kit: A 1234567890 vs B off"] });
+  assert.equal(v.verdict, "FAIL");
+  assert.match(v.checks.find((x) => x.name === "mods").detail, /va-kit/);
+  assert.deepEqual(v.mods, ["va-kit: A 1234567890 vs B off"]);
+});
+
+test("modDiffsOf: an extra file in one instance's plugin is named; exempt plugins are skipped", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pt-assert-")).replace(/\\/g, "/");
+  const raw = { testenv: `${root}/te`, state: `${root}/te/.va`, documents: `${root}/docs`, instances: { A: { name: "HostA", pool: "P1", oasis: 8811, pos: [0, 0] }, B: { name: "JoinB", pool: "P1", oasis: 8812, pos: [0, 0] } }, exemptPlugins: ["quiet"] };
+  fs.writeFileSync(`${root}/c.json`, JSON.stringify(raw));
+  const cfg = loadConfig({ PT_CONFIG: `${root}/c.json` });
+  for (const i of ["A", "B"]) for (const id of ["va-kit", "quiet"]) {
+    const d = `${root}/te/${i}/Mods/${id}`;
+    fs.mkdirSync(`${d}/sim`, { recursive: true });
+    fs.writeFileSync(`${d}/spice.json`, JSON.stringify({ id }));
+    fs.writeFileSync(`${d}/sim/main.lua`, "x");
+    fs.writeFileSync(`${root}/te/${i}/Mods/thumper-state.json`, JSON.stringify({ version: 1, enabled: { "va-kit": true, quiet: true } }));
+  }
+  assert.deepEqual(A.modDiffsOf(cfg, "A", "B"), []);
+  fs.writeFileSync(`${root}/te/B/Mods/va-kit/sim/extra.lua`, "y");
+  fs.writeFileSync(`${root}/te/B/Mods/quiet/sim/extra.lua`, "y");
+  const d = A.modDiffsOf(cfg, "A", "B");
+  assert.equal(d.length, 1); assert.match(d[0], /^va-kit: A \w{10} vs B \w{10}$/);
+  fs.rmSync(root, { recursive: true, force: true });
+});

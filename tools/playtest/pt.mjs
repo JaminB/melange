@@ -12,6 +12,7 @@ import * as G from "./lib/game.mjs";
 import { parseGuardSpec } from "./lib/guards.mjs";
 import * as F from "./lib/flows.mjs";
 import * as E from "./lib/evidence.mjs";
+import { desyncCheck } from "./lib/assert.mjs";
 import sys from "./lib/sys.mjs";
 import fs from "node:fs";
 
@@ -102,6 +103,10 @@ async function main() {
     if (a.normalise) { res.normalised = D.normalise(cfg); Object.assign(res, { after: D.census(cfg).instances }); }
     out(res); return 0;
   }
+  if (cmd === "desync") { // pt desync --lease <pair> [--min-ticks 1500] [--turns n] [--lines re,re]: run it BEFORE the kill (it asks both games)
+    const r = await desyncCheck(cfg, { lease: a.lease || a.id, inst: a.inst, minTicks: a["min-ticks"] ? Number(a["min-ticks"]) : undefined, minTurns: a.turns ? Number(a.turns) : undefined, lines: a.lines ? a.lines.split(",").filter(Boolean) : [], waitSec: Math.min(Number(a["wait-sec"] ?? 30), timeout - 10) });
+    out({ done: true, ...r }); return r.ok && r.pass ? 0 : 1;
+  }
   if (cmd === "flow") return await flowCommand(a, cfg, timeout);
   if (["grab", "video", "audio", "manifest", "collect", "verdict"].includes(cmd)) {
     let r;
@@ -117,7 +122,7 @@ async function main() {
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, flow, grab, video, audio, manifest, collect, verdict" });
+  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, desync, flow, grab, video, audio, manifest, collect, verdict" });
   return 1;
 }
 const leaseArg = (a) => a.lease || a.id;
@@ -189,7 +194,8 @@ async function flowCommand(a, cfg, timeout) {
     if (!NAMES.includes(name)) { out({ ok: false, error: `usage: pt flow <${NAMES.join("|")}> --inst X [--lease id] [--humans n] [--shot-dir dir] [--run-id id]` }); return 1; }
     const shotDir = a["shot-dir"];
     if (name === "localnet") {
-      const l = G.resolveTarget(cfg, { lease: leaseArg(a), inst: a.host || (a.inst || "").split(",")[0] || undefined }).lease;
+      const l = L.findLease(cfg, { id: leaseArg(a), inst: a.host || (a.inst || "").split(",")[0] || undefined });
+      if (!l) throw new Error("no such lease: pass --lease <id>");
       const [host, join] = a.host && a.join ? [a.host.toUpperCase(), a.join.toUpperCase()] : l.insts;
       const r = await F.localnetPair(cfg, { lease: l.id, host, join, ptMjs: PT, shotDir, runId: a["run-id"], launched: !!a.launched, deadlineSec: Number(a.budget ?? 180) });
       out(r); return r.ok ? 0 : 1;

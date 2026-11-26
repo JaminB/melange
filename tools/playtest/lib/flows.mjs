@@ -15,18 +15,28 @@ import { instDir } from "./config.mjs";
 export const ROUTES = {
   // main menu -> Local Game > Quick Game > 4 Players (QuickStartHvHvHvH): RETURN, RETURN, DOWN x3, RETURN, RETURN
   quick4: ["key RETURN", "wait 3000", "key RETURN", "wait 4000", "key DOWN", "wait 500", "key DOWN", "wait 500", "key DOWN", "wait 500", "key RETURN", "wait 2500", "key RETURN"],
-  // main menu -> Network Game -> team pick (A: 1st, B: 2nd, C: 3rd, D: 4th) -> NETWORK GAME submenu
+  // main menu -> Network Game -> team pick (A: 1st, B: 2nd, C: 3rd, D: 4th) -> NETWORK GAME submenu.
+  // One screen change per step: a loaded machine (several games running) can take 4+ s to open a popup, and keys sent
+  // before it opens are lost (measured 2026-11-26: B's team pick went to the main menu and the popup opened after it).
   bootNet: {
-    A: ["key DOWN", "key RETURN", "wait 3000", "key RETURN", "wait 4000"],
-    B: ["key DOWN", "key RETURN", "wait 3000", "key DOWN", "key RETURN", "wait 4000"],
-    C: ["key DOWN", "key RETURN", "wait 3000", "key DOWN", "wait 300", "key DOWN", "key RETURN", "wait 4000"],
-    D: ["key DOWN", "key RETURN", "wait 3000", "key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "key RETURN", "wait 4000"],
+    A: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key RETURN"]]],
+    B: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "key RETURN"]]],
+    C: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "key RETURN"]]],
+    D: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "key RETURN"]]],
   },
   // NETWORK GAME submenu -> Create Match (Deathmatch / Standard / Max Players 2) -> lobby
-  host: ["key DOWN", "key DOWN", "key DOWN", "key RETURN", "wait 3000", "key UP", "key UP", "key UP", "key UP",
-    "key DOWN", "key DOWN", "key RETURN", "wait 1500", "key RETURN", "wait 1000", "key DOWN", "key DOWN", "key RETURN", "wait 5000"],
+  host: [
+    ["create-match", ["key DOWN", "key DOWN", "key DOWN", "key RETURN"]],
+    ["setup", ["key UP", "key UP", "key UP", "key UP", "key DOWN", "key DOWN", "key RETURN"]],
+    ["option", ["key RETURN"]],
+    ["create", ["key DOWN", "key DOWN", "key RETURN"]],
+  ],
   // NETWORK GAME submenu -> Custom Match (any) -> search -> join the first result
-  join: ["key DOWN", "key DOWN", "key RETURN", "wait 3000", "key RETURN", "wait 6000", "key RETURN", "wait 5000"],
+  join: [
+    ["custom-match", ["key DOWN", "key DOWN", "key RETURN"]],
+    ["search", ["key RETURN"]],
+    ["join-first", ["key RETURN"]],
+  ],
 };
 /**
  * Local Game > Versus > Deathmatch setup for 2 human teams, recorded on W (2026-11-26) with a screenshot after every step.
@@ -272,15 +282,48 @@ export async function customMatch(ctx, { humans = 2, matchSec = 60, steps = CUST
   });
 }
 
+/** Screen-change test (mean abs channel difference, sampled): the animated menu background alone stays under ~15. */
+export const CHANGED = 22, SETTLED = 20;
+
+/**
+ * Send one key list that should change the screen, wait until it has (poll a shot every ~1 s, up to `maxSec`), then until
+ * two shots in a row agree (the transition finished). Returns the settled image, or null when the screen never changed.
+ * `grab` failures (black frames during loads) count as "not settled yet".
+ */
+export async function act(ctx, keys, { maxSec = 40, expect = "change", name = "act" } = {}) {
+  const before = (await ctx.grab(`${name}-0`)).img;
+  await ctx.keys(keys, { waitSec: 60 });
+  if (expect !== "change" || !before) return before;
+  const end = Date.now() + maxSec * 1000;
+  let changed = false, prev = null;
+  while (Date.now() < end) {
+    await sleepMs(700);
+    const img = (await ctx.grab(`${name}-1`)).img;
+    if (!img || P.isBlack(img)) { prev = null; continue; }
+    if (!changed) { if (P.diff(before, img) > CHANGED) { changed = true; prev = img; } continue; }
+    if (prev && P.diff(prev, img) < SETTLED) return img;
+    prev = img;
+  }
+  return null;
+}
+
+/** Run [name, keys] steps through act(); each must change the screen. */
+export async function actSteps(ctx, steps, prefix) {
+  for (const [name, keys] of steps) {
+    await step(ctx, `${prefix}-${name}`, async () => !!(await act(ctx, keys, { name: `${prefix}-${name}` })));
+  }
+}
+
 const STATE_HOSTED = /\[net\] state WaitingSimChannel -> WaitingGameStart/;
 
-/** Boot keys for the instance's team slot (A..D) into the NETWORK GAME submenu; verified by the keys' completion marker. */
+/** Boot keys for the instance's team slot (A..D) into the NETWORK GAME submenu; each step verified by a screen change. */
 export async function netBoot(ctx, slot) {
   return runFlow(ctx, "net-boot", async () => {
     ctx.mark();
-    const keys = ROUTES.bootNet[slot];
-    await step(ctx, "known-slot", async () => !!keys);
-    await step(ctx, "keys", async () => { await ctx.keys(["moveto 20 740", "wait 300", ...keys], { waitSec: 60 }); return true; });
+    const steps = ROUTES.bootNet[slot];
+    await step(ctx, "known-slot", async () => !!steps);
+    await ctx.keys(["moveto 20 740", "wait 300"], { waitSec: 30 });
+    await actSteps(ctx, steps, "boot");
     return {};
   });
 }
@@ -289,7 +332,10 @@ export async function netBoot(ctx, slot) {
 export async function netHost(ctx, { sec = 60 } = {}) {
   return runFlow(ctx, "net-host", async () => {
     ctx.mark();
-    await step(ctx, "keys", async () => { await ctx.keys(ROUTES.host, { waitSec: 90 }); return true; });
+    const steps = ROUTES.host;
+    await actSteps(ctx, steps.slice(0, -1), "host");
+    const [name, keys] = steps[steps.length - 1];
+    await step(ctx, `host-${name}`, async () => { await ctx.keys(keys, { waitSec: 90 }); return true; });
     await step(ctx, "lobby", () => until(() => ctx.since(STATE_HOSTED).length > 0, sec));
     return {};
   });
@@ -299,7 +345,10 @@ export async function netHost(ctx, { sec = 60 } = {}) {
 export async function netJoin(ctx, { sec = 60 } = {}) {
   return runFlow(ctx, "net-join", async () => {
     ctx.mark();
-    await step(ctx, "keys", async () => { await ctx.keys(ROUTES.join, { waitSec: 90 }); return true; });
+    const steps = ROUTES.join;
+    await actSteps(ctx, steps.slice(0, -1), "join");
+    const [name, keys] = steps[steps.length - 1];
+    await step(ctx, `join-${name}`, async () => { await ctx.keys(keys, { waitSec: 90 }); return true; });
     await step(ctx, "lobby", () => until(() => ctx.since(STATE_HOSTED).length > 0, sec));
     return {};
   });
@@ -315,7 +364,8 @@ export function lobbyLook(img) {
   return {
     rows,
     orange: rows.filter((r) => r === "orange").length,
-    lobby: rows.every((r) => r === "orange" || r === "purple"),
+    // an icon sample can land on a highlight (a purple icon read as "other"): the lobby look needs at least two icon rows
+    lobby: rows.filter((r) => r === "orange" || r === "purple").length >= 2,
     grenade: P.pixelClass(P.sample640(img, LOBBY.grenade[0], LOBBY.grenade[1])),
   };
 }
@@ -389,8 +439,28 @@ export async function leaveMatch(ctx) {
   });
 }
 
+/** "[starthold] <holder> holds the start: <why>" lines of this instance (for example a level that is not installed). */
+export const startHolds = (ctx) => ctx.since(/\[starthold\] .*holds the start/, 0).map((l) => G.logMsg(l));
+
 /** True when this instance's match is in progress by the net log: "===== match N in progress" seen since launch. */
 export const matchStarted = (ctx, n = 1) => ctx.since(new RegExp(`\\[net\\] ===== match ${n} in progress`), 0).length > 0;
+
+/**
+ * Cross-lobby sighting check from one instance's Melange.log: every LocalNet peer name seen ("LocalNet: slot N is "X"")
+ * must belong to `allowed` (this pair's LocalNet names), and a lobby search must list exactly the pair's own lobby
+ * ("RequestLobbyList -> N lobbies", N <= 1 for a pair). Returns {ok, peers, lobbyCounts, foreign}.
+ */
+export function lobbyIsolation(lines, allowed) {
+  const peers = new Set(), counts = [];
+  for (const l of lines) {
+    let m = /LocalNet: slot \d+ is "([^"]+)"/.exec(l); if (m) peers.add(m[1]);
+    m = /LocalNet status: slot \d+ "([^"]+)"; peers: \[(.*)\]\s*$/.exec(l);
+    if (m) { peers.add(m[1]); for (const q of m[2].matchAll(/slot \d+ (\S+) /g)) peers.add(q[1]); }
+    m = /LocalNet: RequestLobbyList -> (\d+) lobbies/.exec(l); if (m) counts.push(Number(m[1]));
+  }
+  const foreign = [...peers].filter((n) => !allowed.includes(n));
+  return { ok: foreign.length === 0 && counts.every((n) => n <= 1), peers: [...peers], lobbyCounts: counts, foreign };
+}
 
 /**
  * One LocalNet pair from launch to match start: launch both (in parallel), boot keys, host on the first instance, join on
@@ -434,7 +504,12 @@ export async function localnetPair(cfg, { lease, host, join, ptMjs, shotDir, run
   mark("match");
   out.steps = { [host]: H.steps, [join]: J.steps };
   out.ms = Date.now() - t0;
-  if (!start) { let shot = null; try { shot = (await H.grab("fail-match-start")).file; } catch { /* gone */ } out.failed = { step: "match-start", why: `match 1 did not start on both (host ${matchStarted(H)}, joiner ${matchStarted(J)})`, shot, flow: "localnet" }; return out; }
+  H.pump(); J.pump();
+  const names = [host, join].map((i) => cfg.instances?.[i]?.name).filter(Boolean);
+  out.isolation = { [host]: lobbyIsolation(H.all, names), [join]: lobbyIsolation(J.all, names) };
+  if (!start) { let shot = null; try { shot = (await H.grab("fail-match-start")).file; } catch { /* gone */ } const holds = [...startHolds(H), ...startHolds(J)];
+    out.failed = { step: "match-start", why: `match 1 did not start on both (host ${matchStarted(H)}, joiner ${matchStarted(J)})${holds.length ? "; start held: " + holds[0] : ""}`, shot, flow: "localnet" }; return out; }
+  if (!out.isolation[host].ok || !out.isolation[join].ok) { out.failed = { step: "isolation", why: `a foreign LocalNet peer or lobby was seen: ${JSON.stringify(out.isolation)}`, shot: null, flow: "localnet" }; return out; }
   out.ok = true;
   out.underBudget = out.ms < deadlineSec * 1000;
   return out;

@@ -73,6 +73,9 @@ test("lobbyLook: rows, orange count, lobby test, grenade focus, any client size"
     assert.deepEqual(l.rows, ["orange", "purple", "purple", "purple"]);
     assert.equal(l.orange, 1); assert.equal(l.lobby, true); assert.equal(l.grenade, "yellow");
   }
+  // a row sampled onto a highlight reads "other": two icon rows are enough for the lobby look
+  const hl = F.lobbyLook(lobbyFrame([ORANGE, PURPLE, [171, 149, 176], PURPLE], YELLOW));
+  assert.equal(hl.lobby, true); assert.equal(hl.orange, 1);
   const res = F.lobbyLook(lobbyFrame([[60, 100, 200], [60, 100, 200], [60, 100, 200], [60, 100, 200]], [60, 100, 200]));
   assert.equal(res.lobby, false); // results screen: not the lobby
 });
@@ -168,15 +171,43 @@ test("boot: the demo match is left with ESCAPE and the menu scene verified", asy
   assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.ok(f.st.keys.includes("key ESCAPE")); assert.equal(r.scene, "menu");
 });
 
-test("netHost / netJoin: lobby verified by the net state line, a missing line fails with a shot", async () => {
+// every key press repaints the fake screen in a new flat colour (a screen change), and RETURN number `at` logs the lobby line
+function netFake(at) {
+  let n = 0, ret = 0;
+  return fake({
+    onKey: (k, st) => {
+      if (!k.startsWith("key")) return;
+      st.frame = P.blank(64, 36, [40 + ((++n * 53) % 200), (n * 91) % 255, 80]);
+      if (k === "key RETURN" && ++ret === at) st.lines.push("02:46:00.000 [+  1.0] [1] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)");
+    },
+  });
+}
+
+test("netHost / netJoin: each step changes the screen; the lobby is verified by the net state line; a missing line fails with a shot", async () => {
   const dir = tmp();
-  const f = fake({ onKey: (k, st) => { if (k === "key RETURN") st.lines.push("02:46:00.000 [+  1.0] [1] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)"); } });
+  const f = netFake(4);
   const ctx = F.makeCtx(mcfg(dir), "A", { startedMs: 0, pid: process.pid }, { runId: "h1", shotDir: dir, drv: f.drv });
   let r = await F.netHost(ctx, { sec: 2 });
   assert.equal(r.ok, true, JSON.stringify(r.failed));
-  const f2 = fake(); const ctx2 = F.makeCtx(mcfg(dir), "B", { startedMs: 0, pid: process.pid }, { runId: "h2", shotDir: dir, drv: f2.drv });
+  assert.deepEqual(r.steps.map((s) => s.step), ["host-create-match", "host-setup", "host-option", "host-create", "lobby"]);
+  const f2 = netFake(99); const ctx2 = F.makeCtx(mcfg(dir), "B", { startedMs: 0, pid: process.pid }, { runId: "h2", shotDir: dir, drv: f2.drv });
   r = await F.netJoin(ctx2, { sec: 1 });
   assert.equal(r.failed.step, "lobby"); assert.ok(fs.existsSync(r.failed.shot));
+});
+
+test("netBoot: a step whose keys do not change the screen fails (a lost key press is caught, not skipped)", async () => {
+  const dir = tmp();
+  const f = fake(); // the screen never changes
+  const ctx = F.makeCtx(mcfg(dir), "B", { startedMs: 0, pid: process.pid }, { runId: "nb", shotDir: dir, drv: f.drv });
+  const orig = ctx.keys; void orig;
+  const r = await F.runFlow(ctx, "x", async () => { await F.step(ctx, "boot-team", async () => !!(await F.act(ctx, ["key DOWN"], { maxSec: 2, name: "t" }))); });
+  assert.equal(r.failed.step, "boot-team");
+});
+
+test("netBoot: team keys per slot A..D", () => {
+  assert.deepEqual(Object.keys(F.ROUTES.bootNet), ["A", "B", "C", "D"]);
+  const downs = (sl) => F.ROUTES.bootNet[sl][1][1].filter((k) => k === "key DOWN").length;
+  assert.deepEqual(["A", "B", "C", "D"].map(downs), [0, 1, 2, 3]);
 });
 
 test("readyUp: DOWN walks the focus to the grenade, RETURN adds an orange icon", async () => {
@@ -234,4 +265,18 @@ test("shots: grab keeps unique names va-<run>-<inst>-<label> and writes into sho
   const ctx = F.makeCtx(mcfg(dir), "W", { startedMs: 0, pid: process.pid }, { runId: "run9", shotDir: `${dir}/shots`, drv: f.drv });
   const s = await ctx.grab("a b/c");
   assert.equal(s.name, "va-run9-W-a_b_c"); assert.ok(fs.existsSync(s.file)); assert.equal(s.img.w, 1280);
+});
+
+test("lobbyIsolation: own pair names pass; a foreign peer name or a second lobby is a sighting", () => {
+  const own = [
+    '03:26:03.934 [+ 0.1] [1] INFO  LocalNet: slot 0 is "HostC" (7656)',
+    '03:26:04.780 [+ 0.9] [1] INFO  LocalNet status: slot 1 "JoinD"; peers: [slot 0 HostC held 0 tx 0/0B rx 0/0B lost 0 delayed 0 stalls 0]',
+    '03:27:17.098 [+ 73.2] [1] INFO  LocalNet: RequestLobbyList -> 1 lobbies',
+  ];
+  let r = F.lobbyIsolation(own, ["HostC", "JoinD"]);
+  assert.equal(r.ok, true); assert.deepEqual(r.lobbyCounts, [1]); assert.deepEqual(r.foreign, []);
+  r = F.lobbyIsolation([...own, '03:27:18 [+ 1] [1] INFO  LocalNet: slot 2 is "HostA" (7657)'], ["HostC", "JoinD"]);
+  assert.equal(r.ok, false); assert.deepEqual(r.foreign, ["HostA"]);
+  r = F.lobbyIsolation([...own, '03:27:19 [+ 1] [1] INFO  LocalNet: RequestLobbyList -> 2 lobbies'], ["HostC", "JoinD"]);
+  assert.equal(r.ok, false);
 });
