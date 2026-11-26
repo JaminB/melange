@@ -82,11 +82,14 @@ bool DismissNotice(const std::string& key);       // "" dismisses every notice
 // thumper_state.cpp
 struct PinEntry { std::string id, before, after; };  // exactly one of before/after is non-empty
 struct DeepDesertRecord { bool granted = false; std::string grantHash, author, at; };
+// Melange 0.18.0 network consent (netfeed/consent.cpp): "allowed" or "offline", for the grant hash it was given under.
+struct NetConsentRecord { std::string state, grantHash, at; };
 struct State {
     int version = 1;
     std::map<std::string, bool> enabled;
     std::vector<PinEntry> pins;
     std::map<std::string, DeepDesertRecord> deepDesert;
+    std::map<std::string, NetConsentRecord> network;
     bool migratedDisabledMods = false;
     bool showLocal = false;   // the Mods pages also list plugins not installed from the Store (display only)
 };

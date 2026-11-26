@@ -14,6 +14,10 @@
 
 ### Net feeds and HUD batch
 
+- spice.json `network.sources`: a `client-only` mod lists the public data sources it fetches from, by id from Melange's reviewed source registry (`src/netfeed/sources.json`, 22 sources a mod may declare plus 3 internal ones). A mod never names a host; an unknown id is dropped with a warning, an internal id or a `content` mod with `network` does not load.
+- Network consent: enabling such a mod opens a consent modal that lists every source and its host and says the hosts see the player's IP address. Allow or Keep offline is kept per mod and asked again when the authors or the source list change. High-risk sources are separate checkboxes, off by default (`[NetFeeds] Allow.<id>`). The overlay's Thumper/Network panel shows the answers.
+- `wum.net.available()`, the `[NetFeeds]` ini section, and the `melange.net` consent event.
+
 ### Media
 
 ### Changed

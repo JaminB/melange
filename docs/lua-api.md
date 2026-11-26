@@ -974,6 +974,33 @@ When a mod unloads or reloads, its waiting requests are dropped and their callba
 
 **Event.** `melange.spotify` goes to the mods that use `wum.spotify`. Its payload is `{type = "status", state, user, premium, linked, error, app}`, the same as `status()`. It is sent whenever the sign-in state, the account, its known plan (`premium`), this mod's grant or (Melange 0.14.1) the Client ID in use (`app`: `setClientId()` by any mod, an ini edit, Melange's start) changes.
 
+## `wum.net`
+
+Melange 0.18 lets a `client-only` mod fetch public data (rates, prices, headlines) from the reviewed sources of Melange's
+registry. The mod lists the source ids it uses in spice.json [`network.sources`](spice.md#network-public-data-sources) and never names
+a host. Melange core does all the fetching; the player consents per mod first.
+
+Everything is presentation only:
+- sim scripts cannot use it;
+- a mod with `network` must be `client-only`, so it is never part of the content handshake;
+- nothing about it reaches the match, Wormsign or other players.
+
+Detect it with `if wum.net then ... end`; a mod that needs it declares `"melange": {"range": ">=0.18.0"}`.
+
+| Name | Description |
+|---|---|
+| `wum.net.available()` | `true`, or `false, reason`: `"disabled"` (`[NetFeeds] Enabled=0`), `"unavailable"` (the module did not start), `"undeclared"` (the mod has no `network` block, or none of its sources is in this Melange's registry), `"consent"` (the player has not answered the consent modal yet, or the mod's authors or source list changed since), `"offline"` (the player chose Keep offline). Never raises; the console sees `false, "undeclared"`. |
+
+**Consent.** When a mod with `network` is enabled, the overlay shows Melange's consent modal (in a match it waits until the
+match is over). It lists every declared source with its host and says that those hosts see the player's IP address and
+the queries the mod makes. **Allow** lets the mod fetch; **Keep offline** keeps it offline. High-risk sources (unofficial
+endpoints, such as `yahoo-chart`) are separate checkboxes, unchecked by default, and stay off for every mod until the
+player checks one (`[NetFeeds] Allow.<id>=1`). The overlay's Thumper/Network panel shows the answers, with Review and
+Revoke.
+
+**Event.** `melange.net` goes to the mods that declared `network`: `{type = "consent", state = "allowed" | "offline" |
+"pending"}` whenever the player answers, revokes, or the grant no longer matches the mod.
+
 ## `wum.lobby`
 
 The Steam lobby this machine is in, as client mods see it (Melange 0.12). Detect it with `if wum.lobby then ... end`.

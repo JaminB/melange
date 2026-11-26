@@ -169,6 +169,7 @@ std::vector<compat::Finding> SweepIncompatible() {
     c.forget = [&](const std::string& id) {
         Live().enabled.erase(id);
         Live().deepDesert.erase(id);
+        Live().network.erase(id);
         std::erase_if(Live().pins, [&](const PinEntry& p) { return p.id == id || p.before == id || p.after == id; });
         forgot = true;
     };

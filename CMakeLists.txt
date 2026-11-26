@@ -512,7 +512,7 @@ target_compile_options(sandbox_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc /w
 target_link_libraries(sandbox_selftest PRIVATE lua54 imgui)
 # Melange 0.12: each namespace's task adds the real (game-free) sources its cases need here; fakes go in
 # tests/sandbox_fakes_<ns>.inc. One file per owner so parallel work never edits the same file.
-foreach(part media peer input draw audio game spotify)
+foreach(part media peer input draw audio game spotify net)
     include(${CMAKE_SOURCE_DIR}/cmake/holo/sandbox_${part}.cmake)
 endforeach()
 # Stock Lua 5.0.1 with float numbers, a stand-in for the engine's match VM in sim_selftest, and Melange.exe's level-script
@@ -850,6 +850,16 @@ include(${CMAKE_SOURCE_DIR}/cmake/holo/media_host.cmake)
 # PKCE, the loopback callback parser, the Web API calls, errors, the rate gate and the result shapes. Portable (it also
 # builds with g++ on Linux).
 add_executable(spotify_selftest tests/spotify_selftest.cpp src/tools/json_read.cpp)
+# netfeed (wum.net, Melange 0.18.0) without the game or the network: the registry (and that sources_table.h is current),
+# the pattern matcher, path and query checks, the cache key, token buckets, Retry-After and cooldowns, the consent grant
+# hash, and spice.json "network" parsing.
+add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
+    src/core/log.cpp)
+target_include_directories(netfeed_selftest PRIVATE src src/sdk)
+target_compile_definitions(netfeed_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(netfeed_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(netfeed_selftest PRIVATE bcrypt)
 target_include_directories(spotify_selftest PRIVATE src)
 target_compile_definitions(spotify_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(spotify_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
