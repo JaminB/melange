@@ -1,0 +1,38 @@
+20:04:45.259 [+   0.078] [38696] INFO  [wormsign] library: retention is off this session ([Wormsign] Record=0: nothing is recorded, so nothing is pruned)
+20:04:45.261 [+   0.078] [38696] INFO  [wormsign] tick clock installed (mod environment digest: changed)
+20:04:45.261 [+   0.078] [38696] INFO  [wormsign] desync detector ready (exchange on, on desync: report)
+20:06:19.298 [+  94.109] [38696] INFO  [net] turn started: player 280cd4a8 remote surrenderNext=0
+20:06:19.308 [+  94.125] [38696] INFO  [mod] kindjal @0: kindjal 1.4.0: 172 fields applied, 0 refused (knockback x1.00, reach x1.00, melee x1.00)
+20:06:19.614 [+  94.422] [38696] INFO  [wormsign] session 1 begins
+20:06:19.621 [+  94.437] [38696] INFO  [net] ===== match 1 in progress =====
+20:06:19.990 [+  94.797] [38696] INFO  [wormsign] exchanging hashes with HostA (Melange 0.16.0, content 31c944c16880f2de, same contributors)
+20:06:35.235 [+ 110.047] [38696] INFO  [mod] gsb-testkit @501: gsbkit: turn 1 mode 1
+20:06:35.435 [+ 110.250] [38696] INFO  [mod] gsb-testkit @511: gsbkit: before43 tick 511 active nil w: 0=-1/100 1=-1/100 2=-1/100 3=-1/100 4=-1/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:06:35.436 [+ 110.250] [38696] INFO  [mod] gsb-testkit @511: gsbkit: send 43 true nil
+20:06:35.527 [+ 110.344] [38696] INFO  [mod] gsb-testkit @515: gsbkit: after43 tick 515 active nil w: 0=-1/100 1=-1/100 2=-1/100 3=-1/100 4=-1/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:06:35.528 [+ 110.344] [38696] INFO  [mod] gsb-testkit @515: gsbkit: send 10 true nil
+20:06:35.653 [+ 110.469] [38696] INFO  [mod] gsb-testkit @521: gsbkit: after10 tick 521 active nil w: 0=-1/100 1=-1/100 2=-1/100 3=-1/100 4=10/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:07:22.872 [+ 157.687] [38696] INFO  [net] turn end at t=57420 (spectator; queued 1, head t=57420 sov 2)
+20:07:27.491 [+ 162.297] [38696] INFO  [net] turn started: player 280cd6e8 local surrenderNext=0
+20:07:37.498 [+ 172.312] [38696] INFO  [mod] gsb-testkit @3604: gsbkit: turn 2 mode 2
+20:07:37.683 [+ 172.500] [38696] INFO  [mod] gsb-testkit @3614: gsbkit: send 259 true nil
+20:07:37.799 [+ 172.609] [38696] INFO  [mod] gsb-testkit @3620: gsbkit: after259 tick 3620 active kWeaponGraveSpade w: 0=10/100 1=-1/100 2=-1/100 3=-1/100 4=10/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:08:24.915 [+ 219.734] [38696] INFO  [net] turn end at t=119490 (active player; queue empty)
+20:08:24.917 [+ 219.734] [38696] INFO  [net] turn started: player 280cd4a8 remote surrenderNext=0
+20:08:45.817 [+ 240.625] [38696] INFO  [mod] gsb-testkit @6476: gsbkit: turn 3 mode 0
+20:09:33.423 [+ 288.234] [38696] INFO  [net] turn end at t=176920 (spectator; queued 1, head t=176920 sov 2)
+20:09:38.267 [+ 293.078] [38696] INFO  [net] turn started: player 280cd6e8 local surrenderNext=0
+20:09:48.453 [+ 303.265] [38696] INFO  [mod] gsb-testkit @9579: gsbkit: turn 4 mode 1
+20:09:48.657 [+ 303.469] [38696] INFO  [mod] gsb-testkit @9589: gsbkit: before43 tick 9589 active nil w: 0=10/100 1=-1/100 2=-1/100 3=-1/100 4=10/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:09:48.657 [+ 303.469] [38696] INFO  [mod] gsb-testkit @9589: gsbkit: send 43 true nil
+20:09:48.720 [+ 303.531] [38696] INFO  [mod] gsb-testkit @9593: gsbkit: after43 tick 9593 active nil w: 0=10/100 1=-1/100 2=-1/100 3=-1/100 4=10/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:09:48.722 [+ 303.531] [38696] INFO  [mod] gsb-testkit @9593: gsbkit: send 10 true nil
+20:09:48.874 [+ 303.687] [38696] INFO  [mod] gsb-testkit @9599: gsbkit: after10 tick 9599 active nil w: 0=10/100 1=10/100 2=-1/100 3=-1/100 4=10/100 5=-1/100 6=-1/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:10:35.845 [+ 350.656] [38696] INFO  [net] turn end at t=238990 (active player; queue empty)
+20:10:40.499 [+ 355.312] [38696] INFO  [net] turn started: player 280cd4a8 remote surrenderNext=0
+20:11:01.479 [+ 376.297] [38696] INFO  [mod] gsb-testkit @12682: gsbkit: turn 5 mode 2
+20:11:01.706 [+ 376.515] [38696] INFO  [mod] gsb-testkit @12692: gsbkit: send 259 true nil
+20:11:01.813 [+ 376.625] [38696] INFO  [mod] gsb-testkit @12698: gsbkit: after259 tick 12698 active kWeaponGraveSpade w: 0=10/100 1=10/100 2=-1/100 3=-1/100 4=10/100 5=-1/100 6=10/100 7=-1/100 8=-1/0 9=-1/0 10=-1/0 11=-1/0 12=-1/0 13=-1/0 14=-1/0 15=-1/0
+20:11:50.492 [+ 425.297] [38696] INFO  [net] turn end at t=301050 (spectator; queued 1, head t=301050 sov 2)
+20:11:50.492 [+ 425.312] [38696] INFO  [net] turn started: player 280cd6e8 local surrenderNext=0
+20:12:00.496 [+ 435.312] [38696] INFO  [mod] gsb-testkit @15554: gsbkit: turn 6 mode 0

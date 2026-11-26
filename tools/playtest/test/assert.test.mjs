@@ -35,6 +35,43 @@ test("a known-good LocalNet pair (7 turns, kit lines) is PASS", () => {
   assert.match(v.checks.find((c) => c.name === "lines:va-kit").detail, /lines identical/);
 });
 
+// The Grave Spade LocalNet run (2026-11-18, Melange 0.16.0, A host + B join, kindjal + the gsb-testkit picking the spade and
+// the bat per turn): 6 turns started on both, 5 net turn ends at the same t, 20 identical testkit lines, no abort or DESYNC.
+// That run never asked `wormsign.peers`, so its peers check rests on the detector's hash exchange (requirePeers off).
+const gs = () => ["A", "B"].map((n) => ({ name: n, melange: rd(`gravespade-${n}.Melange.log`), peers: [], jsonl: [], bundles: [] }));
+const GS_LINES = ["gsb-testkit @", "kindjal @"];
+
+test("the Grave Spade LocalNet run (recorded, 6 turns) is PASS", () => {
+  const [a, b] = gs();
+  const v = A.evaluate(a, b, { minTurns: 3, lines: GS_LINES, requirePeers: false });
+  assert.equal(v.verdict, "PASS", JSON.stringify(v.checks.filter((c) => !c.pass)));
+  assert.match(v.checks.find((c) => c.name === "turnEnds").detail, /57420,119490,176920,238990,301050\] from net\/net$/);
+  assert.match(v.checks.find((c) => c.name === "turnsStarted").detail, /A 6, B 6/);
+  assert.match(v.checks.find((c) => c.name === "lines:gsb-testkit @").detail, /^20 lines identical/);
+  assert.match(v.checks.find((c) => c.name === "contentHash").detail, /31c944c16880f2de.*31c944c16880f2de/);
+  // a live check always wants the verb's rows
+  assert.deepEqual(names(A.evaluate(a, b, { minTurns: 3, lines: GS_LINES })), ["peers A", "peers B"]);
+});
+
+test("the Grave Spade run turned into a desync is FAIL", () => {
+  let [a, b] = gs();
+  // B's spade pick lands a tick later and B logs the detector's DESYNC
+  b.melange = b.melange.replace("@3620: gsbkit: after259 tick 3620", "@3621: gsbkit: after259 tick 3621")
+    + "20:07:44.000 [+ 180.000] [38696] WARN  [wormsign] DESYNC at tick 3622 (worms) with HostA, match 1\n";
+  let v = A.evaluate(a, b, { minTurns: 3, lines: GS_LINES, requirePeers: false });
+  assert.equal(v.verdict, "FAIL");
+  for (const n of ["noDesync", "lines:gsb-testkit @"]) assert.ok(names(v).includes(n), n);
+  assert.match(v.checks.find((c) => c.name === "lines:gsb-testkit @").detail, /tick 3620.*tick 3621/);
+  [a, b] = gs();
+  b.melange = b.melange.replace("turn end at t=176920", "turn end at t=176930");
+  v = A.evaluate(a, b, { minTurns: 3, lines: GS_LINES, requirePeers: false });
+  assert.deepEqual(names(v), ["turnEnds"]);
+  // without the hash exchange in the log, a recorded run cannot pass the peers check
+  [a, b] = gs();
+  a.melange = a.melange.split("\n").filter((l) => !/exchanging hashes/.test(l)).join("\n");
+  assert.ok(names(A.evaluate(a, b, { lines: GS_LINES, requirePeers: false })).includes("peers A"));
+});
+
 test("a known desync (DESYNC at tick 6191, worms) is FAIL and names the tick and the component", () => {
   const bad = (n) => ({ name: n, melange: rd(`bad-${n}.Melange.log`), jsonl: n === "A" ? rd("bad-A.events.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [], bundles: n === "A" ? ["desync-20261005-012707-p3444-m1-t6191.zip"] : [],
     peers: A.parsePeers(`[wormsign]   X: diverged mods=1 compared=6191 lastCommon=6190 theirs=6200 lag=-9 diverged=6191 apart=12`) });

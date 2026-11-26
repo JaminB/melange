@@ -98,13 +98,19 @@ const tickList = (a) => (a.length > 12 ? `${a.slice(0, 12).join(",")},...(${a.le
  * Pure verdict. a, b: {name, melange (text), peers (rows) | null, jsonl (records), bundles (names)}; modDiffs: ["id: A x vs B y"].
  * opt: minTicks, minTurns, lines: [string] (extra per-feature line patterns, each required to match on both peers).
  */
-export function evaluate(a, b, { minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lines: extra = [], modDiffs = [] } = {}) {
+export function evaluate(a, b, { minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lines: extra = [], modDiffs = [], requirePeers = true } = {}) {
   const checks = [];
   const P = [a, b];
 
-  // 1 wormsign.peers
+  // 1 wormsign.peers. requirePeers=false is for a recorded log of a run that never asked `wormsign.peers` (older runs): the peer
+  // then needs the detector's hash exchange in its log (the exchange ran all match; a divergence would have logged DESYNC).
   for (const x of P) {
-    if (!x.peers || !x.peers.length) { checks.push(chk(`peers ${x.name}`, false, "no `wormsign.peers` rows: the verb did not run and the log has no earlier block")); continue; }
+    if (!x.peers || !x.peers.length) {
+      const ex = !requirePeers && /\[wormsign\] desync detector ready \(exchange on/.test(x.melange) && contentHashes(x.melange).length > 0;
+      checks.push(chk(`peers ${x.name}`, ex, ex ? "no `wormsign.peers` rows in this recorded log; the detector's hash exchange ran (allowed: requirePeers off)"
+        : "no `wormsign.peers` rows: the verb did not run and the log has no earlier block"));
+      continue;
+    }
     const bad = x.peers.filter((r) => r.diverged !== 0 || r.compared < minTicks || r.state === "diverged");
     checks.push(chk(`peers ${x.name}`, !bad.length, x.peers.map((r) => `${r.peer}: ${r.state} mods=${r.mods} compared=${r.compared} diverged=${r.diverged}${r.note ? " | " + r.note : ""}`).join("; ") + (bad.length ? ` (want diverged=0, compared>=${minTicks})` : "")));
   }
