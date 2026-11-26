@@ -35,7 +35,8 @@ inline constexpr size_t kMaxSearchBytes = 100;    // resolve.search.q after cont
 inline constexpr int kMaxSearchResults = 30;      // resolve.search.n
 
 // ---- per-mod limits (wum.media)
-inline constexpr int kMaxPlayersPerMod = 1;
+inline constexpr int kMaxPlayersPerMod = 2;       // Melange 0.18.0 (1 before): e.g. a party video and music
+inline constexpr int kMaxVideoPlayersPerMod = 1;  // of them with a picture (a frame section); player_rules.h
 inline constexpr int kMaxTorrentsPerMod = 4;
 inline constexpr int kMaxResolvesPerMod = 4;
 inline constexpr size_t kMaxResolveItems = 200;

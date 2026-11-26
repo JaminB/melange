@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "media/player_rules.h"
 #include "tools/json_read.h"
 
 namespace melange::media::host {
@@ -28,12 +29,15 @@ struct OpenSpec {
     double speed = 1;
     std::string alang, slang;  // url::ValidLang or empty
 };
-// The new player's id, or 0 and "busy" | "pack" | "unsupported-url" | "cache-cap" | "helper" | "closed" (the torrent),
+// The new player's id, or 0 and "busy" (the mod has 2 players, or a player with a picture and this one wants one:
+// rules::OpenRefusal) | "pack" | "unsupported-url" | "cache-cap" | "helper" | "closed" (the torrent),
 // "pack-update" (audioOnly with a protocol 1 media pack) or "radio" (a radio:<uuid> with no station resolver).
 uint32_t Open(const std::string& mod, const OpenSpec& spec, std::string* reason);
 // The protocol of the media helper: the running helper's hello, else what the installed pack's helper speaks
 // (media pack v1 = 1). Protocol 2 features answer "pack-update" below 2.
 int PackProto();
+// wum.media.pack().features: rules::FeaturesFor(PackProto(), a station resolver is installed).
+rules::Features PackFeatures();
 
 // Every call below is false when `id` is not an open player of `mod` (wum.media then answers nil, "closed").
 bool SetPaused(const std::string& mod, uint32_t id, bool paused);
@@ -50,7 +54,11 @@ struct FollowState {
     bool play = false;
     double p = 0, r = 1, a = 0;
 };
-bool Follow(const std::string& mod, uint32_t id, const FollowState* st, uint64_t hostId);  // st null: stop following
+// st null: stop following. hostId 0 (or this machine's own SteamID) follows this machine's clock, offset 0.
+bool Follow(const std::string& mod, uint32_t id, const FollowState* st, uint64_t hostId);
+// p:video(on): reopens the item at its current time with or without a picture (pause, speed, volume and follow kept).
+// false and "closed" (not an open player of `mod`) or rules::VideoRefusal's reason; true when nothing had to change.
+bool SetVideo(const std::string& mod, uint32_t id, bool on, std::string* reason);
 
 struct Track {
     int id = 0;
@@ -107,7 +115,7 @@ bool CloseTorrent(const std::string& mod, uint32_t id);
 class Sink {
 public:
     virtual ~Sink() = default;
-    // A melange.media event for `mod` only ({type = ..., ...}).
+    // A melange.media event for `mod` only ({type = ..., ...}); a player's own events carry `player` (its id).
     virtual void Event(const std::string& mod, const json::Value& payload) = 0;
     // The function registered with `token` (a resolve's or a torrent's); `done`: it is not called again.
     virtual void Callback(const std::string& mod, uint32_t token, const json::Value& arg, bool done) = 0;

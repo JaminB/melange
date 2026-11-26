@@ -161,12 +161,14 @@ int PSize(lua_State* L) {
                : Dead(L, ud);
 }
 
-// st = {e, i, s, p, r, a} (design 1.1.3); hostId the host's SteamID as a string.
+// st = {e, i, s, p, r, a} (design 1.1.3); hostId the host's SteamID as a string. Since 0.18.0 hostId may be left out
+// (or be the caller's own SteamID): `a` is then this machine's own wum.peer.now(), offset 0 (the host, a solo listener).
 int PFollow(lua_State* L) {
     const bool stop = lua_isnoneornil(L, 2);
+    const bool self = lua_isnoneornil(L, 3);
     if (!stop) {
         luaL_checktype(L, 2, LUA_TTABLE);
-        luaL_checkstring(L, 3);
+        if (!self) luaL_checkstring(L, 3);
     }
     MEDIA_PLAYER_OR_CLOSED(ud, mod);
     if (stop) return host::Follow(mod, ud->id, nullptr, 0) ? True(L) : Dead(L, ud);
@@ -193,11 +195,32 @@ int PFollow(lua_State* L) {
         st.i.assign(s, std::min<size_t>(n, 128));
     }
     lua_pop(L, 1);
-    const char* hs = lua_tostring(L, 3);
-    char* end = nullptr;
-    const unsigned long long hostId = std::strtoull(hs, &end, 10);
-    if (!ok || !end || *end || hostId == 0 || !(st.r > 0) || st.p < 0) return Fail(L, "invalid");
+    unsigned long long hostId = 0;
+    if (!self) {
+        const char* hs = lua_tostring(L, 3);
+        char* end = nullptr;
+        hostId = std::strtoull(hs, &end, 10);
+        if (!end || *end || hostId == 0) return Fail(L, "invalid");
+    }
+    if (!ok || !(st.r > 0) || st.p < 0) return Fail(L, "invalid");
     return host::Follow(mod, ud->id, &st, hostId) ? True(L) : Dead(L, ud);
+}
+
+// p:video(on) (0.18.0): reopen at the current time with or without a picture.
+int PVideo(lua_State* L) {
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    const bool on = lua_toboolean(L, 2);
+    MEDIA_PLAYER_OR_CLOSED(ud, mod);
+    std::string why;
+    if (host::SetVideo(mod, ud->id, on, &why)) return True(L);
+    return why == "closed" ? Dead(L, ud) : Fail(L, why);
+}
+
+// p:id() (0.18.0): the number every melange.media event of this player carries as `player`.
+int PId(lua_State* L) {
+    MEDIA_PLAYER_OR_CLOSED(ud, mod);
+    lua_pushinteger(L, ud->id);
+    return 1;
 }
 
 void PushTracks(lua_State* L, const std::vector<host::Track>& v) {
@@ -336,7 +359,7 @@ int Available(lua_State* L) {
 int Pack(lua_State* L) {
     if (ModRec* m = Current()) host::Touch(m->id);
     const pack::Info i = pack::Get();
-    lua_createtable(L, 0, 10);
+    lua_createtable(L, 0, 12);
     SetStr(L, "state", pack::StateName(i.state));
     SetStr(L, "version", i.version);
     SetNum(L, "progress", i.progress);
@@ -349,6 +372,15 @@ int Pack(lua_State* L) {
     // 0.18.0: an older pack (media-v1) runs and a newer one can be installed with install(); a failed upgrade names its error.
     SetBool(L, "updateAvailable", i.updateAvailable);
     if (!i.updateError.empty()) SetStr(L, "updateError", i.updateError);
+    // 0.18.0: the media helper's protocol (1 = media pack v1) and what it allows.
+    SetInt(L, "proto", host::PackProto());
+    const melange::media::rules::Features f = host::PackFeatures();
+    lua_createtable(L, 0, 4);
+    SetBool(L, "audio", f.audio);
+    SetBool(L, "sources", f.sources);
+    SetBool(L, "search", f.search);
+    SetBool(L, "radio", f.radio);
+    lua_setfield(L, -2, "features");
     return 1;
 }
 
@@ -561,7 +593,7 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kPlayer[] = {{"play", PPlay},       {"pause", PPause},     {"seek", PSeek},   {"speed", PSpeed},
                                        {"volume", PVolume},   {"mute", PMute},       {"track", PTrack}, {"quality", PQuality},
                                        {"size", PSize},       {"follow", PFollow},   {"state", PState}, {"close", PClose},
-                                       {nullptr, nullptr}};
+                                       {"video", PVideo},     {"id", PId},           {nullptr, nullptr}};
     static const luaL_Reg kTorrent[] = {{"files", TFiles}, {"status", TStatus}, {"close", TClose}, {nullptr, nullptr}};
     MakeMeta(L, mediaud::kPlayerMeta, kPlayer);
     MakeMeta(L, mediaud::kTorrentMeta, kTorrent);

@@ -14,7 +14,7 @@ namespace proto = melange::media::proto;
 namespace url = melange::media::url;
 
 namespace {
-constexpr size_t kMaxPlayers = 8;  // helper-wide (the core allows one per mod)
+constexpr size_t kMaxPlayers = 8;  // helper-wide (the core allows two per mod)
 constexpr uint32_t kConnectMs = 10000;
 }  // namespace
 

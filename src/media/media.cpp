@@ -11,6 +11,11 @@
 // icy-title, resolve of sets and albums, and resolve.search. A protocol 1 helper (media pack v1) never receives any of
 // them: wum.media answers "pack-update" while it is the pack (PackProto), and a player that still meets one (a pack
 // whose helper turned out to be protocol 1) gets an error event "pack-update" instead of its open.
+//
+// A mod holds up to 2 players, at most 1 of them with a picture (player_rules.h), e.g. a watch-party video and an
+// audio-only music player. p:video switches a player's picture on or off by reopening it at its current time with a
+// fresh section (a new name every time: the helper may still hold the old one) or none. Each player's events carry its
+// id (`player`), so a mod with two players tells them apart.
 #include "media/media.h"
 
 #include <windows.h>
@@ -23,7 +28,6 @@
 #include <memory>
 #include <set>
 #include <thread>
-#include <type_traits>
 
 #include "core/config.h"
 #include "core/events.h"
@@ -35,6 +39,7 @@
 #include "media/host.h"
 #include "media/media_sync.h"
 #include "media/pack.h"
+#include "media/player_rules.h"
 #include "media/shm.h"
 #include "media/station.h"
 #include "media/upload_gl.h"
@@ -42,6 +47,7 @@
 #include "melange/jlog.h"
 #include "net/net.h"
 #include "net/peerbus.h"
+#include "net/peerbus_api.h"
 
 namespace melange::media {
 namespace {
@@ -178,6 +184,7 @@ std::map<uint32_t, std::unique_ptr<Player>> g_players;
 std::map<uint32_t, Torrent> g_torrents;
 std::map<uint32_t, ResolveReq> g_resolves;
 uint32_t g_nextPlayer = 1, g_nextTorrent = 1, g_nextRid = 1;
+uint32_t g_nextSection = 1;  // frame section names: never reused, so a section the helper still maps is never renamed
 std::vector<gl::Uploader> g_glGraveyard;  // textures of closed players, freed in the next present
 std::set<std::string> g_touched;          // mods that get "pack" events
 std::string g_rand;                       // this game process's random part of every object name
@@ -211,6 +218,11 @@ uint64_t Tick() { return GetTickCount64(); }
 
 void Post(const std::string& mod, const json::Value& payload) {
     if (g_sink) g_sink->Event(mod, payload);
+}
+// One player's event: it names the player (a mod may hold two).
+void PostP(const Player& p, json::Value payload) {
+    JSet(payload, "player", JNum(p.id));
+    Post(p.mod, payload);
 }
 
 void PostHelperState() {
@@ -269,6 +281,10 @@ bool NeedsProto2(const Player& p) { return p.audio || (p.kind != url::Kind::YouT
 
 sync::Clock ClockFor(uint64_t hostId) {
     sync::Clock c;
+    if (hostId == 0) {  // this machine's own clock (rules::FollowHost): the host's player, a solo listener
+        c.ready = true;
+        return c;
+    }
     peerbus::ClockInfo ci;
     if (peerbus::Clock(hostId, &ci) && ci.samples >= 2) {
         c.ready = true;
@@ -402,13 +418,13 @@ void Reload(Player& p, double at) {
             json::Value o = TypeObj("error");
             JSet(o, "code", JStr("pack-update"));
             JSet(o, "message", JStr("this item needs the updated media pack"));
-            Post(p.mod, o);
+            PostP(p, std::move(o));
         }
         return;
     }
     if (p.kind == url::Kind::Radio && p.stream.empty()) return;  // the station resolver has not answered yet
     SendNow(OpenMessage(p));
-    if (p.sizeW) {
+    if (p.sizeW && !p.audio) {
         pipe::SizeCmd z;
         z.id = p.id;
         z.w = p.sizeW;
@@ -472,7 +488,7 @@ void ErrorToPlayers(const std::string& message) {
         json::Value o = TypeObj("error");
         JSet(o, "code", JStr("helper"));
         JSet(o, "message", JStr(message));
-        Post(p->mod, o);
+        PostP(*p, std::move(o));
     }
     // A torrent still waiting for its file list would otherwise wait forever.
     for (auto& [id, t] : g_torrents) {
@@ -535,7 +551,7 @@ void OnProp(const pipe::PropEvt& e) {
             p->buffering = on;
             json::Value o = TypeObj("buffering");
             JSet(o, "on", JBool(on));
-            Post(p->mod, o);
+            PostP(*p, std::move(o));
         }
     } else if (e.name == pr::kDuration) {
         p->duration = num ? e.number : 0;
@@ -557,7 +573,7 @@ void OnProp(const pipe::PropEvt& e) {
         }
     } else if (e.name == pr::kTrackList) {
         p->tracks = e.tracks;
-        Post(p->mod, TypeObj("tracks"));
+        PostP(*p, TypeObj("tracks"));
     }
 }
 
@@ -573,11 +589,11 @@ void OnEvent(const pipe::EventEvt& e) {
         json::Value o = TypeObj("loaded");
         JSet(o, "title", JStr(p->title));
         JSet(o, "duration", JNum(p->duration));
-        Post(p->mod, o);
+        PostP(*p, std::move(o));
     } else if (e.name == proto::event::kEndFile) {
         json::Value o = TypeObj("ended");
         JSet(o, "reason", JStr(e.reason.empty() ? "eof" : e.reason));
-        Post(p->mod, o);
+        PostP(*p, std::move(o));
     }
 }
 
@@ -646,7 +662,7 @@ void OnError(const pipe::ErrorEvt& e) {
         json::Value o = TypeObj("error");
         JSet(o, "code", JStr(e.code));
         JSet(o, "message", JStr(e.message));
-        Post(p->mod, o);
+        PostP(*p, std::move(o));
         return;
     }
     LOG_WARN("[media] helper error %s: %s", e.code.c_str(), e.message.c_str());
@@ -985,12 +1001,9 @@ int SnapHeight(int h) {
     return best;
 }
 template <class T>
-int CountOf(const std::map<uint32_t, T>& m, const std::string& mod) {
+int CountOf(const std::map<uint32_t, T>& m, const std::string& mod) {  // resolves, torrents (players: OthersOf)
     int n = 0;
-    for (const auto& [id, v] : m) {
-        if constexpr (std::is_same_v<T, std::unique_ptr<Player>>) n += v->mod == mod;
-        else n += v.mod == mod;
-    }
+    for (const auto& [id, v] : m) n += v.mod == mod;
     return n;
 }
 // The helper runs or is starting; false (reason "helper") if it died and was restarted less than a minute ago.
@@ -1004,6 +1017,34 @@ bool HelperUsable(std::string* reason) {
     }
     EnsureHelper();
     return true;
+}
+// The mod's players other than `except` (0: all of them), for rules::OpenRefusal and rules::VideoRefusal.
+rules::ModPlayers OthersOf(const std::string& mod, uint32_t except) {
+    rules::ModPlayers m;
+    for (const auto& [id, p] : g_players)
+        if (p->mod == mod && id != except) {
+            ++m.open;
+            m.video += p->audio ? 0 : 1;
+        }
+    return m;
+}
+// A fresh frame section for a player with a picture. Its name is never reused (g_nextSection), so after p:video
+// switches the picture off and on again the helper maps the new section, not the one it may still hold.
+bool MakeSection(Player& p, std::string* err) {
+    auto sec = std::make_unique<shmio::Section>();
+    if (!sec->Create(shmio::SectionName(GetCurrentProcessId(), g_rand, g_nextSection++), g_lowHelper, err)) return false;
+    p.section = std::move(sec);
+    return true;
+}
+// The caller's own SteamID in a lobby (p:follow with it means "my own clock"), else 0.
+uint64_t SelfId() {
+    peerbus::LobbyView v;
+    return peerbus::Lobby(&v) ? v.me : 0;
+}
+// Where a reopen of `p` starts: the followed host's position, else where it plays now.
+double ReopenAt(Player& p) {
+    const double now = peerbus::NowMs();
+    return p.following && p.follower.Active() ? p.follower.TargetPos(now, ClockFor(p.hostId)) : PosNow(p);
 }
 bool FreeBytes(std::wstring dir, double* out) {
     while (!dir.empty() && GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -1033,8 +1074,8 @@ void Touch(const std::string& mod) { g_touched.insert(mod); }
 
 uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
     if (!Available(reason)) return 0;
-    if (CountOf(g_players, mod) >= proto::kMaxPlayersPerMod) {
-        *reason = "busy";
+    if (const char* busy = rules::OpenRefusal(OthersOf(mod, 0), !s.audioOnly)) {
+        *reason = busy;  // 2 players per mod, at most 1 with a picture
         return 0;
     }
     if (!PackReady()) {
@@ -1117,9 +1158,8 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
         // Audio only: no frame section and no texture, so no 11 MB of the game's 32-bit address space.
         LOG_INFO("[media] player %u (%s): audio only (%s), no frame section", p->id, mod.c_str(), url::KindName(p->kind));
     } else {
-        p->section = std::make_unique<shmio::Section>();
         std::string err;
-        if (!p->section->Create(shmio::SectionName(GetCurrentProcessId(), g_rand, p->id), g_lowHelper, &err)) {
+        if (!MakeSection(*p, &err)) {
             LOG_ERROR("[media] frame section: %s", err.c_str());
             *reason = "helper";
             return 0;
@@ -1152,7 +1192,7 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
                 json::Value o = TypeObj("error");
                 JSet(o, "code", JStr("radio"));
                 JSet(o, "message", JStr(ok ? "this station's stream address is not allowed" : "this station could not be found"));
-                Post(p.mod, o);
+                PostP(p, std::move(o));
                 return;
             }
             p.stream = canon;
@@ -1164,6 +1204,8 @@ uint32_t Open(const std::string& mod, const OpenSpec& s, std::string* reason) {
 }
 
 int PackProto() { return PackProtoNow(); }
+
+rules::Features PackFeatures() { return rules::FeaturesFor(PackProtoNow(), static_cast<bool>(g_station)); }
 
 bool SetPaused(const std::string& mod, uint32_t id, bool paused) {
     Player* p = Own(mod, id);
@@ -1234,7 +1276,8 @@ bool SetQuality(const std::string& mod, uint32_t id, int height) {
     const int q = SnapHeight(std::min(height, g_cfg.maxHeight));
     if (q == p->quality) return true;
     p->quality = q;
-    Reload(*p, PosNow(*p));  // loadfile replace at the current time, pause and speed kept
+    if (p->audio) return true;  // no picture: kept for p:video(true), no reopen now
+    Reload(*p, ReopenAt(*p));   // loadfile replace at the current time, pause and speed kept
     return true;
 }
 
@@ -1248,6 +1291,7 @@ bool SetSize(const std::string& mod, uint32_t id, int w, int h) {
     if (qw == p->sizeW && qh == p->sizeH) return true;
     p->sizeW = qw;
     p->sizeH = qh;
+    if (p->audio) return true;  // sent with the picture (p:video(true))
     pipe::SizeCmd z;
     z.id = id;
     z.w = qw;
@@ -1259,6 +1303,7 @@ bool SetSize(const std::string& mod, uint32_t id, int w, int h) {
 bool Follow(const std::string& mod, uint32_t id, const FollowState* st, uint64_t hostId) {
     Player* p = Own(mod, id);
     if (!p) return false;
+    hostId = rules::FollowHost(hostId, SelfId());  // 0: this machine's own clock
     if (!st) {
         if (p->following) {
             p->following = false;
@@ -1279,6 +1324,43 @@ bool Follow(const std::string& mod, uint32_t id, const FollowState* st, uint64_t
     p->follower.Update(t, peerbus::NowMs());
     p->following = true;
     p->hostId = hostId;
+    return true;
+}
+
+bool SetVideo(const std::string& mod, uint32_t id, bool on, std::string* reason) {
+    Player* p = Own(mod, id);
+    if (!p) {
+        *reason = "closed";
+        return false;
+    }
+    if (const char* why = rules::VideoRefusal(OthersOf(mod, id), on, !p->audio, p->kind, PackProtoNow())) {
+        *reason = why;
+        return false;
+    }
+    if (on == !p->audio) return true;
+    const double at = ReopenAt(*p);
+    if (on) {
+        std::string err;
+        if (!MakeSection(*p, &err)) {
+            LOG_ERROR("[media] player %u: frame section: %s", id, err.c_str());
+            *reason = "helper";
+            return false;
+        }
+        p->audio = false;
+    } else {
+        // No picture: the section goes now (the helper unmaps its view at the audio-only open), the texture with the
+        // next present. That is the frame section's ~11 MB of the game's address space back.
+        p->audio = true;
+        p->section.reset();
+        g_glGraveyard.push_back(p->up);
+        p->up = gl::Uploader();
+        p->uploaded = false;
+        p->fw = p->fh = p->vw = p->vh = 0;
+        p->aspect = 0;
+    }
+    p->packUpdateSent = false;
+    LOG_INFO("[media] player %u (%s): video %s at %.1f s", id, mod.c_str(), on ? "on" : "off", at);
+    Reload(*p, at);
     return true;
 }
 

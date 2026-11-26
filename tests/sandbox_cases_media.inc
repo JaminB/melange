@@ -111,7 +111,7 @@ void TestMedia() {
         Expect(p.spec.alang.empty() && p.spec.slang == "pt-BR", "open: a hostile language code is dropped (S1), pt-BR kept");
     }
     ExpectEq(Eval("med", "local a, b = wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ'} return tostring(a) .. ':' .. b"), "nil:busy",
-             "one player per mod");
+             "one player with a picture per mod");
     ExpectEq(Eval("med", "return tostring(getmetatable(P))"), "locked", "the player's metatable is locked");
     Expect(starts(Eval("med", "return pcall(setmetatable, P, {})"), "false"), "setmetatable on a player fails");
     Expect(starts(Eval("med", "return pcall(function() P.x = 1 end)"), "false"), "a player has no fields to set");
@@ -156,6 +156,15 @@ void TestMedia() {
     ExpectEq(Eval("med", "local a, b = P:follow({e = 1, s = 'play', p = 1, a = 1}, '76561198000000001') return tostring(a) .. ':' .. b"),
              "nil:invalid", "follow: a missing rate");
     Expect(starts(Eval("med", "return pcall(P.follow, P, 5, '1')"), "false"), "follow: a non-table raises");
+    // 0.18.0: no hostId (or the caller's own SteamID, mapped by the host) follows this machine's own clock.
+    ExpectEq(Eval("med", "return tostring(P:follow({e = 4, i = 'x', s = 'pause', p = 2, r = 1, a = 9000}))"), "true",
+             "follow without a hostId (the host's own player)");
+    if (!fm::g_players.empty()) {
+        const fm::Player& p = fm::g_players.begin()->second;
+        Expect(p.following && p.hostId == 0 && p.follow.e == 4 && !p.follow.play, "follow without a hostId: host id 0 reaches the host");
+    }
+    ExpectEq(Eval("med", "local a, b = P:follow({e = 5, s = 'play', p = 1, r = 1, a = 1}, '0') return tostring(a) .. ':' .. b"),
+             "nil:invalid", "follow: a hostId of 0 is not a SteamID");
     ExpectEq(Eval("med", "return tostring(P:follow(nil))"), "true", "follow(nil) stops");
     if (!fm::g_players.empty()) Expect(!fm::g_players.begin()->second.following, "following stopped");
 
@@ -277,6 +286,49 @@ void TestMedia() {
     Expect(albumSent, "resolve: the canonical album reaches the host");
     ExpectEq(Eval("med3", ret("wum.media.resolve('radio:960cf833-0601-11e8-ae97-52543be04c81', print)")), "nil:unsupported-url",
              "resolve: radio is not a yt-dlp link");
+
+    // ---- 0.18.0: two players per mod (one with a picture), p:video, p:id, per-player events, pack().proto/features
+    ExpectEq(Eval("med3", "local p = wum.media.pack() local f = p.features return p.proto .. ' ' .. tostring(f.audio) .. ' ' .. "
+                          "tostring(f.sources) .. ' ' .. tostring(f.search) .. ' ' .. tostring(f.radio)"),
+             "2 true true true false", "pack(): proto 2 and its features (no station resolver)");
+    fm::g_station = true;
+    ExpectEq(Eval("med3", "return tostring(wum.media.pack().features.radio)"), "true", "pack(): radio once a station resolver is in");
+    fm::g_station = false;
+    fm::g_packProto = 1;
+    ExpectEq(Eval("med3", "local p = wum.media.pack() local f = p.features return p.proto .. ' ' .. tostring(f.audio) .. ' ' .. "
+                          "tostring(f.sources) .. ' ' .. tostring(f.search) .. ' ' .. tostring(f.radio)"),
+             "1 false false false false", "pack(): media pack v1 is proto 1 with no features");
+    fm::g_packProto = 2;
+    ExpectEq(Eval("med3", "V = wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ', paused = false} "
+                          "M = wum.media.open{url = 'https://youtu.be/aqz-KE-bpKQ', audioOnly = true} return type(V) .. ' ' .. type(M)"),
+             "userdata userdata", "two players: a video and an audio-only one");
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://soundcloud.com/forss/flickermood', audioOnly = true}")), "nil:busy",
+             "a third player is busy (2 per mod)");
+    ExpectEq(Eval("med3", "return math.type(V:id()) .. ' ' .. tostring(V:id() ~= M:id())"), "integer true", "p:id(): distinct integers");
+    ExpectEq(Eval("med3", ret("M:video(true)")), "nil:busy", "p:video(true) is busy while the other player has the picture");
+    Expect(starts(Eval("med3", "return pcall(M.video, M, 1)"), "false"), "p:video: on must be a boolean");
+    ExpectEq(Eval("med3", "return tostring(V:video(true)) .. ' ' .. tostring(M:video(false))"), "true true",
+             "p:video to the state a player already has is true");
+    fm::g_packProto = 1;
+    ExpectEq(Eval("med3", ret("V:video(false)")), "nil:pack-update", "p:video(false) needs a protocol 2 helper");
+    fm::g_packProto = 2;
+    ExpectEq(Eval("med3", "local a = V:video(false) local s = V:state() return tostring(a) .. ' ' .. tostring(s.audioOnly)"), "true true",
+             "p:video(false): the video player becomes audio only");
+    ExpectEq(Eval("med3", "local a = M:video(true) local s = M:state() return tostring(a) .. ' ' .. tostring(s.audioOnly)"), "true false",
+             "p:video(true) succeeds once no other player has the picture");
+    ExpectEq(Eval("med3", ret("V:video(true)")), "nil:busy", "and the other one is busy now");
+    ExpectEq(Eval("med3", "M:close() return tostring(V:video(true))"), "true", "p:video(true) succeeds once the other player is closed");
+    ExpectEq(Eval("med3", ret("M:video(true)")), "nil:closed", "p:video on a closed player");
+    ExpectEq(Eval("med3", "S = wum.media.open{url = 'https://soundcloud.com/forss/flickermood', audioOnly = true} V:close() "
+                          "local a, b = S:video(true) S:close() return tostring(a) .. ':' .. tostring(b)"),
+             "nil:unsupported-url", "p:video(true) on an audio kind: no picture to show");
+    SetMod("med4", "EV = {} wum.events.on('melange.media', function(e) EV[#EV + 1] = e.type .. '@' .. tostring(e.player) end)");
+    Expect(sandbox::LoadMod("med4"), "a fourth media mod loads");
+    fm::Event("med4", R"({"type":"loaded","title":"A","duration":3,"player":7})");
+    fm::Event("med4", R"({"type":"ended","reason":"eof","player":8})");
+    Frames(1);
+    ExpectEq(Eval("med4", "return table.concat(EV, ',')"), "loaded@7,ended@8", "events carry the player id");
+    sandbox::UnloadMod("med4");
     sandbox::UnloadMod("med3");
     sandbox::UnloadMod("med");
     sandbox::UnloadMod("med2");

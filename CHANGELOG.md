@@ -26,6 +26,11 @@
 - Media helper protocol 2: per-site yt-dlp extractors for every item, radio streams with a protocol whitelist and a
   15 s network timeout, the `icy-title` property and a YouTube search for `wum.media.search`. New `[Media]
   AllowHttpRadio` (default 1).
+- A mod may hold two `wum.media` players, at most one of them with a picture (a video and music at once). Each
+  player's events carry `player` (its `p:id()`).
+- `p:video(on)` switches a player's picture on or off at its current time (`"busy"` while the other player has it).
+- `p:follow(st)` without a host id (or with the caller's own SteamID) follows this machine's own clock.
+- `wum.media.pack()` adds `proto` (the helper's protocol) and `features` (`audio`, `sources`, `search`, `radio`).
 
 ### Changed
 
