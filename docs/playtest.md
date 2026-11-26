@@ -271,6 +271,25 @@ node $PT verdict --lease $L --scenario <task> --check "desync=$( [ "$D" = PASS ]
 For a solo run, lease W (`--inst W` or `--solo`), deploy with `--profile solo`, then `pt launch`, `pt flow boot` and
 `pt flow quick` (or `custom`), and play turns with `--via panel` and `--via drive`.
 
+## Scenarios
+
+Scripts that run a whole test through `pt` live in `tools/playtest/scenarios/`. Run one from anywhere with node
+(`--phase`, `--ev <dir>` for its evidence, `--run <tag>`); each prints one JSON line and exits 1 when a check failed.
+
+- `landsraad-presets.mjs` (gt-ld-2): the Landsraad presets round trip, the replay, the peer UX and the owner change.
+  `--phase local` plays on W (save a preset, kill, relaunch inside the same lease, byte-identical reload, delete only the
+  test preset, paste errors, Your settings persist, rules replay with `compared == matched`). `--phase net` takes the
+  first free pair (`landsraad-presets-net.mjs`: equal lobby digests after a preset load, the joiner's write refused,
+  the real-key keyboard check, the host leaving, a clean new lobby, equal applied digests, `pt desync`). The plugin is
+  deployed from a copy of its folder with one appended line that exposes the panel's namespaces as `LANDSRAAD_DBG`
+  (the mouse cannot reach the panel on the test box); the plugin worktree is not changed. Real key presses come from
+  `native/inp.cs` (compiled with the .NET csc into the evidence folder; set `INP` to use a built copy).
+
+Two traps these runs found: the lease end restores the instance ini, and a mod's player settings live in the ini
+(`[Mod.<id>]`), so a test of "settings persist across a relaunch" must kill and relaunch inside one lease (a solo lease
+survives a kill and a launch within its 60 s `game-exited` window); and a host leaving a 2-player LocalNet lobby ends the
+session for the joiner (there is no owner hand-over without a third player).
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),

@@ -11,6 +11,7 @@
 // The replay of a recording is the local phase's (a LocalNet recording is a 2-team Deathmatch that the Quick Game
 // replay route cannot reproduce).
 import * as P from "../lib/png.mjs";
+import { lobbyLook } from "../lib/flows.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -162,9 +163,12 @@ return "tab=" .. tostring(D.SHELL.tab) .. " open=" .. tostring(D.SHELL.isOpen())
     await sleep(2000);
     const selQ = `return "sel=" .. tostring(LANDSRAAD_DBG.WPN.selected()) .. " open=" .. tostring(LANDSRAAD_DBG.SHELL.isOpen()) .. " tab=" .. tostring(LANDSRAAD_DBG.SHELL.tab)`;
     const sel0 = (await lua(L.id, H, selQ)).text;
-    const arrows = "DOWN,DOWN,RIGHT,RIGHT,DOWN,UP,LEFT";
+    // focus sits on the grenade (ready) button in a fresh lobby and DOWN/RIGHT leave it there; UP moves it away. So the
+    // grenade's yellow focus look is the menu's keyboard cursor: it must survive UP presses while the panel has the keys.
+    const grenade = (sh) => (sh ? lobbyLook(sh.img).grenade : "none");
+    const arrows = "UP,UP,LEFT,UP,DOWN,RIGHT,DOWN";
     let route = "real";
-    let rk = await realKeys(H, arrows);
+    const rk = await realKeys(H, arrows);
     if (!rk.ok) { route = "automation"; await keys(H, arrows.split(",").map((k) => `key ${k};wait 300`).join(";")); }
     await sleep(800);
     const sel1 = (await lua(L.id, H, selQ)).text;
@@ -172,41 +176,50 @@ return "tab=" .. tostring(D.SHELL.tab) .. " open=" .. tostring(D.SHELL.isOpen())
     await lua(L.id, H, `LANDSRAAD_DBG.SHELL.setOpen(false) return "closed"`);
     await sleep(1500);
     const closed = await shot(H, "kb-closed");
-    // the positive control: the same keys with the panel closed do move the menu
-    let rk2 = route === "real" ? await realKeys(H, "DOWN,DOWN,RIGHT") : { ok: false };
-    if (!rk2.ok) await keys(H, "key DOWN;wait 300;key DOWN;wait 300;key RIGHT;wait 800");
+    // the positive control: the same UP with the panel closed does move the menu focus off the grenade
+    const rk2 = route === "real" ? await realKeys(H, "UP") : { ok: false };
+    if (!rk2.ok) await keys(H, "key UP;wait 800");
     await sleep(800);
     const moved = await shot(H, "kb-control");
-    const dLeak = withPanel && base1 ? regDiff(withPanel, base1) : 255;
-    const dClosed = closed && base1 ? regDiff(closed, base1) : 255;
-    const dCtl = moved && closed ? regDiff(moved, closed) : 0;
+    const gBase = grenade(base1), gPanel = grenade(withPanel), gClosed = grenade(closed), gCtl = grenade(moved);
     const gridMoved = sel0 !== sel1;
-    save("keyboard-leak.json", { route, noise, dLeak, dClosed, dCtl, sel0, sel1, rk, rk2 });
+    save("keyboard-leak.json", { route, noise, gBase, gPanel, gClosed, gCtl, sel0, sel1, rk, rk2 });
     ck("net.keyboard-grid-took-arrows", route === "real" && gridMoved, `${route} keys; ${sel0} -> ${sel1}`);
-    ck("net.keyboard-no-leak", dLeak <= Math.max(noise * 2, 0.5) && dClosed <= Math.max(noise * 2, 0.5) && dCtl > Math.max(noise * 4, 1.5), `menu region diff while the panel took arrows ${dLeak.toFixed(2)}, after ${dClosed.toFixed(2)} (noise ${noise.toFixed(2)}); control with the panel closed ${dCtl.toFixed(2)}`);
+    ck("net.keyboard-no-leak", gBase === "yellow" && gPanel === "yellow" && gClosed === "yellow" && gCtl !== "yellow", `menu focus (grenade look) before ${gBase}, while the panel took arrows ${gPanel}, panel closed ${gClosed}; control UP with the panel closed ${gCtl}`);
 
-    // ---- the host leaves: the joiner becomes the owner and has no stale rules
+    // ---- the host leaves. The session ends for the joiner (a 2-player lobby has no one to hand the lobby to), so the
+    // joiner must hold no rules of the old lobby, and the lobby it then hosts itself starts clean.
     await keys(H, "key ESCAPE;wait 3000");
     await shot(H, "leave1");
     await keys(H, "key RETURN;wait 3000");   // "Press Return to leave the session"
     await shot(H, "leave2");
     let so;
-    for (let i = 0; i < 12; i++) { so = await lobby(J); if (so.owner === "true" || so.inLobby === "false") break; await sleep(4000); }
-    // the old host's rules may take a moment to drop from the new owner's lobby view: poll before judging
-    for (let i = 0; i < 8 && so.owner === "true" && so.hash && so.hash !== "nil"; i++) { await sleep(2500); so = await lobby(J); }
-    await shot(J, "owner-core");
+    for (let i = 0; i < 12; i++) { so = await lobby(J); if (so.inLobby === "false") break; await sleep(3000); }
+    await shot(J, "after-host-left");
     save("owner-change.txt", so.text);
-    ck("net.owner-changed", so.inLobby === "true" && so.owner === "true", `owner ${so.owner}, inLobby ${so.inLobby}`);
-    ck("net.owner-no-stale-rules", so.owner === "true" && (!so.hash || so.hash === "" || so.hash === "nil") && so.doc === "false" && so.match === "false", `hash '${so.hash}', doc ${so.doc}, match ${so.match}, pill '${so.pill}'`);
-    ck("net.owner-pill-no-old-rules", so.owner === "true" && !/QuickGame|Classic|change/i.test(so.pill || "") , `pill '${so.pill}'`);
-    await shot(J, "owner-pill", "docshot");
-    out.ownerOk = so.owner === "true";
+    ck("net.host-left-session-ended-on-peer", so.inLobby === "false", `joiner inLobby ${so.inLobby}`);
+    ck("net.peer-keeps-no-stale-rules", !so.hash || so.hash === "nil" || so.hash === "", `hash '${so.hash}', doc ${so.doc}, match ${so.match}, pill '${so.pill}'`);
+    await keys(J, "key RETURN;wait 3500");  // "This session is no longer available"
+    const nh = await pt(["flow", "net-host", "--lease", L.id, "--inst", J, "--run-id", `${TAG}-n2`], { timeoutSec: 240 });
+    ck("net.new-owner-hosts", nh.ok, JSON.stringify(nh.failed || ""));
+    out.ownerOk = nh.ok === true;
+    if (out.ownerOk) {
+      await sleep(3000);
+      const no = await lobby(J);
+      save("new-owner-lobby.txt", no.text);
+      ck("net.new-owner-no-stale-rules", no.owner === "true" && (!no.hash || no.hash === "nil" || no.hash === "") && no.doc === "false" && no.match === "false", `owner ${no.owner}, hash '${no.hash}', doc ${no.doc}, match ${no.match}`);
+      ck("net.new-owner-pill-none", no.owner === "true" && !/QuickGame|Classic|change/i.test(no.pill || ""), `pill '${no.pill}'`);
+      await shot(J, "owner-core");
+      await shot(J, "owner-pill", "docshot");
+    }
 
     // ---- lobby 2: C joins D's lobby; D (the owner) loads its own preset; both ready; a recorded rules match
     if (out.ownerOk) {
       const jr2 = await pt(["flow", "net-join", "--lease", L.id, "--inst", H, "--run-id", `${TAG}-n2`], { timeoutSec: 240 });
       ck("net.rejoin", jr2.ok, JSON.stringify(jr2.failed || ""));
       await sleep(4000);
+      const sr = await lobby(H);
+      ck("net.rejoiner-no-stale-rules", sr.inLobby === "true" && (!sr.hash || sr.hash === "nil" || sr.hash === "") && sr.doc === "false", `inLobby ${sr.inLobby}, hash '${sr.hash}', doc ${sr.doc}, pill '${sr.pill}' (its own old draft is still active)`);
       const own = await lua(L.id, J, `local D = LANDSRAAD_DBG
 local ok, why = D.ST.PRESETS.load("${slugOf(joinName)}")
 D.ST.setActive(true)

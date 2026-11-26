@@ -97,8 +97,8 @@ const DOC_LUA = `{format="melange-rules-1", mode="vanilla/FETXT.Scheme.QuickGame
 const RULES_DIR = `Melange/rules-${TAG}`;
 
 async function lease(args) {
-  // no pool is free on a busy box: wait up to about 30 minutes, polling every 5
-  for (let k = 0; k < 6; k++) {
+  // no pool is free on a busy box: wait up to about 90 minutes, polling every 5
+  for (let k = 0; k < 18; k++) {
     const r = await pt(["lease", ...args, "--agent", "gt-ld-2", "--wait", "300"], { timeoutSec: 330 });
     if (r.ok) return r.lease;
     log("lease not granted", JSON.stringify(r).slice(0, 200));
