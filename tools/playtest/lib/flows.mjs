@@ -18,11 +18,13 @@ export const ROUTES = {
   // main menu -> Network Game -> team pick (A: 1st, B: 2nd, C: 3rd, D: 4th) -> NETWORK GAME submenu.
   // One screen change per step: a loaded machine (several games running) can take 4+ s to open a popup, and keys sent
   // before it opens are lost (measured 2026-11-26: B's team pick went to the main menu and the popup opened after it).
+  // The team step also needs the front end's "xo.msgReqOnlineMainScreen" line: a screen change alone also passed when the
+  // first step's DOWN was lost and the RETURNs walked Local Game > Quick Game instead (run d5, 2026-11-26).
   bootNet: {
-    A: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key RETURN"]]],
-    B: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "key RETURN"]]],
-    C: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "key RETURN"]]],
-    D: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "key RETURN"]]],
+    A: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key RETURN"], "online"]],
+    B: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "key RETURN"], "online"]],
+    C: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "key RETURN"], "online"]],
+    D: [["network-game", ["key DOWN", "key RETURN"]], ["team", ["key DOWN", "wait 300", "key DOWN", "wait 300", "key DOWN", "key RETURN"], "online"]],
   },
   // NETWORK GAME submenu -> Create Match (Deathmatch / Standard / Max Players 2) -> lobby. Fixed waits as in e2e.ps1: the
   // screens between these keys cannot be told apart by a screen-change test (measured: settling took 40 s a step on a
@@ -187,6 +189,14 @@ export async function runFlow(ctx, flow, body) {
 export const MENU_AT_SEC = 36;
 export const DEMO_AT_SEC = 58;
 export const MENU_FRAME = 1300;
+/**
+ * The front end's own "menu is up" line: the boot loading screen ends with XomOnline's xo.msgContinue. Keys sent before
+ * it, or in the first moments after it, are lost (measured 2026-11-26, run d5: on an idle machine the frame count passed
+ * 1300 during the loading screen, keys went 0.13 s after msgContinue, the DOWN was lost and the RETURN opened Local
+ * Game). In good runs the first key came 3.4 s after it.
+ */
+export const MENU_READY = /ProxyHandleMessage: xo\.msgContinue/;
+export const MENU_SETTLE_MS = 3000;
 /** The newest "[auto] status: fps=.. frame=N" frame counter in the log lines (0 when none yet; the game logs one every 5 s). */
 export function lastFrame(lines) {
   for (let i = lines.length - 1; i >= 0; i--) { const m = /\[auto\] status: fps=\S+ frame=(\d+)/.exec(lines[i]); if (m) return Number(m[1]); }
@@ -212,9 +222,10 @@ export async function teamCounts(ctx) {
  * without input: the flow waits until the menu is up, then moves the mouse (that counts as input and keeps the demo
  * away). If the probe already reports a match (the demo won the race), ESCAPE leaves it. Verified: probe scene menu.
  */
-export async function boot(ctx, { menuAtSec = MENU_AT_SEC } = {}) {
+export async function boot(ctx, { menuAtSec = MENU_AT_SEC, readySec = 60, settleMs = MENU_SETTLE_MS } = {}) {
   return runFlow(ctx, "boot", async () => {
     ctx.mark();
+    let menuReady = null;
     await step(ctx, "menu-wait", async () => {
       // The menu takes input after ~1300 rendered frames (36 s at the usual 35 fps, much later on a loaded machine where
       // the frame rate drops: keys sent at 36 s of wall time reached a half-built menu and opened the wrong screen).
@@ -222,6 +233,14 @@ export async function boot(ctx, { menuAtSec = MENU_AT_SEC } = {}) {
       const left = menuAtSec - sinceStart();
       if (left > 0) await sleepMs(left * 1000);
       await until(() => { ctx.pump(); return lastFrame(ctx.all) >= MENU_FRAME || !ctx.alive(); }, 120, 1000);
+      if (!ctx.alive()) return false;
+      // ...and only after the front end's own ready line, plus a settle (the frame count alone passed during the loading
+      // screen on an idle machine). A build that never logs it falls back to the frame count (menuReady "frames").
+      if (await until(() => ctx.since(MENU_READY, 0).length > 0 || !ctx.alive(), readySec, 300)) {
+        if (!ctx.alive()) return false;
+        menuReady = "continue";
+        await sleepMs(settleMs); // the line may be only a moment old
+      } else menuReady = "frames";
       return ctx.alive();
     });
     await ctx.keys(["moveto 20 740", "wait 500"]);
@@ -238,7 +257,7 @@ export async function boot(ctx, { menuAtSec = MENU_AT_SEC } = {}) {
       }
       return !p2; // no probe loaded: cannot verify by scene, the menu is assumed (the next flow verifies its own result)
     });
-    return { scene: ctx.probe()?.scene ?? null };
+    return { scene: ctx.probe()?.scene ?? null, menuReady };
   });
 }
 
@@ -310,10 +329,18 @@ export async function act(ctx, keys, { maxSec = 40, expect = "change", name = "a
   return null;
 }
 
-/** Run [name, keys] steps through act(); each must change the screen. */
-export async function actSteps(ctx, steps, prefix) {
-  for (const [name, keys] of steps) {
-    await step(ctx, `${prefix}-${name}`, async () => !!(await act(ctx, keys, { name: `${prefix}-${name}` })));
+/** Log lines that verify a step on top of the screen change (STEP_LOG[key] is looked for since the step began). */
+export const STEP_LOG = { online: /ProxyHandleMessage: xo\.msgReqOnlineMainScreen/ };
+
+/** Run [name, keys, logKey?] steps through act(); each must change the screen, and show its STEP_LOG line when given. */
+export async function actSteps(ctx, steps, prefix, { logSec = 15 } = {}) {
+  for (const [name, keys, logKey] of steps) {
+    await step(ctx, `${prefix}-${name}`, async () => {
+      const from = ctx.mark();
+      if (!(await act(ctx, keys, { name: `${prefix}-${name}` }))) return false;
+      if (!logKey) return true;
+      return !!(await until(() => ctx.since(STEP_LOG[logKey], from).length > 0, logSec, 300));
+    });
   }
 }
 

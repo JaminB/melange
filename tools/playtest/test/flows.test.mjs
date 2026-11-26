@@ -98,6 +98,8 @@ const mkctx = (f, dir) => {
   c.drvTeams = async () => f.st.teams;
   return c;
 };
+const CONTINUE = "07:52:36.984 [+  37.343] [18216] ENG   XomOnline[info] XomOnlinePlugInService::ProxyHandleMessage: xo.msgContinue";
+const ONLINE = "07:48:31.060 [+  45.297] [56068] ENG   XomOnline[info] XomOnlinePlugInService::ProxyHandleMessage: xo.msgReqOnlineMainScreen";
 // makeCtx calls G.melangeLog(cfg, inst) = instDir(cfg, inst)/Melange/Melange.log: the fake never reads it
 const mcfg = (dir) => ({ testenv: dir, instances: { W: { oasis: 1 } } });
 
@@ -166,9 +168,43 @@ test("boot: the demo match is left with ESCAPE and the menu scene verified", asy
   const dir = tmp();
   const f = fake({ onKey: (k, st) => { if (k === "key ESCAPE") st.probe = { scene: "menu" }; } });
   f.st.probe = { scene: "match" };
+  f.st.lines.push("03:00 [+ 40] [1] INFO  [auto] status: fps=30 frame=1400 focused=0", CONTINUE);
   const ctx = F.makeCtx(mcfg(dir), "W", { startedMs: Date.now() - 100000, pid: process.pid }, { runId: "b1", shotDir: dir, drv: f.drv });
-  const r = await F.boot(ctx);
+  const r = await F.boot(ctx, { settleMs: 10 });
   assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.ok(f.st.keys.includes("key ESCAPE")); assert.equal(r.scene, "menu");
+  assert.equal(r.menuReady, "continue");
+});
+
+test("boot: no key before the front end's xo.msgContinue line, then a settle; without the line it falls back to frames", async () => {
+  const dir = tmp();
+  let f = fake({}); f.st.probe = { scene: "menu" };
+  f.st.lines.push("03:00 [+ 35] [1] INFO  [auto] status: fps=60 frame=1346 focused=0"); // frames passed during the loading screen
+  let ctx = F.makeCtx(mcfg(dir), "W", { startedMs: Date.now() - 100000, pid: process.pid }, { runId: "bc", shotDir: dir, drv: f.drv });
+  let keysAtContinue = null;
+  setTimeout(() => { keysAtContinue = f.st.keys.length; f.st.lines.push(CONTINUE); }, 1200);
+  const t = Date.now();
+  let r = await F.boot(ctx, { settleMs: 800 });
+  assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.equal(r.menuReady, "continue");
+  assert.equal(keysAtContinue, 0, "no key was sent during the loading screen");
+  assert.ok(Date.now() - t >= 2000 - 50, "waited for the line and the settle");
+  f = fake({}); f.st.probe = { scene: "menu" }; f.st.lines.push("03:00 [+ 35] [1] INFO  [auto] status: fps=60 frame=1346 focused=0");
+  ctx = F.makeCtx(mcfg(dir), "W", { startedMs: Date.now() - 100000, pid: process.pid }, { runId: "bd", shotDir: dir, drv: f.drv });
+  r = await F.boot(ctx, { readySec: 1, settleMs: 10 });
+  assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.equal(r.menuReady, "frames");
+});
+
+test("netBoot: the team step needs the online screen line, not only a screen change (lost DOWN walked into Local Game)", async () => {
+  const dir = tmp();
+  let n = 0;
+  // every key changes the screen, but the online main screen never opens
+  let f = fake({ onKey: (k, st) => { if (/^key /.test(k)) st.frame = P.blank(64, 36, ++n % 2 ? [200, 200, 200] : [40, 40, 40]); } });
+  let ctx = F.makeCtx(mcfg(dir), "A", { startedMs: 0, pid: process.pid }, { runId: "nt", shotDir: dir, drv: f.drv });
+  let r = await F.runFlow(ctx, "net-boot", async () => { await F.actSteps(ctx, F.ROUTES.bootNet.A, "boot", { logSec: 1 }); });
+  assert.equal(r.ok, false); assert.equal(r.failed.step, "boot-team");
+  f = fake({ onKey: (k, st) => { if (/^key /.test(k)) st.frame = P.blank(64, 36, ++n % 2 ? [200, 200, 200] : [40, 40, 40]); if (k === "key RETURN" && st.keys.length > 2) st.lines.push(ONLINE); } });
+  ctx = F.makeCtx(mcfg(dir), "A", { startedMs: 0, pid: process.pid }, { runId: "nu", shotDir: dir, drv: f.drv });
+  r = await F.runFlow(ctx, "net-boot", async () => { await F.actSteps(ctx, F.ROUTES.bootNet.A, "boot", { logSec: 1 }); });
+  assert.equal(r.ok, true, JSON.stringify(r.failed));
 });
 
 test("netHost / netJoin: the lobby is verified by the net state line; a missing line fails with a shot", async () => {
@@ -297,8 +333,8 @@ test("lastFrame: newest status frame counter; boot waits for the menu frame coun
   const f = fake({}); f.st.probe = { scene: "menu" };
   f.st.lines.push("03:00 [+ 6] [1] INFO  [auto] status: fps=11.2 frame=500 focused=0");
   const ctx = F.makeCtx(mcfg(dir), "W", { startedMs: Date.now() - 100000, pid: process.pid }, { runId: "bf", shotDir: dir, drv: f.drv });
-  setTimeout(() => f.st.lines.push("03:00 [+ 11] [1] INFO  [auto] status: fps=11.2 frame=1400 focused=0"), 1500);
+  setTimeout(() => f.st.lines.push("03:00 [+ 11] [1] INFO  [auto] status: fps=11.2 frame=1400 focused=0", CONTINUE), 1500);
   const t = Date.now();
-  const r = await F.boot(ctx);
+  const r = await F.boot(ctx, { settleMs: 10 });
   assert.equal(r.ok, true, JSON.stringify(r.failed)); assert.ok(Date.now() - t >= 1000, "waited for the frame counter");
 });
