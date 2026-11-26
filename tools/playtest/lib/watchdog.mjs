@@ -1,7 +1,9 @@
 // The detached watchdog (`pt watchdog <leaseId>`), spawned by `pt lease`. Survives the agent's turn ending.
 // Every 2 s: heartbeat; finds the leased instances' WormsMayhem.exe by ExecutablePath; kills by pid at the deadline;
 // a pair dies together; records endReason; runs the restore hook (ini/cfg/save + lease hooks) through endLease.
-// Optional lib/guards.mjs (default export async (lease, ctx) => {kill, reason} | null) plugs in match guards.
+// lib/guards.mjs (default export async (lease, ctx) => {kill, reason} | null) holds the match guards; the tick is 1 s so a
+// guard (water, worms, results) fires within about 2 s of the probe line that shows it. A guard kill is written into the
+// lease record (guardFired, guardState) before the teardown, so the ended record names the guard that fired.
 import fs from "node:fs";
 import realSys from "./sys.mjs";
 import { readJson, writeJson, leaseFile, endLease, gamesOf, sleep, dirs } from "./lease.mjs";
@@ -10,7 +12,7 @@ async function loadGuards() {
   try { return (await import("./guards.mjs")).default; } catch { return null; }
 }
 
-export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 2000 } = {}) {
+export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}) {
   const file = leaseFile(cfg, id);
   let rec = null;
   for (let i = 0; i < 100; i++) { // wait until the parent has recorded us as the watchdog
@@ -57,7 +59,7 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 2000 } = {}
     if (now >= Date.parse(rec.deadline)) return finish("deadline");
 
     if (guards) {
-      try { const g = await guards(rec, { cfg, sys, tracked }); if (g?.kill) return finish(g.reason || "guard"); } catch { /* guards never stop the watchdog */ }
+      try { const g = await guards(rec, { cfg, sys, tracked }); if (g?.kill) { try { writeJson(file, rec); } catch { /* the ended record falls back to the last tick */ } return finish(g.reason || "guard"); } } catch { /* guards never stop the watchdog */ }
     }
 
     const live = [...tracked.values()].filter((t) => !t.dead);

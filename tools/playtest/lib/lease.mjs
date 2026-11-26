@@ -12,6 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 import realSys from "./sys.mjs";
 import { instDir } from "./config.mjs";
 import * as plugins from "./plugins.mjs";
+import * as guardian from "./guardian.mjs";
 
 export const norm = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
 export const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -212,7 +213,7 @@ export function tryAcquire(cfg, req, sys = realSys) {
       agent: req.agent || "", purpose: req.purpose || "",
       harnessPid: me.pid, harnessStart: me.start, watchdogPid: 0, watchdogStart: null, gamePid: 0, gameStart: null, games: [],
       acquired: new Date(now).toISOString(), deadline: new Date(now + durMs).toISOString(), heartbeat: null,
-      restore: snapshot(cfg, id, cand.insts), hooks: req.hooks || [], state: "leased", endReason: null,
+      restore: snapshot(cfg, id, cand.insts), hooks: req.hooks || [], guards: req.guards || {}, state: "leased", endReason: null,
     };
     claimFile(leaseFile(cfg, id), lease);
     return { ok: true, lease };
@@ -239,9 +240,11 @@ function snapshot(cfg, id, insts) {
     fs.copyFileSync(cfg.steamSave, bak);
     const st = fs.statSync(cfg.steamSave);
     r.save = { path: cfg.steamSave, backup: bak, sha256: sha256(cfg.steamSave), size: st.size, mtimeMs: st.mtimeMs };
-    const guard = `${dirs(cfg).state}/save-guard.json`;
-    if (!fs.existsSync(guard)) writeJson(guard, { ...r.save, firstLease: id, at: new Date().toISOString() });
+    // the durable sha-named backup; the first lease of a session (no other lease open) refreshes save-guard.json
+    const others = fs.readdirSync(dirs(cfg).leases).filter((n) => /^lease-.*\.json$/.test(n) && n !== `lease-${id}.json`).length;
+    try { r.save.guard = guardian.ensureSaveBackup(cfg, { freshSession: others === 0 }).backup; } catch { /* the per-lease copy still stands */ }
   }
+  try { const f = `${run}/docs-before.json`; writeJson(f, guardian.listDocs(cfg)); r.docs = f; } catch { /* the listing is best effort */ }
   return r;
 }
 
@@ -295,7 +298,7 @@ function restoreAll(cfg, lease, sys) {
         const userRoot = norm(cfg.steamInstallDir) + "/";
         const user = sys.listGames().some((g) => g.path.startsWith(userRoot));
         if (user) out.save = { changed: true, restored: false, note: "user game running: save left alone" };
-        else { fs.copyFileSync(r.save.backup, r.save.path); out.save = { changed: true, restored: true }; }
+        else { guardian.restoreSave({ backup: r.save.backup, path: r.save.path, mtimeMs: r.save.mtimeMs }); out.save = { changed: true, restored: true }; }
       }
     } catch (e) { out.save = { error: String(e.message || e) }; }
   }
@@ -309,6 +312,10 @@ function restoreAll(cfg, lease, sys) {
       else { unlink(uf.path); out.urlfile = { restored: false, removed: true }; }
     }
   } catch (e) { out.urlfile = { error: String(e.message || e) }; }
+  for (const i of lease.insts || []) { // a killed game never runs its own cleanup: its URL file would point at a dead port
+    const uf = `${instDir(cfg, i)}/Melange/oasis_url.txt`;
+    try { if (fs.existsSync(uf)) { fs.unlinkSync(uf); (out.staleUrl ??= []).push(i); } } catch { /* locked */ }
+  }
   for (const h of lease.hooks || []) {
     try {
       const x = spawnSync(h[0], h.slice(1), { env: { ...process.env, PT_LEASE: lease.id }, timeout: 60000, windowsHide: true, encoding: "utf8" });
@@ -316,6 +323,35 @@ function restoreAll(cfg, lease, sys) {
     } catch (e) { out.hooks.push({ cmd: h, error: String(e.message || e) }); }
   }
   return out;
+}
+
+/** The guardian's verdict at the end of a lease: a touched save or a changed Documents listing fails the run. */
+function guardVerdict(cfg, lease, restored, sys) {
+  const v = {};
+  const failures = [];
+  if (restored.save?.changed) {
+    if (restored.save.restored) {
+      v.saveTouched = true;
+      failures.push("the real SaveGame.xom changed with no user game running (restored from backup)");
+      for (const o of listLeases(cfg, sys)) { // every open run of the session is suspect
+        if (o.id === lease.id) continue;
+        try { fs.mkdirSync(`${dirs(cfg).runs}/${o.id}`, { recursive: true }); writeJson(`${dirs(cfg).runs}/${o.id}/save-touched.json`, { by: lease.id, at: new Date().toISOString() }); } catch { /* best effort */ }
+      }
+    } else failures.push("the real SaveGame.xom changed while the user's game runs: left alone, not restored");
+  } else if (restored.save?.error) failures.push(`save guard error: ${restored.save.error}`);
+  try {
+    const before = lease.restore?.docs && readJson(lease.restore.docs);
+    if (before && before !== "bad") {
+      const diff = guardian.diffDocs(before, guardian.listDocs(cfg));
+      if (Object.keys(diff).length) {
+        const userRoot = norm(cfg.steamInstallDir) + "/";
+        v.docsChanged = { ...diff, userGameRunning: sys.listGames().some((g) => g.path.startsWith(userRoot)), otherLeases: listLeases(cfg, sys).filter((o) => o.id !== lease.id).map((o) => o.id) };
+        failures.push(`Documents replays/logs changed: ${Object.entries(diff).map(([k, x]) => `${k} +${x.counts.added} -${x.counts.removed} ~${x.counts.changed}`).join(", ")}`);
+      }
+    }
+  } catch (e) { failures.push(`docs guard error: ${String(e.message || e)}`); }
+  if (failures.length) { v.failed = true; v.failures = failures; }
+  return v;
 }
 
 /** Idempotent teardown: kill the games, restore, record endReason, free every file. Safe to call from anywhere. */
@@ -338,7 +374,8 @@ export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {
     for (let i = 0; i < 30 && gamesOf(cfg, lease, sys).length; i++) sleepSync(500);
     const left = gamesOf(cfg, lease, sys);
     const restored = restoreAll(cfg, lease, sys);
-    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: games.map((g) => g.pid), survivors: left.map((g) => g.pid), restored };
+    const verdict = guardVerdict(cfg, lease, restored, sys);
+    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: games.map((g) => g.pid), survivors: left.map((g) => g.pid), restored, ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);
     sweepLease(cfg, id);
     unlink(leaseFile(cfg, id));
