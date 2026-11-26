@@ -39,7 +39,8 @@ uint32_t TexturesDumped();
 
 // GPU timer queries (L0): swap-to-swap and each Mirage stage (render::Stage World..Final, offset by one).
 // [Mirage] GpuTimers=1 (default) controls whether these run at all; off by itself costs nothing.
-enum class GpuRegion : uint8_t { Swap = 0, World, WorldLate, PostWorld, Hud, Final, Count };
+// Screen (0.18): the "screen" draw stage's primitives on the back buffer at present time (not its Lua callbacks).
+enum class GpuRegion : uint8_t { Swap = 0, World, WorldLate, PostWorld, Hud, Final, Screen, Count };
 struct GpuTime { double ms; bool valid; };  // valid is false until the GPU has returned a first result for it
 bool GpuTimerSupported();                   // a GL context with GL_ARB_timer_query (or GL 3.3+) is current
 GpuTime GetGpuTime(GpuRegion r);
