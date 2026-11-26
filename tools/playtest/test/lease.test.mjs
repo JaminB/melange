@@ -142,8 +142,10 @@ test("pt CLI: 6 parallel `lease --pair`: exactly 2 succeed, the rest fail cleanl
   assert.equal(fs.readdirSync(`${cfg.state}/leases`).filter((n) => n.startsWith("lease-") || n.startsWith("ending-")).length, 0);
 });
 
-test("watchdog kills the game at the deadline after the leasing process is gone, restores ini and save", async () => {
+test("watchdog kills the game at the deadline after the leasing process is gone, restores ini and save", async (t) => {
   const { cfg, env } = mkenv();
+  let standIn = 0; // a failed run must not leave its stand-in WormsMayhem.exe behind (five were found running, 2026-11-26)
+  t.after(() => { if (standIn) { try { process.kill(standIn, "SIGKILL"); } catch { /* already gone */ } } });
   const lease = pt(env, "lease", "--inst", "W", "--max-seconds", "8", "--agent", "t");
   assert.equal(lease.json.ok, true, JSON.stringify(lease.json));
   const id = lease.json.lease.id;
@@ -152,6 +154,7 @@ test("watchdog kills the game at the deadline after the leasing process is gone,
   fs.copyFileSync(process.execPath, exe);
   const game = spawn(exe, ["-e", "setInterval(()=>{},1000)"], { cwd: `${cfg.testenv}/W`, detached: true, stdio: "ignore", windowsHide: true });
   game.unref();
+  standIn = game.pid;
   const iniBefore = fs.readFileSync(`${cfg.testenv}/W/Melange.ini`);
   const saveBefore = sha(cfg.steamSave);
   fs.writeFileSync(`${cfg.testenv}/W/Melange.ini`, "[Rewritten by the game]\n");
