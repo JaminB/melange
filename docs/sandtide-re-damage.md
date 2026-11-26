@@ -87,3 +87,18 @@ The checks at install (`worm_anchor.cpp`): `ApplyDamage`'s health compare at `0x
 `0x5abe1a`, RTTI `Message` on `0x81aa14`, message alloc and Post; for the number also the four setter prologues, the
 vector setter's type check (`0x50bcaa`) and `fld [0x829550]` at `0x5abd99` with `17.0f` there. Without the first set,
 `worm:damage` answers `nil, "unavailable"`; without the second it still damages but shows no number.
+
+## Seen in game [G] (2026-11-26, private 0.18.0 build of this branch)
+
+- Offline Quick Game (testenv C): mid-turn, 3 s into the first turn's play, `damage(50, {show})` took a 100-health
+  worm to 50 and `damage(999, {show})` took another to 1, alive; `damage(10)` on the worm whose turn it was took it to
+  90 and the turn went on to its time-out. Inside a 400-tick `holdTurn` armed at `GameLogic.Turn.Ended`,
+  `damage(50, {show})` took a 100-health worm to 50. The floating number counted up to `-50` at the worm, the labels
+  read 1 and 50 at the next turn's intro, and the turn-end team bar for that team went from 58 % to 45 % of its
+  length in the 3 s after the hold's call (241 and 184 of 400 health).
+- LocalNet P1 (A hosting, B joining): the same calls on both peers at ticks 651 (mid-turn) and 2972 (in the hold,
+  this time on the other team, including `damage(999)` to 1). Every logged health line of both peers was identical
+  (81 common ticks up to 3700), both answered `wormsign.peers` with `diverged=0` (3537 and 3564 ticks compared), and
+  neither logged an abort, `InvalidValTimestamp` or `MissingTurnEndVal`. The host showed the `-99` number and the
+  worm's label at 1.
+
