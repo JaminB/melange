@@ -1357,6 +1357,7 @@ void QueuePoseCleanup(ModRec* m, Gen* g) {
     g->cleanups.push_back([m] {
         mirage::pose::Clear(m, -1);
         mirage::pose::ClearCopy(m, -1);
+        mirage::pose::ClearStump(m, -1, -1);
     });
 }
 
@@ -1566,16 +1567,53 @@ int WormCopy(lua_State* L) {
     return PoseResult(L, r);
 }
 
-// wum.render.wormBones(slot) -> {main={x,y,z}, head=..., wrist_right=..., neck=..., feet=...} as last drawn (posed), or nil.
+// wum.render.wormStump(slot, {tail = true[, cut = 0..1][, frames = n]}) -> true | false, "busy" | "unavailable": the
+// worm drawn without its tail, a flat cap at the cut (Melange 0.18). Its own channel, one mod per slot and part, applied
+// after any wormPose. {tail = false} or nil clears the mod's own stump on the slot.
+int WormStump(lua_State* L) {
+    ModRec* m = Current();
+    Gen* g = CurrentGen();
+    if (!m || !g) return luaL_error(L, "wum.render.wormStump needs a mod context");
+    const int slot = PoseSlot(L);
+    if (lua_isnoneornil(L, 2)) {
+        lua_pushboolean(L, mirage::pose::ClearStump(m, slot, -1));
+        return 1;
+    }
+    luaL_checktype(L, 2, LUA_TTABLE);
+    namespace lg = mirage::pose::logic;
+    if (lua_getfield(L, 2, "tail") != LUA_TBOOLEAN) luaL_error(L, "wormStump: tail must be true (or false to clear)");
+    const bool tail = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    float cut = 0;
+    const int ct = lua_getfield(L, 2, "cut");
+    if (ct != LUA_TNIL) {
+        cut = static_cast<float>(lua_tonumber(L, -1));
+        if (ct != LUA_TNUMBER || !(cut >= 0.f && cut <= 1.f)) luaL_error(L, "wormStump: cut must be a number from 0 to 1");
+    }
+    lua_pop(L, 1);
+    const int frames = PoseFrames(L, 2);
+    if (!tail) {
+        lua_pushboolean(L, mirage::pose::ClearStump(m, slot, mirage::pose::kStumpTail));
+        return 1;
+    }
+    float bind[3];
+    lg::TailCutBind(cut, bind);
+    const auto r = mirage::pose::SetStump(m, slot, mirage::pose::kStumpTail, bind, frames);
+    if (r == mirage::pose::Result::Ok) QueuePoseCleanup(m, g);
+    return PoseResult(L, r);
+}
+
+// wum.render.wormBones(slot) -> {main={x,y,z}, head=..., wrist_right=..., neck=..., feet=..., tailCut=...} as last drawn
+// (posed), or nil.
 int WormBones(lua_State* L) {
     const int slot = PoseSlot(L);
     namespace lg = mirage::pose::logic;
-    float b[lg::kBones][3], neck[3], feet[3];
-    if (!mirage::pose::Bones(slot, b, neck, feet)) {
+    float b[lg::kBones][3], neck[3], feet[3], tailCut[3];
+    if (!mirage::pose::Bones(slot, b, neck, feet, tailCut)) {
         lua_pushnil(L);
         return 1;
     }
-    lua_createtable(L, 0, lg::kBones + 2);
+    lua_createtable(L, 0, lg::kBones + 3);
     for (int i = 0; i < lg::kBones; ++i) {
         PushVec(L, b[i]);
         lua_setfield(L, -2, lg::kBoneNames[i]);
@@ -1584,6 +1622,8 @@ int WormBones(lua_State* L) {
     lua_setfield(L, -2, "neck");
     PushVec(L, feet);
     lua_setfield(L, -2, "feet");
+    PushVec(L, tailCut);
+    lua_setfield(L, -2, "tailCut");
     return 1;
 }
 
@@ -1623,10 +1663,11 @@ int WormPoseStatus(lua_State* L) {
     return 2;
 }
 
-// wum.render.wormPoseCaps() -> {body=, clips=, palette=, copy=, hideAttachments=} (booleans): which pose layers work.
+// wum.render.wormPoseCaps() -> {body=, clips=, palette=, copy=, hideAttachments=, stump=} (booleans): which pose layers
+// work.
 int WormPoseCaps(lua_State* L) {
     const mirage::pose::Caps c = mirage::pose::Capabilities();
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 6);
     lua_pushboolean(L, c.body);
     lua_setfield(L, -2, "body");
     lua_pushboolean(L, c.clips);
@@ -1637,6 +1678,8 @@ int WormPoseCaps(lua_State* L) {
     lua_setfield(L, -2, "copy");
     lua_pushboolean(L, c.hideAttachments);
     lua_setfield(L, -2, "hideAttachments");
+    lua_pushboolean(L, c.stump);
+    lua_setfield(L, -2, "stump");
     return 1;
 }
 
@@ -1652,7 +1695,7 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kRender[] = {{"camera", Camera}, {"worldToScreen", WorldToScreen}, {"windowSize", WindowSize},
                                        {"timing", Timing}, {"cameraOverride", CameraOverride},
                                        {"gameCamera", GameCamera}, {"wormPose", WormPose},
-                                       {"wormCopy", WormCopy}, {"wormBones", WormBones},
+                                       {"wormCopy", WormCopy}, {"wormBones", WormBones}, {"wormStump", WormStump},
                                        {"wormPoseStatus", WormPoseStatus}, {"wormPoseCaps", WormPoseCaps},
                                        {"hideHud", HideHud}, {nullptr, nullptr}};
     static const luaL_Reg kPostfx[] = {{"list", PfxList}, {"enable", PfxEnable}, {"setParam", PfxSetParam},

@@ -17,6 +17,7 @@
 - `worm:moveScale([walk[, jump]])`: one worm walks slower (`walk` 0.1 to 1 times the walk speed) and jumps lower and
   shorter (`jump` 0.1 to 1 times the height and length of jumps and flips) until the match ends. Hashed as
   `melange.wormmove`.
+- `wum.render.wormStump(slot, {tail = true, cut, frames})`: a worm drawn without its tail, closed by a flat cap at the cut. It is its own channel (one mod per slot and part), applied after any `wormPose`, so it stays on a worm another mod poses. `wum.render.wormBones(slot).tailCut` is the cap's centre and `wum.render.wormPoseCaps().stump` says whether it works.
 
 
 ### Rules

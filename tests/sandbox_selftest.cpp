@@ -390,11 +390,29 @@ bool ClearCopy(const void*, int slot) {
     if (was) g_copySlot = -1;
     return was;
 }
-bool Bones(int slot, float out[logic::kBones][3], float neck[3], float feet[3]) {
+const void* g_stumpOwner[16] = {};
+float g_stumpBind[3] = {};
+int g_stumpFrames = -1;
+Result SetStump(const void* owner, int slot, int part, const float bind[3], int frames) {
+    if (slot < 0 || slot > 15 || part != kStumpTail) return Result::Invalid;
+    if (g_stumpOwner[slot] && g_stumpOwner[slot] != owner) return Result::Busy;
+    g_stumpOwner[slot] = owner;
+    std::memcpy(g_stumpBind, bind, sizeof g_stumpBind);
+    g_stumpFrames = frames;
+    return Result::Ok;
+}
+bool ClearStump(const void* owner, int slot, int) {
+    bool any = false;
+    for (int i = 0; i < 16; ++i)
+        if ((slot < 0 || slot == i) && g_stumpOwner[i] && (!owner || g_stumpOwner[i] == owner)) g_stumpOwner[i] = nullptr, any = true;
+    return any;
+}
+bool Bones(int slot, float out[logic::kBones][3], float neck[3], float feet[3], float tailCut[3]) {
     if (slot != 2) return false;
     for (int i = 0; i < logic::kBones; ++i) out[i][0] = static_cast<float>(i), out[i][1] = 1, out[i][2] = 2;
     neck[0] = 4, neck[1] = 5, neck[2] = 6;
     feet[0] = 7, feet[1] = 8, feet[2] = 9;
+    if (tailCut) tailCut[0] = 10, tailCut[1] = 11, tailCut[2] = 12;
     return true;
 }
 // A worm library of three clips: Base 20, HoldBat 31, HeadRotX 40 (any slot but 9, which is not drawn yet).
@@ -407,7 +425,7 @@ int ClipId(int slot, const char* name) {
 }
 Caps Capabilities() {
     Caps c;
-    c.body = c.clips = c.palette = c.copy = true;
+    c.body = c.clips = c.palette = c.copy = c.stump = true;
     return c;
 }
 const char* Status() { return "ok"; }
@@ -1600,8 +1618,23 @@ void TestWormPose() {
              "26	1	nil", "wormBones names the bones");
     ExpectEq(Eval("pose", "local b = wum.render.wormBones(2) return b.neck.z, b.feet.y"), "6	8", "wormBones adds neck and feet");
     ExpectEq(Eval("pose", "return wum.render.wormPoseStatus()"), "ok	12", "status and the identified draw count");
-    ExpectEq(Eval("pose", "local c = wum.render.wormPoseCaps() return c.body, c.clips, c.palette, c.copy, c.hideAttachments"),
-             "true	true	true	true	false", "wormPoseCaps lists the layers");
+    ExpectEq(Eval("pose", "local c = wum.render.wormPoseCaps() return c.body, c.clips, c.palette, c.copy, c.hideAttachments, c.stump"),
+             "true	true	true	true	false	true", "wormPoseCaps lists the layers");
+    ExpectEq(Eval("pose", "local b = wum.render.wormBones(2) return b.tailCut.x, b.tailCut.z"), "10	12", "wormBones adds tailCut");
+    // the tail stump: its own channel, one mod per slot
+    ExpectEq(Eval("pose", "return wum.render.wormStump(3, {tail = true})"), "true", "a tail stump is set");
+    Expect(mp::g_stumpOwner[3] && mp::g_stumpFrames == 0 && mp::g_stumpBind[1] == mp::logic::kTailCut[1],
+           "the default cut is kTailCut");
+    ExpectEq(Eval("pose2", "return wum.render.wormStump(3, {tail = true})"), "false	busy", "another mod's stump is busy");
+    ExpectEq(Eval("pose2", "return wum.render.wormPose(3, {body = {pitch = -90}})"), "true",
+             "another mod poses the stumped worm (separate channels)");
+    ExpectEq(Eval("pose", "return wum.render.wormStump(3, {tail = true, cut = 1, frames = 9})"), "true", "the owner re-sets it");
+    Expect(mp::g_stumpFrames == 9 && std::fabs(mp::g_stumpBind[1] - mp::logic::kTailTip[1]) < 1e-4f, "cut 1 is the tail tip");
+    ExpectEq(Eval("pose2", "return wum.render.wormStump(3, nil), wum.render.wormPose(3, nil)"), "false	true",
+             "another mod cannot clear the stump");
+    ExpectEq(Eval("pose", "return wum.render.wormStump(3, {tail = false}), wum.render.wormStump(3, nil)"), "true	false",
+             "tail = false clears the owner's stump");
+    ExpectEq(Eval("pose", "return wum.render.wormStump(5, {tail = true})"), "true", "a stump kept for the unload check");
     ExpectEq(Eval("pose", "return wum.render.wormPose(6, {body = {pitch = -90, heading = 45, move = {0, 4, 0}},"
                           " clips = {{name = 'holdbat', time = 0.5, weight = 9}}, clipMode = 'base', sliders = {HeadRotX = 3}})"),
              "true", "a body, clip and slider pose is set");
@@ -1632,10 +1665,15 @@ void TestWormPose() {
                          "wum.render.wormPose(1, {body = {move = {0, 0, 0}, at = {0, 0, 0}}})",
                          "wum.render.wormPose(1, {clips = 5})", "wum.render.wormPose(1, {clips = {5}})",
                          "wum.render.wormPose(1, {clips = {{time = 1}}})", "wum.render.wormPose(1, {clipMode = 'solo'})",
-                         "wum.render.wormPose(1, {sliders = {HeadRotX = 'x'}})"};
+                         "wum.render.wormPose(1, {sliders = {HeadRotX = 'x'}})", "wum.render.wormStump(1, {})",
+                         "wum.render.wormStump(1, 5)", "wum.render.wormStump(16, {tail = true})",
+                         "wum.render.wormStump(1, {tail = 'yes'})", "wum.render.wormStump(1, {tail = true, cut = 2})",
+                         "wum.render.wormStump(1, {tail = true, cut = -0.1})", "wum.render.wormStump(1, {tail = true, cut = 'x'})",
+                         "wum.render.wormStump(1, {tail = true, frames = 601})"};
     for (const char* code : bad) Expect(Eval("pose", code).rfind("ERR:", 0) == 0, std::string("raises: ") + code);
     sandbox::UnloadMod("pose");
-    Expect(mp::g_poseOwner[3] == nullptr && mp::g_copySlot == -1, "unloading the mod clears its poses and copies");
+    Expect(mp::g_poseOwner[3] == nullptr && mp::g_copySlot == -1 && mp::g_stumpOwner[5] == nullptr,
+           "unloading the mod clears its poses, copies and stumps");
 }
 
 void TestCameraOverride() {
