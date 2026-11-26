@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "media/player_rules.h"
 #include "tools/json_read.h"
 
 namespace melange::media::host {
@@ -15,8 +16,10 @@ bool Available(std::string* reason);
 void Touch(const std::string& mod);
 
 struct OpenSpec {
-    std::string url;       // a canonical YouTube video URL (url::Classify), or empty
+    std::string url;       // a canonical YouTube video URL (url::Classify), or empty; with audioOnly also a canonical
+                           // SoundCloud, Bandcamp, Jamendo or archive.org track, or "radio:<uuid>" (protocol 2)
     bool live = false;     // classify said /live/
+    bool audioOnly = false;  // protocol 2: no frame section, no video track (needs a protocol 2 helper: "pack-update")
     uint32_t torrent = 0;  // this mod's torrent handle id, with `file`
     int file = -1;
     double start = 0;
@@ -26,8 +29,15 @@ struct OpenSpec {
     double speed = 1;
     std::string alang, slang;  // url::ValidLang or empty
 };
-// The new player's id, or 0 and "busy" | "pack" | "unsupported-url" | "cache-cap" | "helper" | "closed" (the torrent).
+// The new player's id, or 0 and "busy" (the mod has 2 players, or a player with a picture and this one wants one:
+// rules::OpenRefusal) | "pack" | "unsupported-url" | "cache-cap" | "helper" | "closed" (the torrent),
+// "pack-update" (audioOnly with a protocol 1 media pack) or "radio" (a radio:<uuid> with no station resolver).
 uint32_t Open(const std::string& mod, const OpenSpec& spec, std::string* reason);
+// The protocol of the media helper: the running helper's hello, else what the installed pack's helper speaks
+// (media pack v1 = 1). Protocol 2 features answer "pack-update" below 2.
+int PackProto();
+// wum.media.pack().features: rules::FeaturesFor(PackProto(), a station resolver is installed).
+rules::Features PackFeatures();
 
 // Every call below is false when `id` is not an open player of `mod` (wum.media then answers nil, "closed").
 bool SetPaused(const std::string& mod, uint32_t id, bool paused);
@@ -44,7 +54,11 @@ struct FollowState {
     bool play = false;
     double p = 0, r = 1, a = 0;
 };
-bool Follow(const std::string& mod, uint32_t id, const FollowState* st, uint64_t hostId);  // st null: stop following
+// st null: stop following. hostId 0 (or this machine's own SteamID) follows this machine's clock, offset 0.
+bool Follow(const std::string& mod, uint32_t id, const FollowState* st, uint64_t hostId);
+// p:video(on): reopens the item at its current time with or without a picture (pause, speed, volume and follow kept).
+// false and "closed" (not an open player of `mod`) or rules::VideoRefusal's reason; true when nothing had to change.
+bool SetVideo(const std::string& mod, uint32_t id, bool on, std::string* reason);
 
 struct Track {
     int id = 0;
@@ -61,13 +75,22 @@ struct PlayerState {
     double drift = 0;
     const char* syncAction = "none";
     const char* helper = "starting";  // starting | ready | restarting | dead
+    bool audioOnly = false;           // protocol 2
+    std::string icyTitle;             // protocol 2: a radio station's now-playing line ("" when none)
+    const char* kind = "";            // url::KindName of the source ("youtube", "magnet", "soundcloud", "radio", ...)
 };
 bool State(const std::string& mod, uint32_t id, PlayerState* out);
 bool Close(const std::string& mod, uint32_t id);
 
-// A playlist or video listing through yt-dlp. The request id, or 0 and "busy" (4 in flight) | "pack" | "helper".
-// The answer comes through Sink::Callback(mod, token, {items, title} | {error, message}, done = true).
+// A playlist or video listing through yt-dlp. The request id, or 0 and "busy" (4 in flight) | "pack" | "helper", or
+// "pack-update" (a SoundCloud, Bandcamp, archive.org or Jamendo link with a protocol 1 helper).
+// The answer comes through Sink::Callback(mod, token, {items, title} | {error, message}, done = true); protocol 2 items
+// may carry artist and live, and an audio kind's items have no id (their url is the canonical track).
 uint32_t Resolve(const std::string& mod, const std::string& canonicalUrl, uint32_t token, std::string* reason);
+// A YouTube search through the helper's yt-dlp (protocol 2, resolve.search: "ytsearch<n>:<q>"), answered like Resolve.
+// q: any text (cleaned and capped at 100 bytes here and in the helper), n 1..30. 0 and "invalid" | "busy" | "pack" |
+// "pack-update" | "helper". For wum.media.search (ho-core-search).
+uint32_t ResolveSearch(const std::string& mod, const std::string& q, int n, uint32_t token, std::string* reason);
 void CancelResolve(const std::string& mod, uint32_t rid);
 
 struct File {
@@ -92,7 +115,7 @@ bool CloseTorrent(const std::string& mod, uint32_t id);
 class Sink {
 public:
     virtual ~Sink() = default;
-    // A melange.media event for `mod` only ({type = ..., ...}).
+    // A melange.media event for `mod` only ({type = ..., ...}); a player's own events carry `player` (its id).
     virtual void Event(const std::string& mod, const json::Value& payload) = 0;
     // The function registered with `token` (a resolve's or a torrent's); `done`: it is not called again.
     virtual void Callback(const std::string& mod, uint32_t token, const json::Value& arg, bool done) = 0;

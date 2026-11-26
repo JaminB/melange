@@ -16,6 +16,40 @@ void TestMedia() {
     ExpectEq(Eval(nullptr, "local a, b = wum.media.classify('http://youtu.be/dQw4w9WgXcQ') return tostring(a) .. ':' .. b"),
              "nil:unsupported-url", "classify: http is refused");
     Expect(starts(Eval(nullptr, "return pcall(wum.media.classify, {})"), "false"), "classify: a non-string raises");
+    // Protocol 2 (0.18.0): {audio = true} adds the audio kinds; without it every one of them is refused as in 0.17.
+    const char* kDump =
+        "local function d(c, w) if not c then return 'nil:' .. tostring(w) end local k = {} for n in pairs(c) do k[#k + 1] = n end "
+        "table.sort(k) local o = {} for _, n in ipairs(k) do o[#o + 1] = n .. '=' .. tostring(c[n]) end return table.concat(o, ' ') end ";
+    const std::pair<const char*, const char*> audio[] = {
+        {"https://soundcloud.com/Forss/FlickerMood?si=x", "kind=soundcloud list=false url=https://soundcloud.com/forss/flickermood"},
+        {"https://soundcloud.com/forss/sets/soulhack", "kind=soundcloud list=true url=https://soundcloud.com/forss/sets/soulhack"},
+        {"https://ytdl.bandcamp.com/album/some-album", "kind=bandcamp list=true url=https://ytdl.bandcamp.com/album/some-album"},
+        {"https://archive.org/details/gd77", "kind=archive list=true url=https://archive.org/details/gd77"},
+        {"https://archive.org/details/gd77/t%201.mp3", "kind=archive list=false url=https://archive.org/details/gd77/t%201.mp3"},
+        {"https://www.jamendo.com/track/1234/x", "kind=jamendo list=false url=https://www.jamendo.com/track/1234"},
+        {"radio:9617a958-0601-11e8-ae97-52543be04c81",
+         "kind=radio live=true url=radio:9617a958-0601-11e8-ae97-52543be04c81 uuid=9617a958-0601-11e8-ae97-52543be04c81"},
+        {"https://on.soundcloud.com/AbCd", "nil:short-link"},
+        {"https://evil.example/a.mp3", "nil:unsupported-url"},
+    };
+    for (const auto& [link, want] : audio) {
+        const std::string l = std::string("'") + link + "'";
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", {audio = true}))"), want,
+                 std::string("classify{audio}: ") + link);
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + "))"), "nil:unsupported-url",
+                 std::string("classify without opts refuses: ") + link);
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", {audio = 1}))"), "nil:unsupported-url",
+                 std::string("classify with audio not true refuses: ") + link);
+    }
+    for (const char* old : {"https://youtu.be/dQw4w9WgXcQ?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG", "https://www.youtube.com/live/dQw4w9WgXcQ",
+                            "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&dn=x", "http://youtu.be/dQw4w9WgXcQ"}) {
+        const std::string l = std::string("'") + old + "'";
+        const std::string plain = Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + "))");
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", {audio = true}))"), plain,
+                 std::string("classify{audio} matches 0.17 on: ") + old);
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", 'audio'))"), plain,
+                 std::string("a non-table opts is ignored as in 0.17: ") + old);
+    }
     ExpectEq(Eval(nullptr, "return tostring(wum.media.available())"), "true", "available() with the host up");
     fm::g_available = false;
     fm::g_reason = "unsupported-os";
@@ -77,7 +111,7 @@ void TestMedia() {
         Expect(p.spec.alang.empty() && p.spec.slang == "pt-BR", "open: a hostile language code is dropped (S1), pt-BR kept");
     }
     ExpectEq(Eval("med", "local a, b = wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ'} return tostring(a) .. ':' .. b"), "nil:busy",
-             "one player per mod");
+             "one player with a picture per mod");
     ExpectEq(Eval("med", "return tostring(getmetatable(P))"), "locked", "the player's metatable is locked");
     Expect(starts(Eval("med", "return pcall(setmetatable, P, {})"), "false"), "setmetatable on a player fails");
     Expect(starts(Eval("med", "return pcall(function() P.x = 1 end)"), "false"), "a player has no fields to set");
@@ -122,6 +156,15 @@ void TestMedia() {
     ExpectEq(Eval("med", "local a, b = P:follow({e = 1, s = 'play', p = 1, a = 1}, '76561198000000001') return tostring(a) .. ':' .. b"),
              "nil:invalid", "follow: a missing rate");
     Expect(starts(Eval("med", "return pcall(P.follow, P, 5, '1')"), "false"), "follow: a non-table raises");
+    // 0.18.0: no hostId (or the caller's own SteamID, mapped by the host) follows this machine's own clock.
+    ExpectEq(Eval("med", "return tostring(P:follow({e = 4, i = 'x', s = 'pause', p = 2, r = 1, a = 9000}))"), "true",
+             "follow without a hostId (the host's own player)");
+    if (!fm::g_players.empty()) {
+        const fm::Player& p = fm::g_players.begin()->second;
+        Expect(p.following && p.hostId == 0 && p.follow.e == 4 && !p.follow.play, "follow without a hostId: host id 0 reaches the host");
+    }
+    ExpectEq(Eval("med", "local a, b = P:follow({e = 5, s = 'play', p = 1, r = 1, a = 1}, '0') return tostring(a) .. ':' .. b"),
+             "nil:invalid", "follow: a hostId of 0 is not a SteamID");
     ExpectEq(Eval("med", "return tostring(P:follow(nil))"), "true", "follow(nil) stops");
     if (!fm::g_players.empty()) Expect(!fm::g_players.begin()->second.following, "following stopped");
 
@@ -200,6 +243,93 @@ void TestMedia() {
     ExpectEq(Eval("med", "local n = 0 for i = 1, 5 do if wum.media.torrent('magnet:?xt=urn:btih:000000000000000000000000000000000000000' .. i) "
                          "then n = n + 1 end end return n"),
              "4", "at most 4 torrents per mod");
+
+    // ---- protocol 2 (0.18.0): audio-only players, the audio kinds, audio resolves
+    SetMod("med3", "");
+    Expect(sandbox::LoadMod("med3"), "a third media mod loads");
+    auto ret = [](const char* call) { return std::string("local a, b = ") + call + " return tostring(a) .. ':' .. tostring(b)"; };
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://soundcloud.com/forss/flickermood'}")), "nil:unsupported-url",
+             "open: an audio kind needs audioOnly");
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://soundcloud.com/forss/sets/soulhack', audioOnly = true}")),
+             "nil:unsupported-url", "open: a set is resolved first");
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567', audioOnly = true}")),
+             "nil:unsupported-url", "open: a magnet goes through torrent()");
+    Expect(starts(Eval("med3", "return pcall(wum.media.open, {url = 'https://youtu.be/dQw4w9WgXcQ', audioOnly = 1})"), "false"),
+           "open: audioOnly must be a boolean");
+    fm::g_packProto = 1;
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ', audioOnly = true}")), "nil:pack-update",
+             "open: audioOnly on media pack v1 answers pack-update");
+    ExpectEq(Eval("med3", ret("wum.media.resolve('https://soundcloud.com/forss/sets/soulhack', print)")), "nil:pack-update",
+             "resolve: a set on media pack v1 answers pack-update");
+    fm::g_packProto = 2;
+    ExpectEq(Eval("med3", "A = wum.media.open{url = 'https://M.SoundCloud.com/Forss/Flickermood?x=1', audioOnly = true} "
+                          "local s = A:state() return tostring(s.audioOnly) .. ' ' .. s.kind .. ' ' .. tostring(s.icyTitle)"),
+             "true soundcloud nil", "open: an audio-only SoundCloud track; state() says so");
+    for (const auto& [id, p] : fm::g_players)
+        if (p.mod == "med3")
+            Expect(p.spec.audioOnly && p.spec.url == "https://soundcloud.com/forss/flickermood" && !p.spec.live,
+                   "open: the canonical track and audioOnly reach the host");
+    ExpectEq(Eval("med3", "A:close() R = wum.media.open{url = 'radio:960cf833-0601-11e8-ae97-52543be04c81', audioOnly = true} "
+                          "local s = R:state() return s.kind .. ' / ' .. s.icyTitle"),
+             "radio / Fake Artist - Fake Song", "open: a radio station by UUID; state().icyTitle");
+    for (const auto& [id, p] : fm::g_players)
+        if (p.mod == "med3") Expect(p.spec.live && p.spec.url == "radio:960cf833-0601-11e8-ae97-52543be04c81", "open: radio is live");
+    ExpectEq(Eval("med3", "R:close() local P2 = wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ'} local s = P2:state() P2:close() "
+                          "return tostring(s.audioOnly) .. ' ' .. s.kind"),
+             "false youtube", "a video player: audioOnly false, kind youtube");
+    ExpectEq(Eval("med3", "return math.type(wum.media.resolve("
+                          "'https://benprunty.bandcamp.com/album/ftl-advanced-edition-soundtrack', print))"),
+             "integer", "resolve: a Bandcamp album");
+    bool albumSent = false;
+    for (const auto& [id, r] : fm::g_resolves)
+        albumSent |= r.mod == "med3" && r.url == "https://benprunty.bandcamp.com/album/ftl-advanced-edition-soundtrack";
+    Expect(albumSent, "resolve: the canonical album reaches the host");
+    ExpectEq(Eval("med3", ret("wum.media.resolve('radio:960cf833-0601-11e8-ae97-52543be04c81', print)")), "nil:unsupported-url",
+             "resolve: radio is not a yt-dlp link");
+
+    // ---- 0.18.0: two players per mod (one with a picture), p:video, p:id, per-player events, pack().proto/features
+    ExpectEq(Eval("med3", "local p = wum.media.pack() local f = p.features return p.proto .. ' ' .. tostring(f.audio) .. ' ' .. "
+                          "tostring(f.sources) .. ' ' .. tostring(f.search) .. ' ' .. tostring(f.radio)"),
+             "2 true true true false", "pack(): proto 2 and its features (no station resolver)");
+    fm::g_station = true;
+    ExpectEq(Eval("med3", "return tostring(wum.media.pack().features.radio)"), "true", "pack(): radio once a station resolver is in");
+    fm::g_station = false;
+    fm::g_packProto = 1;
+    ExpectEq(Eval("med3", "local p = wum.media.pack() local f = p.features return p.proto .. ' ' .. tostring(f.audio) .. ' ' .. "
+                          "tostring(f.sources) .. ' ' .. tostring(f.search) .. ' ' .. tostring(f.radio)"),
+             "1 false false false false", "pack(): media pack v1 is proto 1 with no features");
+    fm::g_packProto = 2;
+    ExpectEq(Eval("med3", "V = wum.media.open{url = 'https://youtu.be/dQw4w9WgXcQ', paused = false} "
+                          "M = wum.media.open{url = 'https://youtu.be/aqz-KE-bpKQ', audioOnly = true} return type(V) .. ' ' .. type(M)"),
+             "userdata userdata", "two players: a video and an audio-only one");
+    ExpectEq(Eval("med3", ret("wum.media.open{url = 'https://soundcloud.com/forss/flickermood', audioOnly = true}")), "nil:busy",
+             "a third player is busy (2 per mod)");
+    ExpectEq(Eval("med3", "return math.type(V:id()) .. ' ' .. tostring(V:id() ~= M:id())"), "integer true", "p:id(): distinct integers");
+    ExpectEq(Eval("med3", ret("M:video(true)")), "nil:busy", "p:video(true) is busy while the other player has the picture");
+    Expect(starts(Eval("med3", "return pcall(M.video, M, 1)"), "false"), "p:video: on must be a boolean");
+    ExpectEq(Eval("med3", "return tostring(V:video(true)) .. ' ' .. tostring(M:video(false))"), "true true",
+             "p:video to the state a player already has is true");
+    fm::g_packProto = 1;
+    ExpectEq(Eval("med3", ret("V:video(false)")), "nil:pack-update", "p:video(false) needs a protocol 2 helper");
+    fm::g_packProto = 2;
+    ExpectEq(Eval("med3", "local a = V:video(false) local s = V:state() return tostring(a) .. ' ' .. tostring(s.audioOnly)"), "true true",
+             "p:video(false): the video player becomes audio only");
+    ExpectEq(Eval("med3", "local a = M:video(true) local s = M:state() return tostring(a) .. ' ' .. tostring(s.audioOnly)"), "true false",
+             "p:video(true) succeeds once no other player has the picture");
+    ExpectEq(Eval("med3", ret("V:video(true)")), "nil:busy", "and the other one is busy now");
+    ExpectEq(Eval("med3", "M:close() return tostring(V:video(true))"), "true", "p:video(true) succeeds once the other player is closed");
+    ExpectEq(Eval("med3", ret("M:video(true)")), "nil:closed", "p:video on a closed player");
+    ExpectEq(Eval("med3", "S = wum.media.open{url = 'https://soundcloud.com/forss/flickermood', audioOnly = true} V:close() "
+                          "local a, b = S:video(true) S:close() return tostring(a) .. ':' .. tostring(b)"),
+             "nil:unsupported-url", "p:video(true) on an audio kind: no picture to show");
+    SetMod("med4", "EV = {} wum.events.on('melange.media', function(e) EV[#EV + 1] = e.type .. '@' .. tostring(e.player) end)");
+    Expect(sandbox::LoadMod("med4"), "a fourth media mod loads");
+    fm::Event("med4", R"({"type":"loaded","title":"A","duration":3,"player":7})");
+    fm::Event("med4", R"({"type":"ended","reason":"eof","player":8})");
+    Frames(1);
+    ExpectEq(Eval("med4", "return table.concat(EV, ',')"), "loaded@7,ended@8", "events carry the player id");
+    sandbox::UnloadMod("med4");
+    sandbox::UnloadMod("med3");
     sandbox::UnloadMod("med");
     sandbox::UnloadMod("med2");
     size_t left = 0;

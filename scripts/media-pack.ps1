@@ -13,8 +13,13 @@
 #   .\scripts\media-pack.ps1 -MpvDevDir <folder>
 #       Extracts the pinned libmpv dev archive (include\mpv\*.h and libmpv-2.dll) there, for building the helper, and exits.
 #   -LocalMpvDir skips the archive and uses an already extracted libmpv-2.dll (still checked against the lock).
+#   -ReuseFrom <version> [-Reuse libmpv-2.dll,deno.exe]: an UPGRADE pack (media-v2). Besides melange-media-<version>.zip it
+#       writes media-v<version>-helper.zip: pack.json and every file except the reused ones, which Melange copies from the
+#       installed pack <version>. The reused files must be byte-identical to that pack's (checked against the
+#       "namespace v1" table of src\media\pack_manifest.h), so a changed libmpv or deno fails here, not in a player's game.
 param([string]$Version = "", [string]$Helper = "", [string]$Out = "", [string]$Cache = "", [string]$SourceArchive = "",
-      [string]$LocalMpvDir = "", [string]$MpvDevDir = "", [switch]$Dev, [string]$YtDlp = "", [string]$Config = "x86-release")
+      [string]$LocalMpvDir = "", [string]$MpvDevDir = "", [switch]$Dev, [string]$YtDlp = "", [string]$Config = "x86-release",
+      [string]$ReuseFrom = "", [string]$Reuse = "libmpv-2.dll,deno.exe")
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $lock = Get-Content (Join-Path $root "media\media.lock.json") -Raw | ConvertFrom-Json
@@ -95,6 +100,7 @@ if ($Dev) {
     # A hashtable: Windows PowerShell 5.1 passes the strings of an array splat to a script positionally, not as names.
     $devArgs = @{ Helper = $Helper; Libmpv = (Get-Libmpv); Deno = (Get-Deno); Config = $Config }
     if ($YtDlp) { $devArgs.YtDlp = $YtDlp }
+    if ($ReuseFrom) { $devArgs.ReuseFrom = $ReuseFrom; $devArgs.Reuse = $Reuse }
     & $maker @devArgs
     exit $LASTEXITCODE
 }
@@ -151,6 +157,51 @@ $zip = Join-Path $Out "melange-media-$Version.zip"
 $hash = Get-Sha256 $zip
 $size = (Get-Item $zip).Length
 Write-Host "Pack $Version -> $zip ($size bytes, sha256 $hash)"
+
+# The upgrade zip: pack.json (it lists every file) and the files that are not reused.
+$helperZip = ""
+if ($ReuseFrom) {
+    $reuseList = @($Reuse -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($ReuseFrom -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$' -or $ReuseFrom -eq $Version) { throw "bad -ReuseFrom '$ReuseFrom'" }
+    if ($reuseList.Count -eq 0) { throw "-Reuse names no file" }
+    $names = @($files | ForEach-Object { $_.Rel })
+    foreach ($r in $reuseList) {
+        if ($r.Contains('/') -or $r -eq "pack.json" -or $names -notcontains $r) { throw "-Reuse $r is not a root-level file of the pack" }
+    }
+    if ($ReuseFrom -eq "1") {
+        # Byte-identical to media-v1's: the table frozen in pack_manifest.h (libmpv and deno come from media.lock.json both times).
+        $hdr = [IO.File]::ReadAllText((Join-Path $root "src\media\pack_manifest.h"))
+        $block = [regex]::Match($hdr, '(?s)namespace v1 \{.*?\}  // namespace v1').Value
+        if (-not $block) { throw "src\media\pack_manifest.h has no namespace v1 table" }
+        foreach ($r in $reuseList) {
+            $m = [regex]::Match($block, '\{"' + [regex]::Escape($r) + '", \d+ull, "([0-9a-f]{64})"\}')
+            if (-not $m.Success) { throw "$r is not in the media-v1 table of pack_manifest.h" }
+            $mine = Get-Sha256 (Join-Path $stage $r)
+            if ($mine -ne $m.Groups[1].Value) { throw "$r (sha256 $mine) differs from media-v1's ($($m.Groups[1].Value)): it cannot be reused" }
+        }
+    }
+    $helperStage = Join-Path $Out "stage-$Version-helper"
+    if (Test-Path $helperStage) { Remove-Item $helperStage -Recurse -Force }
+    New-Item -ItemType Directory -Force $helperStage | Out-Null
+    foreach ($f in $files) {
+        if ($reuseList -contains $f.Rel) { continue }
+        $dest = Join-Path $helperStage ($f.Rel.Replace('/', [string][char]92))
+        New-Item -ItemType Directory -Force (Split-Path $dest -Parent) | Out-Null
+        Copy-Item $f.Item.FullName $dest
+    }
+    $helperZip = Join-Path $Out "media-v$Version-helper.zip"
+    & (Join-Path $PSScriptRoot "zip.ps1") -Source $helperStage -Destination $helperZip
+    Remove-Item $helperStage -Recurse -Force
+    $hh = Get-Sha256 $helperZip
+    $hs = (Get-Item $helperZip).Length
+    Write-Host "Helper zip $Version -> $helperZip ($hs bytes, sha256 $hh); reuses $($reuseList -join ', ') from pack $ReuseFrom"
+    if ($hs -gt 40MB) { Write-Warning "the helper zip is $hs bytes: more than the upgrade is meant to download" }
+    if ($env:GITHUB_OUTPUT) {
+        "helper_zip=$helperZip" >> $env:GITHUB_OUTPUT
+        "helper_zip_sha256=$hh" >> $env:GITHUB_OUTPUT
+        "helper_zip_size=$hs" >> $env:GITHUB_OUTPUT
+    }
+}
 if ($env:GITHUB_OUTPUT) {
     "zip=$zip" >> $env:GITHUB_OUTPUT
     "zip_sha256=$hash" >> $env:GITHUB_OUTPUT

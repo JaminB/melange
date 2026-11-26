@@ -5,14 +5,20 @@
 # Usage: .\scripts\make-dev-pack.ps1 -Helper <holo-media.exe> -Libmpv <libmpv-2.dll> -Deno <deno.exe> [-YtDlp <yt-dlp.exe>]
 #        [-Out <folder>] [-Config x86-release]
 #        .\scripts\make-dev-pack.ps1 -Remove [-Config x86-release]
+#   -ReuseFrom <version> [-Reuse libmpv-2.dll,deno.exe]: a dev UPGRADE pack (the media-v2 flow). Also writes the zip of
+#       the files that are not reused (melange-media-<version>-helper.zip) and media_dev_upgrade.h, so the build installs
+#       by copying those files from the installed pack <version> (they must be byte-identical: pass that pack's own
+#       libmpv-2.dll and deno.exe) and downloading only the small zip.
 param([string]$Helper = "", [string]$Libmpv = "", [string]$Deno = "", [string]$YtDlp = "", [string]$Out = "",
-      [string]$Config = "x86-release", [switch]$Remove)
+      [string]$Config = "x86-release", [switch]$Remove, [string]$ReuseFrom = "", [string]$Reuse = "libmpv-2.dll,deno.exe")
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $gen = Join-Path $root "build\$Config\generated"
 $header = Join-Path $gen "media_dev_manifest.h"
+$upgradeHeader = Join-Path $gen "media_dev_upgrade.h"
 if ($Remove) {
     Remove-Item $header -ErrorAction SilentlyContinue
+    Remove-Item $upgradeHeader -ErrorAction SilentlyContinue
     (Get-Item (Join-Path $root "src\media\pack_manifest.h")).LastWriteTime = Get-Date
     Write-Host "Removed $header; rebuild to use the compiled pack manifest again."
     exit 0
@@ -57,12 +63,19 @@ if ($YtDlp) {
     $laneUrl = ([Uri]$laneJson).AbsoluteUri
 }
 
-& $py.Source @pyArgs (Join-Path $PSScriptRoot "gen-media-manifest.py") --dev --assemble $stage --version $version --zip $zip `
-    --url $zipUrl --lane-url $laneUrl --out $header
+# An array of strings is fine for a native command (only a script's named parameters are positional under 5.1).
+$genArgs = @("--dev", "--assemble", $stage, "--version", $version, "--zip", $zip, "--url", $zipUrl, "--lane-url", $laneUrl, "--out", $header)
+Remove-Item $upgradeHeader -ErrorAction SilentlyContinue  # a stale recipe would name another pack's helper zip
+if ($ReuseFrom) {
+    $helperZip = Join-Path $Out "melange-media-$version-helper.zip"
+    $genArgs += @("--helper-zip", $helperZip, "--helper-url", ([Uri]$helperZip).AbsoluteUri, "--reuse-from", $ReuseFrom, "--reuse", $Reuse, "--upgrade-out", $upgradeHeader)
+}
+& $py.Source @pyArgs (Join-Path $PSScriptRoot "gen-media-manifest.py") @genArgs
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 # Ninja records only headers that were found, so a build made without the dev header does not know pack.cpp depends
 # on it: touch the header that includes it, or the rebuild keeps the old (placeholder or previous dev) manifest.
 (Get-Item (Join-Path $root "src\media\pack_manifest.h")).LastWriteTime = Get-Date
 Remove-Item $stage -Recurse -Force
 Write-Host "Dev pack $version -> $zip"
+if ($ReuseFrom) { Write-Host "Upgrade: reuses $Reuse from the installed pack $ReuseFrom; helper zip $helperZip" }
 Write-Host "Rebuild (build.ps1 -Config $Config) to compile it in; .\scripts\make-dev-pack.ps1 -Remove to drop it."
