@@ -14,6 +14,8 @@
 
 ### Net feeds and HUD batch
 
+- `wum.draw.hudPolyline`, `wum.draw.hudSegments`, `wum.draw.hudRects` and `wum.draw.hudTris`: batched HUD shapes for charts and grids. Each call is one HUD primitive drawn with one `glDrawArrays`, at the `hud` and `screen` stages and inside `hudClip`. Polylines get round, miter (limit 4) or bevel joins, round or butt caps, a 1 px anti-aliasing feather, `closed` and an outline drawn under the stroke. Rects take a colour per rect and an inner outline, and tris take an `0xRRGGBBAA` per vertex or one colour. A mod may expand 262144 vertices per frame (a call past that returns false). Bad arguments raise and non-finite points are skipped. Unchanged geometry is reused from earlier frames.
+
 ### Media
 
 ### Changed

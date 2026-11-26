@@ -183,8 +183,9 @@ uint64_t MixF(uint64_t h, double d) {
 // in chunks of 64 through the API (one stack check and one settop per chunk). The hash covers the exact bits of each value.
 uint64_t ReadNumbers(lua_State* L, int idx, std::vector<double>& out, const char* name) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    const size_t n = lua_rawlen(L, idx);
-    if (n > 4 * 65536) luaL_argerror(L, idx, "too many values");
+    const lua_Unsigned len = lua_rawlen(L, idx);
+    if (len > 4 * 65536) luaL_argerror(L, idx, "too many values");
+    const size_t n = static_cast<size_t>(len);
     out.resize(n);
     size_t i = FastNumberPrefix(L, idx, n, out.data());
     constexpr size_t kChunk = 64;
@@ -226,6 +227,11 @@ float BatchOutlineWidth(lua_State* L, int idx) {
 
 std::vector<double> g_batchNums;
 std::vector<float> g_batchPts;
+
+void ToFloats(const std::vector<double>& in, std::vector<float>& out) {
+    out.resize(in.size());
+    for (size_t i = 0; i < in.size(); ++i) out[i] = static_cast<float>(in[i]);
+}
 
 using BatchGeom = std::shared_ptr<const std::vector<draw::BatchVertex>>;
 
@@ -344,7 +350,7 @@ int HudPolyline(lua_State* L) {
     BatchGeom g = FindBatch(m, key);
     if (!g) {
         const size_t room = BatchRoom(m);
-        g_batchPts.assign(g_batchNums.begin(), g_batchNums.end());
+        ToFloats(g_batchNums, g_batchPts);
         std::vector<draw::BatchVertex> v;
         v.reserve(std::min<size_t>(room, n * 18));
         bool ok = true;
@@ -373,7 +379,7 @@ int HudSegments(lua_State* L) {
     key = MixF(Mix(Mix(Mix(key, 2), uint64_t{reinterpret_cast<uintptr_t>(m)}), color), width);
     BatchGeom g = FindBatch(m, key);
     if (!g) {
-        g_batchPts.assign(g_batchNums.begin(), g_batchNums.end());
+        ToFloats(g_batchNums, g_batchPts);
         const size_t room = BatchRoom(m);
         std::vector<draw::BatchVertex> v;
         v.reserve(std::min<size_t>(room, n * 5));
