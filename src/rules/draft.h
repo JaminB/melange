@@ -36,4 +36,23 @@ enum class SetDraftResult { Ok, Conflict, Invalid, NotReady, WriteFailed };
 // canonical form with rev + 1. `problems` gets the validation errors (Invalid) or one explaining the failure.
 SetDraftResult SetDraft(std::string_view docText, uint64_t baseRev, std::vector<Problem>* problems, DraftFile* now);
 
+// The last change made from outside the game's own UI (the Oasis rules.set, the MCP): who made it and the rev it made.
+// Main thread. `serial` counts them, so a watcher (wum.rules event "external", the Oasis stream "rules") sees each once.
+struct ExternalChange {
+    uint32_t serial = 0;
+    std::string source;
+    uint64_t rev = 0;
+};
+inline ExternalChange& LastExternalMutable() {
+    static ExternalChange e;
+    return e;
+}
+inline const ExternalChange& LastExternal() { return LastExternalMutable(); }
+inline void NoteExternal(std::string_view source, uint64_t rev) {
+    ExternalChange& e = LastExternalMutable();
+    ++e.serial;
+    e.source.assign(source);
+    e.rev = rev;
+}
+
 }  // namespace melange::rules

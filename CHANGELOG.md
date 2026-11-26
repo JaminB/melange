@@ -38,6 +38,9 @@
   `wum.sim.settings()` (the frozen document, else the declared defaults), and `wum.sim.mode()` and
   `wum.sim.rulesHash()` say which rules are active.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
+- Oasis RPC `rules.schema`, `rules.get`, `rules.validate`, `rules.set` and `rules.presets.list/get/save/delete`, and the
+  `rules` channel (docs/oasis.md): the harness and the MCP read and set the host's draft, and mods see the change as
+  `melange.rules` `{type = "external", source}`.
 
 ### AI/MCP
 

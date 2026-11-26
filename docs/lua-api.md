@@ -1057,7 +1057,7 @@ A preset is the authoring document in `<slug>.json` (canonical JSON, with its na
 temporary file behind.
 
 **The event `melange.rules`** (`wum.events.on`): `{type = "draft", rev}` when the draft changed (by this mod, another mod
-or the Oasis RPC); `{type = "lobby", inLobby, hash16, status, ourAck}` when the lobby's document, a member's ack or the
+or the Oasis RPC); `{type = "external", source, rev}` after an Oasis `rules.set` (the harness and the MCP; `source` says who); `{type = "lobby", inLobby, hash16, status, ourAck}` when the lobby's document, a member's ack or the
 status changed; `{type = "hold", holding, why}` when the owner's start hold changed; `{type = "applied", ok, hash16, mode,
 round}` after each match VM got its rules; and `{type = "mismatch", count}` when the host found a machine that applied
 something else. The state is checked a few times a second while some mod listens; the first check only records it.

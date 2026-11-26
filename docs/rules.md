@@ -162,6 +162,12 @@ same documents give the same changes and the same text on every machine. Sim scr
 settings with `wum.sim.setting(key)` from the document the match VM was given, else the declared defaults
 ([developer-guide.md](developer-guide.md#sim-scripts)).
 
+### The Oasis RPC
+
+`rules.schema`, `rules.get`, `rules.validate`, `rules.set` and `rules.presets.list/get/save/delete` (docs/oasis.md, "Rules")
+reach the same registry, draft and presets folder from outside the game. `rules.set` follows the same host rule as
+`wum.rules.setDraft` and tells mods about it with the `melange.rules` event `external`.
+
 ## Applying the rules
 
 The rules of a match are one resolved document, **frozen** before the match starts:

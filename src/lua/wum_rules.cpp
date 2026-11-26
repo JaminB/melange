@@ -783,14 +783,14 @@ struct Seen {
     std::string lobbyKey;
     bool holding = false;
     std::string why;
-    uint32_t applySerial = 0, mismatches = 0;
+    uint32_t applySerial = 0, mismatches = 0, extSerial = 0;
     uint32_t frame = 0;
 };
 Seen g_seen;
 }  // namespace
 
 // Called once per frame (sandbox.cpp). Checks the rules state a few times a second while some mod listens, and queues
-// melange.rules {type = "draft" | "lobby" | "hold" | "applied" | "mismatch", ...}. The first check only records the state.
+// melange.rules {type = "draft" | "external" | "lobby" | "hold" | "applied" | "mismatch", ...}. The first check only records the state.
 void RulesFrame() {
     static const std::string kName = "melange.rules";
     if (!HasListeners(kName)) {
@@ -813,12 +813,20 @@ void RulesFrame() {
         g_seen.why = s.why;
         g_seen.applySerial = ap.serial;
         g_seen.mismatches = s.mismatches;
+        g_seen.extSerial = R::LastExternal().serial;
         return;
     }
     if (d.rev != g_seen.rev) {
         g_seen.rev = d.rev;
         json::Value e = Event("draft");
         Add(e, "rev", Num(static_cast<double>(d.rev)));
+        QueueEvent(kName, std::move(e));
+    }
+    if (const R::ExternalChange& ex = R::LastExternal(); ex.serial != g_seen.extSerial) {
+        g_seen.extSerial = ex.serial;
+        json::Value e = Event("external");
+        Add(e, "source", Str(ex.source));
+        Add(e, "rev", Num(static_cast<double>(ex.rev)));
         QueueEvent(kName, std::move(e));
     }
     if (key != g_seen.lobbyKey) {
