@@ -1,10 +1,21 @@
 // Turn driving for a leased, launched game (validation.md 4.11): wait for the next turn in play (its team and the
 // machine it is local to), select a weapon (the real panel by keys, the va-kit plan, or level.test in an Erg Test),
-// fire (offline: Oasis input.drive; online: an Automation click on the active machine, with a keyboard fallback), and
+// fire (offline: Oasis input.drive; online: an Automation click on the active machine, then the press fallback), and
 // end a turn. The proof comes from the logs: the engine's Net_*.log "LogicalWeaponManagerService::WeaponSelected :
 // <name>" for a selection, the va-probe phase leaving "play" for a shot. Nothing here kills; the lease owns kill and
 // restore. Every function takes a driver (realDrv, or a scripted one in the tests) and returns a plain result object
 // with ok and a `why` when it did not work: a game that did not do what was asked is a result, not a throw.
+//
+// Input facts measured for this (va-11, 2026-11-26, Melange 0.17.0 private builds on W, A and B):
+//  - Injected mouse input does not reach the game: it creates no DirectInput mouse (Automation status "mouse polls=0")
+//    and the posted button messages never passed its window-message path ("focusFake=0"). `click right` did not open
+//    the panel (centred cursor too) and `click left` fired 0 of 4 online turns.
+//  - The default controls (Data/Tweak/DEFSAVE.XOM) bind Fire to the left mouse button only, the panel to a mouse
+//    button only, Jump to SPACE, AimUp/AimDown to R/F: no keyboard key fires.
+//  - A match-console SendMessage('Input.FirePressed') fires offline but is a local post: online it showed on the
+//    active machine only (wormsign DESYNC at the shot, then the time-sync abort). Offline-only.
+//  - The input service's button poster (0x5056b0) sends an input replicated as a key press does: the private TestInput
+//    module's `va.press Input.Fire <ms>` fired 4 of 4 LocalNet turns with equal damage, Turn.Ended ticks and diverged=0.
 import * as G from "./game.mjs";
 import { probeLast } from "./flows.mjs";
 import { sleep } from "./lease.mjs";
@@ -236,9 +247,37 @@ export function parseAim(s) {
 /**
  * The input for one shot. drive (offline): input.drive AimUp/AimDown for n ms, then Fire held `power` ms. click (online,
  * the vanilla input path the game's net input sends): Automation `mouse 0 <+-n>` aims (n mouse units), then
- * `click left <power>`. keys (keyboard fallback): `key DOWN|UP <n>` aims, `key SPACE <power>` fires.
+ * `click left <power>`. keys (keyboard fallback): the default controls (Data/Tweak/DEFSAVE.XOM InputEventMappingContainer)
+ * bind Input.AimUp to R and Input.AimDown to F, Input.Jump to SPACE, and Input.Fire to the left mouse button only, so
+ * a keyboard shot needs a key the player bound to Fire (`fireKey`).
  */
-export function shotPlan(via, { aim = null, power = 400, first = true } = {}) {
+export const KEYS = { aimUp: "R", aimDown: "F", jump: "SPACE", fireSecond: "BACK" };
+/**
+ * console: the engine's own input messages (Input.FirePressed / Released, Input.AimDownPressed / Released) posted through
+ * the match console (lua.eval target match), a press and its release `ms` apart. Offline it fires (proven on W: a
+ * bazooka payload launched). Online the match console needs [LuaConsole] MatchConsoleOnline=1 on the active machine,
+ * and the shot must then show on the spectator too (pt desync).
+ */
+export const consoleMsg = (input, phase) => `SendMessage('Input.${input}${phase}')`;
+/**
+ * press: the melange-private TestInput module's verb `va.press Input.<Name> <ms>` ([TestInput] Enabled=1), which posts
+ * the input through the game's own button poster (0x5056b0, what a key or mouse button press calls; it sends the input
+ * replicated online). The online fallback when injected clicks do not reach the game.
+ */
+export function shotPlan(via, { aim = null, power = 400, first = true, fireKey = null } = {}) {
+  if (via === "press") {
+    const keys = [];
+    if (aim && first) keys.push(`va.press Input.${aim.dir === "down" ? "AimDown" : "AimUp"} ${Math.min(aim.n, 5000)}`, `wait ${Math.min(aim.n, 5000) + 300}`);
+    const p = Math.max(1, Math.min(power, 5000));
+    keys.push(`va.press Input.Fire ${p}`, `wait ${p + 300}`);
+    return { keys };
+  }
+  if (via === "console") {
+    const holds = [];
+    if (aim && first) holds.push({ input: aim.dir === "down" ? "AimDown" : "AimUp", ms: Math.min(aim.n, 5000) });
+    holds.push({ input: "Fire", ms: Math.max(1, Math.min(power, 5000)) });
+    return { holds };
+  }
   if (via === "drive") {
     const calls = [];
     if (aim && first) calls.push({ hold: [aim.dir === "down" ? "AimDown" : "AimUp"], ms: Math.min(aim.n, 5000) });
@@ -246,8 +285,9 @@ export function shotPlan(via, { aim = null, power = 400, first = true } = {}) {
     return { calls };
   }
   const keys = [];
-  if (aim && first) keys.push(via === "keys" ? `key ${aim.dir === "down" ? "DOWN" : "UP"} ${aim.n}` : `mouse 0 ${aim.dir === "down" ? aim.n : -aim.n}`, "wait 300");
-  keys.push(via === "keys" ? `key SPACE ${power}` : `click left ${power}`, "wait 300");
+  if (via === "keys" && !fireKey) throw new Error("no keyboard key fires by default (Input.Fire is the left mouse button): pass --fire-key <KEY> bound to Fire");
+  if (aim && first) keys.push(via === "keys" ? `key ${aim.dir === "down" ? KEYS.aimDown : KEYS.aimUp} ${aim.n}` : `mouse 0 ${aim.dir === "down" ? aim.n : -aim.n}`, "wait 300");
+  keys.push(via === "keys" ? `key ${fireKey} ${power}` : `click left ${power}`, "wait 300");
   return { keys };
 }
 
@@ -259,16 +299,18 @@ const sum = (h) => (Array.isArray(h) ? h.flat().reduce((a, b) => a + (Number(b) 
  * fired again after `refireSec`, up to `maxShots`. via: auto (drive offline, click online), drive, click or keys.
  * Returns {ok, via, shots, leftPlay: {phase, ms}, before, after, hpBefore, hpAfter}.
  */
-export async function fire(drv, { via = "auto", aim = null, power = 400, refireSec = 6, maxShots = 2, sec = 30, fallback = null, force = false } = {}) {
+export async function fire(drv, { via = "auto", aim = null, power = 400, refireSec = 6, maxShots = 2, sec = 30, fallback = null, force = false, fireKey = null } = {}) {
   const p0 = brief(drv.probe());
   const res = { ok: false, inst: drv.inst, via, shots: 0, before: p0 };
   if (!p0 || p0.scene !== "match") return { ...res, why: `${drv.inst} is not in a match (probe ${p0 ? p0.scene : "silent"})` };
   if (p0.phase !== "play") return { ...res, why: `the turn is not in play on ${drv.inst} (phase ${p0.phase})` };
   if (!p0.localTurn) return { ...res, why: `${drv.inst} is not the active machine` };
   if (!force && p0.weaponId == null) return { ...res, why: `the active worm holds no weapon (select one first; --force fires anyway)` };
-  if (via === "auto") via = p0.online ? "click" : "drive";
+  // Online the click goes first (the player's input path); on builds where injected clicks do not reach the game (W, A
+  // and B on 0.17: no DirectInput mouse) the press path follows: the TestInput module's va.press, replicated as a key.
+  if (via === "auto") { if (p0.online && fallback === null) fallback = "press"; via = p0.online ? "click" : "drive"; }
   res.via = via;
-  if (p0.online && via === "drive") return { ...res, why: "input.drive works in offline matches only: use --via click or keys" };
+  if (p0.online && via === "drive") return { ...res, why: "input.drive works in offline matches only: use --via click, keys or console" };
   // A shot that does not leave play goes again by the fallback path (online: the keyboard, when injected clicks do not
   // reach the game), aimed again: the failed path's aim did not arrive either.
   if (fallback && fallback !== via) maxShots = Math.max(maxShots, 2);
@@ -277,9 +319,19 @@ export async function fire(drv, { via = "auto", aim = null, power = 400, refireS
   let path = via, aimed = false;
   const shoot = async () => {
     if (res.shots > 0 && fallback && fallback !== path && path === via) { path = fallback; res.fallbackUsed = fallback; aimed = false; }
-    const pl = shotPlan(path, { aim, power, first: !aimed });
+    const pl = shotPlan(path, { aim, power, first: !aimed, fireKey });
     aimed = true;
-    if (pl.calls) {
+    if (pl.holds) {
+      for (const h of pl.holds) {
+        for (const [ph, wait] of [["Pressed", h.ms], ["Released", 200]]) {
+          let r;
+          try { r = await drv.rpc("lua.eval", { target: "match", code: consoleMsg(h.input, ph) }); }
+          catch (e) { throw new Error(`match console ${h.input}${ph}: ${e.message || e}`); }
+          if (r && r.ok === false) throw new Error(`match console ${h.input}${ph}: ${r.text}`);
+          await drv.sleep(wait);
+        }
+      }
+    } else if (pl.calls) {
       for (const c of pl.calls) {
         try { await drv.rpc("input.drive", c); }
         catch (e) { throw new Error(`input.drive ${c.hold[0]}: ${e.message || e}`); }

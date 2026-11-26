@@ -55,7 +55,11 @@ test("turns: aim parsing and shot plans per input path", () => {
   assert.deepEqual(T.shotPlan("drive", { aim: { dir: "down", n: 600 }, power: 300, first: false }).calls, [{ hold: ["Fire"], ms: 300 }]);
   assert.deepEqual(T.shotPlan("click", { aim: { dir: "down", n: 700 }, power: 400 }).keys, ["mouse 0 700", "wait 300", "click left 400", "wait 300"]);
   assert.deepEqual(T.shotPlan("click", { aim: { dir: "up", n: 50 } }).keys.slice(0, 1), ["mouse 0 -50"]);
-  assert.deepEqual(T.shotPlan("keys", { aim: { dir: "down", n: 500 }, power: 400 }).keys, ["key DOWN 500", "wait 300", "key SPACE 400", "wait 300"]);
+  assert.deepEqual(T.shotPlan("keys", { aim: { dir: "down", n: 500 }, power: 400, fireKey: "LCONTROL" }).keys, ["key F 500", "wait 300", "key LCONTROL 400", "wait 300"]);
+  assert.throws(() => T.shotPlan("keys", { power: 400 }), /left mouse button/);
+  assert.deepEqual(T.shotPlan("console", { aim: { dir: "down", n: 300 }, power: 400 }).holds, [{ input: "AimDown", ms: 300 }, { input: "Fire", ms: 400 }]);
+  assert.equal(T.consoleMsg("Fire", "Pressed"), "SendMessage('Input.FirePressed')");
+  assert.deepEqual(T.shotPlan("press", { aim: { dir: "down", n: 1200 }, power: 400 }).keys, ["va.press Input.AimDown 1200", "wait 1500", "va.press Input.Fire 400", "wait 700"]);
 });
 
 // A scripted game: `_d.state` is the probe; onKeys/onRpc move it; `_d.net` and `_d.logLines` are the Net log and Melange.log.
@@ -138,14 +142,22 @@ test("turns: fire drives offline, refires a weapon that stays in play (shotgun),
   // input.drive refused online
   const O = mk("O", { turn: 1, phase: "play", online: true, weaponId: 1 });
   assert.match((await T.fire(O, { via: "drive" })).why, /offline matches only/);
+  // console: press and release through the match console
+  const K = mk("K", { turn: 1, phase: "play", online: true, weaponId: 1 }, { onRpc: (m, p, d) => { if (p.code === "SendMessage('Input.FireReleased')") d.state.phase = "retreat"; return { ok: true, text: "" }; } });
+  const rk = await T.fire(K, { via: "console", aim: { dir: "down", n: 300 }, power: 400, maxShots: 1, sec: 0 });
+  assert.equal(rk.ok, true, rk.why); assert.deepEqual(K._d.rpcs.map(([, p]) => p.code), ["SendMessage('Input.AimDownPressed')", "SendMessage('Input.AimDownReleased')", "SendMessage('Input.FirePressed')", "SendMessage('Input.FireReleased')"]);
+  // online auto: the click first, then va.press when the click did not leave play
+  const P2 = mk("P2", { turn: 1, phase: "play", online: true, weaponId: 1 }, { onKeys: (l, d) => { if (l.some((x) => x.startsWith("va.press Input.Fire"))) d.state.phase = "retreat"; } });
+  const rp = await T.fire(P2, { aim: { dir: "down", n: 1200 }, power: 400, maxShots: 1, refireSec: 0, sec: 0 });
+  assert.equal(rp.ok, true, rp.why); assert.equal(rp.via, "click"); assert.equal(rp.fallbackUsed, "press"); assert.equal(rp.leftPlay.by, "press");
   // no weapon in hand: refused before any input
   const E = mk("E", { turn: 1, phase: "play" });
   assert.match((await T.fire(E, {})).why, /holds no weapon/); assert.equal(E._d.rpcs.length, 0);
   // online fallback: the click does nothing, the keyboard shot (aimed again) leaves play
-  const F = mk("F", { turn: 1, phase: "play", online: true, weaponId: 1 }, { onKeys: (l, d) => { if (l.some((x) => x.startsWith("key SPACE"))) d.state.phase = "retreat"; } });
-  const rf = await T.fire(F, { aim: { dir: "down", n: 700 }, power: 400, maxShots: 1, fallback: "keys", refireSec: 0, sec: 0 });
+  const F = mk("F", { turn: 1, phase: "play", online: true, weaponId: 1 }, { onKeys: (l, d) => { if (l.some((x) => x.startsWith("key LCONTROL"))) d.state.phase = "retreat"; } });
+  const rf = await T.fire(F, { aim: { dir: "down", n: 700 }, power: 400, maxShots: 1, fallback: "keys", fireKey: "LCONTROL", refireSec: 0, sec: 0 });
   assert.equal(rf.ok, true, rf.why); assert.equal(rf.fallbackUsed, "keys"); assert.equal(rf.leftPlay.by, "keys"); assert.equal(rf.shots, 2);
-  assert.deepEqual(F._d.keysSent, ["mouse 0 700", "wait 300", "click left 400", "wait 300", "key DOWN 700", "wait 300", "key SPACE 400", "wait 300"]);
+  assert.deepEqual(F._d.keysSent, ["mouse 0 700", "wait 300", "click left 400", "wait 300", "key F 700", "wait 300", "key LCONTROL 400", "wait 300"]);
 });
 
 test("turns: end offline through the match console; online waits for the kit's Turn.Ended", async () => {

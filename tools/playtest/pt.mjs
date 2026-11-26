@@ -243,7 +243,7 @@ async function turnCommand(a, cfg, timeout) {
     const drv = drvOf(a.inst);
     let r;
     if (sub === "select") r = await T.select(drv, { weapon: a.weapon, via: a.via || "panel", sec: Math.min(num(a.sec, 15), budget), gapMs: num(a["gap-ms"], 250), opener: a.opener || "auto" });
-    else if (sub === "fire") r = await T.fire(drv, { via: a.via || "auto", aim: T.parseAim(a.aim), power: num(a.power, 400), refireSec: num(a["refire-sec"], 6), maxShots: num(a["max-shots"], 2), sec: Math.min(num(a.sec, 30), budget), fallback: a.fallback || null, force: !!a.force });
+    else if (sub === "fire") r = await T.fire(drv, { via: a.via || "auto", aim: T.parseAim(a.aim), power: num(a.power, 400), refireSec: num(a["refire-sec"], 6), maxShots: num(a["max-shots"], 2), sec: Math.min(num(a.sec, 30), budget), fallback: a.fallback || null, force: !!a.force, fireKey: a["fire-key"] || null });
     else if (sub === "settle") r = await T.settle(drv, { turn: Number(a.turn), sec: Math.min(num(a.sec, 40), budget) });
     else r = await T.endTurn(drv, { via: a.via || "auto", sec: Math.min(num(a.sec, 30), budget), power: num(a.power, 400), aim: T.parseAim(a.aim) });
     out(r); return r.ok ? 0 : 1;
