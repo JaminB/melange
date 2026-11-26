@@ -44,9 +44,21 @@ inline bool EntryLive(const json::Value& e) {
     return e.Str("live_status") == "is_live" || (l && l->type == json::Type::Bool && l->b);
 }
 
+// archive.org lists every format of a track (the original and its derivatives), and yt-dlp's entry url is the best of
+// them, often a FLAC original. Streamed, the lossy derivative wins: archive.org serves about 0.5 MB/s, and starting a
+// FLAC original mid-track (Holo resumes songs) took 12 to 30 s of silence against 3.5 s for the VBR MP3 of the same
+// track. Lower is preferred: MP3, then Ogg and Opus, then M4A, then FLAC.
+inline int ArchiveFormatRank(std::string_view canonical) {
+    const size_t dot = canonical.rfind('.');
+    if (dot == std::string_view::npos) return 9;
+    std::string ext(canonical.substr(dot + 1));
+    for (char& ch : ext) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
+    return ext == "mp3" ? 0 : ext == "ogg" || ext == "opus" ? 1 : ext == "m4a" ? 2 : ext == "flac" ? 3 : 9;
+}
+
 // One entry of an audio kind's answer as a canonical track of that kind ("" when it is not one): the entry's url (a
-// track page for SoundCloud, Bandcamp and Jamendo; archive.org's download path of the chosen file), else archive.org's
-// other formats, else its page.
+// track page for SoundCloud, Bandcamp and Jamendo), else its page. For archive.org: the download path of the most
+// streamable format among the entry's url and its formats (ArchiveFormatRank).
 inline std::string AudioEntryUrl(const json::Value& e, url::Kind kind) {
     auto track = [&](const std::string& u) -> std::string {
         url::Classified c;
@@ -54,11 +66,19 @@ inline std::string AudioEntryUrl(const json::Value& e, url::Kind kind) {
         if (url::Classify(u, &c, url::Options{true}) && c.kind == kind && !c.audio.list) return c.url;
         return {};
     };
+    if (kind == url::Kind::Archive) {
+        std::string best;
+        auto consider = [&](const std::string& u) {
+            std::string t = track(u);
+            if (!t.empty() && (best.empty() || ArchiveFormatRank(t) < ArchiveFormatRank(best))) best = std::move(t);
+        };
+        consider(e.Str("url"));
+        if (const json::Value* f = e.Get("formats"); f && f->type == json::Type::Array)
+            for (const json::Value& x : f->items) consider(x.Str("url"));
+        if (!best.empty()) return best;
+    }
     for (const char* k : {"url", "webpage_url", "original_url"})
         if (std::string t = track(e.Str(k)); !t.empty()) return t;
-    if (const json::Value* f = e.Get("formats"); kind == url::Kind::Archive && f && f->type == json::Type::Array)
-        for (const json::Value& x : f->items)
-            if (std::string t = track(x.Str("url")); !t.empty()) return t;
     return {};
 }
 

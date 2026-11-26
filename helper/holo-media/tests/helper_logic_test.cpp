@@ -373,6 +373,28 @@ void TestResolveAudio() {
               ia.items[1].artist == "Grateful Dead",
           "archive.org: download paths become canonical file links (a playable format found among the formats); subfolders, other "
           "hosts and e-mail uploaders skipped");
+    // A FLAC original (yt-dlp's entry url, its best format) with Ogg and VBR MP3 derivatives: the MP3 streams (gt-ho-1:
+    // the FLAC started mid-track took 12 to 30 s of silence from archive.org); FLAC only when it is all there is.
+    pipe::ResolvedEvt fl;
+    Check(holo::resolve::ParseOutput(R"J({"_type":"playlist","id":"oar2006-01-14.mix.flac16","title":"Of A Revolution","entries":[
+        {"id":"oar2006-01-14.mix.flac16/oar2006-01-14d1t02.mix.flac","title":"52-50","duration":541.53,
+         "url":"https://archive.org/download/oar2006-01-14.mix.flac16/oar2006-01-14d1t02.mix.flac",
+         "formats":[{"url":"https://archive.org/download/oar2006-01-14.mix.flac16/oar2006-01-14d1t02.mix.ogg"},
+                    {"url":"https://archive.org/download/oar2006-01-14.mix.flac16/oar2006-01-14d1t02.mix.mp3"},
+                    {"url":"https://archive.org/download/oar2006-01-14.mix.flac16/oar2006-01-14d1t02.mix.flac"}]},
+        {"id":"x/t03.flac","title":"Right on Time","url":"https://archive.org/download/oar2006-01-14.mix.flac16/t03.FLAC",
+         "formats":[{"url":"https://archive.org/download/oar2006-01-14.mix.flac16/t03.png"}]},
+        {"id":"x/t04.flac","title":"Love","url":"https://archive.org/download/oar2006-01-14.mix.flac16/t04.flac",
+         "formats":[{"url":"https://archive.org/download/oar2006-01-14.mix.flac16/t04.ogg"}]}]})J",
+                                     &fl, K::Archive) &&
+              fl.items.size() == 3 &&
+              fl.items[0].url == "https://archive.org/details/oar2006-01-14.mix.flac16/oar2006-01-14d1t02.mix.mp3" &&
+              fl.items[1].url == "https://archive.org/details/oar2006-01-14.mix.flac16/t03.FLAC" &&
+              fl.items[2].url == "https://archive.org/details/oar2006-01-14.mix.flac16/t04.ogg" &&
+              holo::resolve::ArchiveFormatRank("a/b.mp3") < holo::resolve::ArchiveFormatRank("a/b.ogg") &&
+              holo::resolve::ArchiveFormatRank("a/b.ogg") < holo::resolve::ArchiveFormatRank("a/b.m4a") &&
+              holo::resolve::ArchiveFormatRank("a/b.m4a") < holo::resolve::ArchiveFormatRank("a/b.Flac"),
+          "archive.org: the MP3 derivative over a FLAC original, then Ogg, M4A, FLAC (a FLAC-only track stays FLAC)");
     pipe::ResolvedEvt jm;
     Check(holo::resolve::ParseOutput(R"J({"_type":"playlist","id":"121486","title":"Duck On Cover","entries":[
         {"_type":"url_transparent","id":"1032333","url":"https://www.jamendo.com/track/1032333","ie_key":"Jamendo"},
