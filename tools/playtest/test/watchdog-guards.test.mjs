@@ -153,9 +153,18 @@ test("guard demo: a match nobody started gets ESCAPE once, then the kill", async
   assert.equal(auto, "key ESCAPE\n");
 });
 
-test("guard demo: a match the harness started (fresh automation file, or matchStarted) is left alone", async () => {
+test("guard demo: a match that starts long after the last driven key is the demo", async () => {
+  const t = setup({ demoIdleSec: 0.3, demoKillSec: 0.2 });
+  fs.writeFileSync(G.melangeLog(t.cfg, "W"), "03:29:39.889 [+ 3.860] [1] INFO  [auto] exec: key RETURN\n");
+  const wd = t.run();
+  await settle(700);
+  t.match({ tick: 1 });
+  assert.deepEqual(await wd, { ended: "guard-demo" });
+});
+
+test("guard demo: a match the harness started (a key executed just before, or matchStarted) is left alone", async () => {
   const t = setup({ freezeSec: 5 });
-  fs.writeFileSync(G.automationFile(t.cfg, "W", t.game.pid), "key RETURN\n"); // queued just now
+  fs.writeFileSync(G.melangeLog(t.cfg, "W"), "03:29:39.889 [+ 3.860] [1] INFO  [auto] exec: key RETURN\n"); // the harness's own keys
   const wd = t.run();
   t.match({ tick: 1 }); await settle(400);
   assert.equal(t.game.dead, false);

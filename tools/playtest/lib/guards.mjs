@@ -6,15 +6,15 @@
 //   allowKills   true             worms may die (no "one or fewer living worms on a side" kill)
 //   stopOnDesync true             `[wormsign] DESYNC` kills; otherwise it is only recorded in lease.guardState
 //   matchStarted true             the harness started the match itself (disables the CPU demo guard)
-//   freezeSec 30, minAlive 1, demoIdleSec 50, demoKillSec 3, probe "va-probe", off true
+//   freezeSec 30, minAlive 1, demoIdleSec 20, demoKillSec 3, probe "va-probe", off true
 // The guards run for a lease that names any guard option (`--guards on` is enough) or when the config says guardsDefault:true.
 // They are opt-in until the harness smoke (va-14) turns guardsDefault on: leases of agents that drive their own matches
 // (and expect kills, a CPU demo or water) must not be killed by a guard they did not ask for.
 // Kill reasons (the ended record's endReason): guard-results, guard-water, guard-worms, guard-freeze, guard-demo, guard-desync.
 import fs from "node:fs";
-import { readInfo, readFrom, eventFiles, automationFile, appendAutomation } from "./game.mjs";
+import { readInfo, readFrom, eventFiles, automationFile, appendAutomation, melangeLog } from "./game.mjs";
 
-export const DEFAULTS = { freezeSec: 30, minAlive: 1, demoIdleSec: 50, demoKillSec: 3, probe: "va-probe" };
+export const DEFAULTS = { freezeSec: 30, minAlive: 1, demoIdleSec: 20, demoKillSec: 3, probe: "va-probe" };
 const states = new Map(); // lease id -> {insts: {inst: scan state}}
 
 export const guardsEnabled = (cfg, lease) => !(lease.guards?.off) && (cfg.guardsDefault === true || Object.keys(lease.guards || {}).length > 0);
@@ -32,6 +32,10 @@ export function parseGuardSpec(spec) {
 }
 
 function scan(cfg, lease, inst, info, s, o, now) {
+  // automation input: any `[auto] exec:` line of Melange.log counts as the harness driving the game
+  const lr = readFrom(melangeLog(cfg, inst), s.logOff || 0);
+  s.logOff = lr.next;
+  if (lr.text && /\[auto\] exec: (key|down|up|click|mouse|moveto)\b/i.test(lr.text)) s.execAt = now;
   for (const n of eventFiles(info.sessionDir)) {
     const r = readFrom(`${info.sessionDir}/${n}`, s.off[n] || 0);
     s.off[n] = r.next;
@@ -75,7 +79,7 @@ export default async function guards(lease, { cfg, sys }) {
     const info = readInfo(cfg, lease.id, inst);
     if (!info?.sessionDir || !info.pid) continue;
     let s = st.insts[inst];
-    if (!s || s.pid !== info.pid) s = st.insts[inst] = { pid: info.pid, off: {}, status: null, wall: null, tick: null, tickAt: now, matchSince: null, waterAt: 0, waterWall: null, maxAlive: [], unload: null, desync: [], demoAt: 0, demoChecked: false };
+    if (!s || s.pid !== info.pid) s = st.insts[inst] = { pid: info.pid, off: {}, logOff: 0, execAt: 0, status: null, wall: null, tick: null, tickAt: now, matchSince: null, waterAt: 0, waterWall: null, maxAlive: [], unload: null, desync: [], demoAt: 0, demoChecked: false };
     scan(cfg, lease, inst, info, s, o, now);
     const status = s.status;
     const m = status?.match;
@@ -101,12 +105,11 @@ export default async function guards(lease, { cfg, sys }) {
     // 4. frozen simulation
     if (inMatch && now - s.tickAt >= o.freezeSec * 1000) fire("freeze", { tick: s.tick, frozenSec: Math.round((now - s.tickAt) / 1000) });
 
-    // 5. the CPU demo match: a match nobody started (no automation input shortly before it began): ESCAPE once, then kill
+    // 5. the CPU demo match: a match nobody started (no automation key executed shortly before it began): ESCAPE once, then kill
     if (inMatch && !s.demoChecked && s.matchSince) {
       s.demoChecked = true;
       if (!(o.matchStarted || info.matchStarted)) {
-        let idle = Infinity;
-        try { idle = now - fs.statSync(automationFile(cfg, inst, info.pid)).mtimeMs; } catch { /* never driven */ }
+        const idle = s.execAt ? now - s.execAt : Infinity; // seconds since the last driven key: a started match follows within ~5 s, the demo after ~40 s idle
         if (idle > o.demoIdleSec * 1000) {
           s.demoAt = now;
           try { appendAutomation(automationFile(cfg, inst, info.pid), ["key ESCAPE"]); } catch { /* the kill follows anyway */ }
