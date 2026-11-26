@@ -861,12 +861,12 @@ add_executable(spotify_selftest tests/spotify_selftest.cpp src/tools/json_read.c
 # the pattern matcher, path and query checks, the cache key, token buckets, Retry-After and cooldowns, the consent grant
 # hash, spice.json "network" parsing, the decoders on tests/fixtures/netfeed and the engine against a fake transport.
 add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
-    src/core/log.cpp src/netfeed/decode.cpp src/netfeed/engine.cpp)
+    src/core/log.cpp src/core/secrets.cpp src/netfeed/decode.cpp src/netfeed/engine.cpp)
 target_include_directories(netfeed_selftest PRIVATE src src/sdk)
 target_compile_definitions(netfeed_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(netfeed_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
-target_link_libraries(netfeed_selftest PRIVATE bcrypt)
+target_link_libraries(netfeed_selftest PRIVATE bcrypt crypt32)
 target_include_directories(spotify_selftest PRIVATE src)
 target_compile_definitions(spotify_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(spotify_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)

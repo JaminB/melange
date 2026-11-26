@@ -17,9 +17,11 @@
 #include <filesystem>
 #include <memory>
 
+#include "core/secrets.h"
 #include "mods/spice.h"
 #include "netfeed/decode.h"
 #include "netfeed/engine.h"
+#include "netfeed/keys_logic.h"
 #include "netfeed/logic.h"
 #include "netfeed/registry.h"
 #include "tools/hash.h"
@@ -455,6 +457,7 @@ void TestSpice() {
     Expect(Fails("client-only", R"({"sources": )" + big + "}", "network.sources"), "more than 32 ids are refused");
 }
 #include "netfeed_selftest_fetch.inc"
+#include "netfeed_selftest_keys.inc"
 }  // namespace
 
 int main() {
@@ -467,7 +470,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {{"registry", TestRegistry}, {"rx", TestRx},           {"paths", TestPaths},
                                                         {"queries", TestQueries},   {"buckets", TestBuckets}, {"retry", TestRetry},
                                                         {"grant hash", TestGrantHash}, {"spice", TestSpice},
-                                                        {"decoders", TestDecoders}, {"engine", TestEngine}};
+                                                        {"decoders", TestDecoders}, {"engine", TestEngine}, {"keys", TestKeys}};
     for (const auto& [name, fn] : tests) {
         const int before = g_fail;
         fn();

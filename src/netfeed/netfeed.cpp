@@ -419,6 +419,7 @@ public:
             ++highRisk;
         }
         consent::Install();
+        keys::Install();
         events::Subscribe(events::Event::Frame, [] { Pump(); });
         testcmd::Register("netfeed.stats", &VerbStats);
         events::Subscribe(events::Event::Shutdown, [] {

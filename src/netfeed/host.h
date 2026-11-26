@@ -52,6 +52,20 @@ struct StatsInfo {
 };
 StatsInfo GetStats(const std::string& mod);
 
+// ---- keys, the SEC contact and links (netfeed/keys.cpp). The binding has already checked the click (the gesture rule).
+// None of these hands a secret to Lua: pasteKey returns a hint ("...ab12"), the contact is only ever typed into core's modal.
+// Reasons: "undeclared" (the mod did not declare the source, or it has no key slot / no contact), "clipboard" (nothing
+// readable on it), "invalid" (no key of the source's shape on it), "io" (DPAPI or the ini refused), "unavailable" (the modal
+// cannot open now), "unknown" (a link id this session did not mint), "browser", or Available()'s reasons.
+// Reads the clipboard, takes the first run that matches the source's key pattern and stores it as [NetKeys] <source>.
+bool PasteKey(const std::string& mod, const std::string& source, std::string* hint, std::string* reason);
+bool ClearKey(const std::string& mod, const std::string& source, std::string* reason);
+// kind "sec": opens the secure-entry modal for [NetFeeds] SecContact. True once it is open; Lua learns the outcome from the
+// melange.net {type = "contact"} event.
+bool SetContact(const std::string& mod, const std::string& kind, std::string* reason);
+// Opens the https link behind `linkId` (minted this session) in the default browser.
+bool OpenLink(const std::string& mod, uint32_t linkId, std::string* reason);
+
 // Delivery to Lua, installed once by wum_net.cpp. Runs on the main thread from netfeed's frame pump, which bounds the
 // time it spends ([NetFeeds] ConvertMsPerFrame).
 class Sink {

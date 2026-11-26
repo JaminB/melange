@@ -14,7 +14,7 @@ void TestNet() {
     };
     fn::Reset();
     ExpectEq(Eval(nullptr, "return type(wum.net)"), "table", "wum.net exists");
-    for (const char* f : {"available", "sources", "fetch", "cancel", "stats"})
+    for (const char* f : {"available", "sources", "fetch", "cancel", "stats", "pasteKey", "clearKey", "setContact", "openLink"})
         ExpectEq(Eval(nullptr, std::string("return type(wum.net.") + f + ")"), "function", std::string("wum.net.") + f);
     Expect(starts(Eval(nullptr, "return pcall(function() wum.net.available = print end)"), "false"), "wum.net is frozen");
     Expect(starts(Eval(nullptr, "return pcall(function() wum.net.x = 1 end)"), "false"), "no new fields in wum.net");
@@ -177,6 +177,74 @@ void TestNet() {
     sandbox::UnloadMod("netr");
     Expect(fn::Eng().ReadyCount() == 0, "the unload removed the queued answer");
     fn::Run();
+
+    // ---- keys, the SEC contact and links: every one needs a click; the key and the clipboard never reach Lua
+    {
+        const std::string dummy = "0123456789abcdefghijklmnopqrstuv";  // a dummy 32-character FRED-shaped key
+        fn::g_reasons["netk"] = "";
+        fn::g_declared["netk"] = {"fred-api", "rss-fed", "sec-data"};
+        SetMod("netk", "x = 1");
+        Expect(sandbox::LoadMod("netk"), "netk loads");
+        fn::g_clipboard = dummy;
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('fred-api')")), "nil:gesture", "pasteKey without a click");
+        ExpectEq(Eval("netk", pair("wum.net.clearKey('fred-api')")), "nil:gesture", "clearKey without a click");
+        ExpectEq(Eval("netk", pair("wum.net.setContact('sec')")), "nil:gesture", "setContact without a click");
+        ExpectEq(Eval("netk", pair("wum.net.openLink(1)")), "nil:gesture", "openLink without a click");
+        Expect(fn::g_keys.empty() && fn::g_contactOpened == 0 && fn::g_opened.empty(), "nothing happened without a click");
+        input::gesture::Mark("netk", false);
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('fred-api')")), "nil:gesture", "a click that is not consent-grade is no click");
+        input::gesture::Mark("netk2", true);
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('fred-api')")), "nil:gesture", "another mod's click does not count");
+        input::gesture::Mark("netk", true);
+        // pasteKey
+        ExpectEq(Eval("netk", "local r, why = wum.net.pasteKey('fred-api') return type(r) .. ' ' .. tostring(r and r.hint) .. ' ' .. tostring(why)"),
+                 std::string("table \xE2\x80\xA6stuv nil"), "pasteKey after a click returns the hint");
+        ExpectEq(fn::g_keys["fred-api"], dummy, "core stored the key");
+        ExpectEq(Eval("netk", "local r = wum.net.pasteKey('fred-api') local o = {} for k, v in pairs(r) do o[#o + 1] = k end return table.concat(o, ',')"),
+                 "hint", "the answer holds the hint only");
+        ExpectEq(Eval("netk", "local r = wum.net.pasteKey('fred-api') return tostring(string.find(wum.json.encode(r), '" + dummy.substr(0, 12) + "', 1, true))"),
+                 "nil", "the key is nowhere in what Lua got");
+        Expect(Eval("netk", pair("wum.net.pasteKey('fred-api')")).find(dummy) == std::string::npos, "nor in its other results");
+        ExpectEq(Eval("netk", "return tostring(wum.net.sources()[1].key)"), "nil", "sources() has no key field");
+        fn::g_clipboard = "nothing like a key in here";
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('fred-api')")), "nil:invalid", "a clipboard with no key of the source's shape is refused");
+        fn::g_clipboard.clear();
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('fred-api')")), "nil:clipboard", "an empty clipboard is refused");
+        fn::g_clipboard = dummy;
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('rss-fed')")), "nil:undeclared", "a source without a key slot");
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('twelvedata')")), "nil:undeclared", "a source the mod did not declare");
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('no-such')")), "nil:undeclared", "an unknown source");
+        Expect(starts(Eval("netk", "return wum.net.pasteKey(42)"), "ERR:"), "a source that is not a string raises");
+        fn::g_reasons["netk"] = "consent";
+        ExpectEq(Eval("netk", pair("wum.net.pasteKey('fred-api')")), "nil:consent", "no key before the player allowed the mod");
+        fn::g_reasons["netk"] = "";
+        ExpectEq(Eval("netk", pair("wum.net.clearKey('fred-api')")), "true:nil", "clearKey");
+        Expect(fn::g_keys.empty(), "the key is gone");
+        // setContact
+        ExpectEq(Eval("netk", pair("wum.net.setContact('sec')")), "true:nil", "setContact opens the modal");
+        Expect(fn::g_contactOpened == 1, "once");
+        ExpectEq(Eval("netk", pair("wum.net.setContact('other')")), "nil:undeclared", "only 'sec' is a contact kind");
+        fn::g_contactBusy = true;
+        ExpectEq(Eval("netk", pair("wum.net.setContact('sec')")), "nil:unavailable", "another entry modal is open");
+        fn::g_contactBusy = false;
+        // openLink: an id core handed out opens (once per click); anything else is refused
+        fn::g_transport.body = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>T</title>"
+                               "<item><title>One</title><link>https://example.com/one</link></item></channel></rss>";
+        ExpectEq(Eval("netk", "LINK = nil wum.net.fetch('rss-fed', {path = '/feeds/press_all.xml', decode = 'rss'}, function(r) "
+                              "LINK = r.ok and r.data.items[1].linkId or tostring(r.error) end) return 'ok'"), "ok", "an rss fetch");
+        fn::Run();
+        ExpectEq(Eval("netk", "return type(LINK)"), "number", "the item carries a linkId");
+        input::gesture::Mark("netk", true);
+        ExpectEq(Eval("netk", pair("wum.net.openLink(999999)")), "nil:unknown", "an id core never handed out");
+        ExpectEq(Eval("netk", pair("wum.net.openLink('https://evil.example/')")), "nil:unknown", "a URL is not an id");
+        ExpectEq(Eval("netk", pair("wum.net.openLink(-1)")), "nil:unknown", "a negative id");
+        ExpectEq(Eval("netk", pair("wum.net.openLink(0)")), "nil:unknown", "id 0");
+        Expect(fn::g_opened.empty(), "no browser was started by a refusal");
+        ExpectEq(Eval("netk", pair("wum.net.openLink(LINK)")), "true:nil", "a minted id opens");
+        Expect(fn::g_opened.size() == 1 && fn::g_opened[0] == "https://example.com/one", "the https URL behind the id was opened");
+        ExpectEq(Eval("netk", pair("wum.net.openLink(LINK)")), "nil:gesture", "openLink uses the click up");
+        sandbox::UnloadMod("netk");
+    }
 
     sandbox::UnloadMod("netm");
     sandbox::UnloadMod("netn");

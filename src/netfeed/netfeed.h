@@ -40,4 +40,7 @@ using KeyFn = std::function<bool(const Source& s, std::string* key)>;
 using ContactFn = std::function<bool(const char* kind, std::string* contact)>;
 void SetKeyProvider(KeyFn fn);
 void SetContactProvider(ContactFn fn);
+namespace keys {
+void Install();  // keys.cpp: the [NetKeys] / SecContact ini keys and the two providers (netfeed.cpp Install)
+}
 }  // namespace melange::netfeed

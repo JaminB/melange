@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "input/gesture.h"
 #include "lua/sandbox_core.h"
 #include "netfeed/decode.h"
 #include "netfeed/host.h"
@@ -24,6 +25,7 @@ namespace nf = melange::netfeed;
 namespace dec = melange::netfeed::decode;
 
 constexpr size_t kMaxSourceArg = 64;
+constexpr uint32_t kGestureMs = 2000;  // pasteKey, clearKey, setContact, openLink: the click must be this recent
 constexpr int kMaxQueryArgs = 32;  // more than the 16 a source may take: the host refuses with "query"
 
 int Fail(lua_State* L, const std::string& why) {
@@ -312,10 +314,75 @@ int LStats(lua_State* L) {
     return 1;
 }
 
+// ---------------------------------------------------------------------------------------------------------------- keys, contact, links
+// The click rule is wum.media.install's: a consent-grade click on one of the mod's input regions in the last 2 s. Lua never
+// sees a key, the clipboard text or the contact; core does the work (netfeed/keys.cpp).
+bool Clicked(const ModRec* m) { return input::gesture::Recent(m->id.c_str(), kGestureMs, true); }
+
+std::string SourceArg(lua_State* L, const char* fn) {
+    if (lua_type(L, 1) != LUA_TSTRING) luaL_error(L, "wum.net.%s: the source id must be a string", fn);
+    size_t n = 0;
+    const char* s = lua_tolstring(L, 1, &n);
+    return std::string(s, std::min(n, kMaxSourceArg));
+}
+
+// pasteKey(source) -> {hint = "...ab12"} | nil, "gesture" | "undeclared" | "clipboard" | "invalid" | "io" | <available's reason>.
+// Needs a click, which it does not use up (one click may paste a key and then fetch with it).
+int LPasteKey(lua_State* L) {
+    ModRec* m = NeedMod(L, "pasteKey");
+    const std::string source = SourceArg(L, "pasteKey");
+    if (!Clicked(m)) return Fail(L, "gesture");
+    std::string hint, why;
+    if (!host::PasteKey(m->id, source, &hint, &why)) return Fail(L, why.empty() ? "io" : why);
+    lua_createtable(L, 0, 1);
+    SetStr(L, "hint", hint);
+    return 1;
+}
+
+// clearKey(source) -> true | nil, reason. Needs a click (not used up).
+int LClearKey(lua_State* L) {
+    ModRec* m = NeedMod(L, "clearKey");
+    const std::string source = SourceArg(L, "clearKey");
+    if (!Clicked(m)) return Fail(L, "gesture");
+    std::string why;
+    if (!host::ClearKey(m->id, source, &why)) return Fail(L, why.empty() ? "io" : why);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// setContact("sec") -> true | nil, reason. Opens core's secure-entry modal (the typed text never reaches Lua); the outcome
+// arrives as the melange.net event {type = "contact", state = "set" | "cleared"}. Needs a click (not used up).
+int LSetContact(lua_State* L) {
+    ModRec* m = NeedMod(L, "setContact");
+    const std::string kind = SourceArg(L, "setContact");
+    if (!Clicked(m)) return Fail(L, "gesture");
+    std::string why;
+    if (!host::SetContact(m->id, kind, &why)) return Fail(L, why.empty() ? "unavailable" : why);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// openLink(linkId) -> true | nil, "gesture" | "unknown" | "browser". Needs a click and uses it up: one click, one page.
+// Only an https link that core handed out this session in a decoded answer opens.
+int LOpenLink(lua_State* L) {
+    ModRec* m = NeedMod(L, "openLink");
+    if (!lua_isinteger(L, 1)) return Fail(L, "unknown");
+    const lua_Integer id = lua_tointeger(L, 1);
+    if (!Clicked(m)) return Fail(L, "gesture");
+    if (id <= 0 || id > 0xffffffffLL) return Fail(L, "unknown");
+    std::string why;
+    if (!host::OpenLink(m->id, static_cast<uint32_t>(id), &why)) return Fail(L, why.empty() ? "browser" : why);
+    input::gesture::Clear(m->id.c_str());
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 void Shared(lua_State* L, int wum) {
     host::SetSink(&g_sink);  // no per-VM state here: requests live in netfeed, callbacks in the generations
     static const luaL_Reg kNet[] = {{"available", LAvailable}, {"sources", LSources}, {"fetch", LFetch},
-                                    {"cancel", LCancel},       {"stats", LStats},     {nullptr, nullptr}};
+                                    {"cancel", LCancel},       {"stats", LStats},     {"pasteKey", LPasteKey},
+                                    {"clearKey", LClearKey},   {"setContact", LSetContact}, {"openLink", LOpenLink},
+                                    {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kNet);
     lua_setfield(L, wum, "net");

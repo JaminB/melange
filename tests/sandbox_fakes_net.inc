@@ -10,6 +10,7 @@
 
 #include "netfeed/engine.h"
 #include "netfeed/host.h"
+#include "netfeed/keys_logic.h"
 #include "netfeed/registry.h"
 namespace melange {
 namespace fake_net {
@@ -18,6 +19,11 @@ inline std::string g_global;                           // non-empty: every mod g
 inline std::vector<std::string> g_asked;               // every mod id Available() was called for
 inline std::map<std::string, std::vector<std::string>> g_declared;  // mod -> network.sources
 inline std::vector<std::pair<std::string, uint32_t>> g_cancelGens;  // CancelGen calls
+inline std::string g_clipboard;                                      // what pasteKey reads
+inline std::map<std::string, std::string> g_keys;                    // source -> the stored key (the real one is DPAPI)
+inline int g_contactOpened = 0;                                      // setContact calls that opened the modal
+inline bool g_contactBusy = false;                                   // another entry modal is open
+inline std::vector<std::string> g_opened;                            // URLs openLink sent to the browser
 
 // The transport: answers every GET with `body` and `status`, and counts the calls.
 struct Transport final : netfeed::Transport {
@@ -76,6 +82,11 @@ inline void Reset() {
     g_transport.status = 200;
     g_declared.clear();
     g_cancelGens.clear();
+    g_clipboard.clear();
+    g_keys.clear();
+    g_contactOpened = 0;
+    g_contactBusy = false;
+    g_opened.clear();
 }
 }  // namespace fake_net
 namespace netfeed::host {
@@ -180,6 +191,60 @@ StatsInfo GetStats(const std::string& mod) {
         out.perSource[id] = it == s.perSource.end() ? SourceStats{} : it->second;
     }
     return out;
+}
+
+bool PasteKey(const std::string& mod, const std::string& source, std::string* hint, std::string* reason) {
+    if (!Available(mod, reason)) return false;
+    const auto& decl = fake_net::g_declared[mod];
+    const Source* s = FindSource(source);
+    if (!s || s->internal || !s->keyParam || std::find(decl.begin(), decl.end(), source) == decl.end()) {
+        *reason = "undeclared";
+        return false;
+    }
+    if (fake_net::g_clipboard.empty()) {
+        *reason = "clipboard";
+        return false;
+    }
+    const std::string key = keys::FindKey(fake_net::g_clipboard, s->keyPattern);
+    if (key.empty()) {
+        *reason = "invalid";
+        return false;
+    }
+    fake_net::g_keys[source] = key;
+    *hint = keys::Hint(key);
+    return true;
+}
+bool ClearKey(const std::string& mod, const std::string& source, std::string* reason) {
+    if (!Available(mod, reason)) return false;
+    const auto& decl = fake_net::g_declared[mod];
+    if (std::find(decl.begin(), decl.end(), source) == decl.end()) {
+        *reason = "undeclared";
+        return false;
+    }
+    fake_net::g_keys.erase(source);
+    return true;
+}
+bool SetContact(const std::string& mod, const std::string& kind, std::string* reason) {
+    if (!Available(mod, reason)) return false;
+    if (kind != "sec") {
+        *reason = "undeclared";
+        return false;
+    }
+    if (fake_net::g_contactBusy) {
+        *reason = "unavailable";
+        return false;
+    }
+    ++fake_net::g_contactOpened;
+    return true;
+}
+bool OpenLink(const std::string& mod, uint32_t linkId, std::string* reason) {
+    const std::string url = fake_net::Eng().LinkUrl(linkId);
+    if (mod.empty() || url.empty()) {
+        *reason = "unknown";
+        return false;
+    }
+    fake_net::g_opened.push_back(url);
+    return true;
 }
 
 void SetSink(Sink* s) { fake_net::g_sink = s; }
