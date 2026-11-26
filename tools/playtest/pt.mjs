@@ -17,7 +17,7 @@ import { desyncCheck } from "./lib/assert.mjs";
 import sys from "./lib/sys.mjs";
 import fs from "node:fs";
 
-const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record", "clean", "require-play", "stats", "finish", "force"]);
+const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb", "launched", "record", "clean", "require-play", "stats", "finish", "force", "allow-six"]);
 const MULTI = new Set(["ini", "secret", "check", "worktree"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
@@ -56,11 +56,11 @@ async function main() {
   }
   if (cmd === "lease") {
     const mode = a.pair ? "pair" : a.solo ? "solo" : a.inst ? "inst" : null;
-    if (!mode) { out({ ok: false, error: "usage: pt lease --pair|--solo|--inst A,B [--wait s] [--agent id] [--purpose text] [--guards allowKills,allowWater=60,stopOnDesync,matchStarted] [--max-minutes n] [--timeout s]" }); return 1; }
+    if (!mode) { out({ ok: false, error: "usage: pt lease --pair|--solo|--inst A,B [--wait s] [--agent id] [--purpose text] [--guards allowKills,allowWater=60,stopOnDesync,matchStarted] [--allow-six] [--max-minutes n] [--timeout s]" }); return 1; }
     const req = {
       mode, insts: a.inst ? a.inst.split(",").map((s) => s.trim().toUpperCase()) : [], agent: a.agent, purpose: a.purpose,
       maxMinutes: a["max-minutes"] ? Number(a["max-minutes"]) : undefined, maxSeconds: a["max-seconds"] ? Number(a["max-seconds"]) : undefined,
-      hooks: a["on-end-json"] ? [JSON.parse(a["on-end-json"])] : [], crashAfter: a["test-crash-after"] ? Number(a["test-crash-after"]) : undefined, guards: parseGuardSpec(a.guards),
+      hooks: a["on-end-json"] ? [JSON.parse(a["on-end-json"])] : [], crashAfter: a["test-crash-after"] ? Number(a["test-crash-after"]) : undefined, guards: parseGuardSpec(a.guards), allowSix: !!a["allow-six"],
     };
     const r = await L.acquire(cfg, req, { waitSec: Math.min(Number(a.wait ?? 0), timeout - 5), onPoll: (x) => log("busy:", x.reasons.join("; ")) });
     if (!r.ok) { out({ ok: false, error: r.error, reasons: r.reasons, done: true }); return 1; }

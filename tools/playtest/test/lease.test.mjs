@@ -186,3 +186,23 @@ test("watchdog kills the game at the deadline after the leasing process is gone,
   assert.equal(sha(cfg.steamSave), saveBefore);
   assert.equal(resourceFiles(cfg).length, 0);
 });
+
+test("--allow-six: two pairs fill the 4 slots, a solo gets slot 5 only with allowSix", async () => {
+  const { env } = mkenv();
+  process.env.PT_CONFIG = env.PT_CONFIG;
+  const L = await import("../lib/lease.mjs");
+  const { loadConfig } = await import("../lib/config.mjs");
+  const c = loadConfig();
+  const p1 = L.tryAcquire(c, { mode: "inst", insts: ["A", "B"] });
+  const p2 = L.tryAcquire(c, { mode: "inst", insts: ["C", "D"] });
+  assert.ok(p1.ok && p2.ok);
+  assert.deepEqual([...p1.lease.slots, ...p2.lease.slots].sort(), [1, 2, 3, 4]);
+  const capped = L.tryAcquire(c, { mode: "inst", insts: ["W"] });
+  assert.equal(capped.ok, false);
+  assert.match(capped.reasons.join(), /slot held by all slots busy/);
+  assert.equal(fs.existsSync(`${c.state}/leases/W.json`), false, "a refused acquire gives everything back");
+  const six = L.tryAcquire(c, { mode: "inst", insts: ["W"], allowSix: true });
+  assert.ok(six.ok, JSON.stringify(six));
+  assert.deepEqual(six.lease.slots, [5]);
+  for (const r of [p1, p2, six]) L.endLease(c, r.lease.id, "released");
+});

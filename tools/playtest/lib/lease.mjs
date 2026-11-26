@@ -175,7 +175,7 @@ function preflight(cfg, cand, sys) {
 }
 
 // ---------------------------------------------------------------- acquire
-/** One all-or-nothing attempt. req: {mode, insts, agent, purpose, maxMinutes|maxSeconds, hooks, crashAfter(test only)} */
+/** One all-or-nothing attempt. req: {mode, insts, agent, purpose, maxMinutes|maxSeconds, hooks, guards, allowSix, crashAfter(test only)} */
 export function tryAcquire(cfg, req, sys = realSys) {
   const D = dirs(cfg);
   for (const d of [D.leases, D.ended, D.runs]) fs.mkdirSync(d, { recursive: true });
@@ -200,10 +200,13 @@ export function tryAcquire(cfg, req, sys = realSys) {
     for (const p of cand.pools) { const r = take(`pool-${p}`, "pool"); if (!r.ok) { fail = r; break; } }
     if (!fail) for (const i of cand.insts) { const r = take(i, "inst"); if (!r.ok) { fail = r; break; } }
     const slots = [];
+    // allowSix (--allow-six): this lease may also take slots maxGames+1..6, for load-insensitive checks such as the
+    // harness smoke's two pairs plus a solo. Leases without it still stop at maxGames, so they never pass the cap.
+    const cap = req.allowSix ? Math.max(cfg.maxGames, cfg.allowSixGames ?? 6) : cfg.maxGames;
     if (!fail) {
       for (let k = 0; k < cand.insts.length && !fail; k++) {
         let got = false;
-        for (let n = 1; n <= cfg.maxGames && !got; n++) { if (slots.includes(n)) continue; const r = take(`slot-${n}`, "slot"); if (r.ok) { slots.push(n); got = true; } }
+        for (let n = 1; n <= cap && !got; n++) { if (slots.includes(n)) continue; const r = take(`slot-${n}`, "slot"); if (r.ok) { slots.push(n); got = true; } }
         if (!got) fail = { name: "slot", holder: "all slots busy" };
       }
     }

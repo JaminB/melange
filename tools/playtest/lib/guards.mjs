@@ -12,8 +12,10 @@
 //   matchStarted true             the harness started the match itself (disables the CPU demo guard)
 //   freezeSec 30, minAlive 1, demoIdleSec 20, demoKillSec 3, probe "va-probe", off true
 // The guards run for a lease that names any guard option (`--guards on` is enough) or when the config says guardsDefault:true.
-// They are opt-in until the harness smoke (va-14) turns guardsDefault on: leases of agents that drive their own matches
-// (and expect kills, a CPU demo or water) must not be killed by a guard they did not ask for.
+// They stay opt-in (decided at the harness smoke, va-14, which ran every run with `--guards on,matchStarted`): agents
+// that drive their own matches (and expect kills, a CPU demo or water) must not be killed by a guard they did not ask
+// for, and flipping the default under scenarios already in flight would do that. docs/playtest.md tells every
+// scenario to pass `--guards on` (or `--guards off` to say it on purpose). A machine config may still set guardsDefault.
 // Kill reasons (the ended record's endReason): guard-results, guard-water, guard-worms, guard-freeze, guard-demo, guard-desync.
 // `lagMs` in the fired detail is the time from the log line that showed the condition (its wall clock) to the kill decision.
 import { readInfo, readFrom, eventFiles, automationFile, appendAutomation, melangeLog } from "./game.mjs";
