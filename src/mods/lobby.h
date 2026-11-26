@@ -14,6 +14,9 @@ std::string MemberData(uint64_t member, const char* key);
 void SetMyData(const char* key, const char* value);   // no-op outside a lobby
 std::string Name(uint64_t member);                    // persona name, or the id as text
 std::string Data(const char* key);                    // lobby-level data, "" outside a lobby
+// Lobby-level data, written by the lobby owner only (Steam refuses anyone else): false outside a lobby or when refused.
+bool SetData(const char* key, const char* value);
+bool DeleteData(const char* key);
 
 // Melange 0.12 (the peer bus, net/peerbus.cpp). One observer, told what Handshake's Steam listeners see, from Steam's
 // callback dispatch (the game's main thread): Enter (LobbyEnter), Left (kicked, or the net session closed), Members

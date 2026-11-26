@@ -150,8 +150,8 @@ The rules of a match are one resolved document, **frozen** before the match star
 - **Offline** (no net session), at the local `WXMsg.StartGame`: the document armed by `rules.test`, else the draft
   while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted). Nothing is
   frozen otherwise, and the match plays the style it was given.
-- **Online**, at the lobby agreement (the lobby part of the Rules core). A document frozen offline never applies to an
-  online match.
+- **Online**, at the lobby agreement ("The lobby agreement" below): every machine freezes the lobby's agreed document
+  as the match leaves the lobby. A document frozen offline never applies to an online match.
 
 At **every match VM creation** (each round of a multi-round match included), before the level's `Initialise` copies
 the style into the clocks, the worms and the inventories, the frozen document is written into `GM.SchemeData`, on every
@@ -211,3 +211,80 @@ Test verbs (automation builds):
   `rules.test` alone logs what is armed, frozen and applied.
 - `rules.local on|off` sets the local switch (the draft then freezes at each local StartGame).
 - `rules.applied` logs the last apply and the scheme fnv of `GM.SchemeData` now.
+
+## The lobby agreement
+
+In an online lobby the owner's rules travel as **Steam lobby data**: nothing goes over the game's own channel, and
+`GameDataSetupMsg` is unchanged. Every machine checks the document, the owner's start is held until all of them agreed,
+and every machine applies the same bytes.
+
+| Key | Written by | Value |
+|---|---|---|
+| `mlg.rules` | the owner (lobby data) | `1;<owner steam id>;<hash16>;<bytes>;<chunks>` |
+| `mlg.rules.<i>` | the owner (lobby data) | the canonical resolved document, cut every 7000 bytes (at most 4 chunks) |
+| `mlg.rules.ack` | each member, the owner too (member data) | `1;<hash16>;ok`, `1;<hash16>;err:<code>`, or `1;;off` with `[Rules] Enabled=0` |
+| `mlg.rules.applied` | each member, after each match VM's apply | `1;<hash16 or ->;<scheme fnv>` |
+| `mlg.rules.status` | the owner (lobby data) | `1;<owner steam id>;drafting` or `...;proposed`; deleted when there is nothing to say |
+
+**Publishing (owner).** While its rules switch is on (`wum.rules.active`, the same switch as offline), the owner
+publishes its draft: the chunks first, then `mlg.rules`, then stale chunks are deleted. The first document is published at
+once; an edit is published 500 ms after the last change, or at once when the start is attempted while it waits. With the switch off or no valid draft, the owner
+deletes `mlg.rules*` ("follow the game's style"); a lobby value written by an earlier owner is deleted the same way. The
+owner publishes only on the lobby screen: an edit made during a match waits for the next lobby.
+
+**Checking (every member).** When `mlg.rules` changes (polled about every 100 ms), a member reads the chunks and checks
+that the owner tag is the lobby's current owner, that the byte count matches, and that the SHA-256 of the bytes starts
+with `hash16`. It then validates the document against its own registry (modes, ranges, the `deps` versions), checks
+that it resolves to the same hash here and that it can be applied, and writes its ack. The error code is the first
+problem's code (`mode_unavailable`, `deps`, `range`...), `hash` (the bytes do not match after 4 s of retries, so not a
+read in the middle of an update), `resolve` or `apply`. Melange.log says:
+
+```
+[rules] lobby: published 6c0da03a503480a2 (vanilla/FE.Scheme.Standard, 3412 bytes in 1 chunk(s))
+[rules] lobby: rules 6c0da03a503480a2 from HostA (vanilla/FE.Scheme.Standard, changes 4): ok
+[rules] lobby: every member (2) agreed on 6c0da03a503480a2
+```
+
+**The start hold (owner).** Through the shared start hold, the reason `rules` holds the owner's start while:
+
+- an edit is waiting to be published;
+- a member has no Melange (no `mlg` member key), or runs a Melange older than 0.18;
+- a member has `[Rules] Enabled=0` (its Handshake writes the ack `1;;off`);
+- a member has not acked the **current** `hash16`, or acked it with an error.
+
+So a host's edit made just before Start can never start a match on a stale document: the start waits until every
+member has re-acked. The lobby banner names each member that holds the start ("Rules (6c0da03a): the match can't start
+yet: JoinB has not confirmed these rules yet"). Once everyone agreed, every machine's banner says what the match
+plays: "Host rules: Standard, 4 changes (6c0da03a), agreed 2/2". A member whose game can't use the rules sees why in
+red.
+
+**The freeze.** At the moment the sim fixes are decided (the match leaving the lobby, before anything is simulated),
+every machine reads `mlg.rules` **once**. It freezes the document only if the owner tag is the current owner, the hash is
+the one it validated, and its own ack of that hash is `ok`. Otherwise it applies nothing and logs `[rules] lobby: rules:
+NOT applied (<why>)`; the host's start hold makes that state unreachable except through a lobby-data race. Lobby changes
+during the match change nothing until the next lobby. The frozen document is dropped back in the lobby, or when the
+lobby is left. If a machine's match VM is created before it saw the agreement point, it freezes then (logged "late").
+
+**The applied check.** After each match VM's apply, every machine writes `mlg.rules.applied` with the hash it applied
+(`-` for none) and the scheme fnv of `GM.SchemeData` read back. The host compares every member's value with its own for
+up to 60 s:
+
+```
+[rules] lobby: reported applied 1;6c0da03a503480a2;40ba12ffe6f9666a
+[rules] applied check: JoinB ok (6c0da03a503480a2 fnv 40ba12ffe6f9666a)
+```
+
+A difference that persists for 5 s logs `[rules] MISMATCH <member>: <what differs>`, records `rules.mismatch` in the
+session log and makes Wormsign write a desync bundle (its report's correlation line names the mismatch).
+
+**The status key.** `mlg.rules.status` lets the owner tell the lobby that it is drafting rules or has a proposal (the
+Landsraad AI banner) without a peer channel. Only the owner writes it, and a value written by an earlier owner reads as
+empty. Every member logs a change: `[rules] lobby: the host's rules status is now 'drafting'`.
+
+Test verbs (automation builds), in addition to those above:
+
+- `rules.set <json>` makes the document the draft (validated, at the draft's current rev). With `rules.local on`, an
+  owner then publishes it.
+- `rules.lobby` logs the lobby state: the document, this machine's ack, the hold and its reasons, the frames the start
+  was held for the rules, the status, and every member's ack and applied value.
+- `rules.status drafting|proposed|clear` sets the owner's status; `rules.status` logs it.

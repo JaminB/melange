@@ -1,0 +1,229 @@
+// Offline self-test of the lobby agreement's wire values and decisions (src/rules/lobby_wire.*): the mlg.rules header
+// and chunks, acks, the applied value, the owner status, the version gate, the start hold verdict, the applied compare
+// and the change count. The game side (lobby.cpp) is tested on LocalNet. Exit 0 = all passed.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "rules/doc.h"
+#include "rules/lobby_wire.h"
+
+using namespace melange::rules;
+using namespace melange::rules::wire;
+
+namespace {
+int g_checks = 0, g_failed = 0;
+void Check(bool ok, const std::string& what) {
+    ++g_checks;
+    if (ok) return;
+    ++g_failed;
+    printf("FAIL: %s\n", what.c_str());
+}
+
+void TestHeader() {
+    Header h;
+    h.owner = 76561198000000001ull;
+    h.hash16 = "0123456789abcdef";
+    h.bytes = 3400;
+    h.chunks = 1;
+    const std::string v = BuildHeader(h);
+    Check(v == "1;76561198000000001;0123456789abcdef;3400;1", "header text " + v);
+    Header p;
+    Check(ParseHeader(v, &p) && p.owner == h.owner && p.hash16 == h.hash16 && p.bytes == 3400 && p.chunks == 1, "header round trip");
+    Check(!ParseHeader("", &p), "empty header");
+    Check(!ParseHeader("2;1;0123456789abcdef;3400;1", &p), "future protocol");
+    Check(!ParseHeader("1;0;0123456789abcdef;3400;1", &p), "owner 0");
+    Check(!ParseHeader("1;1;0123456789ABCDEF;3400;1", &p), "upper-case hash");
+    Check(!ParseHeader("1;1;0123456789abcde;3400;1", &p), "short hash");
+    Check(!ParseHeader("1;1;0123456789abcdef;3400;2", &p), "chunk count must match the bytes");
+    Check(!ParseHeader("1;1;0123456789abcdef;30000;5", &p), "over 24 KB");
+    Check(ParseHeader("1;1;0123456789abcdef;7001;2", &p) && p.chunks == 2, "two chunks");
+    Check(!ParseHeader("1;1;0123456789abcdef;3400;1;x", &p), "extra field");
+}
+
+void TestChunks() {
+    std::string doc(15000, 'x');
+    for (size_t i = 0; i < doc.size(); ++i) doc[i] = static_cast<char>('a' + i % 26);
+    const auto c = Split(doc);
+    Check(c.size() == 3 && c[0].size() == kChunkBytes && c[1].size() == kChunkBytes && c[2].size() == 1000, "split 15000");
+    Header h;
+    h.owner = 1;
+    h.hash16 = Hash16(Sha256Hex(doc));
+    h.bytes = doc.size();
+    h.chunks = c.size();
+    std::string out, why;
+    Check(Join(h, c, &out, &why) && out == doc, "join round trip: " + why);
+    auto bad = c;
+    bad[1][5] = '#';
+    Check(!Join(h, bad, &out, &why) && why.find("hashes to") != std::string::npos, "a changed chunk fails the hash: " + why);
+    bad = c;
+    bad.pop_back();
+    Check(!Join(h, bad, &out, &why), "a missing chunk fails");
+    bad = c;
+    bad[2] += "y";
+    Check(!Join(h, bad, &out, &why) && why.find("bytes") != std::string::npos, "a longer document fails the byte count");
+    Check(Split("").size() == 1, "an empty document is one chunk");
+    Check(Split(std::string(kChunkBytes, 'a')).size() == 1, "exactly one chunk");
+    Check(Hash16(Sha256Hex("abc")) == "ba7816bf8f01cfea", "sha256 prefix of abc");
+}
+
+void TestAcks() {
+    Ack a;
+    a.kind = AckKind::Ok;
+    a.hash16 = "0123456789abcdef";
+    Check(BuildAck(a) == "1;0123456789abcdef;ok", "ok ack");
+    Ack p = ParseAck(BuildAck(a));
+    Check(p.kind == AckKind::Ok && p.hash16 == a.hash16, "ok round trip");
+    a.kind = AckKind::Error;
+    a.code = "mode_unavailable";
+    Check(BuildAck(a) == "1;0123456789abcdef;err:mode_unavailable", "error ack");
+    p = ParseAck(BuildAck(a));
+    Check(p.kind == AckKind::Error && p.code == "mode_unavailable", "error round trip");
+    a.code = "Bad Code!";
+    Check(BuildAck(a) == "1;0123456789abcdef;err:invalid", "an odd code becomes invalid");
+    a.kind = AckKind::Off;
+    Check(BuildAck(a) == "1;;off", "off ack");
+    Check(ParseAck("1;;off").kind == AckKind::Off, "off parses");
+    Check(ParseAck("").kind == AckKind::None, "empty is none");
+    Check(ParseAck("1;0123456789abcdef;maybe").kind == AckKind::None, "unknown verdict is none");
+    Check(ParseAck("1;nothex;ok").kind == AckKind::None, "bad hash is none");
+    Check(ParseAck("2;0123456789abcdef;ok").kind == AckKind::None, "future protocol is none");
+    a.kind = AckKind::None;
+    Check(BuildAck(a).empty(), "none is the empty value");
+}
+
+void TestApplied() {
+    Applied a{"0123456789abcdef", "fedcba9876543210"};
+    Check(BuildApplied(a) == "1;0123456789abcdef;fedcba9876543210", "applied text");
+    Applied p;
+    Check(ParseApplied(BuildApplied(a), &p) && p.hash16 == a.hash16 && p.fnv16 == a.fnv16, "applied round trip");
+    Check(ParseApplied("1;-;06700fb9958d34a7", &p) && p.hash16 == "-", "no rules applied");
+    Check(!ParseApplied("1;xyz;06700fb9958d34a7", &p), "bad hash");
+    Check(!ParseApplied("", &p), "empty");
+    Check(CompareApplied(a, a).empty(), "equal applied");
+    Check(CompareApplied(a, {"0123456789abcdef", "0000000000000000"}).find("scheme fnv") == 0, "fnv differs");
+    Check(CompareApplied(a, {"-", "fedcba9876543210"}).find("applied no rules") == 0, "member applied nothing");
+    Check(CompareApplied(a, {"1111111111111111", "fedcba9876543210"}).find("applied rules 1111") == 0, "other rules");
+}
+
+void TestStatus() {
+    Check(BuildStatus(42, "drafting") == "1;42;drafting", "status drafting");
+    Check(BuildStatus(42, "proposed") == "1;42;proposed", "status proposed");
+    Check(BuildStatus(42, "").empty(), "cleared status deletes the key");
+    Check(BuildStatus(42, "thinking").empty(), "unknown status is not written");
+    Check(StatusFor("1;42;drafting", 42) == "drafting", "owner's status read");
+    Check(StatusFor("1;42;drafting", 43).empty(), "an earlier owner's status never counts");
+    Check(StatusFor("1;42;weird", 42).empty(), "unknown status read as none");
+    Check(StatusFor("", 42).empty(), "no status");
+    Check(ValidStatus("") && ValidStatus("drafting") && ValidStatus("proposed") && !ValidStatus("x"), "valid statuses");
+}
+
+void TestVersion() {
+    Check(VersionAtLeast("0.18.0", 0, 18, 0), "0.18.0");
+    Check(VersionAtLeast("0.18.1-dev", 0, 18, 0), "0.18.1-dev");
+    Check(VersionAtLeast("0.19", 0, 18, 0), "0.19");
+    Check(VersionAtLeast("1.0.0", 0, 18, 0), "1.0.0");
+    Check(!VersionAtLeast("0.17.0", 0, 18, 0), "0.17.0");
+    Check(!VersionAtLeast("0.9.9", 0, 18, 0), "0.9.9");
+    Check(!VersionAtLeast("", 0, 18, 0), "empty");
+    Check(!VersionAtLeast("x", 0, 18, 0), "garbage");
+}
+
+void TestHold() {
+    const std::string h = "0123456789abcdef";
+    auto mem = [](const char* name, bool self, bool mlg, const char* ver, std::string ack) {
+        Member m;
+        m.name = name;
+        m.self = self;
+        m.hasMlg = mlg;
+        m.version = ver;
+        m.ack = std::move(ack);
+        return m;
+    };
+    const std::string ok = "1;" + h + ";ok";
+    std::vector<Member> all = {mem("Host", true, true, "0.18.0", ok), mem("Bob", false, true, "0.18.0", ok)};
+    HoldVerdict v = EvaluateHold(h, false, all);
+    Check(!v.hold && v.agreed == 2 && v.total == 2, "everyone acked: no hold");
+    Check(!EvaluateHold("", false, all).hold, "no rules: no hold");
+
+    all[1].ack = "";
+    v = EvaluateHold(h, false, all);
+    Check(v.hold && v.lines.size() == 1 && v.lines[0].find("Bob has not confirmed") == 0, "missing ack holds: " + v.why);
+    all[1].ack = "1;1111111111111111;ok";
+    Check(EvaluateHold(h, false, all).hold, "an ack of an older hash holds");
+    all[1].ack = "1;" + h + ";err:mode_unavailable";
+    v = EvaluateHold(h, false, all);
+    Check(v.hold && v.why.find("mode_unavailable") != std::string::npos, "an error ack is named: " + v.why);
+    all[1].ack = "1;;off";
+    v = EvaluateHold(h, false, all);
+    Check(v.hold && v.why.find("Bob has the rules turned off") == 0, "Enabled=0 named: " + v.why);
+    all[1] = mem("Vic", false, false, "", "");
+    v = EvaluateHold(h, false, all);
+    Check(v.hold && v.why.find("Vic has no Melange") == 0, "vanilla peer: " + v.why);
+    all[1] = mem("Old", false, true, "0.17.0", "");
+    v = EvaluateHold(h, false, all);
+    Check(v.hold && v.why.find("Old runs Melange 0.17.0") == 0, "old peer: " + v.why);
+
+    // pending: the edit is not out yet
+    all[1] = mem("Bob", false, true, "0.18.0", ok);
+    v = EvaluateHold(h, true, all);
+    Check(v.hold && v.lines[0].find("being published") != std::string::npos, "a pending edit holds");
+    v = EvaluateHold("", true, all);
+    Check(v.hold && v.lines.size() == 1, "pending with nothing published yet holds once");
+    all[1] = mem("Vic", false, false, "", "");
+    v = EvaluateHold("", true, all);
+    Check(v.hold && v.lines.size() == 2, "pending: a vanilla peer is named already");
+    // the owner's own error
+    all = {mem("Host", true, true, "0.18.0", "1;" + h + ";err:deps"), mem("Bob", false, true, "0.18.0", ok)};
+    v = EvaluateHold(h, false, all);
+    Check(v.hold && v.why.find("this machine can't use") == 0, "the owner's own error holds: " + v.why);
+}
+
+void TestChanges() {
+    Registry reg;
+    Style s;
+    s.key = "FE.Scheme.Test";
+    s.fields["TurnTime"] = {Lit::Int, 45000, {}};
+    s.fields["WormHealth"] = {Lit::Int, 100, {}};
+    s.fields["SuddenDeath"] = {Lit::Int, 0, {}};
+    s.fields["TelepadsOn"] = {Lit::Bool, 1, {}};
+    s.fields["AssistedShotLevel"] = {Lit::Str, 0, "Off"};
+    s.weapons["Bazooka"] = {-1, 10, 0};
+    s.weapons["Sheep"] = {1, 5, 2};
+    reg.styles.push_back(s);
+    Mode m;
+    m.id = "test/mode";
+    m.scheme = s.key;
+    m.lock = {{"SuddenDeath", {Lit::Int, 1, {}}}};
+    reg.modes.push_back(m);
+    ModEntry me;
+    me.id = "test";
+    reg.mods.push_back(me);
+    Mode v;
+    v.id = "vanilla/FE.Scheme.Test";
+    v.scheme = s.key;
+    reg.modes.push_back(v);
+
+    const std::string same = R"({"mode":"vanilla/FE.Scheme.Test","scheme":{"AssistedShotLevel":"Off","SuddenDeath":0,"TelepadsOn":true,"TurnTime":45000,"WormHealth":100},"weapons":{"Bazooka":[-1,10,0],"Sheep":[1,5,2]}})";
+    Check(CountChanges(same, reg) == 0, "no changes");
+    const std::string two = R"({"mode":"vanilla/FE.Scheme.Test","scheme":{"AssistedShotLevel":"Off","SuddenDeath":0,"TelepadsOn":false,"TurnTime":20000,"WormHealth":100},"weapons":{"Bazooka":[2,10,1],"Sheep":[1,5,2]}})";
+    Check(CountChanges(two, reg) == 4, "TurnTime, TelepadsOn, Bazooka ammo and delay: " + std::to_string(CountChanges(two, reg)));
+    const std::string locked = R"({"mode":"test/mode","scheme":{"SuddenDeath":1,"TurnTime":45000},"weapons":{}})";
+    Check(CountChanges(locked, reg) == 0, "a mode lock is part of the base");
+    Check(CountChanges(R"({"mode":"nope/x"})", reg) == -1, "unknown mode");
+    Check(CountChanges("not json", reg) == -1, "not json");
+}
+}  // namespace
+
+int main() {
+    TestHeader();
+    TestChunks();
+    TestAcks();
+    TestApplied();
+    TestStatus();
+    TestVersion();
+    TestHold();
+    TestChanges();
+    printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}

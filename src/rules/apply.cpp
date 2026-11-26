@@ -68,6 +68,8 @@ uint32_t g_frozenAtVm = 0;   // lua50::ContextSerial() when an offline document 
 int g_frontendFrames = 0;
 bool g_ready = false, g_ctx = false;
 bool g_warnedOnline = false;
+uint32_t g_serial = 0;
+VmHook g_vmHook = nullptr;
 
 uintptr_t Rd(uintptr_t a) {
     uintptr_t v = 0;
@@ -256,6 +258,7 @@ void Fail(const MatchRules& m, const std::string& err) {
     g_last.mode = m.mode;
     g_last.error = err;
     g_last.round = g_round;
+    g_last.serial = ++g_serial;
 }
 
 void Apply(l5::State* L, const std::shared_ptr<const MatchRules>& m) {
@@ -361,6 +364,7 @@ void Apply(l5::State* L, const std::shared_ptr<const MatchRules>& m) {
         g_last.round = g_round;
         g_last.overrides = static_cast<uint32_t>(changes.size());
         if (!ok) g_last.error = "the read-back differs from the document";
+        g_last.serial = ++g_serial;
         g_applied = m;
     }
 }
@@ -412,11 +416,19 @@ void OnStartGame(const char* text, void*) {
                  next->schemeName.c_str(), text ? text : "", next->source.c_str());
 }
 
+void OnVmCreated(l5::State* L);
+
 void OnContext(bool created, l5::State* L, void*) {
     if (!created) {
         SetApplied(nullptr);
         return;
     }
+    if (g_vmHook) g_vmHook(true);
+    OnVmCreated(L);
+    if (g_vmHook) g_vmHook(false);
+}
+
+void OnVmCreated(l5::State* L) {
     g_frontendFrames = 0;
     const levels::engine::FrontendState fs = levels::engine::ReadFrontend();
     const bool attract = fs.valid && fs.attractRunning;
@@ -581,6 +593,8 @@ ApplyResult LastApply() {
     std::lock_guard lk(g_mx);
     return g_last;
 }
+
+void SetVmHook(VmHook fn) { g_vmHook = fn; }
 
 std::string CurrentSchemeFnv() {
     const Read r = ReadScheme(SchemeObj());

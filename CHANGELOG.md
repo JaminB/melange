@@ -21,6 +21,12 @@
   and put back after the match (docs/rules.md, "Applying the rules"). Offline, the document freezes at the local start.
   Melange.log and the session log (`rules.applied`) record the hash, the changes and a pointer-free scheme fnv.
   `[Rules] Enabled=0` turns the Rules module off.
+- Online lobbies agree on the rules (docs/rules.md, "The lobby agreement"): the lobby owner publishes its rules as lobby
+  data, every member checks the hash, validates them and acks, and the owner's start is held until every member acked
+  the current document (a member without Melange 0.18, with `[Rules] Enabled=0` or with an error is named in the lobby
+  banner). Every machine freezes the agreed document as the match leaves the lobby, reports what it applied, and the host
+  compares: a mismatch is logged and bundled by Wormsign. A new owner key, `mlg.rules.status`, says whether the host is
+  drafting rules or has a proposal.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
 
 ### AI/MCP

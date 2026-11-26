@@ -16,4 +16,10 @@ bool Agreed(const char* name);                          // the lobby's agreed li
 std::string Why(const char* name);                      // for the log when it is not agreed: who lacks it
 void SetActive(const std::vector<std::string>& names);  // the fixes running in the current match ([] outside one)
 std::vector<std::string> Active();
+
+// The agreement point itself (Melange 0.18): NetSession calls Decided() on every machine as it decides the sim fixes,
+// the match leaving the lobby. Other lobby agreements read their lobby values once there too (the Rules lobby freeze).
+using DecidedFn = void (*)();
+void OnDecided(DecidedFn fn);
+void Decided();
 }  // namespace melange::handshake::simfix

@@ -1,8 +1,9 @@
 // Rules (Melange 0.18): the registry of modes and match settings, built from LOCAL.XOM, the enabled mods' game styles
 // and every installed mod's spice.json "modes" / "matchSettings", rebuilt when the mods change and listed in
 // Melange.log; the host's rules draft in [Rules] Dir; and applying the frozen rules at match VM creation (apply.cpp,
-// known exe builds only). The lobby (ld-06), Lua (ld-07) and RPC (ld-09) build on this. [Rules] Enabled=0 turns all of
-// it off: no registry, no draft, nothing applied.
+// known exe builds only), with the lobby agreement on them (lobby.cpp). Lua (ld-07) and RPC (ld-09) build on this.
+// [Rules] Enabled=0 turns all of it off: no registry, no draft, nothing applied, no ack (the Handshake then publishes
+// mlg.rules.ack "1;;off", so a host's start hold names the reason).
 #include <shlobj.h>
 #include <windows.h>
 
@@ -27,6 +28,7 @@
 #include "mods/thumper_internal.h"
 #include "rules/apply.h"
 #include "rules/draft.h"
+#include "rules/lobby.h"
 #include "rules/registry.h"
 #include "schemes/builder.h"
 #include "xom/xom.h"
@@ -216,7 +218,8 @@ public:
         testcmd::Register("rules.modes", &VerbModes);
         testcmd::Register("rules.validate", &VerbValidate);
         testcmd::Register("rules.draft", &VerbDraft);
-        apply::Install();
+        // The lobby agreement needs the apply (known exe builds): a machine that can't apply never acks.
+        if (apply::Install()) lobby::Install();
         LOG_INFO("[rules] installed; folder %s", game::Narrow(Dir()).c_str());
         return true;
     }

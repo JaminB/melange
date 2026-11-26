@@ -39,11 +39,18 @@ struct ApplyResult {
     std::string hash16, mode, fnv16, error;
     uint32_t round = 0;       // 1 for the first VM of the frozen document, 2 for the next round...
     uint32_t overrides = 0;   // values that differ from what GM.SchemeData held before the apply
+    uint32_t serial = 0;      // counts every apply and failed apply of the session
 };
 ApplyResult LastApply();
 
 // The dereferencing fnv of GM.SchemeData now ("" when it cannot be read).
 std::string CurrentSchemeFnv();
+
+// The lobby agreement's hook around each match VM's creation (ld-06, rules/lobby.cpp): called with before = true as the
+// VM is created, ahead of the apply (an online match whose freeze point was missed freezes the lobby's document then),
+// and with before = false after it (Applied() and LastApply() then tell what this VM got). Main thread.
+using VmHook = void (*)(bool before);
+void SetVmHook(VmHook fn);
 
 namespace apply {
 // Called by the Rules module's Install (known exe builds only): hooks, events and the verbs rules.test, rules.local
