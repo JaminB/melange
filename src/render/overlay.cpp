@@ -361,6 +361,7 @@ void BuildFrame(void*) {
     DrawMenuBar();
     DrawPanels();
     melange::render::DrawBuiltinExtras();
+    melange::render::DrawSecureEntry();
     ImGui::Render();
 }
 

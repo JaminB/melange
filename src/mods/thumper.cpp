@@ -22,6 +22,7 @@
 #include "core/game.h"
 #include "core/log.h"
 #include "core/module.h"
+#include "core/secrets.h"
 #include "lua/sandbox_internal.h"
 #include "lua/sim/bridge_internal.h"
 #include "melange/bus.h"
@@ -767,14 +768,19 @@ public:
         std::string modsDirCfg = String("ModsDir", "Mods");
         g_maxModMessages = Int("MaxModMessages", 48);
         g_autoGrantDeepDesert = Bool("AutoGrantDeepDesert", false);
-        g_grantSalt = String("GrantSalt", "");
+        // [Thumper] GrantSalt is a secret key (melange::secrets): kept as "dpapi:<base64>", masked in the Oasis settings and
+        // redacted from logs. A salt an older Melange left as plain text is read as is and protected in place; one that
+        // cannot be decrypted (the ini came from another Windows user) is replaced, which drops the old grants.
+        g_grantSalt = melange::secrets::GetConfigSecret(Name(), "GrantSalt");
         if (g_grantSalt.empty()) {
             std::random_device rd;
             char buf[33];
             for (int i = 0; i < 16; ++i) snprintf(buf + i * 2, 3, "%02x", static_cast<unsigned>(rd()) & 0xffu);
             g_grantSalt = buf;
-            melange::config::SetString(Name(), "GrantSalt", g_grantSalt.c_str());
         }
+        if (!melange::secrets::IsProtectedValue(String("GrantSalt", "")) &&
+            !melange::secrets::SetConfigSecret(Name(), "GrantSalt", g_grantSalt))
+            melange::config::SetString(Name(), "GrantSalt", g_grantSalt.c_str());  // DPAPI refused: keep the salt anyway
         std::wstring dir(modsDirCfg.begin(), modsDirCfg.end());
         if (dir.size() < 2 || (dir[1] != L':' && dir[0] != L'\\')) dir = melange::game::GameDir() + L"\\" + dir;
         {

@@ -8,6 +8,7 @@
 
 #include "core/config.h"
 #include "core/config_schema.h"
+#include "core/secrets.h"
 #include "melange/oasis.h"
 #include "oasis/rpc/ini_edit.h"
 #include "oasis/rpc/ini_rpc.h"
@@ -286,6 +287,36 @@ void TestRpc() {
     ExpectEq(ReadAll(), before, "ini.set: refusals leave the file untouched");
     r = Call(&rpc::IniSet, R"({"section":"Thumper","key":"AutoGrantDeepDesert","value":"0"})");
     Expect(r.ok, "ini.set: auto-grant can stay off", r.message);
+
+    // Secret keys (melange::secrets): ini.set stores a DPAPI value and never echoes the secret, ini.get masks it, clearing
+    // empties it, and the mask echoed back is not a new value.
+    {
+        melange::config::schema::Record("AI", "ApiKey", "");
+        const std::string kKey = "sk-ant-api03-RPCCHECK_abc-123";
+        r = Call(&rpc::IniSet, R"({"section":"AI","key":"ApiKey","value":"sk-ant-api03-RPCCHECK_abc-123"})");
+        Expect(r.ok && r.json.find("RPCCHECK") == std::string::npos && r.json.find("\"changed\":true") != std::string::npos,
+               "ini.set: a secret is stored and the reply does not echo it", r.json + r.message);
+        const std::string disk = ReadAll();
+        Expect(disk.find("RPCCHECK") == std::string::npos && disk.find("ApiKey=dpapi:") != std::string::npos,
+               "ini.set: the file holds dpapi:..., not the key");
+        std::string plain;
+        const size_t at = disk.find("ApiKey=dpapi:");
+        const std::string stored = at == std::string::npos ? std::string() : disk.substr(at + 7, disk.find_first_of("\r\n", at) - at - 7);
+        Expect(melange::secrets::Unprotect(stored, &plain) && plain == kKey, "ini.set: the stored value decrypts to the key");
+        r = Call(&rpc::IniGet, "{}");
+        Expect(r.ok && r.json.find("RPCCHECK") == std::string::npos && r.json.find("dpapi:") == std::string::npos &&
+                   r.json.find("ApiKey=********") != std::string::npos,
+               "ini.get: a protected secret is masked in the text and in keys", r.message);
+        r = Call(&rpc::IniSet, R"({"section":"AI","key":"ApiKey","value":"********"})");
+        Expect(r.ok && r.json.find("\"changed\":false") != std::string::npos && ReadAll() == disk,
+               "ini.set: the mask echoed back leaves the secret alone");
+        r = Call(&rpc::IniSet, R"({"section":"AI","key":"ApiKey","value":"a\nb"})");
+        Expect(!r.ok && r.code == -32602 && ReadAll() == disk, "ini.set: a multi-line secret is refused");
+        r = Call(&rpc::IniSet, R"({"section":"AI","key":"ApiKey","value":""})");
+        Expect(r.ok && ReadAll().find("ApiKey=\r\n") != std::string::npos, "ini.set: an empty value clears a secret", r.message);
+        r = Call(&rpc::IniGet, "{}");
+        Expect(r.ok && r.json.find("ApiKey=********") == std::string::npos, "ini.get: a cleared secret is not shown as set", r.message);
+    }
 
     WriteAll("\xFF\xFE" + std::string("[\0A\0]\0\r\0\n\0x\0=\0" "1\0\r\0\n\0", 20));
     melange::config::schema::Record("A", "x", "1");

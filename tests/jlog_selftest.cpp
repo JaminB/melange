@@ -167,6 +167,40 @@ void TestSchemaAndTail() {
     RemoveTree(dir);
 }
 
+// A key in a message and a DPAPI value in a field never reach events.jsonl or the tail ring (core/secret_redact.h).
+void TestSecretRedaction() {
+    std::wstring dir = TempDir(L"secret");
+    melange::jlog::internal::Options opt;
+    opt.rootOverride = dir;
+    opt.levelsSpec = "*:trace";
+    Check(melange::jlog::internal::Init(opt), "secrets: Init succeeds");
+    melange::jlog::Rec("test", melange::jlog::Level::Info, "sent key sk-ant-api03-LEAKCHECK_7q-Zz to the API")
+        .Str("stored", "dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAx9yEAbc0Tg==")
+        .Int("n", 7)
+        .Emit();
+    melange::jlog::Rec("test", melange::jlog::Level::Info, "plain line").Emit();
+    Check(melange::jlog::Flush(2000), "secrets: Flush completes");
+    auto lines = ReadLines(melange::jlog::CurrentSession().dir + L"\\events.jsonl");
+    Check(lines.size() == 2, "secrets: two lines written");
+    for (const auto& line : lines) {
+        Check(line.find("LEAKCHECK") == std::string::npos && line.find("sk-ant-") == std::string::npos &&
+                  line.find("dpapi:") == std::string::npos && line.find("AQAAANCMnd8") == std::string::npos,
+              "secrets: no key and no dpapi value in events.jsonl");
+        std::map<std::string, std::string> fields;
+        Check(ParseTopObject(line, fields), "secrets: a redacted line is still well-formed JSON");
+    }
+    Check(!lines.empty() && lines[0].find("sent key ******** to the API") != std::string::npos &&
+              lines[0].find("\"n\":7") != std::string::npos,
+          "secrets: only the secret is masked, the rest of the record is intact");
+    std::vector<melange::jlog::Line> tail;
+    melange::jlog::Tail(0, tail, 100);
+    bool leak = false;
+    for (const auto& l : tail) leak = leak || l.json.find("LEAKCHECK") != std::string::npos || l.json.find("dpapi:") != std::string::npos;
+    Check(!tail.empty() && !leak, "secrets: the tail ring holds the redacted line too");
+    melange::jlog::internal::ShutdownForTests();
+    RemoveTree(dir);
+}
+
 void TestLevelFilter() {
     std::wstring dir = TempDir(L"levels");
     melange::jlog::internal::Options opt;
@@ -340,6 +374,7 @@ void TestBusFilter() {
 int main() {
     TestSchemaAndTail();
     TestTailRing();
+    TestSecretRedaction();
     TestLevelFilter();
     TestRotation();
     TestSessionPruning();

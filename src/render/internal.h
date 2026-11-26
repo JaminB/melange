@@ -38,6 +38,8 @@ std::vector<HotkeyInfo> ListHotkeys();
 // panels_builtin.cpp
 void RegisterBuiltinPanels(bool demo);
 void DrawBuiltinExtras();
+// secure_entry.cpp: the secure-entry modal (melange::secrets::RequestEntry), drawn after the panels.
+void DrawSecureEntry();
 
 // overlay.cpp
 // First-use rect of a panel window; imgui.ini wins once it has an entry.

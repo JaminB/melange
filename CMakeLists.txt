@@ -207,11 +207,18 @@ target_compile_options(gamestate_selftest PRIVATE /W4 /utf-8 /permissive-)
 
 # Oasis panel RPCs without the game: the Melange.ini editor (ini.get/ini.set) and the lua.* parameter rules.
 add_executable(oasis_rpc_selftest tests/oasis_rpc_selftest.cpp src/oasis/rpc/ini.cpp src/oasis/rpc/ini_edit.cpp
-    src/core/config.cpp src/core/config_schema.cpp src/core/log.cpp src/tools/json_read.cpp)
+    src/core/config.cpp src/core/config_schema.cpp src/core/log.cpp src/core/secrets.cpp src/tools/json_read.cpp)
 target_include_directories(oasis_rpc_selftest PRIVATE src src/sdk)
 target_compile_definitions(oasis_rpc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(oasis_rpc_selftest PRIVATE /W4 /utf-8 /permissive-)
-target_link_libraries(oasis_rpc_selftest PRIVATE oasis_core)
+target_link_libraries(oasis_rpc_selftest PRIVATE oasis_core crypt32)
+
+# melange::secrets without the game: the DPAPI round trip, the secret-key predicate, the redactor and the log sink.
+add_executable(secrets_selftest tests/secrets_selftest.cpp src/core/secrets.cpp src/core/log.cpp)
+target_include_directories(secrets_selftest PRIVATE src src/sdk)
+target_compile_definitions(secrets_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(secrets_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(secrets_selftest PRIVATE crypt32)
 
 # Offline self-test for the standalone-only file logic (ini editing, mods.list/setEnabled, wormsign.library): no
 # game, no server.
@@ -282,7 +289,7 @@ add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
     src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/update_host.cpp
     ${LAUNCHER_CORE_SOURCES}
-    src/oasis/standalone/register.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
+    src/oasis/standalone/register.cpp src/core/secrets.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
     src/oasis/standalone/json_write.cpp src/oasis/standalone/wormsign_provider.cpp src/oasis/standalone/level_provider.cpp
     src/oasis/standalone/lua_check.cpp src/oasis/standalone/water_sim.cpp src/oasis/rpc/erg_assets.cpp src/assets/crcsafe_math.cpp src/assets/crcsafe_file.cpp src/oasis/auth.cpp src/oasis/webpanels.cpp
     ${ERG_SERVICE_SOURCES} src/wormsign/format.cpp src/wormsign/records.cpp ${LOG_EXPORT_CORE_SOURCES}
