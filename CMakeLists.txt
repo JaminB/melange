@@ -326,6 +326,52 @@ target_include_directories(json_read_selftest PRIVATE src)
 target_compile_definitions(json_read_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(json_read_selftest PRIVATE /W4 /utf-8 /permissive-)
 
+# The Rules field catalog (src/rules/fields.*): shape, and every known game style validates against it.
+add_executable(rules_fields_selftest tests/rules_fields_selftest.cpp src/rules/fields.cpp src/tools/json_read.cpp)
+target_include_directories(rules_fields_selftest PRIVATE src)
+target_compile_definitions(rules_fields_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
+
+# The rules document (src/rules/doc.*): validation, resolution, canonical hash and schema; the registry of modes; the
+# draft file; spice.json "modes" / "matchSettings" (fixtures: tests/fixtures/rules).
+add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp
+    src/rules/draft.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+target_include_directories(rules_doc_selftest PRIVATE src src/sdk)
+target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_doc_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_doc_selftest PRIVATE melange_xom bcrypt)
+
+# What applying a rules document writes (src/rules/apply_plan.*): the SchemeData layout, the plan, the EditContainer
+# chunk, the expected read-back and the dereferencing scheme fnv.
+add_executable(rules_apply_selftest tests/rules_apply_selftest.cpp src/rules/apply_plan.cpp src/rules/doc.cpp src/rules/fields.cpp
+    src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+target_include_directories(rules_apply_selftest PRIVATE src src/sdk)
+target_compile_definitions(rules_apply_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_apply_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_apply_selftest PRIVATE melange_xom bcrypt)
+
+# The lobby agreement's wire values and decisions (src/rules/lobby_wire.*): header, chunks, acks, applied, status, the
+# version gate, the start hold verdict and the change count.
+add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/doc.cpp src/rules/fields.cpp
+    src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+target_include_directories(rules_lobby_selftest PRIVATE src src/sdk)
+target_compile_definitions(rules_lobby_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_lobby_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_lobby_selftest PRIVATE melange_xom bcrypt)
+
+# Reading and keeping rules (src/rules/report.*, presets.*): diff, explain, setting values and the presets folder.
+add_executable(rules_api_selftest tests/rules_api_selftest.cpp src/rules/report.cpp src/rules/presets.cpp src/rules/doc.cpp src/rules/fields.cpp
+    src/rules/registry.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+target_include_directories(rules_api_selftest PRIVATE src src/sdk)
+target_compile_definitions(rules_api_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(rules_api_selftest PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(rules_api_selftest PRIVATE melange_xom bcrypt)
+
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest
     tests/oasis_streams_selftest.cpp
@@ -536,6 +582,7 @@ target_link_libraries(sandbox_selftest PRIVATE lua54 imgui)
 foreach(part media peer input draw audio game spotify net mcp ai)
     include(${CMAKE_SOURCE_DIR}/cmake/holo/sandbox_${part}.cmake)
 endforeach()
+include(${CMAKE_SOURCE_DIR}/cmake/rules/sandbox_rules.cmake)
 # Stock Lua 5.0.1 with float numbers, a stand-in for the engine's match VM in sim_selftest, and Melange.exe's level-script
 # syntax check (never linked into the plugin). CMake tries the URLs in order; the second is lua.org's own mirror at PUC-Rio,
 # for when lua.org is down. The hash pins the same file either way.

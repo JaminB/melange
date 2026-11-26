@@ -21,6 +21,11 @@ void Uninstall();
 // Main thread. The replay player reports its own divergences through this too.
 void Raise(const Divergence& d);
 
+// A desync bundle for a mismatch found outside the tick exchange (Melange 0.18: the Rules applied check, which compares
+// what each machine applied to GM.SchemeData). `why` becomes the report's correlation line; the tick is ours now. False
+// when the detector is not installed. Main thread.
+bool BundleNow(const std::string& why, uint64_t peer);
+
 // Optional sources, set by the features that own the data; without them the detector exchanges less detail.
 using ContribNamesFn = void (*)(std::vector<wire::ContribName>* out);          // in hashing order
 using ContribHashesFn = bool (*)(uint32_t tick, std::vector<uint64_t>* out);  // per contributor, >= 512 ticks back

@@ -365,6 +365,9 @@ void PublishOwnMemberData() {
     // Always written, "1;" included: the owner tells a 0.11.2 with every fix off from an older Melange by it.
     const std::string fix = OurFixValue();
     SetLobbyMemberDataRaw(lobby, "mlg.fix", fix.c_str());
+    // Melange 0.18: with the Rules module off nothing else writes mlg.rules.ack, so say it here ("1;;off", rules/lobby_wire.h):
+    // the owner's start hold then names the reason instead of waiting for an ack that never comes.
+    if (!melange::config::GetBool("Rules", "Enabled", true)) SetLobbyMemberDataRaw(lobby, "mlg.rules.ack", "1;;off");
     jlog::Rec("handshake", jlog::Level::Info, "publish").Str("hash16", Hash16(c)).Uint("contentMods", c.contentMods)
         .Uint("messages", c.modMessages).Str("wpn", wpn).Str("fix", fix).Emit();
 }
@@ -586,6 +589,15 @@ std::string Why(const char* name) {
 }
 void SetActive(const std::vector<std::string>& names) { g_activeSimFixes = names; }
 std::vector<std::string> Active() { return g_activeSimFixes; }
+namespace {
+std::vector<DecidedFn> g_decided;
+}
+void OnDecided(DecidedFn fn) {
+    if (fn) g_decided.push_back(fn);
+}
+void Decided() {
+    for (DecidedFn fn : g_decided) fn();
+}
 }  // namespace simfix
 
 }  // namespace melange::handshake
@@ -664,6 +676,14 @@ std::string Name(uint64_t member) {
 std::string Data(const char* key) {
     const SteamID l = g_lobby.load();
     return l ? LobbyData(l, key) : std::string();
+}
+bool SetData(const char* key, const char* value) {
+    const SteamID l = g_lobby.load();
+    return l && key && SetLobbyDataRaw(l, key, value ? value : "");
+}
+bool DeleteData(const char* key) {
+    const SteamID l = g_lobby.load();
+    return l && key && DeleteLobbyDataRaw(l, key);
 }
 void OnChange(ChangeFn fn) { g_changeFn = fn; }
 void SetPeerAdvert(const std::string& value) {

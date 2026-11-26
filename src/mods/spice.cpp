@@ -897,6 +897,389 @@ bool ParseNetwork(const json::Value& net, Manifest* out, std::vector<Error>* err
     return ok;
 }
 
+// ---------------------------------------------------------------------------------------------
+// "modes" and "matchSettings" (Melange 0.18 Rules; MASTER section 2.1, docs/spice.md). Shape only: rules/registry.cpp
+// checks scheme field names, base styles and card files. A setting key is unique per mod across every mode's
+// "settings" and "matchSettings"; a duplicate is a load error, like any other error here.
+// ---------------------------------------------------------------------------------------------
+bool PrintableText(const std::string& s, size_t lo, size_t hi) {
+    if (s.size() < lo || s.size() > hi) return false;
+    for (unsigned char c : s)
+        if (c < 0x20 || c == 0x7f) return false;   // UTF-8 allowed; no control characters or line breaks
+    return true;
+}
+
+// ^[A-Za-z][A-Za-z0-9_]{0,47}$: a key a sim script reads with wum.sim.setting(key), or an enum option.
+bool ValidSettingKey(const std::string& s) {
+    if (s.empty() || s.size() > 48 || !std::isalpha(static_cast<unsigned char>(s[0]))) return false;
+    for (unsigned char c : s)
+        if (!std::isalnum(c) && c != '_') return false;
+    return true;
+}
+
+// ^[a-z0-9][a-z0-9_-]{0,31}$: a mode or preset id (the mode's full id is "<modId>/<id>").
+bool ValidModeId(const std::string& s) {
+    if (s.empty() || s.size() > 32 || !std::isalnum(static_cast<unsigned char>(s[0]))) return false;
+    for (unsigned char c : s)
+        if (!(std::isdigit(c) || (c >= 'a' && c <= 'z') || c == '_' || c == '-')) return false;
+    return true;
+}
+
+// A SchemeData field name, a setting key or a style key: letters, digits, '.', '_' (1-64), starting with a letter.
+bool ValidFieldName(const std::string& s) {
+    if (s.empty() || s.size() > 64 || !std::isalpha(static_cast<unsigned char>(s[0]))) return false;
+    for (unsigned char c : s)
+        if (!std::isalnum(c) && c != '.' && c != '_') return false;
+    return true;
+}
+
+bool ReadLit(const json::Value& v, rules::Lit* out) {
+    if (v.IsBool()) {
+        *out = {rules::Lit::Bool, v.boolean ? 1 : 0, {}};
+        return true;
+    }
+    if (v.IsInteger() && v.number >= -static_cast<double>(rules::kInt24) && v.number <= static_cast<double>(rules::kInt24)) {
+        *out = {rules::Lit::Int, static_cast<int64_t>(v.number), {}};
+        return true;
+    }
+    if (v.IsString() && PrintableText(v.string, 0, 64)) {
+        *out = {rules::Lit::Str, 0, v.string};
+        return true;
+    }
+    return false;
+}
+
+// An object of name -> int|bool|string.
+bool ReadLitMap(const json::Value& o, const std::string& path, std::vector<std::pair<std::string, rules::Lit>>* out,
+                std::vector<Error>* errs) {
+    if (!o.IsObject()) {
+        AddError(errs, &o, path.c_str(), path + " must be an object");
+        return false;
+    }
+    bool ok = true;
+    for (const auto& [k, v] : o.members) {
+        rules::Lit l;
+        if (!ValidFieldName(k)) {
+            AddError(errs, &v, path.c_str(), path + ": '" + k + "' is not a field or setting name");
+            ok = false;
+        } else if (!ReadLit(v, &l)) {
+            AddError(errs, &v, path.c_str(), path + "." + k + " must be an integer within +-2^24, a boolean or a short string");
+            ok = false;
+        } else {
+            out->push_back({k, l});
+        }
+    }
+    return ok;
+}
+
+bool ParseSetting(const json::Value& item, const std::string& path, rules::SettingDecl* s, std::vector<Error>* errs) {
+    auto fail = [&](const json::Value* at, const std::string& sub, const std::string& text) {
+        const std::string f = path + (sub.empty() ? "" : "." + sub);
+        AddError(errs, at ? at : &item, f.c_str(), f + ": " + text);
+        return false;
+    };
+    if (!item.IsObject()) return fail(&item, "", "each setting must be an object");
+    static const std::set<std::string> kKeys = {"key", "type", "default", "min", "max", "step", "unit", "options",
+                                                "labels", "label", "help", "group", "when"};
+    for (const auto& [k, v] : item.members)
+        if (!kKeys.count(k))
+            return fail(&v, k, "unknown key (a match setting has key, type, default, min, max, step, unit, options, labels, label, help, group, when)");
+    s->line = item.line;
+    const json::Value* key = item.Get("key");
+    if (!key || !key->IsString() || !ValidSettingKey(key->string))
+        return fail(key, "key", "must be 1-48 letters, digits or '_', starting with a letter");
+    s->key = key->string;
+    const json::Value* type = item.Get("type");
+    if (!type || !type->IsString() || (type->string != "int" && type->string != "bool" && type->string != "enum"))
+        return fail(type, "type", "must be int, bool or enum (a match setting has no float: use int with a unit)");
+    s->type = type->string == "int" ? rules::SettingType::Int : type->string == "bool" ? rules::SettingType::Bool : rules::SettingType::Enum;
+    auto int24 = [&](const char* name, int64_t* out, bool required) {
+        const json::Value* v = item.Get(name);
+        if (!v) return !required || fail(&item, name, "is required for an int setting");
+        if (!v->IsInteger()) return fail(v, name, "must be an integer");
+        if (v->number < -static_cast<double>(rules::kInt24) || v->number > static_cast<double>(rules::kInt24))
+            return fail(v, name, "must be within +-2^24 (16777216)");
+        *out = static_cast<int64_t>(v->number);
+        return true;
+    };
+    const json::Value* lab = item.Get("label");
+    if (!lab || !lab->IsString() || !PrintableText(lab->string, 1, 60)) return fail(lab, "label", "must be 1-60 characters");
+    s->label = lab->string;
+    if (const json::Value* h = item.Get("help")) {
+        if (!h->IsString() || !PrintableText(h->string, 0, 280)) return fail(h, "help", "must be at most 280 characters");
+        s->help = h->string;
+    }
+    if (const json::Value* g = item.Get("group")) {
+        if (!g->IsString() || !PrintableText(g->string, 1, 32)) return fail(g, "group", "must be 1-32 characters");
+        s->group = g->string;
+    }
+    if (const json::Value* u = item.Get("unit")) {
+        if (!u->IsString() || (u->string != "ms" && u->string != "permille" && u->string != "count"))
+            return fail(u, "unit", "must be ms, permille or count");
+        if (s->type != rules::SettingType::Int) return fail(u, "unit", "is only for an int setting");
+        s->unit = u->string;
+    }
+    if (s->type != rules::SettingType::Int)
+        for (const char* k : {"min", "max", "step"})
+            if (item.Get(k)) return fail(item.Get(k), k, "is only for an int setting");
+    if (s->type != rules::SettingType::Enum && (item.Get("options") || item.Get("labels")))
+        return fail(item.Get("options") ? item.Get("options") : item.Get("labels"), "options", "is only for an enum setting");
+    const json::Value* def = item.Get("default");
+    if (!def) return fail(&item, "default", "is required");
+    switch (s->type) {
+        case rules::SettingType::Int: {
+            int64_t d = 0;
+            if (!int24("min", &s->min, true) || !int24("max", &s->max, true) || !int24("default", &d, true)) return false;
+            if (const json::Value* st = item.Get("step")) {
+                if (!st->IsInteger() || st->number < 1 || st->number > static_cast<double>(rules::kInt24))
+                    return fail(st, "step", "must be an integer from 1 to 2^24");
+                s->step = static_cast<int64_t>(st->number);
+            }
+            if (s->min > s->max) return fail(item.Get("min"), "min", "must not be above max");
+            if (d < s->min || d > s->max || (d - s->min) % s->step != 0)
+                return fail(def, "default", "must be within min..max and on a step from min");
+            s->def = {rules::Lit::Int, d, {}};
+            break;
+        }
+        case rules::SettingType::Bool:
+            if (!def->IsBool()) return fail(def, "default", "must be true or false");
+            s->def = {rules::Lit::Bool, def->boolean ? 1 : 0, {}};
+            break;
+        case rules::SettingType::Enum: {
+            const json::Value* opts = item.Get("options");
+            if (!opts || !opts->IsArray() || opts->items.size() < 2 || opts->items.size() > rules::kMaxOptions)
+                return fail(opts, "options", "must be an array of 2-32 strings");
+            std::set<std::string> seen;
+            for (const json::Value& o : opts->items) {
+                if (!o.IsString() || !ValidSettingKey(o.string))
+                    return fail(&o, "options", "each option must be 1-48 letters, digits or '_', starting with a letter");
+                if (!seen.insert(o.string).second) return fail(&o, "options", "'" + o.string + "' is listed twice");
+                s->options.push_back(o.string);
+            }
+            if (const json::Value* ls = item.Get("labels")) {
+                if (!ls->IsArray() || ls->items.size() != s->options.size()) return fail(ls, "labels", "must be an array as long as options");
+                for (const json::Value& o : ls->items) {
+                    if (!o.IsString() || !PrintableText(o.string, 1, 40)) return fail(&o, "labels", "each label must be 1-40 characters");
+                    s->labels.push_back(o.string);
+                }
+            }
+            if (!def->IsString() || !seen.count(def->string)) return fail(def, "default", "must be one of the options");
+            s->def = {rules::Lit::Str, 0, def->string};
+            break;
+        }
+    }
+    if (const json::Value* w = item.Get("when"))
+        if (!ReadLitMap(*w, path + ".when", &s->when, errs)) return false;
+    return true;
+}
+
+// Parses an array of settings into `out`, checking each key against `keys` (the mod's match-setting keys so far).
+bool ParseSettingList(const json::Value& a, const std::string& path, size_t max, std::set<std::string>& keys,
+                      std::vector<rules::SettingDecl>* out, std::vector<Error>* errs) {
+    if (!a.IsArray() || a.items.size() > max) {
+        AddError(errs, &a, path.c_str(), path + " must be an array of at most " + std::to_string(max) + " settings");
+        return false;
+    }
+    bool ok = true;
+    for (size_t i = 0; i < a.items.size(); ++i) {
+        const std::string p = path + "[" + std::to_string(i) + "]";
+        rules::SettingDecl s;
+        if (!ParseSetting(a.items[i], p, &s, errs)) {
+            ok = false;
+            continue;
+        }
+        if (!keys.insert(s.key).second) {
+            const std::string f = p + ".key";
+            AddError(errs, a.items[i].Get("key"), f.c_str(),
+                     f + ": duplicate key '" + s.key + "' (a match setting key is unique across the mod's modes and matchSettings)");
+            ok = false;
+            continue;
+        }
+        out->push_back(std::move(s));
+    }
+    return ok;
+}
+
+bool ParsePresets(const json::Value& pr, const std::string& p, rules::ModeDecl* d, std::vector<Error>* errs) {
+    if (!pr.IsArray() || pr.items.size() > rules::kMaxPresets) {
+        const std::string f = p + ".presets";
+        AddError(errs, &pr, f.c_str(), f + ": must be an array of at most 16 presets");
+        return false;
+    }
+    bool ok = true;
+    std::set<std::string> pids;
+    for (size_t j = 0; j < pr.items.size(); ++j) {
+        const json::Value& e = pr.items[j];
+        const std::string pp = p + ".presets[" + std::to_string(j) + "]";
+        auto fail = [&](const json::Value* at, const std::string& sub, const std::string& text) {
+            const std::string f = pp + (sub.empty() ? "" : "." + sub);
+            AddError(errs, at ? at : &e, f.c_str(), f + ": " + text);
+            ok = false;
+        };
+        const json::Value* pid = e.IsObject() ? e.Get("id") : nullptr;
+        const json::Value* lab = e.IsObject() ? e.Get("label") : nullptr;
+        const json::Value* vals = e.IsObject() ? e.Get("values") : nullptr;
+        if (!e.IsObject() || e.members.size() != 3 || !pid || !lab || !vals) {
+            fail(&e, "", "must be {\"id\", \"label\", \"values\"}");
+            continue;
+        }
+        if (!pid->IsString() || !ValidModeId(pid->string) || !pids.insert(pid->string).second) {
+            fail(pid, "id", "must be a unique id of 1-32 of a-z, 0-9, '_' or '-'");
+            continue;
+        }
+        if (!lab->IsString() || !PrintableText(lab->string, 1, 40)) {
+            fail(lab, "label", "must be 1-40 characters");
+            continue;
+        }
+        rules::PresetDecl pd;
+        pd.line = e.line;
+        pd.id = pid->string;
+        pd.label = lab->string;
+        if (!ReadLitMap(*vals, pp + ".values", &pd.values, errs)) {
+            ok = false;
+            continue;
+        }
+        d->presets.push_back(std::move(pd));
+    }
+    return ok;
+}
+
+bool ParseModes(const json::Value& a, std::set<std::string>& keys, Manifest* out, std::vector<Error>* errs) {
+    if (!a.IsArray() || a.items.empty() || a.items.size() > rules::kMaxModes) {
+        AddError(errs, &a, "modes", "modes must be an array of 1-8 modes");
+        return false;
+    }
+    static const std::set<std::string> kKeys = {"id", "title", "scheme", "blurb", "card", "featured", "lock", "requires", "settings", "presets"};
+    bool all = true;
+    std::set<std::string> ids;
+    for (size_t i = 0; i < a.items.size(); ++i) {
+        const json::Value& m = a.items[i];
+        const std::string p = "modes[" + std::to_string(i) + "]";
+        bool ok = true;
+        auto fail = [&](const json::Value* at, const std::string& sub, const std::string& text) {
+            const std::string f = p + (sub.empty() ? "" : "." + sub);
+            AddError(errs, at ? at : &m, f.c_str(), f + ": " + text);
+            ok = false;
+        };
+        if (!m.IsObject()) {
+            fail(&m, "", "each mode must be an object");
+            all = false;
+            continue;
+        }
+        rules::ModeDecl d;
+        d.line = m.line;
+        for (const auto& [k, v] : m.members)
+            if (!kKeys.count(k)) fail(&v, k, "unknown key (a mode has id, title, scheme, blurb, card, featured, lock, requires, settings, presets)");
+        const json::Value* id = m.Get("id");
+        if (!id || !id->IsString() || !ValidModeId(id->string))
+            fail(id, "id", "must be 1-32 of a-z, 0-9, '_' or '-', starting with a letter or digit");
+        else if (!ids.insert(id->string).second)
+            fail(id, "id", "duplicate mode id '" + id->string + "'");
+        else
+            d.id = id->string;
+        const json::Value* t = m.Get("title");
+        if (!t || !t->IsString() || !PrintableText(t->string, 1, 40)) fail(t, "title", "must be 1-40 characters");
+        else d.title = t->string;
+        const json::Value* sc = m.Get("scheme");
+        if (!sc || !sc->IsString() || !ValidFieldName(sc->string))
+            fail(sc, "scheme", "must be a game style key (the mod's own FETXT.Scheme.<Name> or a built-in FE.Scheme.<Name>)");
+        else
+            d.scheme = sc->string;
+        if (const json::Value* b = m.Get("blurb")) {
+            if (!b->IsString() || !PrintableText(b->string, 0, 200)) fail(b, "blurb", "must be at most 200 characters");
+            else d.blurb = b->string;
+        }
+        if (const json::Value* c = m.Get("card")) {
+            if (!c->IsString() || !SafeRelRoot(c->string) || !ToLower(c->string).ends_with(".png"))
+                fail(c, "card", "must be a relative path to a .png file inside the mod folder");
+            else
+                d.card = c->string;
+        }
+        if (const json::Value* f = m.Get("featured")) {
+            if (!f->IsArray() || f->items.size() > 8) {
+                fail(f, "featured", "must be an array of at most 8 entries");
+            } else {
+                for (const json::Value& e : f->items) {
+                    const json::Value* fld = e.IsObject() ? e.Get("field") : nullptr;
+                    const json::Value* lab = e.IsObject() ? e.Get("label") : nullptr;
+                    if (!fld || !fld->IsString() || !ValidFieldName(fld->string) || (lab && (!lab->IsString() || !PrintableText(lab->string, 1, 60))) ||
+                        e.members.size() != 1u + (lab ? 1u : 0u)) {
+                        fail(&e, "featured", "each entry must be {\"field\": <scheme field>, \"label\"?: <1-60 characters>}");
+                        continue;
+                    }
+                    d.featured.push_back({fld->string, lab ? lab->string : std::string()});
+                }
+            }
+        }
+        if (const json::Value* l = m.Get("lock"))
+            if (!ReadLitMap(*l, p + ".lock", &d.lock, errs)) ok = false;
+        if (const json::Value* r = m.Get("requires")) {
+            if (!r->IsArray() || r->items.size() > 8) {
+                fail(r, "requires", "must be an array of at most 8 mod ids");
+            } else {
+                for (const json::Value& e : r->items)
+                    if (!e.IsString() || !ValidId(e.string)) fail(&e, "requires", "each entry must be a mod id");
+                    else d.requiresMods.push_back(e.string);
+            }
+        }
+        if (const json::Value* s = m.Get("settings"))
+            if (!ParseSettingList(*s, p + ".settings", rules::kMaxModeSettings, keys, &d.settings, errs)) ok = false;
+        if (const json::Value* pr = m.Get("presets"))
+            if (!ParsePresets(*pr, p, &d, errs)) ok = false;
+        if (ok) out->modes.push_back(std::move(d));
+        all = all && ok;
+    }
+    return all;
+}
+
+// After "modes" and "matchSettings" are read: a "when" names another match setting of this mod with a value it can
+// take, and a preset's value for one of the mode's settings is one that setting takes. (A preset's other keys are
+// scheme fields, which the registry checks against the field catalog.)
+bool CheckRulesRefs(const json::Value& v, Manifest* out, std::vector<Error>* errs) {
+    bool ok = true;
+    std::map<std::string, const rules::SettingDecl*> all;
+    for (const auto& m : out->modes)
+        for (const auto& s : m.settings) all[s.key] = &s;
+    for (const auto& s : out->matchSettings) all[s.key] = &s;
+    auto fits = [](const rules::SettingDecl& s, const rules::Lit& l) {
+        switch (s.type) {
+            case rules::SettingType::Int: return l.kind == rules::Lit::Int && l.i >= s.min && l.i <= s.max && (l.i - s.min) % s.step == 0;
+            case rules::SettingType::Bool: return l.kind == rules::Lit::Bool;
+            case rules::SettingType::Enum: return l.kind == rules::Lit::Str && std::find(s.options.begin(), s.options.end(), l.s) != s.options.end();
+        }
+        return false;
+    };
+    auto checkWhen = [&](const rules::SettingDecl& s, const std::string& path, const json::Value* at) {
+        for (const auto& [k, l] : s.when) {
+            auto it = all.find(k);
+            if (it == all.end() || it->second == &s || !fits(*it->second, l)) {
+                const std::string f = path + ".when." + k;
+                AddError(errs, at, f.c_str(), f + ": must name another match setting of this mod and a value it takes");
+                ok = false;
+            }
+        }
+    };
+    for (size_t i = 0; i < out->modes.size(); ++i) {
+        const auto& m = out->modes[i];
+        for (size_t j = 0; j < m.settings.size(); ++j)
+            checkWhen(m.settings[j], "modes[" + std::to_string(i) + "].settings[" + std::to_string(j) + "]", v.Get("modes"));
+        for (const auto& p : m.presets)
+            for (const auto& [k, l] : p.values) {
+                const rules::SettingDecl* s = nullptr;
+                for (const auto& ms : m.settings)
+                    if (ms.key == k) s = &ms;
+                if (s && !fits(*s, l)) {
+                    const std::string f = "modes[" + std::to_string(i) + "].presets." + p.id + ".values." + k;
+                    AddError(errs, v.Get("modes"), f.c_str(), f + ": not a value the setting takes");
+                    ok = false;
+                }
+            }
+    }
+    for (size_t j = 0; j < out->matchSettings.size(); ++j)
+        checkWhen(out->matchSettings[j], "matchSettings[" + std::to_string(j) + "]", v.Get("matchSettings"));
+    return ok;
+}
+
 bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manifest* out, std::vector<Error>* errs) {
     if (!v.IsObject()) {
         AddError(errs, &v, "", "spice.json must be a JSON object");
@@ -1032,6 +1415,22 @@ bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manife
                     ok = false;
                 } else {
                     out->filesystem = fs->string;
+                }
+            }
+            if (const json::Value* r = perm->Get("rules")) {
+                if (!r->IsString() || (r->string != "none" && r->string != "edit")) {
+                    AddError(errs, r, "permissions.rules", "permissions.rules must be none|edit");
+                    ok = false;
+                } else {
+                    out->rulesPermission = r->string;
+                }
+            }
+            if (const json::Value* ms = perm->Get("modSettings")) {
+                if (!ms->IsBool()) {
+                    AddError(errs, ms, "permissions.modSettings", "permissions.modSettings must be a boolean");
+                    ok = false;
+                } else {
+                    out->modSettingsPermission = ms->boolean;
                 }
             }
             if (const json::Value* net = perm->Get("network")) {
@@ -1322,6 +1721,17 @@ bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manife
                 out->settings.push_back(std::move(s));
             }
         }
+    }
+    // Melange 0.18 Rules: "modes" and "matchSettings" (0.17 and older ignore both keys).
+    {
+        std::set<std::string> ruleKeys;
+        bool rulesOk = true;
+        if (const json::Value* md = v.Get("modes"))
+            if (!ParseModes(*md, ruleKeys, out, errs)) rulesOk = false;
+        if (const json::Value* ms = v.Get("matchSettings"))
+            if (!ParseSettingList(*ms, "matchSettings", rules::kMaxMatchSettings, ruleKeys, &out->matchSettings, errs)) rulesOk = false;
+        if (rulesOk && !CheckRulesRefs(v, out, errs)) rulesOk = false;
+        ok = ok && rulesOk;
     }
     if (const json::Value* de = v.Get("defaultEnabled")) {
         if (!de->IsBool()) {

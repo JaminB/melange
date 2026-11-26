@@ -42,6 +42,14 @@
 #include "net/peerbus.h"
 #include "net/peerbus_api.h"
 #include "render/mirage/pose.h"
+#include "mods/spice.h"
+#include "rules/apply.h"
+#include "rules/draft.h"
+#include "rules/lobby.h"
+#include "rules/registry.h"
+#include "tools/json_read.h"
+
+#include "rules_world.inc"
 
 namespace fake {
 struct Record {
@@ -585,6 +593,7 @@ void Release(const void* owner) {
 #include "sandbox_fakes_net.inc"
 #include "sandbox_fakes_mcp.inc"
 #include "sandbox_fakes_ai.inc"
+#include "sandbox_fakes_rules.inc"
 }  // namespace melange
 
 // ---------------------------------------------------------------- helpers
@@ -1999,6 +2008,7 @@ void TestOwnerEvents() {
 #include "sandbox_cases_net.inc"
 #include "sandbox_cases_mcp.inc"
 #include "sandbox_cases_ai.inc"
+#include "sandbox_cases_rules.inc"
 
 void TestDocs() {
     const std::string doc = ReadText(W(MELANGE_SOURCE_DIR) + L"\\docs\\lua-api.md");
@@ -2054,7 +2064,7 @@ int main() {
         {"input", TestInput}, {"audio", TestAudio},
         {"owner events", TestOwnerEvents}, {"media", TestMedia}, {"peer", TestPeer}, {"mod input", TestModInput},
         {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn},
-        {"spotify", TestSpotify}, {"net", TestNet},
+        {"spotify", TestSpotify}, {"net", TestNet}, {"rules", TestRules},
         {"mcp tools", TestMcp}, {"ai", TestAi},
         {"docs", TestDocs}};
     for (const auto& [name, fn] : tests) {

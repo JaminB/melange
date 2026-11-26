@@ -396,6 +396,33 @@ The `bus` channel's hook is installed only while at least one client subscribes 
 some subscriber's filter reach it at all (`Camera.HasUpdated` included). `bus.counts` reads the bus module's own
 always-on counters, so it costs nothing extra to keep the hook installed or not.
 
+### Rules (`rules.*`, the `rules` channel)
+
+The rules of a match ([rules.md](rules.md)) for the test harness and the erg-mcp planner. They use the same registry,
+validator, draft file and presets folder as `wum.rules`, so a document set here is what a Lua mod reads with
+`wum.rules.draft()`. Game only (`Melange.exe` lists them as unavailable). A document (`doc`) is the authoring document
+as an object or as its JSON text. The writes are refused when `[Oasis] ReadOnly=1`.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `rules.schema` | `{}` → `{schema, registry}` | `schema`: the generated JSON Schema of this machine's registry (as `wum.rules.schema()`). `registry`: `{modes: [{id, title, blurb, scheme, mod, kind, available, why?, requires, settings}], mods: [{id, name, version, enabled, match: [setting]}]}`; a setting is `{key, type, default, min?, max?, step?, unit?, options?, label, help?}`. |
+| `rules.get` | `{}` → `{rev, draft, resolved, hash16, valid, errors?, active, lobby, match}` | `draft`: the host's authoring draft (`null` = none) at revision `rev`; `resolved` and `hash16` are its resolved form (`valid` false and `errors` when it no longer validates). `active`: the local "use these rules" switch. `lobby`: as `wum.rules.lobby()` (`inLobby, owner, hash16, mode, doc, ourAck, pending, holding, why, status, mismatches, members`). `match`: the frozen document of the coming or running match `{hash16, source, mode, doc}`, or `null`. |
+| `rules.validate` | `{doc}` → `{ok, errors, resolved, hash16}` | `errors`: `[{path, code, message, min?, max?, allowed?}]`, one per problem with the path of the value (`scheme.TurnTime`, `weapons.Bazooka.ammo`, `mods.<id>.<key>`). Nothing is stored. |
+| `rules.set` | `{doc, source?, baseRev?}` → `{ok, rev, hash16, source}` | Makes `doc` the draft. Offline, or on the lobby owner only: a joiner gets the error `not-host`. `baseRev` (default: the current revision) makes a stale write fail with `conflict`. `source` (at most 40 printable ASCII characters, default `rpc`) names the writer: mods on `melange.rules` receive `{type = "external", source, rev}` within a second, after the `draft` event, and the `rules` channel carries the same. |
+| `rules.presets.list` | `{}` → `[{slug, name, mode, changes?, modified, bytes, valid, errors?}]` | The files of `<[Rules] Dir>\presets`, the same as `wum.rules.presets.list()`. |
+| `rules.presets.get` | `{slug}` → `{slug, name, doc}` | |
+| `rules.presets.save` | `{name, doc, overwrite?}` → `{ok, slug}` | Validates first. The file is written through a temporary file and a rename. |
+| `rules.presets.delete` | `{slug}` → `{ok}` | |
+
+A failed call is a JSON-RPC error whose `message` is the code and whose `data` has the detail: `invalid` (`-32602`,
+`data.errors` as above), `conflict` (`data.rev`), `not-host`, `not-ready` (the registry is not built: `[Rules] Enabled=0`
+or too early), `io`, `not-found`, `exists`, `full`, `bad-name`.
+
+The `rules` channel has no filter. A new subscriber first gets `{type: "snapshot", rev, inLobby, owner, hash16, status,
+holding, active}`; then, polled about every 6 frames while someone is subscribed, the events of `melange.rules`:
+`{type: "draft", rev}`, `{type: "external", source, rev}`, `{type: "lobby", inLobby, hash16, status, ourAck}`,
+`{type: "hold", holding, why}`, `{type: "applied", ok, hash16, mode, round}` and `{type: "mismatch", count}`.
+
 ### Game state
 
 The *Game state* panel shows the worms and teams of the current match (the active worm and team highlighted), the

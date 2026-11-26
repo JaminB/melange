@@ -10,7 +10,7 @@
 namespace melange::oasis::providers {
 void InstallLog(); void InstallBus(); void InstallNet(); void InstallLobby(); void InstallStats();  // streams
 void InstallState(); void InstallEntities();                                                      // game state
-void InstallLua(); void InstallMods(); void InstallIni(); void InstallMcp();                                       // panels' RPCs
+void InstallLua(); void InstallMods(); void InstallIni(); void InstallMcp(); void InstallRules();                                       // panels' RPCs
 void InstallCapture();                                                                            // capture viewer
 void InstallWebPanels();                                                                          // web panels
 void InstallWormsign();                                                                           // replays and desync

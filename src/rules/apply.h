@@ -1,0 +1,60 @@
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "rules/doc.h"
+
+// Applying the rules (Melange 0.18; docs/rules.md "Applying the rules"). The match's rules are one resolved document,
+// frozen before the match: offline at the local WXMsg.StartGame (a `rules.test` document, else the draft while the
+// local switch is on), online at the lobby agreement (ld-06 calls Freeze). At every match VM creation (each round
+// included), before the level's Initialise reads the style, the frozen document is written into GM.SchemeData:
+// Name and the scalars through EditContainer, the 58 weapon entries in C++ into private copies of the
+// WeaponSettingsData objects (so no object that the style bank, a GameDataSetupMsg or anything else shares is ever
+// written). GM.SchemeData is put back as it was once the match is over. Main thread unless noted.
+namespace melange::rules {
+
+struct MatchRules {
+    std::string canonical, sha256, hash16, mode, schemeName;
+    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06)
+};
+
+// Freezes `r` (a resolved document) as the rules of the coming match. Replaces any frozen document.
+void Freeze(const Resolved& r, const char* source);
+// Drops the frozen document; GM.SchemeData is put back if it still holds applied rules.
+void Unfreeze(const char* why);
+// The frozen document (null: none). Any thread.
+std::shared_ptr<const MatchRules> Frozen();
+// The document applied to the live match VM (null: none, or no match VM). Any thread. ld-07's wum.sim.setting reads it.
+std::shared_ptr<const MatchRules> Applied();
+
+// The local "use these rules" switch (wum.rules.active, ld-07): while on, a local match freezes the draft at its
+// StartGame. Off by default and not persisted.
+void SetLocalActive(bool on);
+bool LocalActive();
+
+// The last apply: hash16, the dereferencing scheme fnv read back, and whether the read-back equalled the plan.
+struct ApplyResult {
+    bool ok = false;
+    std::string hash16, mode, fnv16, error;
+    uint32_t round = 0;       // 1 for the first VM of the frozen document, 2 for the next round...
+    uint32_t overrides = 0;   // values that differ from what GM.SchemeData held before the apply
+    uint32_t serial = 0;      // counts every apply and failed apply of the session
+};
+ApplyResult LastApply();
+
+// The dereferencing fnv of GM.SchemeData now ("" when it cannot be read).
+std::string CurrentSchemeFnv();
+
+// The lobby agreement's hook around each match VM's creation (ld-06, rules/lobby.cpp): called with before = true as the
+// VM is created, ahead of the apply (an online match whose freeze point was missed freezes the lobby's document then),
+// and with before = false after it (Applied() and LastApply() then tell what this VM got). Main thread.
+using VmHook = void (*)(bool before);
+void SetVmHook(VmHook fn);
+
+namespace apply {
+// Called by the Rules module's Install (known exe builds only): hooks, events and the verbs rules.test, rules.local
+// and rules.applied.
+bool Install();
+}  // namespace apply
+}  // namespace melange::rules

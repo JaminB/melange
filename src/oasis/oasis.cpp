@@ -152,6 +152,7 @@ class Oasis final : public Module {
         providers::InstallEntities();
         providers::InstallLua();
         providers::InstallMods();
+        providers::InstallRules();
         providers::InstallIni();
         providers::InstallMcp();
         providers::InstallLevels();

@@ -1,0 +1,5888 @@
+[
+ {
+  "name": "FE.Scheme.Beginner",
+  "lock": "Lock.Scheme.Beginner",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Beginner",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1200000,
+   "TurnTime": 90000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 50,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 50,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 0,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 0
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    50,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    1,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    3,
+    20,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    10,
+    0
+   ],
+   "CrateShower": [
+    0,
+    50,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    50,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    50,
+    0
+   ],
+   "Dynamite": [
+    1,
+    50,
+    0
+   ],
+   "FirePunch": [
+    -1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    2,
+    70,
+    0
+   ],
+   "Girder": [
+    0,
+    0,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    1,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    1,
+    50,
+    2
+   ],
+   "Jetpack": [
+    3,
+    50,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    0,
+    0,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    4,
+    50,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    2,
+    50,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    3,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    50,
+    0
+   ],
+   "Redbull": [
+    0,
+    50,
+    0
+   ],
+   "Flood": [
+    0,
+    70,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    10,
+    0
+   ],
+   "Scouser": [
+    0,
+    50,
+    0
+   ],
+   "NoMoreNails": [
+    1,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    70,
+    0
+   ],
+   "SentryGun": [
+    0,
+    10,
+    0
+   ],
+   "SniperRifle": [
+    1,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    5,
+    50,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    10,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    30,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    50,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Standard",
+  "lock": "Lock.Scheme.Standard",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1200000,
+   "TurnTime": 45000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 40,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 3,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": true,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    50,
+    5
+   ],
+   "BananaBomb": [
+    0,
+    50,
+    8
+   ],
+   "BaseballBat": [
+    1,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    2,
+    30,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    10,
+    0
+   ],
+   "CrateShower": [
+    0,
+    30,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    30,
+    0
+   ],
+   "Dynamite": [
+    1,
+    50,
+    0
+   ],
+   "FirePunch": [
+    2,
+    0,
+    0
+   ],
+   "GasCanister": [
+    1,
+    50,
+    0
+   ],
+   "Girder": [
+    3,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    50,
+    3
+   ],
+   "HomingMissile": [
+    1,
+    50,
+    2
+   ],
+   "Jetpack": [
+    1,
+    50,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    3,
+    50,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    2,
+    30,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    1,
+    30,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    2,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    50,
+    5
+   ],
+   "Redbull": [
+    1,
+    30,
+    2
+   ],
+   "Flood": [
+    0,
+    50,
+    0
+   ],
+   "Armour": [
+    0,
+    30,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    1,
+    50,
+    3
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    10,
+    0
+   ],
+   "Scouser": [
+    0,
+    50,
+    0
+   ],
+   "NoMoreNails": [
+    2,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    50,
+    0
+   ],
+   "SentryGun": [
+    0,
+    10,
+    0
+   ],
+   "SniperRifle": [
+    1,
+    50,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    3,
+    30,
+    2
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    10,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    40,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Pro",
+  "lock": "Lock.Scheme.Pro",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Pro",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1200000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 30,
+   "MysteryChance": 0,
+   "WeaponChance": 10,
+   "UtilityChance": 50,
+   "HealthChance": 30,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 3,
+   "DisplayTime": 1,
+   "LandTime": 0,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": -1,
+   "HelpPanelDelay": 5000,
+   "MineFactoryOn": false,
+   "TelepadsOn": true,
+   "WindMaxStrength": 10
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    30,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    30,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    4,
+    30,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    30,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    30,
+    0
+   ],
+   "Dynamite": [
+    1,
+    30,
+    0
+   ],
+   "FirePunch": [
+    -1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    1,
+    50,
+    0
+   ],
+   "Girder": [
+    3,
+    70,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    30,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    30,
+    0
+   ],
+   "Jetpack": [
+    0,
+    50,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    5,
+    50,
+    0
+   ],
+   "OldWoman": [
+    0,
+    30,
+    0
+   ],
+   "Parachute": [
+    5,
+    50,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    0,
+    50,
+    0
+   ],
+   "Sheep": [
+    0,
+    50,
+    0
+   ],
+   "Shotgun": [
+    2,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    30,
+    0
+   ],
+   "Redbull": [
+    1,
+    30,
+    4
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    0,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    0,
+    0
+   ],
+   "Fatkins": [
+    0,
+    0,
+    0
+   ],
+   "Scouser": [
+    1,
+    50,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    1,
+    50,
+    0
+   ],
+   "SentryGun": [
+    1,
+    0,
+    5
+   ],
+   "SniperRifle": [
+    1,
+    0,
+    3
+   ],
+   "SuperAirstrike": [
+    0,
+    0,
+    0
+   ],
+   "BubbleTrouble": [
+    1,
+    50,
+    0
+   ],
+   "Starburst": [
+    1,
+    50,
+    4
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    1,
+    10,
+    3
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    0,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    40,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    60,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    40,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Bng",
+  "lock": "Lock.Scheme.Bng",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 150,
+   "RoundTime": 600000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 40,
+   "MysteryChance": 0,
+   "WeaponChance": 40,
+   "UtilityChance": 40,
+   "HealthChance": 10,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 0,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 5000,
+   "MineFactoryOn": true,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    30,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    0,
+    30,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    10,
+    3
+   ],
+   "CrateShower": [
+    0,
+    0,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    0,
+    50,
+    0
+   ],
+   "FirePunch": [
+    0,
+    50,
+    0
+   ],
+   "GasCanister": [
+    0,
+    50,
+    0
+   ],
+   "Girder": [
+    0,
+    0,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    0,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    50,
+    0
+   ],
+   "Jetpack": [
+    2,
+    30,
+    0
+   ],
+   "Landmine": [
+    0,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    3,
+    50,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    3,
+    30,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    0,
+    0,
+    0
+   ],
+   "Sheep": [
+    0,
+    30,
+    0
+   ],
+   "Shotgun": [
+    0,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    0,
+    0
+   ],
+   "Redbull": [
+    1,
+    30,
+    2
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    1,
+    50,
+    8
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    10,
+    0
+   ],
+   "Scouser": [
+    0,
+    30,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    30,
+    0
+   ],
+   "SentryGun": [
+    0,
+    10,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    30,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    1,
+    50,
+    3
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    1,
+    2,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    10,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    50,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    50,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    10,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    10,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Shopping",
+  "lock": "Lock.Scheme.Shopping",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Beginner",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1200000,
+   "TurnTime": 60000,
+   "Objects": 2,
+   "RandomCrateChancePerTurn": 100,
+   "MysteryChance": 0,
+   "WeaponChance": 60,
+   "UtilityChance": 20,
+   "HealthChance": 20,
+   "HealthInCrates": 25,
+   "Stockpiling": 1,
+   "SuddenDeath": 1,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": -1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    50,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    50,
+    0
+   ],
+   "Bazooka": [
+    0,
+    100,
+    0
+   ],
+   "ClusterGrenade": [
+    0,
+    100,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    10,
+    0
+   ],
+   "CrateShower": [
+    0,
+    50,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    0,
+    50,
+    0
+   ],
+   "FirePunch": [
+    0,
+    100,
+    0
+   ],
+   "GasCanister": [
+    0,
+    50,
+    0
+   ],
+   "Girder": [
+    0,
+    50,
+    0
+   ],
+   "Grenade": [
+    0,
+    100,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    50,
+    0
+   ],
+   "Jetpack": [
+    2,
+    70,
+    0
+   ],
+   "Landmine": [
+    0,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    -1,
+    0,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    0,
+    70,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    0,
+    70,
+    0
+   ],
+   "Sheep": [
+    0,
+    50,
+    0
+   ],
+   "Shotgun": [
+    0,
+    70,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    50,
+    0
+   ],
+   "Redbull": [
+    0,
+    50,
+    0
+   ],
+   "Flood": [
+    0,
+    50,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    0,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    10,
+    0
+   ],
+   "Scouser": [
+    0,
+    50,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    50,
+    0
+   ],
+   "SentryGun": [
+    0,
+    20,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    50,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    50,
+    0
+   ],
+   "Surrender": [
+    0,
+    30,
+    0
+   ],
+   "Binoculars": [
+    0,
+    25,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    30,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    20,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    30,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    50,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    50,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    30,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    50,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    30,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    30,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    30,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    30,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Allaction",
+  "lock": "Lock.Scheme.AllAction",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Beginner",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 200,
+   "RoundTime": 600000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 40,
+   "MysteryChance": 20,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 25,
+   "Stockpiling": 1,
+   "SuddenDeath": 1,
+   "WaterSpeed": 1,
+   "DisplayTime": 0,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": true,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    50,
+    5
+   ],
+   "BananaBomb": [
+    1,
+    30,
+    5
+   ],
+   "BaseballBat": [
+    2,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    5,
+    70,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    20,
+    0
+   ],
+   "CrateShower": [
+    0,
+    50,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    30,
+    0
+   ],
+   "Dynamite": [
+    1,
+    50,
+    0
+   ],
+   "FirePunch": [
+    -1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    1,
+    50,
+    0
+   ],
+   "Girder": [
+    2,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    1,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    1,
+    50,
+    2
+   ],
+   "Jetpack": [
+    0,
+    30,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    2,
+    30,
+    0
+   ],
+   "OldWoman": [
+    1,
+    30,
+    0
+   ],
+   "Parachute": [
+    2,
+    30,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    2,
+    30,
+    0
+   ],
+   "Sheep": [
+    2,
+    30,
+    0
+   ],
+   "Shotgun": [
+    3,
+    70,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    1,
+    30,
+    3
+   ],
+   "Redbull": [
+    0,
+    30,
+    0
+   ],
+   "Flood": [
+    0,
+    50,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    20,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    1,
+    50,
+    0
+   ],
+   "SentryGun": [
+    0,
+    20,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    1,
+    20,
+    6
+   ],
+   "BubbleTrouble": [
+    0,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    0,
+    30,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    50,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Strategy",
+  "lock": "Lock.Scheme.Strategy",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Pro",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1800000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 40,
+   "MysteryChance": 0,
+   "WeaponChance": 10,
+   "UtilityChance": 50,
+   "HealthChance": 10,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 3,
+   "DisplayTime": 1,
+   "LandTime": 0,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 10
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    50,
+    6
+   ],
+   "BananaBomb": [
+    0,
+    0,
+    0
+   ],
+   "BaseballBat": [
+    1,
+    70,
+    2
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    2,
+    70,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    0,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    1,
+    0,
+    4
+   ],
+   "FirePunch": [
+    -1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    0,
+    50,
+    0
+   ],
+   "Girder": [
+    5,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    50,
+    0
+   ],
+   "Jetpack": [
+    2,
+    70,
+    4
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    5,
+    50,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    2,
+    50,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    2,
+    30,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    2,
+    50,
+    3
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    0,
+    0
+   ],
+   "Redbull": [
+    1,
+    30,
+    4
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    1,
+    50,
+    4
+   ],
+   "AlienAbduction": [
+    0,
+    0,
+    0
+   ],
+   "Fatkins": [
+    0,
+    0,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    1,
+    50,
+    0
+   ],
+   "SentryGun": [
+    0,
+    0,
+    0
+   ],
+   "SniperRifle": [
+    1,
+    0,
+    4
+   ],
+   "SuperAirstrike": [
+    0,
+    20,
+    0
+   ],
+   "BubbleTrouble": [
+    2,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    -1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    2,
+    35,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    20,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    60,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    35,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.Rootnshoot",
+  "lock": "Lock.Scheme.RootNShoot",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 1,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1200000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 40,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    30,
+    0
+   ],
+   "BananaBomb": [
+    1,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    0,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    -1,
+    0,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    0,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    0,
+    0,
+    0
+   ],
+   "FirePunch": [
+    0,
+    0,
+    0
+   ],
+   "GasCanister": [
+    0,
+    0,
+    0
+   ],
+   "Girder": [
+    3,
+    0,
+    0
+   ],
+   "Grenade": [
+    2,
+    50,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    0,
+    0
+   ],
+   "HomingMissile": [
+    1,
+    30,
+    4
+   ],
+   "Jetpack": [
+    0,
+    0,
+    0
+   ],
+   "Landmine": [
+    1,
+    0,
+    0
+   ],
+   "NinjaRope": [
+    -1,
+    0,
+    0
+   ],
+   "OldWoman": [
+    1,
+    30,
+    0
+   ],
+   "Parachute": [
+    4,
+    0,
+    0
+   ],
+   "Prod": [
+    0,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    2,
+    50,
+    0
+   ],
+   "Sheep": [
+    1,
+    0,
+    0
+   ],
+   "Shotgun": [
+    3,
+    0,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    1,
+    0,
+    2
+   ],
+   "Redbull": [
+    0,
+    0,
+    0
+   ],
+   "Flood": [
+    0,
+    50,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    0,
+    0
+   ],
+   "Fatkins": [
+    0,
+    20,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    2,
+    50,
+    0
+   ],
+   "SentryGun": [
+    1,
+    0,
+    3
+   ],
+   "SniperRifle": [
+    2,
+    0,
+    5
+   ],
+   "SuperAirstrike": [
+    0,
+    0,
+    0
+   ],
+   "BubbleTrouble": [
+    1,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    -1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    0,
+    2,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    10,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    30,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.MegaPower",
+  "lock": "Lock.Scheme.MegaPower",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 200,
+   "RoundTime": 600000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 50,
+   "MysteryChance": 30,
+   "WeaponChance": 40,
+   "UtilityChance": 20,
+   "HealthChance": 40,
+   "HealthInCrates": 100,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": -1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": true,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    0,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    30,
+    0
+   ],
+   "BaseballBat": [
+    1,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    2,
+    50,
+    0
+   ],
+   "ConcreteDonkey": [
+    8,
+    0,
+    8
+   ],
+   "CrateShower": [
+    0,
+    0,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    1,
+    0,
+    0
+   ],
+   "FirePunch": [
+    0,
+    50,
+    0
+   ],
+   "GasCanister": [
+    0,
+    0,
+    0
+   ],
+   "Girder": [
+    2,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    1,
+    0,
+    0
+   ],
+   "HomingMissile": [
+    8,
+    0,
+    0
+   ],
+   "Jetpack": [
+    3,
+    0,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    3,
+    0,
+    0
+   ],
+   "OldWoman": [
+    0,
+    0,
+    0
+   ],
+   "Parachute": [
+    3,
+    0,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    0,
+    50,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    1,
+    0,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    8,
+    0,
+    0
+   ],
+   "Redbull": [
+    3,
+    30,
+    0
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    8,
+    0,
+    8
+   ],
+   "Fatkins": [
+    8,
+    0,
+    8
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    1,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    2,
+    50,
+    0
+   ],
+   "SentryGun": [
+    2,
+    0,
+    8
+   ],
+   "SniperRifle": [
+    0,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    8,
+    0,
+    8
+   ],
+   "BubbleTrouble": [
+    1,
+    0,
+    0
+   ],
+   "Starburst": [
+    0,
+    50,
+    0
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    0,
+    20,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    50,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.HolyGrail",
+  "lock": "Lock.Scheme.HolyGrail",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1800000,
+   "TurnTime": 45000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 60,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 30,
+   "HealthChance": 30,
+   "HealthInCrates": 50,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    0,
+    0
+   ],
+   "BananaBomb": [
+    4,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    0,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    0,
+    0,
+    0
+   ],
+   "ConcreteDonkey": [
+    1,
+    10,
+    16
+   ],
+   "CrateShower": [
+    0,
+    50,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    0,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    50,
+    0
+   ],
+   "Dynamite": [
+    2,
+    50,
+    0
+   ],
+   "FirePunch": [
+    2,
+    50,
+    0
+   ],
+   "GasCanister": [
+    0,
+    0,
+    0
+   ],
+   "Girder": [
+    2,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    5,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    0,
+    0
+   ],
+   "Jetpack": [
+    2,
+    50,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    2,
+    50,
+    0
+   ],
+   "OldWoman": [
+    4,
+    50,
+    0
+   ],
+   "Parachute": [
+    2,
+    30,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    1,
+    30,
+    0
+   ],
+   "Sheep": [
+    4,
+    50,
+    0
+   ],
+   "Shotgun": [
+    1,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    2,
+    0,
+    4
+   ],
+   "Redbull": [
+    0,
+    0,
+    0
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    0,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    0,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    0,
+    0
+   ],
+   "SentryGun": [
+    0,
+    10,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    0,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    0,
+    25,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    10,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    50,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    50,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    50,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    50,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.Mystery",
+  "lock": "Lock.Scheme.Mystery",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 125,
+   "RoundTime": 1200000,
+   "TurnTime": 60000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 70,
+   "MysteryChance": 80,
+   "WeaponChance": 0,
+   "UtilityChance": 20,
+   "HealthChance": 0,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 0,
+   "RopeTime": 10000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": -1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": true,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    0,
+    0
+   ],
+   "BananaBomb": [
+    1,
+    0,
+    0
+   ],
+   "BaseballBat": [
+    1,
+    0,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    2,
+    0,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    30,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    30,
+    0
+   ],
+   "Dynamite": [
+    0,
+    0,
+    0
+   ],
+   "FirePunch": [
+    1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    1,
+    0,
+    0
+   ],
+   "Girder": [
+    1,
+    0,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    0,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    0,
+    0
+   ],
+   "Jetpack": [
+    2,
+    0,
+    0
+   ],
+   "Landmine": [
+    0,
+    0,
+    0
+   ],
+   "NinjaRope": [
+    0,
+    0,
+    0
+   ],
+   "OldWoman": [
+    1,
+    0,
+    0
+   ],
+   "Parachute": [
+    1,
+    0,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    0,
+    0,
+    0
+   ],
+   "Sheep": [
+    1,
+    0,
+    0
+   ],
+   "Shotgun": [
+    3,
+    0,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    1,
+    0,
+    3
+   ],
+   "Redbull": [
+    1,
+    0,
+    0
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    1,
+    0,
+    5
+   ],
+   "Fatkins": [
+    1,
+    0,
+    4
+   ],
+   "Scouser": [
+    2,
+    0,
+    2
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    2,
+    0,
+    0
+   ],
+   "SentryGun": [
+    0,
+    0,
+    0
+   ],
+   "SniperRifle": [
+    1,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    0,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    0,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    0,
+    0,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    50,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.Darksider",
+  "lock": "Lock.Scheme.Darksider",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Intermediate",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1800000,
+   "TurnTime": 45000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 50,
+   "MysteryChance": 0,
+   "WeaponChance": 10,
+   "UtilityChance": 50,
+   "HealthChance": 10,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 5000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    50,
+    4
+   ],
+   "BananaBomb": [
+    0,
+    0,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    1,
+    50,
+    2
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    0,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    1,
+    0,
+    2
+   ],
+   "FirePunch": [
+    2,
+    0,
+    0
+   ],
+   "GasCanister": [
+    0,
+    50,
+    0
+   ],
+   "Girder": [
+    6,
+    70,
+    0
+   ],
+   "Grenade": [
+    3,
+    50,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    1,
+    50,
+    6
+   ],
+   "Jetpack": [
+    1,
+    0,
+    0
+   ],
+   "Landmine": [
+    2,
+    0,
+    2
+   ],
+   "NinjaRope": [
+    3,
+    50,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    2,
+    0,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    4,
+    50,
+    0
+   ],
+   "Sheep": [
+    0,
+    50,
+    0
+   ],
+   "Shotgun": [
+    2,
+    0,
+    2
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    0,
+    0
+   ],
+   "Redbull": [
+    0,
+    50,
+    0
+   ],
+   "Flood": [
+    1,
+    50,
+    2
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    2
+   ],
+   "AlienAbduction": [
+    0,
+    0,
+    0
+   ],
+   "Fatkins": [
+    0,
+    0,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    2,
+    0,
+    2
+   ],
+   "PoisonArrow": [
+    2,
+    0,
+    2
+   ],
+   "SentryGun": [
+    3,
+    0,
+    0
+   ],
+   "SniperRifle": [
+    1,
+    50,
+    2
+   ],
+   "SuperAirstrike": [
+    0,
+    0,
+    0
+   ],
+   "BubbleTrouble": [
+    3,
+    0,
+    0
+   ],
+   "Starburst": [
+    1,
+    0,
+    2
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    2,
+    20,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    20,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    50,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    60,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    40,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.Thekitchensink",
+  "lock": "Lock.Scheme.KitchenSink",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Pro",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 200,
+   "RoundTime": 1800000,
+   "TurnTime": 60000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 30,
+   "MysteryChance": 20,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 50,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 3000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": -1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": true,
+   "TelepadsOn": false,
+   "WindMaxStrength": 10
+  },
+  "weapons": {
+   "Airstrike": [
+    -1,
+    50,
+    0
+   ],
+   "BananaBomb": [
+    -1,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    -1,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    50,
+    0
+   ],
+   "ClusterGrenade": [
+    -1,
+    50,
+    0
+   ],
+   "ConcreteDonkey": [
+    -1,
+    50,
+    0
+   ],
+   "CrateShower": [
+    0,
+    50,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    50,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    50,
+    0
+   ],
+   "Dynamite": [
+    -1,
+    50,
+    0
+   ],
+   "FirePunch": [
+    -1,
+    50,
+    0
+   ],
+   "GasCanister": [
+    -1,
+    50,
+    0
+   ],
+   "Girder": [
+    -1,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    50,
+    0
+   ],
+   "HolyHandGrenade": [
+    -1,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    -1,
+    50,
+    0
+   ],
+   "Jetpack": [
+    -1,
+    50,
+    0
+   ],
+   "Landmine": [
+    -1,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    -1,
+    50,
+    0
+   ],
+   "OldWoman": [
+    -1,
+    50,
+    0
+   ],
+   "Parachute": [
+    -1,
+    50,
+    0
+   ],
+   "Prod": [
+    -1,
+    50,
+    0
+   ],
+   "SelectWorm": [
+    -1,
+    50,
+    0
+   ],
+   "Sheep": [
+    -1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    -1,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    50,
+    0
+   ],
+   "SuperSheep": [
+    -1,
+    50,
+    0
+   ],
+   "Redbull": [
+    -1,
+    50,
+    0
+   ],
+   "Flood": [
+    -1,
+    50,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    -1,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    -1,
+    50,
+    0
+   ],
+   "Fatkins": [
+    -1,
+    50,
+    0
+   ],
+   "Scouser": [
+    -1,
+    50,
+    0
+   ],
+   "NoMoreNails": [
+    -1,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    -1,
+    50,
+    0
+   ],
+   "SentryGun": [
+    -1,
+    50,
+    0
+   ],
+   "SniperRifle": [
+    -1,
+    50,
+    0
+   ],
+   "SuperAirstrike": [
+    -1,
+    50,
+    0
+   ],
+   "BubbleTrouble": [
+    -1,
+    50,
+    0
+   ],
+   "Starburst": [
+    -1,
+    50,
+    0
+   ],
+   "Surrender": [
+    -1,
+    50,
+    0
+   ],
+   "Binoculars": [
+    -1,
+    50,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    50,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.MultiDestruction",
+  "lock": "Lock.AllwaysLocked",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Pro",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 250,
+   "RoundTime": 2700000,
+   "TurnTime": 45000,
+   "Objects": 2,
+   "RandomCrateChancePerTurn": 100,
+   "MysteryChance": 0,
+   "WeaponChance": 50,
+   "UtilityChance": 50,
+   "HealthChance": 0,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 2,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 3000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": -1,
+   "HelpPanelDelay": 3000,
+   "MineFactoryOn": false,
+   "TelepadsOn": true,
+   "WindMaxStrength": 3
+  },
+  "weapons": {
+   "Airstrike": [
+    2,
+    50,
+    2
+   ],
+   "BananaBomb": [
+    4,
+    50,
+    2
+   ],
+   "BaseballBat": [
+    0,
+    0,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    0,
+    0,
+    0
+   ],
+   "ConcreteDonkey": [
+    1,
+    50,
+    7
+   ],
+   "CrateShower": [
+    0,
+    70,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    0,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    70,
+    0
+   ],
+   "Dynamite": [
+    2,
+    50,
+    0
+   ],
+   "FirePunch": [
+    0,
+    0,
+    0
+   ],
+   "GasCanister": [
+    0,
+    0,
+    0
+   ],
+   "Girder": [
+    3,
+    0,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    6,
+    70,
+    0
+   ],
+   "HomingMissile": [
+    2,
+    0,
+    3
+   ],
+   "Jetpack": [
+    2,
+    30,
+    0
+   ],
+   "Landmine": [
+    0,
+    0,
+    0
+   ],
+   "NinjaRope": [
+    3,
+    0,
+    0
+   ],
+   "OldWoman": [
+    1,
+    50,
+    0
+   ],
+   "Parachute": [
+    3,
+    0,
+    0
+   ],
+   "Prod": [
+    0,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    0,
+    0,
+    0
+   ],
+   "Sheep": [
+    2,
+    0,
+    0
+   ],
+   "Shotgun": [
+    0,
+    0,
+    0
+   ],
+   "SkipGo": [
+    0,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    1,
+    50,
+    3
+   ],
+   "Redbull": [
+    0,
+    0,
+    0
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    0,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    0,
+    0
+   ],
+   "Fatkins": [
+    1,
+    50,
+    6
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    0,
+    0
+   ],
+   "SentryGun": [
+    0,
+    0,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    1,
+    50,
+    5
+   ],
+   "BubbleTrouble": [
+    1,
+    0,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    0,
+    0,
+    0
+   ],
+   "Binoculars": [
+    3,
+    0,
+    5
+   ],
+   "MineLayerMystery": [
+    0,
+    0,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    0,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    0,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    0,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    0,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    0,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    0,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    0,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    0,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    0,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    0,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    0,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.QuickGame",
+  "lock": "Lock.AllwaysLocked",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Beginner",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 2,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 1800000,
+   "TurnTime": 45000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 30,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 3000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 0,
+   "MineFactoryOn": false,
+   "TelepadsOn": true,
+   "WindMaxStrength": 0
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    50,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    1,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    50,
+    0
+   ],
+   "ClusterGrenade": [
+    3,
+    50,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    10,
+    0
+   ],
+   "CrateShower": [
+    0,
+    30,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    30,
+    0
+   ],
+   "Dynamite": [
+    1,
+    50,
+    0
+   ],
+   "FirePunch": [
+    -1,
+    50,
+    0
+   ],
+   "GasCanister": [
+    2,
+    50,
+    0
+   ],
+   "Girder": [
+    1,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    50,
+    0
+   ],
+   "HolyHandGrenade": [
+    1,
+    50,
+    2
+   ],
+   "HomingMissile": [
+    1,
+    50,
+    0
+   ],
+   "Jetpack": [
+    2,
+    50,
+    0
+   ],
+   "Landmine": [
+    2,
+    50,
+    0
+   ],
+   "NinjaRope": [
+    2,
+    50,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    4,
+    50,
+    0
+   ],
+   "Prod": [
+    -1,
+    50,
+    0
+   ],
+   "SelectWorm": [
+    1,
+    50,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    3,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    50,
+    0
+   ],
+   "Redbull": [
+    0,
+    30,
+    0
+   ],
+   "Flood": [
+    0,
+    50,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    10,
+    0
+   ],
+   "Fatkins": [
+    0,
+    10,
+    0
+   ],
+   "Scouser": [
+    0,
+    50,
+    0
+   ],
+   "NoMoreNails": [
+    1,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    50,
+    0
+   ],
+   "SentryGun": [
+    0,
+    10,
+    0
+   ],
+   "SniperRifle": [
+    1,
+    50,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    50,
+    0
+   ],
+   "Surrender": [
+    -1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    2,
+    50,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    20,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FETXT.Scheme.Ranked",
+  "lock": "Lock.AllwaysLocked",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Pro",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 1,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 900000,
+   "TurnTime": 30000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 25,
+   "MysteryChance": 0,
+   "WeaponChance": 20,
+   "UtilityChance": 20,
+   "HealthChance": 10,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 1,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 6000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 5000,
+   "Special": 0,
+   "MineFuse": 2,
+   "HelpPanelDelay": 1000,
+   "MineFactoryOn": false,
+   "TelepadsOn": true,
+   "WindMaxStrength": 10
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    30,
+    6
+   ],
+   "BananaBomb": [
+    0,
+    20,
+    0
+   ],
+   "BaseballBat": [
+    0,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    2,
+    33,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    30,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    30,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    20,
+    0
+   ],
+   "Dynamite": [
+    1,
+    30,
+    0
+   ],
+   "FirePunch": [
+    1,
+    30,
+    0
+   ],
+   "GasCanister": [
+    0,
+    20,
+    0
+   ],
+   "Girder": [
+    3,
+    70,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    30,
+    0
+   ],
+   "HomingMissile": [
+    0,
+    30,
+    0
+   ],
+   "Jetpack": [
+    0,
+    55,
+    0
+   ],
+   "Landmine": [
+    1,
+    35,
+    0
+   ],
+   "NinjaRope": [
+    3,
+    30,
+    2
+   ],
+   "OldWoman": [
+    0,
+    30,
+    0
+   ],
+   "Parachute": [
+    3,
+    30,
+    0
+   ],
+   "Prod": [
+    -1,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    2,
+    0,
+    8
+   ],
+   "Sheep": [
+    1,
+    20,
+    6
+   ],
+   "Shotgun": [
+    1,
+    60,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    10,
+    0
+   ],
+   "Redbull": [
+    1,
+    30,
+    0
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    2,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    30,
+    3
+   ],
+   "AlienAbduction": [
+    0,
+    12,
+    0
+   ],
+   "Fatkins": [
+    0,
+    0,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    30,
+    0
+   ],
+   "PoisonArrow": [
+    2,
+    30,
+    0
+   ],
+   "SentryGun": [
+    1,
+    45,
+    4
+   ],
+   "SniperRifle": [
+    1,
+    30,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    30,
+    0
+   ],
+   "BubbleTrouble": [
+    1,
+    50,
+    0
+   ],
+   "Starburst": [
+    0,
+    30,
+    0
+   ],
+   "Surrender": [
+    -1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    1,
+    50,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    0,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    0,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    2,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    0,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    0,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    0,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    0,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    0,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    0,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    0,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    30,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    2,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.QuickGameDemo",
+  "lock": "Lock.AllwaysLocked",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Beginner",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 1,
+   "WormSelect": 0,
+   "WormHealth": 100,
+   "RoundTime": 600000,
+   "TurnTime": 45000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 30,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 25,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 2,
+   "DisplayTime": 1,
+   "LandTime": 3000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 5,
+   "HelpPanelDelay": 0,
+   "MineFactoryOn": false,
+   "TelepadsOn": true,
+   "WindMaxStrength": 0
+  },
+  "weapons": {
+   "Airstrike": [
+    1,
+    30,
+    2
+   ],
+   "BananaBomb": [
+    0,
+    0,
+    0
+   ],
+   "BaseballBat": [
+    1,
+    30,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    3,
+    50,
+    0
+   ],
+   "ConcreteDonkey": [
+    0,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    0,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    0,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    0,
+    0
+   ],
+   "Dynamite": [
+    1,
+    50,
+    0
+   ],
+   "FirePunch": [
+    1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    2,
+    50,
+    0
+   ],
+   "Girder": [
+    1,
+    50,
+    0
+   ],
+   "Grenade": [
+    -1,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    0,
+    0,
+    0
+   ],
+   "HomingMissile": [
+    1,
+    20,
+    0
+   ],
+   "Jetpack": [
+    2,
+    0,
+    0
+   ],
+   "Landmine": [
+    0,
+    0,
+    0
+   ],
+   "NinjaRope": [
+    0,
+    0,
+    0
+   ],
+   "OldWoman": [
+    0,
+    0,
+    0
+   ],
+   "Parachute": [
+    2,
+    50,
+    0
+   ],
+   "Prod": [
+    -1,
+    50,
+    0
+   ],
+   "SelectWorm": [
+    1,
+    50,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    3,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    0,
+    0
+   ],
+   "Redbull": [
+    0,
+    0,
+    0
+   ],
+   "Flood": [
+    0,
+    0,
+    0
+   ],
+   "Armour": [
+    0,
+    0,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    0,
+    0,
+    0
+   ],
+   "AlienAbduction": [
+    1,
+    0,
+    3
+   ],
+   "Fatkins": [
+    0,
+    0,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    0,
+    0,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    0,
+    0
+   ],
+   "SentryGun": [
+    0,
+    0,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    0,
+    0,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    0,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    -1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    4,
+    50,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    0,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    0,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    0,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    0,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    0,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    0,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    0,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    0,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    0,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    0,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    0,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    0,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    0,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ {
+  "name": "FE.Scheme.Family",
+  "lock": "Lock.Scheme.Family",
+  "scalars": {
+   "AssistedShotLevel": "AssistedShot.Beginner",
+   "ArtileryMode": 0,
+   "TeleportIn": 0,
+   "Wins": 1,
+   "WormSelect": 0,
+   "WormHealth": 125,
+   "RoundTime": 1200000,
+   "TurnTime": 90000,
+   "Objects": 3,
+   "RandomCrateChancePerTurn": 50,
+   "MysteryChance": 0,
+   "WeaponChance": 30,
+   "UtilityChance": 20,
+   "HealthChance": 30,
+   "HealthInCrates": 50,
+   "Stockpiling": 0,
+   "SuddenDeath": 0,
+   "WaterSpeed": 1,
+   "DisplayTime": 1,
+   "LandTime": 8000,
+   "RopeTime": 5000,
+   "FallDamage": 1,
+   "HotSeat": 10000,
+   "Special": 0,
+   "MineFuse": 8,
+   "HelpPanelDelay": 0,
+   "MineFactoryOn": false,
+   "TelepadsOn": false,
+   "WindMaxStrength": 0
+  },
+  "weapons": {
+   "Airstrike": [
+    0,
+    50,
+    0
+   ],
+   "BananaBomb": [
+    0,
+    50,
+    0
+   ],
+   "BaseballBat": [
+    4,
+    50,
+    0
+   ],
+   "Bazooka": [
+    -1,
+    0,
+    0
+   ],
+   "ClusterGrenade": [
+    -1,
+    0,
+    0
+   ],
+   "ConcreteDonkey": [
+    1,
+    0,
+    0
+   ],
+   "CrateShower": [
+    0,
+    50,
+    0
+   ],
+   "CrateSpy": [
+    0,
+    50,
+    0
+   ],
+   "DoubleDamage": [
+    0,
+    50,
+    0
+   ],
+   "Dynamite": [
+    2,
+    50,
+    0
+   ],
+   "FirePunch": [
+    -1,
+    0,
+    0
+   ],
+   "GasCanister": [
+    1,
+    70,
+    0
+   ],
+   "Girder": [
+    0,
+    0,
+    0
+   ],
+   "Grenade": [
+    0,
+    0,
+    0
+   ],
+   "HolyHandGrenade": [
+    1,
+    50,
+    0
+   ],
+   "HomingMissile": [
+    1,
+    50,
+    0
+   ],
+   "Jetpack": [
+    3,
+    50,
+    0
+   ],
+   "Landmine": [
+    0,
+    0,
+    0
+   ],
+   "NinjaRope": [
+    0,
+    0,
+    0
+   ],
+   "OldWoman": [
+    0,
+    50,
+    0
+   ],
+   "Parachute": [
+    5,
+    50,
+    0
+   ],
+   "Prod": [
+    0,
+    0,
+    0
+   ],
+   "SelectWorm": [
+    2,
+    50,
+    0
+   ],
+   "Sheep": [
+    1,
+    50,
+    0
+   ],
+   "Shotgun": [
+    4,
+    50,
+    0
+   ],
+   "SkipGo": [
+    -1,
+    0,
+    0
+   ],
+   "SuperSheep": [
+    0,
+    50,
+    0
+   ],
+   "Redbull": [
+    0,
+    0,
+    0
+   ],
+   "Flood": [
+    0,
+    70,
+    0
+   ],
+   "Armour": [
+    0,
+    50,
+    0
+   ],
+   "WeaponFactoryWeapon": [
+    2,
+    50,
+    0
+   ],
+   "AlienAbduction": [
+    0,
+    0,
+    0
+   ],
+   "Fatkins": [
+    1,
+    10,
+    0
+   ],
+   "Scouser": [
+    0,
+    0,
+    0
+   ],
+   "NoMoreNails": [
+    1,
+    50,
+    0
+   ],
+   "PoisonArrow": [
+    0,
+    0,
+    0
+   ],
+   "SentryGun": [
+    0,
+    10,
+    0
+   ],
+   "SniperRifle": [
+    0,
+    0,
+    0
+   ],
+   "SuperAirstrike": [
+    1,
+    10,
+    0
+   ],
+   "BubbleTrouble": [
+    0,
+    0,
+    0
+   ],
+   "Starburst": [
+    0,
+    0,
+    0
+   ],
+   "Surrender": [
+    -1,
+    0,
+    0
+   ],
+   "Binoculars": [
+    10,
+    50,
+    0
+   ],
+   "MineLayerMystery": [
+    0,
+    40,
+    0
+   ],
+   "MineTripletMystery": [
+    0,
+    30,
+    0
+   ],
+   "BarrelTripletMystery": [
+    0,
+    40,
+    0
+   ],
+   "FloodMystery": [
+    0,
+    30,
+    0
+   ],
+   "DisarmMystery": [
+    0,
+    40,
+    0
+   ],
+   "TeleportMystery": [
+    0,
+    60,
+    0
+   ],
+   "QuickWalkMystery": [
+    0,
+    70,
+    0
+   ],
+   "LowGravityMystery": [
+    0,
+    70,
+    0
+   ],
+   "DoubleTurnTimeMystery": [
+    0,
+    60,
+    0
+   ],
+   "HealthMystery": [
+    0,
+    70,
+    0
+   ],
+   "DamageMystery": [
+    0,
+    40,
+    0
+   ],
+   "SuperHealthMystery": [
+    0,
+    40,
+    0
+   ],
+   "SpecialWeaponMystery": [
+    0,
+    50,
+    0
+   ],
+   "BadPoisonMystery": [
+    0,
+    20,
+    0
+   ],
+   "GoodPoisonMystery": [
+    0,
+    30,
+    0
+   ]
+  }
+ }
+]

@@ -132,6 +132,8 @@ Settings declared in the `settings` array of `spice.json`. They are shown on the
 |---|---|
 | `wum.config.get(key)` | The value (boolean, integer, number or string, by the declared `type`), or the default. |
 | `wum.config.set(key, value)` | Checks the type, `min`/`max` and `options`, then stores it. Raises on an undeclared key or a bad value. |
+| `wum.config.getFor(mod, key)` | Melange 0.18, needs `permissions.modSettings`: another loaded mod's **player** setting, typed like `get`. `nil, "unknown-mod"` when that mod is not loaded, `nil, "undeclared"` when it declares no such setting. Match settings are the host's and are never reachable here (see `wum.rules.setting`). |
+| `wum.config.setFor(mod, key, value)` | Needs `permissions.modSettings` (raises without it). The same checks as `set` against the target's declared type, range and options, but a refusal is a value: `true`, or `false, reason` (`"unknown-mod"`, `"undeclared"`, or the message `set` would raise, such as `wum.config: size is out of range`). |
 
 ## `wum.storage`
 
@@ -1212,6 +1214,51 @@ A channel `ch`:
 
 Everything is reset when the lobby is left, when it changes hands and when a new lobby is joined.
 `[PeerBus] Enabled=0` turns the channel off (`wum.peer.open` then returns `nil, "unavailable"`).
+
+## `wum.rules`
+
+The rules of a match (Melange 0.18): the host's draft, what the lobby agreed on, what the match froze, and the registry of
+modes and match settings that all of it is checked against. The document format, validation codes and the lobby agreement
+are in [rules.md](rules.md); how a mod declares modes and match settings is in [spice.md](spice.md). A document is a
+table (or its JSON text); a result document is a table.
+
+Reading is free. Writing needs `permissions.rules = "edit"` in `spice.json` (a call without it raises), and, while in an
+online lobby, only the lobby owner writes: a joiner gets `false, "not-host"`. Failures are values, not errors:
+`false, code[, detail]` or `nil, code[, detail]`. The codes: `conflict`, `not-host`, `invalid`, `not-ready` (the registry
+is not built), `io`, `not-in-lobby`, `not-found`, `exists`, `full`, `bad-name`, `undeclared`. A list of problems is
+`{{path, code, message, min?, max?, allowed?}, ...}` with the codes of rules.md.
+
+| Name | Description |
+|---|---|
+| `wum.rules.registry()` | `{modes, fields, mods}`. `modes`: `{id, title, blurb, scheme, mod, kind ("vanilla", "scheme" or "declared"), hasCard, card?, available, why?, featured = {{field, label?}}, lock = {field = value}, requires, settings, presets = {{id, label, values}}}`. `fields`: the game style catalog, `{name, type ("int", "bool", "enum", "strenum"), min, max, step, unit, group, label, help, earlyRead, editable, options?}`. `mods`: `{id, name, version, enabled, match, player}` with the mod's match settings and its (loaded) player settings. A setting is `{key, type ("int", "bool", "enum"), default, min, max, step, unit?, options?, labels?, label, help?, group?, when?}`. `nil, "not-ready"` before the registry exists. |
+| `wum.rules.draft()` | `doc, rev`: the host's working document (`nil` when there is none) and its revision, which every accepted change raises by one. |
+| `wum.rules.setDraft(doc[, {baseRev = n}])` | Validates `doc` and stores it as the draft: `true, rev, hash16`. With `baseRev`, the write is refused when the draft moved meanwhile: `false, "conflict", {rev = current}`; without it the last writer wins. `false, "invalid", problems` for a bad document, `false, "not-host"` for a joiner. In a lobby the owner's draft is published to the other players while "use these rules" is on (`wum.rules.active`). Needs `permissions.rules`. |
+| `wum.rules.validate(doc)` | `true, {}, resolved, hash16` or `false, problems`. No side effects. |
+| `wum.rules.resolve(doc)` | `resolved, hash16, canonicalText`, or `nil, "invalid", problems`. The resolved document holds every value (rules.md, "The resolved form"). |
+| `wum.rules.diff(a[, b])` | `changes, count`, or `nil, "invalid", problems`. The values that differ going from `a` to `b` (without `b`: from `a`'s mode defaults to `a`), as `{kind ("mode", "scheme", "weapon", "setting"), path, key, mod?, field?, from, to}` in a fixed order (the mode, the game style fields, the weapons, then each mod's settings); an absent value is `nil`. |
+| `wum.rules.explain(doc)` | A plain-text description, or `nil, "invalid", problems`: the mode, the number of changes from its defaults, and each change with its old value, in ASCII and a fixed order. The same document gives the same bytes on every machine, so a lobby can show it to everyone alike. |
+| `wum.rules.active([on])` | The local "use these rules" switch (not saved; off at launch): offline a match freezes the draft while it is on, and in a lobby the owner publishes the draft while it is on. With an argument it sets the switch (needs `permissions.rules`); always returns the value. |
+| `wum.rules.isActive()` | The switch, read only. |
+| `wum.rules.lobby()` | The lobby's agreement: `{inLobby, owner, hash16, mode, modeTitle, changes?, doc?, ourAck, pending, holding, why, heldFrames, status, mismatches, members = {{id, name, self, owner, ack, applied}}}`. `ack` is `ok`, `err:<code>`, `none`, `vanilla`, `old` or `off`. `owner` says whether this player is the lobby owner; `holding` and `why` say whether and why the owner's start is held; `status` is the owner's `""`, `"drafting"` or `"proposed"`. Every player reads the owner's document here, read only. |
+| `wum.rules.setStatus(status)` | The owner's lobby status, `"drafting"`, `"proposed"`, or `""` / `nil` to clear, which the other players' lobby shows: `true`, `false, "not-host"`, `false, "not-in-lobby"` or `false, "invalid", message`. Needs `permissions.rules`. |
+| `wum.rules.match()` | The frozen document of the match (read only), its `hash16`, and its source (`"lobby"`, `"draft"` or `"test"`); `nil` when no rules are frozen. |
+| `wum.rules.setting(key)` | The calling mod's match setting: the frozen value, else the declared default (an int is a Lua integer); `nil, "undeclared"` when the mod declares no such setting. For HUDs; the sim reads `wum.sim.setting`. |
+| `wum.rules.schema()` | The JSON Schema (draft 2020-12) of the authoring form for this machine's registry, as text. |
+| `wum.rules.frontendScheme()` | The game style key the vanilla menu has picked (`FE.Scheme.Standard`), or `nil`. |
+| `wum.rules.presets.list()` | The presets in `<[Rules] Dir>\presets`, by slug: `{slug, name, mode, changes?, modified, bytes, valid, errors?}`. A file that fails validation here is listed with `valid = false` and its `errors`. At most 200. |
+| `wum.rules.presets.load(slug)` | `doc, name`, `nil, "not-found"`, or `nil, "invalid", problems`. |
+| `wum.rules.presets.save(name, doc[, overwrite])` | `true, slug`, or `false, code[, problems]` (`exists` without `overwrite`, `full` at 200 presets, `bad-name`, `invalid`, `io`). The slug is the name in lowercase letters and digits joined by `-`, at most 48 characters. Needs `permissions.rules`. |
+| `wum.rules.presets.delete(slug)` | `true`, or `false, code`. Needs `permissions.rules`. |
+| `wum.rules.presets.rename(slug, newName)` | `true, newSlug`, or `false, code`. Needs `permissions.rules`. |
+
+A preset is the authoring document in `<slug>.json` (canonical JSON, with its name in `name`); saving never leaves a
+temporary file behind.
+
+**The event `melange.rules`** (`wum.events.on`): `{type = "draft", rev}` when the draft changed (by this mod, another mod
+or the Oasis RPC); `{type = "external", source, rev}` after an Oasis `rules.set` (the harness and the MCP; `source` says who); `{type = "lobby", inLobby, hash16, status, ourAck}` when the lobby's document, a member's ack or the
+status changed; `{type = "hold", holding, why}` when the owner's start hold changed; `{type = "applied", ok, hash16, mode,
+round}` after each match VM got its rules; and `{type = "mismatch", count}` when the host found a machine that applied
+something else. The state is checked a few times a second while some mod listens; the first check only records it.
 
 ## `wum.wormsign`
 

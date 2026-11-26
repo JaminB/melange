@@ -21,7 +21,39 @@
 
 ### Rules
 
+- The rules document `melange-rules-1` (docs/rules.md): validation with a path and a code for every problem, resolution
+  against the chosen mode's game style, canonical JSON, a SHA-256 `rulesHash` and its 16-digit `hash16`, and a 24 KB cap.
+- spice.json `modes` and `matchSettings` (docs/spice.md): a mod declares game modes (base style, locked fields, featured
+  fields, presets, an optional card) and host-decided match settings (int, bool or enum; integers within 2^24). Melange
+  0.17 and older ignore both. Built-in styles are listed as `vanilla/<style>`, mod styles as `scheme/<style>`, and
+  Melange.log lists every mode when the mods change.
+- `permissions.rules` (`none` or `edit`) and `permissions.modSettings`, shown on the Mods page.
+- `[Rules] Dir`: where the host's rules draft is kept across launches (default `Documents\Melange\rules`).
+- Rules are applied at every match VM creation, before the level reads its style. `Name`, every scheme field and the
+  58 weapons' ammo, crate weight and delay are written into `GM.SchemeData`, on private copies of the weapon objects,
+  and put back after the match (docs/rules.md, "Applying the rules"). Offline, the document freezes at the local start.
+  Melange.log and the session log (`rules.applied`) record the hash, the changes and a pointer-free scheme fnv.
+  `[Rules] Enabled=0` turns the Rules module off.
+- Online lobbies agree on the rules (docs/rules.md, "The lobby agreement"): the lobby owner publishes its rules as lobby
+  data, every member checks the hash, validates them and acks, and the owner's start is held until every member acked
+  the current document (a member without Melange 0.18, with `[Rules] Enabled=0` or with an error is named in the lobby
+  banner). Every machine freezes the agreed document as the match leaves the lobby, reports what it applied, and the host
+  compares: a mismatch is logged and bundled by Wormsign. A new owner key, `mlg.rules.status`, says whether the host is
+  drafting rules or has a proposal.
+- `wum.rules` for client mods (docs/lua-api.md): the registry of modes, match settings and game style fields; the
+  host's draft with a revision (`setDraft` with `baseRev` reports a `conflict` instead of overwriting); `validate`,
+  `resolve`, `diff` and a deterministic plain-text `explain`; the lobby's agreement and start hold; the frozen
+  `match()` and the calling mod's `setting(key)`; `setStatus`; presets (`<[Rules] Dir>\presets`, at most 200,
+  slugged names, an invalid file is listed with its errors); the JSON Schema; and the event `melange.rules`. Writing
+  needs `permissions.rules = "edit"` and, in a lobby, being the owner (`not-host` otherwise).
+- `wum.config.getFor` and `setFor` read and write another mod's player settings (`permissions.modSettings`), with the
+  same checks as the Mods page. Sim scripts read the host's match settings with `wum.sim.setting(key)` and
+  `wum.sim.settings()` (the frozen document, else the declared defaults), and `wum.sim.mode()` and
+  `wum.sim.rulesHash()` say which rules are active.
 - `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
+- Oasis RPC `rules.schema`, `rules.get`, `rules.validate`, `rules.set` and `rules.presets.list/get/save/delete`, and the
+  `rules` channel (docs/oasis.md): the harness and the MCP read and set the host's draft, and mods see the change as
+  `melange.rules` `{type = "external", source}`.
 
 ### AI/MCP
 

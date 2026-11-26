@@ -542,6 +542,42 @@ void Raise(const Divergence& d) {
     divergence::Raise(d);
 }
 
+bool BundleNow(const std::string& why, uint64_t peer) {
+    if (!g_installed) return false;
+    auto in = std::make_shared<bundle::Inputs>();
+    in->salt = hashutil::RandomSalt();
+    in->div = Divergence{};
+    in->div.source = Source::Peer;
+    in->div.serial = g_serial;
+    in->div.tick = Tick();
+    in->div.peer = peer;
+    snprintf(in->div.contrib, sizeof in->div.contrib, "%s", "melange.rules");
+    for (uint32_t t = in->div.tick > 256 ? in->div.tick - 256 : 1; t <= in->div.tick; ++t) {
+        TickHash h{};
+        if (TickAt(t, &h)) in->rngTrail.push_back({t, h.rngLogic});
+    }
+    in->peerName = peer ? lobby::Name(peer) : "";
+    in->peersJson = PeersJson(in->salt);
+    in->engineJson = enginecheck::Json(enginecheck::Records(g_serial));
+    in->correlation = why;
+    in->modsJson = ModsJson();
+    in->melangeVersion = MELANGE_VERSION;
+    in->exeBuild = game::Exe().build;
+    BundleJob job;
+    job.serial = g_serial;
+    job.base = in;
+    if (!g_recording || !g_recording(g_serial, &job.wsr)) job.wsr.clear();
+    job.dir = ReplaysDir();
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    job.path = job.dir + L"\\" + bundle::FileName(g_serial, in->div.tick, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+                                                  GetCurrentProcessId());
+    WriteBundle(job);
+    LOG_WARN("[wormsign] bundle requested: %s", why.c_str());
+    jlog::Rec("wormsign", jlog::Level::Warn, "bundle requested").Str("why", why).Uint("tick", in->div.tick);
+    return true;
+}
+
 void SetContribSource(ContribNamesFn names, ContribHashesFn hashes) {
     g_contribNames = names;
     g_contribHashes = hashes;

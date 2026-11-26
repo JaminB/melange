@@ -157,22 +157,58 @@ int TimersCancel(lua_State* L) {
 }
 
 // ---------------------------------------------------------------- wum.config
-const SettingDecl* FindSetting(lua_State* L, ModRec* m, const std::string& key) {
+const SettingDecl* FindDecl(ModRec* m, const std::string& key) {
     for (const SettingDecl& d : m->settings)
         if (d.key == key) return &d;
+    return nullptr;
+}
+
+const SettingDecl* FindSetting(lua_State* L, ModRec* m, const std::string& key) {
+    if (const SettingDecl* d = FindDecl(m, key)) return d;
     luaL_error(L, "wum.config: '%s' is not declared in the settings of spice.json", key.c_str());
     return nullptr;
+}
+
+void PushSettingOf(lua_State* L, ModRec* m, const SettingDecl* d) {
+    const std::string v = config::GetString(("Mod." + m->id).c_str(), d->key.c_str(), d->def.c_str());
+    if (d->type == "bool") lua_pushboolean(L, v == "1" || v == "true");
+    else if (d->type == "int") lua_pushinteger(L, static_cast<lua_Integer>(strtoll(v.c_str(), nullptr, 10)));
+    else if (d->type == "float") lua_pushnumber(L, strtod(v.c_str(), nullptr));
+    else lua_pushstring(L, v.c_str());
+}
+
+// The text a value at `idx` stores for setting `d`; false with the message when it does not fit (declared type, range,
+// options, no line breaks). Raises nothing.
+bool CoerceSetting(lua_State* L, const SettingDecl* d, int idx, std::string* text, std::string* err) {
+    char buf[64];
+    const std::string& key = d->key;
+    auto bad = [&](const std::string& m) { return *err = "wum.config: " + m, false; };
+    if (d->type == "bool") {
+        if (!lua_isboolean(L, idx)) return bad(key + " expects a boolean");
+        *text = lua_toboolean(L, idx) ? "true" : "false";
+    } else if (d->type == "int" || d->type == "float") {
+        if (d->type == "int" ? !lua_isinteger(L, idx) && !(lua_isnumber(L, idx) && lua_type(L, idx) == LUA_TNUMBER && lua_tonumber(L, idx) == std::floor(lua_tonumber(L, idx)))
+                             : lua_type(L, idx) != LUA_TNUMBER)
+            return bad(key + " expects a number");
+        const double v = d->type == "int" ? static_cast<double>(lua_tointeger(L, idx)) : static_cast<double>(lua_tonumber(L, idx));
+        if (!std::isfinite(v) || (d->hasMin && v < d->min) || (d->hasMax && v > d->max)) return bad(key + " is out of range");
+        if (d->type == "int") snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(v));
+        else snprintf(buf, sizeof(buf), "%.9g", v);
+        *text = buf;
+    } else {
+        if (lua_type(L, idx) != LUA_TSTRING) return bad(key + " expects a string");
+        *text = lua_tostring(L, idx);
+        if (d->type == "enum" && std::find(d->options.begin(), d->options.end(), *text) == d->options.end())
+            return bad("'" + *text + "' is not an option of " + key);
+        if (text->find_first_of("\r\n") != std::string::npos) return bad("line breaks are not allowed");
+    }
+    return true;
 }
 
 int ConfigGet(lua_State* L) {
     ModRec* m = NeedMod(L);
     const std::string key = luaL_checkstring(L, 1);
-    const SettingDecl* d = FindSetting(L, m, key);
-    const std::string v = config::GetString(("Mod." + m->id).c_str(), key.c_str(), d->def.c_str());
-    if (d->type == "bool") lua_pushboolean(L, v == "1" || v == "true");
-    else if (d->type == "int") lua_pushinteger(L, static_cast<lua_Integer>(strtoll(v.c_str(), nullptr, 10)));
-    else if (d->type == "float") lua_pushnumber(L, strtod(v.c_str(), nullptr));
-    else lua_pushstring(L, v.c_str());
+    PushSettingOf(L, m, FindSetting(L, m, key));
     return 1;
 }
 
@@ -180,28 +216,44 @@ int ConfigSet(lua_State* L) {
     ModRec* m = NeedMod(L);
     const std::string key = luaL_checkstring(L, 1);
     const SettingDecl* d = FindSetting(L, m, key);
-    std::string text;
-    char buf[64];
-    if (d->type == "bool") {
-        luaL_checktype(L, 2, LUA_TBOOLEAN);
-        text = lua_toboolean(L, 2) ? "true" : "false";
-    } else if (d->type == "int" || d->type == "float") {
-        const double v = d->type == "int" ? static_cast<double>(luaL_checkinteger(L, 2)) : luaL_checknumber(L, 2);
-        if (!std::isfinite(v) || (d->hasMin && v < d->min) || (d->hasMax && v > d->max))
-            return luaL_error(L, "wum.config: %s is out of range", key.c_str());
-        if (d->type == "int") snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(v));
-        else snprintf(buf, sizeof(buf), "%.9g", v);
-        text = buf;
-    } else if (d->type == "enum") {
-        text = luaL_checkstring(L, 2);
-        if (std::find(d->options.begin(), d->options.end(), text) == d->options.end())
-            return luaL_error(L, "wum.config: '%s' is not an option of %s", text.c_str(), key.c_str());
-        if (text.find_first_of("\r\n") != std::string::npos) return luaL_error(L, "wum.config: line breaks are not allowed");
-    } else {
-        text = luaL_checkstring(L, 2);
-        if (text.find_first_of("\r\n") != std::string::npos) return luaL_error(L, "wum.config: line breaks are not allowed");
-    }
+    std::string text, err;
+    if (!CoerceSetting(L, d, 2, &text, &err)) return luaL_error(L, "%s", err.c_str());
     config::SetString(("Mod." + m->id).c_str(), key.c_str(), text.c_str());
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// wum.config.getFor(mod, key) / setFor(mod, key, value): another mod's player settings (permissions.modSettings). The
+// target must be a loaded mod; a setting it does not declare, or a value that does not fit, is refused with nil/false and
+// a reason, as a settings page would refuse it. Match settings are not here: they are the host's, in the rules document.
+ModRec* ForTarget(lua_State* L, const char* fn, std::string* key, const char** why) {
+    ModRec* m = NeedMod(L);
+    if (!m->modSettings) luaL_error(L, "wum.config.%s needs permissions.modSettings in spice.json", fn);
+    const std::string id = luaL_checkstring(L, 1);
+    *key = luaL_checkstring(L, 2);
+    ModRec* t = FindMod(id);
+    if (!t) *why = "unknown-mod";
+    else if (!FindDecl(t, *key)) *why = "undeclared";
+    return *why ? nullptr : t;
+}
+
+int ConfigGetFor(lua_State* L) {
+    std::string key;
+    const char* why = nullptr;
+    ModRec* t = ForTarget(L, "getFor", &key, &why);
+    if (!t) return lua_pushnil(L), lua_pushstring(L, why), 2;
+    PushSettingOf(L, t, FindDecl(t, key));
+    return 1;
+}
+
+int ConfigSetFor(lua_State* L) {
+    std::string key;
+    const char* why = nullptr;
+    ModRec* t = ForTarget(L, "setFor", &key, &why);
+    if (!t) return lua_pushboolean(L, 0), lua_pushstring(L, why), 2;
+    std::string text, err;
+    if (!CoerceSetting(L, FindDecl(t, key), 3, &text, &err)) return lua_pushboolean(L, 0), lua_pushstring(L, err.c_str()), 2;
+    config::SetString(("Mod." + t->id).c_str(), key.c_str(), text.c_str());
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -499,7 +551,7 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kLog[] = {{"debug", LogDebug}, {"info", LogInfo}, {"warn", LogWarn}, {"error", LogError}, {nullptr, nullptr}};
     static const luaL_Reg kEvents[] = {{"on", EventsOn}, {"off", EventsOff}, {"emit", EventsEmit}, {nullptr, nullptr}};
     static const luaL_Reg kTimers[] = {{"after", TimersAfter}, {"every", TimersEvery}, {"cancel", TimersCancel}, {nullptr, nullptr}};
-    static const luaL_Reg kConfig[] = {{"get", ConfigGet}, {"set", ConfigSet}, {nullptr, nullptr}};
+    static const luaL_Reg kConfig[] = {{"get", ConfigGet}, {"set", ConfigSet}, {"getFor", ConfigGetFor}, {"setFor", ConfigSetFor}, {nullptr, nullptr}};
     static const luaL_Reg kStorage[] = {{"get", StorageGet}, {"set", StorageSet}, {"remove", StorageRemove}, {"keys", StorageKeys}, {nullptr, nullptr}};
     static const luaL_Reg kGame[] = {{"scene", GameScene}, {"inMatch", GameInMatch}, {"online", GameOnline},
                                      {"turn", GameTurn}, {"tick", GameTick}, {"worms", GameWorms}, {"teams", GameTeams},

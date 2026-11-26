@@ -1,0 +1,51 @@
+{
+  "spiceVersion": 1,
+  "id": "sandtide",
+  "version": "1.1.0",
+  "name": "Sandtide",
+  "authors": ["Melange"],
+  "description": "Test fixture: Sandtide's manifest with the Melange 0.18 modes block (MASTER section 2.1). Melange 0.17 ignores modes and permissions.rules.",
+  "kind": "content",
+  "melange": { "range": ">=0.11.0" },
+  "permissions": { "unsafe": false, "filesystem": "none", "rules": "none", "modSettings": false },
+  "dependencies": ["kindjal >=1.3.1"],
+  "entry": { "sim": "sim/main.lua", "client": "client/init.lua" },
+  "messages": ["Sandtide.Line", "Sandtide.Curse"],
+  "schemes": [{ "file": "schemes/sandworms.json" }],
+  "modes": [
+    {
+      "id": "sandworms",
+      "title": "Sandworms",
+      "scheme": "FETXT.Scheme.Sandworms",
+      "blurb": "Each team has 3:00 of sand on its own clock.",
+      "featured": [{ "field": "RoundTime", "label": "Water rises at (whole match)" }, { "field": "TurnTime" }],
+      "lock": { "SuddenDeath": 1 },
+      "requires": [],
+      "settings": [
+        { "key": "teamClockMs", "type": "int", "default": 180000, "min": 30000, "max": 600000, "step": 15000, "unit": "ms",
+          "label": "Sand clock per team", "group": "Sand" },
+        { "key": "hungry", "type": "bool", "default": true, "label": "Hungry sand", "group": "Sand" },
+        { "key": "flagFall", "type": "bool", "default": false, "label": "Flag fall", "group": "Sand" },
+        { "key": "lineHeight", "type": "int", "default": 250, "min": 100, "max": 500, "step": 25, "unit": "permille",
+          "label": "Sand line height", "group": "Sand" },
+        { "key": "breakout", "type": "bool", "default": true, "label": "Breaking out", "group": "Break out" },
+        { "key": "technique", "type": "enum", "default": "player", "options": ["player", "random", "rend", "gnaw", "shard", "heave"],
+          "labels": ["Player picks", "Random", "Rend", "Gnaw", "Shard", "Heave"], "label": "Break-out technique", "group": "Break out",
+          "when": { "breakout": true } },
+        { "key": "slowWalk", "type": "int", "default": 350, "min": 100, "max": 1000, "unit": "permille", "label": "Freed worm walk speed",
+          "group": "Break out", "when": { "breakout": true } },
+        { "key": "slowJump", "type": "int", "default": 600, "min": 300, "max": 1000, "unit": "permille", "label": "Freed worm jump",
+          "group": "Break out", "when": { "breakout": true } },
+        { "key": "healthCost", "type": "int", "default": 500, "min": 0, "max": 900, "unit": "permille", "label": "Health cost of breaking out",
+          "group": "Break out", "when": { "breakout": true } }
+      ],
+      "presets": [{ "id": "quick", "label": "Quick sands", "values": { "teamClockMs": 90000 } }]
+    }
+  ],
+  "settings": [
+    { "key": "cameraTour", "type": "bool", "default": true, "label": "Camera tour of the cursed worms" },
+    { "key": "fx", "type": "enum", "options": ["subtle", "full", "dramatic"], "default": "dramatic", "label": "Curse effects (dust, shake, sand)" },
+    { "key": "hourglassScale", "type": "float", "min": 0.5, "max": 2.0, "default": 1.0, "label": "Hourglass size" },
+    { "key": "volume", "type": "int", "min": 0, "max": 100, "default": 60, "label": "Sound volume" }
+  ]
+}

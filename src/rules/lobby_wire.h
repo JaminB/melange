@@ -1,0 +1,87 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "rules/doc.h"
+
+// The lobby agreement's wire values and decisions (Melange 0.18; docs/rules.md "The lobby agreement"). Pure: no Steam,
+// no game, so two machines that read the same lobby data decide alike. rules/lobby.cpp reads and writes the keys.
+//
+//   mlg.rules          (lobby data, owner)   "1;<owner steam id>;<hash16>;<bytes>;<chunks>"
+//   mlg.rules.<i>      (lobby data, owner)   the canonical resolved document, split every kChunkBytes bytes
+//   mlg.rules.status   (lobby data, owner)   "1;<owner steam id>;<drafting|proposed>" (absent: nothing to say)
+//   mlg.rules.ack      (member data)         "1;<hash16>;ok", "1;<hash16>;err:<code>", "1;;off" ([Rules] Enabled=0)
+//   mlg.rules.applied  (member data)         "1;<hash16 or ->;<scheme fnv16>" after each match VM's apply
+namespace melange::rules::wire {
+
+constexpr size_t kChunkBytes = 7000;    // Steam's lobby value limit is 8192
+constexpr size_t kMaxChunks = 4;        // 24 KB / 7000, rounded up
+constexpr int kMinMajor = 0, kMinMinor = 18, kMinPatch = 0;   // the first Melange that can apply lobby rules
+
+struct Header {
+    uint64_t owner = 0;
+    std::string hash16;
+    size_t bytes = 0, chunks = 0;
+};
+std::string BuildHeader(const Header& h);
+bool ParseHeader(std::string_view v, Header* out);
+
+// The document split into chunk values (at least one).
+std::vector<std::string> Split(std::string_view canonical);
+// The chunks joined and checked against the header: byte count and SHA-256 prefix. *why says what did not match.
+bool Join(const Header& h, const std::vector<std::string>& chunks, std::string* canonical, std::string* why);
+
+// Acks.
+enum class AckKind : uint8_t { None, Ok, Error, Off };
+struct Ack {
+    AckKind kind = AckKind::None;
+    std::string hash16, code;   // code: the error code (Error)
+};
+std::string BuildAck(const Ack& a);
+Ack ParseAck(std::string_view v);   // None for "" or a malformed value
+
+// mlg.rules.applied
+struct Applied {
+    std::string hash16;   // "-" = no rules were applied
+    std::string fnv16;
+};
+std::string BuildApplied(const Applied& a);
+bool ParseApplied(std::string_view v, Applied* out);
+
+// mlg.rules.status: "drafting", "proposed" or "" (none).
+bool ValidStatus(std::string_view s);
+std::string BuildStatus(uint64_t owner, std::string_view status);   // "" for an empty status (the key is deleted)
+// The status the lobby's value holds, "" when it is absent, malformed or written by another than `currentOwner`.
+std::string StatusFor(std::string_view v, uint64_t currentOwner);
+
+// "0.18.0", "0.18.0-dev", "1.2" -> true when at least 0.18.0.
+bool VersionAtLeast(std::string_view version, int major, int minor, int patch);
+
+// One lobby member as the start hold sees it.
+struct Member {
+    std::string name;
+    bool self = false;          // this machine (the owner)
+    bool hasMlg = false;        // a Melange member ("mlg" parses)
+    std::string version;        // from "mlg"
+    std::string ack;            // the raw mlg.rules.ack value
+};
+struct HoldVerdict {
+    bool hold = false;
+    std::vector<std::string> lines;   // one per member that holds the start: "<name> <reason>"
+    std::string why;                  // the lines joined with "; "
+    size_t agreed = 0, total = 0;     // members whose ack is ok for this hash, out of all members
+};
+// The owner's hold: published `hash16` ("" = no rules published: no hold), `pending` = an edit is not published yet.
+HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vector<Member>& members);
+
+// A member's applied value against the host's own: "" when it matches, else what differs.
+std::string CompareApplied(const Applied& ours, const Applied& theirs);
+
+// How many values a resolved document changes from its mode's base (the style's fields and weapons, and the declared
+// match settings' defaults). -1 when the mode or its style is unknown here.
+int CountChanges(std::string_view canonical, const Registry& reg);
+
+}  // namespace melange::rules::wire
