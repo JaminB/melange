@@ -2,8 +2,9 @@
 // Every 2 s: heartbeat; finds the leased instances' WormsMayhem.exe by ExecutablePath; kills by pid at the deadline;
 // a pair dies together; records endReason; runs the restore hook (ini/cfg/save + lease hooks) through endLease.
 // Optional lib/guards.mjs (default export async (lease, ctx) => {kill, reason} | null) plugs in match guards.
+import fs from "node:fs";
 import realSys from "./sys.mjs";
-import { readJson, writeJson, leaseFile, endLease, gamesOf, sleep } from "./lease.mjs";
+import { readJson, writeJson, leaseFile, endLease, gamesOf, sleep, dirs } from "./lease.mjs";
 
 async function loadGuards() {
   try { return (await import("./guards.mjs")).default; } catch { return null; }
@@ -23,13 +24,24 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 2000 } = {}
   const tracked = new Map(); // pid -> {pid, start, inst}
   let lastScan = 0;
   let exitedAt = 0;
-  const finish = (reason) => { endLease(cfg, id, reason, sys); return { ended: reason }; };
+  const finish = (reason, fallback = null) => { endLease(cfg, id, reason, sys, { fallback }); return { ended: reason }; };
+  const endedFile = `${dirs(cfg).ended}/${id}.json`;
+  const ending = () => fs.existsSync(`${dirs(cfg).leases}/ending-${id}.json`) || fs.existsSync(endedFile);
+  let last = rec;
 
   for (;;) {
     rec = readJson(file);
-    if (!rec) return { exited: "lease-gone" };
+    if (!rec) {
+      // Released or reclaimed by someone else (an ended record exists): nothing to do. Otherwise the record was deleted
+      // under us: tear down from the last copy we saw, so a leased game never outlives its lease.
+      if (ending()) return { exited: "lease-gone" };
+      await sleep(200);
+      if (ending() || readJson(file)) continue;
+      return finish("lease-gone", last);
+    }
     if (rec === "bad") { await sleep(tickMs); continue; }
     if (rec.state === "ended") return { exited: "ended" };
+    last = rec;
     const now = Date.now();
 
     if (now - lastScan >= (tracked.size ? 10000 : 4000)) {
@@ -61,7 +73,11 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 2000 } = {}
     rec.gamePid = live[0]?.pid || 0;
     rec.gameStart = live[0]?.start || null;
     rec.state = live.length ? "running" : "leased";
-    try { writeJson(file, rec); } catch { /* retry next tick */ }
+    // Never resurrect a record that `pt release` (another process) is tearing down or has just deleted.
+    if (!ending() && fs.existsSync(file)) {
+      try { writeJson(file, rec); last = rec; } catch { /* retry next tick */ }
+      if (fs.existsSync(endedFile)) { try { fs.unlinkSync(file); } catch { /* gone */ } }
+    }
     await sleep(tickMs);
   }
 }

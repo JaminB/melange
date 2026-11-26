@@ -62,7 +62,7 @@ test("8 parallel solo acquirers: no instance twice, slots match the winners", as
   const all = Array.from({ length: 8 }, () => acquirer(env, { mode: "solo", insts: [] }));
   const res = await Promise.all(all.map((a) => a.result));
   const wins = res.filter((r) => r.ok);
-  assert.ok(wins.length >= 1);
+  assert.equal(wins.length, 3, "one solo per port pool (P1, P2, P3): " + JSON.stringify(res)); // a solo takes its pool too
   const slots = resourceFiles(cfg).filter((n) => n.startsWith("slot-"));
   assert.equal(slots.length, wins.length);
   assert.ok(slots.length <= 4);
@@ -127,7 +127,7 @@ test("a stale lease (dead pids, reused pid, past deadline) is reclaimed and rest
 test("pt CLI: 6 parallel `lease --pair`: exactly 2 succeed, the rest fail cleanly, release leaves nothing", async () => {
   const { cfg, env } = mkenv();
   const runs = await Promise.all(Array.from({ length: 6 }, () => new Promise((res) => {
-    const c = spawn(process.execPath, [PT, "lease", "--pair", "--agent", "t"], { env });
+    const c = spawn(process.execPath, [PT, "lease", "--pair", "--agent", "t", "--max-seconds", "90"], { env });
     let o = "";
     c.stdout.on("data", (d) => (o += d));
     c.on("exit", (code) => res({ code, j: JSON.parse(o.trim().split("\n").pop()) }));

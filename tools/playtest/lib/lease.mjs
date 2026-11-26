@@ -72,9 +72,16 @@ export function leaseStale(cfg, lease, sys = realSys, now = Date.now()) {
 
 function resourceStale(cfg, rec, f, sys) {
   if (rec === "bad") { try { return Date.now() - fs.statSync(f).mtimeMs > 5000; } catch { return false; } }
-  const lease = readJson(leaseFile(cfg, rec.leaseId));
-  if (lease && lease !== "bad") return leaseStale(cfg, lease, sys);
-  return !sys.procAlive(rec.pid, rec.start); // no lease record: orphan of a crashed acquire unless its harness lives
+  // Judge twice from fresh reads: between our read and the pid probe the holder may write its record (or its
+  // watchdogPid) and exit, so a verdict drawn from the first copy alone would steal a live lease.
+  const once = () => {
+    const lf = leaseFile(cfg, rec.leaseId);
+    const lease = readJson(lf);
+    if (lease === "bad") { try { return Date.now() - fs.statSync(lf).mtimeMs > 5000; } catch { return false; } } // mid-write, or truncated by a crash
+    if (lease) return leaseStale(cfg, lease, sys);
+    return !sys.procAlive(rec.pid, rec.start); // no lease record: orphan of a crashed acquire unless its harness lives
+  };
+  return once() && once();
 }
 
 function withReclaimLock(cfg, fn) {
@@ -297,7 +304,7 @@ function restoreAll(cfg, lease, sys) {
 }
 
 /** Idempotent teardown: kill the games, restore, record endReason, free every file. Safe to call from anywhere. */
-export function endLease(cfg, id, reason, sys = realSys) {
+export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {}) {
   const D = dirs(cfg);
   const mark = `${D.leases}/ending-${id}.json`;
   if (!claimFile(mark, { pid: process.pid, at: Date.now() })) {
@@ -308,7 +315,8 @@ export function endLease(cfg, id, reason, sys = realSys) {
     unlink(mark); if (!claimFile(mark, { pid: process.pid, at: Date.now() })) return { ok: true, already: true };
   }
   try {
-    const lease = readJson(leaseFile(cfg, id));
+    let lease = readJson(leaseFile(cfg, id));
+    if ((!lease || lease === "bad") && fallback && !fs.existsSync(`${D.ended}/${id}.json`)) lease = fallback; // record deleted under a live game
     if (!lease || lease === "bad") { sweepLease(cfg, id); return { ok: true, orphan: true }; }
     const games = gamesOf(cfg, lease, sys);
     for (const g of games) sys.killTree(g.pid);
@@ -340,6 +348,7 @@ export function reclaim(cfg, sys = realSys, filter = null) {
   for (const l of listLeases(cfg, sys)) {
     if (!l.stale) continue;
     if (filter && l.id !== filter && !l.insts.includes(filter)) continue;
+    if (!leaseStale(cfg, readJson(leaseFile(cfg, l.id)), sys)) continue; // fresh read: it may have just recorded its watchdog
     const r = endLease(cfg, l.id, "stale", sys);
     done.push({ id: l.id, insts: l.insts, ok: r.ok, restored: r.ended?.restored });
   }
