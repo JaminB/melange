@@ -56,6 +56,7 @@ std::map<std::string, bool> g_wasActive;          // each mod's sessionActive at
 std::set<std::string> g_review;   // queued by Review in the panel: asked even when already answered
 std::map<std::string, Answer> g_last;  // the answer each mod was last told (melange.net)
 std::string g_current;                 // the mod the open modal asks about
+bool g_currentReview = false;          // the open modal was asked for by Review (it stays open when already answered)
 bool g_openPopup = false, g_modalOpen = false;
 bool g_shownOverlay = false, g_shownPanel = false;  // the pump showed them, so it hides them
 std::map<std::string, bool> g_highRiskChecks;       // the modal's checkboxes, per source id
@@ -181,7 +182,7 @@ void Pump() {
     }
     g_current = g_queue.front();
     g_queue.pop_front();
-    g_review.erase(g_current);
+    g_currentReview = g_review.erase(g_current) != 0;
     g_highRiskChecks.clear();
     for (const std::string& s : g_mods[g_current].sources)
         if (const Source* src = FindSource(s); src && HighRisk(*src))
@@ -222,6 +223,16 @@ void DrawModal() {
         return;
     }
     const ModNet& m = it->second;
+    if (!g_currentReview && Compute(m) != Answer::Pending) {
+        // Answered elsewhere while the modal was open (the netfeed.consent test verb, another window): close it, or it
+        // keeps the overlay capturing the keyboard.
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        g_modalOpen = false;
+        g_current.clear();
+        CloseShown();
+        return;
+    }
     ImGui::PushTextWrapPos(520.f);
     ImGui::TextWrapped("%s wants to fetch public data from the internet. Melange does the fetching, only from these "
                        "reviewed sources:",
