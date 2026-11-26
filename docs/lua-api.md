@@ -993,19 +993,27 @@ mods, and the Oasis token is on no command line (Melange.exe reads it from that 
 empty `%LOCALAPPDATA%\Melange\ai\work`, so no project instructions are read; built-in Claude Code tools (files, shell,
 web) are off; every tool call the job did not ask for is refused. Claude Code runs without a window in a Windows job
 object: cancelling, a timeout, the game exiting or the game crashing ends claude and its Melange.exe child. One job runs
-at a time on the PC, across all game instances. `[AI] Backend=off` turns it off; `api` (the Messages API with a key in
-Melange.ini) is not in this build yet.
+at a time on the PC, across all game instances. `[AI] Backend=off` turns it off.
+
+When Claude Code is not found, `auto` uses the **Messages API** with the player's own Anthropic API key (`[AI] ApiKey`,
+stored encrypted; `api` uses only this). Melange then runs the tool loop itself over HTTPS to `api.anthropic.com`
+(`anthropic-version: 2026-10-21`, server-side refusal fallbacks on), with the same tools, preamble and limits; the tools
+run in the game directly (no Oasis, no process). The key goes only into that request's `x-api-key` header: never to
+Lua, a log, a peer or a file. The cost comes from the API's reported usage at the model's price, and the job stops at
+`[AI] MaxBudgetUSD` or `[AI] MaxTurns`. One request may wait up to 180 s for its answer. `[AI] DevApiBase`
+(`http://127.0.0.1:<port>`, a local replay server for tests) is read only by builds with the private test modules;
+a public build always talks to `api.anthropic.com`.
 
 Settings (`[AI]`, read at every ask): `Model` (default `claude-opus-5-5`; `claude-sonnet-5-5` is faster and cheaper),
 `Effort` (`low`, `medium` (default), `high`, `xhigh`, `max`), `MaxTurns` (model turns per job, default 24, at most 100),
-`MaxBudgetUSD` (Claude Code stops the job at this cost, default 1.00), `TimeoutSec` (default 240), `ClaudePath`,
-`ToolMods`.
+`MaxBudgetUSD` (the job stops at this cost, default 1.00), `TimeoutSec` (default 240), `ClaudePath`, `ToolMods`,
+`ApiKey` (secret: written only by Melange's own key entry; `ini.get` shows `********`).
 
 | Name | Description |
 |---|---|
-| `wum.ai.status()` | `{backend, reason, model, claude = {found, checking, version, path}, apiKey, busy, oasis}`. `backend` is `"claude-code"` or `"none"`; with `"none"`, `reason` is `"checking"` (the search for Claude Code is still running: ask again in a second), `"no-claude"`, `"off"`, `"api-unavailable"` or `"unavailable"` (the module did not start). The first call starts the search. `model` is `[AI] Model`. `apiKey` is `"set"` or `"unset"` and never the key. `busy` is `true` while a job runs on this PC (in this game or another). `oasis` is `true` while Oasis runs (a job starts it). Works in the console too. |
-| `wum.ai.ask(opts)` | Starts a job. `opts.prompt` (string, 1..4000 bytes): the player's request. `opts.system` (string, at most 16 KB): the mod's domain instructions, appended to Melange's fixed preamble. `opts.tools`: a list of MCP tool names (`"landsraad_get_rules"`) or prefixes ending in `_` or `*` (`"landsraad_"`) the job may call; default: this mod's own tools. Tools of mods outside `[AI] ToolMods` are never allowed. `opts.maxTurns`: 1..100, never more than `[AI] MaxTurns`. Wrong types raise. It must be called within 2 seconds of a click Melange delivered to this mod (the same rule as `wum.media.install`), which it uses up. Returns the job id (an integer), or `nil, reason`: `"invalid"` (an empty prompt, a bad tool name or maxTurns), `"too-long"`, `"in-match"` (a match, its loading or its results: never during play), `"not-host"` (in a lobby this PC does not own), `"no-backend"` (`[AI] Backend=off`, or Claude Code was not found), `"busy"` (a job runs on this PC), `"gesture"` (no click in the last 2 seconds) or `"unavailable"`. Allowed in the menus (local game setup) and in a lobby this PC hosts. |
-| `wum.ai.cancel(job)` | Stops this mod's running job: claude and everything it started are ended, and the job's `error` event says `"cancelled"`. Returns `true`, or `false` when that job is not running. |
+| `wum.ai.status()` | `{backend, reason, model, claude = {found, checking, version, path}, apiKey, busy, oasis}`. `backend` is `"claude-code"`, `"api"` or `"none"`; with `"none"`, `reason` is `"checking"` (the search for Claude Code is still running: ask again in a second), `"no-claude"` (no Claude Code and no API key), `"no-key"` (`[AI] Backend=api` without a key), `"off"` or `"unavailable"` (the module did not start). The first call starts the search. `model` is `[AI] Model`. `apiKey` is `"set"` or `"unset"` and never the key. `busy` is `true` while a job runs on this PC (in this game or another). `oasis` is `true` while Oasis runs (a job starts it). Works in the console too. |
+| `wum.ai.ask(opts)` | Starts a job. `opts.prompt` (string, 1..4000 bytes): the player's request. `opts.system` (string, at most 16 KB): the mod's domain instructions, appended to Melange's fixed preamble. `opts.tools`: a list of MCP tool names (`"landsraad_get_rules"`) or prefixes ending in `_` or `*` (`"landsraad_"`) the job may call; default: this mod's own tools. Tools of mods outside `[AI] ToolMods` are never allowed. `opts.maxTurns`: 1..100, never more than `[AI] MaxTurns`. Wrong types raise. It must be called within 2 seconds of a click Melange delivered to this mod (the same rule as `wum.media.install`), which it uses up. Returns the job id (an integer), or `nil, reason`: `"invalid"` (an empty prompt, a bad tool name or maxTurns), `"too-long"`, `"in-match"` (a match, its loading or its results: never during play), `"not-host"` (in a lobby this PC does not own), `"no-backend"` (`[AI] Backend=off`, or neither Claude Code nor an API key), `"no-key"` (`[AI] Backend=api` without a key), `"busy"` (a job runs on this PC), `"gesture"` (no click in the last 2 seconds) or `"unavailable"`. Allowed in the menus (local game setup) and in a lobby this PC hosts. |
+| `wum.ai.cancel(job)` | Stops this mod's running job: claude and everything it started are ended (or the API request in flight is closed), and the job's `error` event says `"cancelled"`. Returns `true`, or `false` when that job is not running. |
 | `wum.ai.connectInfo()` | For a "Connect Claude Code" sheet: `{command, melangeExe, claudeFound, checking, claudeVersion, registered}`. `command` is the line that registers this game's Melange.exe as an MCP server in the player's Claude Code (`claude mcp add --scope user melange -- "<game>\Melange.exe" --mcp`; it holds no token). `registered` is `true` or `false` once `claude mcp get melange` answered (it runs once per session, in the background), `nil` before. `melangeExe` is `nil` when Melange.exe is not next to melange.asi. |
 | `wum.ai.registerClaude()` | Runs that `claude mcp add` line for the player. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "register", ok, message}`), or `nil, reason`: `"gesture"`, `"no-claude"`, `"no-exe"`, `"busy"` (one is running) or `"unavailable"`. |
 | `wum.ai.requestKey()` | Opens Melange's own modal (an overlay drawn by the game, not by Lua) where the player pastes an Anthropic API key, with Save, Clear and Cancel. The key is stored encrypted for this Windows account as `[AI] ApiKey` (`dpapi:...` in Melange.ini; `ini.get` and Oasis show `********`) and is used only by the API backend when Claude Code is not found. The text never reaches Lua, the bus, the logs or an RPC reply: after it closes, `status().apiKey` is `"set"` or `"unset"`, which is all a mod can learn. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "key", state = "set" \| "cleared" \| "cancelled"}`), or `nil, reason`: `"gesture"`, `"not-allowed"`, `"busy"` (a modal is already open) or `"unavailable"`. |
@@ -1013,23 +1021,27 @@ Settings (`[AI]`, read at every ask): `Model` (default `claude-opus-5-5`; `claud
 **Events.** `melange.ai` goes only to the mod that asked. Payloads:
 
 - `{type = "key", state}`: the key modal closed (see `requestKey`); `state` is `"set"`, `"cleared"` or `"cancelled"`.
-- `{type = "started", job, backend = "claude-code", model}`: claude is running.
+- `{type = "started", job, backend, model}`: the job runs; `backend` is `"claude-code"` or `"api"`.
 - `{type = "step", job, kind, tool, summary}` as the job goes: `kind` is `"thinking"`, `"text"` (`summary` is the first
   120 bytes of the model's text), `"tool"` (`tool` is the MCP tool name, `summary` its arguments as compact JSON, at
   most 120 bytes: map them to friendly labels) or `"tool-error"` (the tool answered with an error; `summary` is its
   message).
 - `{type = "done", job, text, usage = {inputTokens, outputTokens, cacheRead, costUSD}, turns}`: the model's final
   answer. `inputTokens` counts the uncached and newly cached input, `cacheRead` the input read from the cache,
-  `costUSD` is what Claude Code reports for the job.
-- `{type = "error", job, reason, message}`: the job ended without an answer. `reason`: `"mcp-unreachable"` (Claude
+  `costUSD` is what Claude Code reports for the job, or (`api`) the reported usage at the model's price.
+- `{type = "error", job, reason, message, category}`: the job ended without an answer. `reason`: `"mcp-unreachable"` (Claude
   Code could not start Melange.exe or reach Oasis; the job stops before the model runs), `"budget"`
   (`[AI] MaxBudgetUSD`), `"turns"`, `"timeout"` (`[AI] TimeoutSec`), `"cancelled"`, `"auth"` (Claude Code is not
   logged in, or its key was refused), `"rate-limit"`, `"overloaded"`, `"model"` (`[AI] Model` is not a model this
-  account can use), `"refusal"`, `"network"`, `"no-backend"` or `"claude-exit"` (any other failure; `message` has
-  Claude Code's own words).
+  account can use, or the API refused the request), `"refusal"` (`category` is the API's refusal category when it
+  gave one), `"network"`, `"no-backend"`, `"no-key"` or `"claude-exit"` (any other failure; `message` has Claude Code's
+  own words). With the API backend, `"auth"` means the key was refused (it is kept: the player replaces it),
+  `"rate-limit"` and `"overloaded"` come after one retry (a 429 waits for its `retry-after`), and the output limit
+  (`max_tokens`) is retried once asking for a shorter answer before `"turns"`.
 
 Exactly one `done` or `error` ends each job. A tool the job calls sees `ctx.caller == "lobby-prompt"` and `ctx.job` (the
-job id as a string) in its handler (`ctx.client` is `"mcp"`); an external Claude Code's calls see `"external"`.
+job id as a string) in its handler (`ctx.client` is `"mcp"`, or `"ai"` for the API backend's in-process calls); an
+external Claude Code's calls see `"external"`.
 
 ## `wum.lobby`
 

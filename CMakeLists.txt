@@ -175,6 +175,10 @@ set_target_properties(melange PROPERTIES SUFFIX ".asi" PREFIX "")
 # src/sdk is on the include path so public headers include as "melange/<name>.h".
 target_include_directories(melange PRIVATE src src/sdk ${CMAKE_BINARY_DIR}/generated ${stb_SOURCE_DIR} ${minimp3_SOURCE_DIR})
 target_compile_definitions(melange PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+# A build with the private modules (build.ps1 -PrivateDir) is a test build: wum.ai reads [AI] DevApiBase only there.
+if(MELANGE_PRIVATE_DIR)
+    target_compile_definitions(melange PRIVATE MELANGE_PRIVATE_BUILD=1)
+endif()
 target_compile_options(melange PRIVATE /W4 /utf-8 /permissive- /Zi /wd4100)
 target_link_options(melange PRIVATE /DEBUG /OPT:REF /OPT:ICF /SAFESEH:NO)
 # wintrust/crypt32: the media helper's Authenticode check; advapi32/userenv: its Low-integrity token and environment.
@@ -703,6 +707,14 @@ target_compile_definitions(ai_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(ai_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(ai_selftest PRIVATE shell32)
+
+# wum.ai's Messages API backend, pure part (src/ai/api_logic.h): the tool loop as a state machine, driven by a scripted
+# transport (two tool rounds, parallel tool_use, refusal, max_tokens, 401, 429, 5xx, budget and turn stops, the request
+# JSON and the byte-identical history, strict tools, DevApiBase).
+add_executable(ai_api_selftest tests/ai_api_selftest.cpp src/tools/json_read.cpp)
+target_include_directories(ai_api_selftest PRIVATE src)
+target_compile_definitions(ai_api_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(ai_api_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 add_executable(jlog_selftest
     tests/jlog_selftest.cpp

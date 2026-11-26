@@ -1,7 +1,7 @@
 // wum.ai (Melange 0.18): the in-game AI prompt's module and host (ai.h). It reads [AI], finds Claude Code once per
 // session (lazily, at the first wum.ai call), checks every ask (the mod list, the match, the lobby host, the backend,
-// one job per machine), runs the job on a worker thread (backend_claude.cpp) and delivers its events to the calling mod
-// only, from the main thread. Presentation and local configuration only: nothing here reaches the match, the handshake
+// one job per machine), runs the job on a worker thread (backend_claude.cpp, or backend_api.cpp for the Messages API
+// with the player's key) and delivers its events to the calling mod only, from the main thread. Presentation and local configuration only: nothing here reaches the match, the handshake
 // or Wormsign, and the tools the job calls are the game's own MCP registry, with their own phase and host checks.
 //
 // One job per machine: a named mutex (Local\Melange.AI.Job) held by the main thread while a job runs, so two test
@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "ai/ai.h"
+#include "ai/api_logic.h"
+#include "ai/backend_api.h"
 #include "ai/backend_claude.h"
 #include "ai/logic.h"
 #include "core/config.h"
@@ -154,6 +156,9 @@ struct Job {
     std::vector<std::string> pendingTools;  // waiting for detection: the spec is completed then
     claude::JobSpec spec;
     bool launched = false;
+    std::string backend;        // "claude-code" | "api", decided at launch ("" before)
+    std::string configBackend;  // [AI] Backend when it was asked: "api" launches without waiting for detection
+    apibackend::JobSpec api;    // the Messages API job, if it comes to that (the key is read at launch)
 };
 std::unique_ptr<Job> g_job;
 // registerClaude() answers waiting for their worker
@@ -206,7 +211,7 @@ std::string EventJson(const Job& j, const logic::Out& o) {
     jsonmini::Obj e;
     e.Str("type", o.type).UInt("job", j.id);
     if (o.type == "started") {
-        e.Str("backend", "claude-code").Str("model", j.model);
+        e.Str("backend", j.backend.empty() ? "claude-code" : j.backend).Str("model", j.model);
     } else if (o.type == "step") {
         e.Str("kind", o.kind);
         if (!o.tool.empty()) e.Str("tool", o.tool);
@@ -222,6 +227,7 @@ std::string EventJson(const Job& j, const logic::Out& o) {
             .Int("turns", o.turns);
     } else {
         e.Str("reason", o.reason).Str("message", o.message);
+        if (!o.category.empty()) e.Str("category", o.category);
     }
     return e.End();
 }
@@ -235,9 +241,36 @@ void EndJob(Job& j, const logic::Out& o) {
         LOG_INFO("[ai] job %u failed: %s (%s)", j.id, o.reason.c_str(), logic::Clip(o.message, 200).c_str());
 }
 
-// Hands the job to its worker once detection has finished.
-void Launch(Job& j, const claude::Detected& d) {
+bool HaveApiKey() { return !secrets::GetConfigSecret(kSection, "ApiKey").empty(); }
+
+// Hands the job to the Messages API worker, with the key read now (it leaves this process only in the x-api-key header).
+void LaunchApi(Job& j) {
     j.launched = true;
+    j.backend = "api";
+    j.api.spec.apiKey = secrets::GetConfigSecret(kSection, "ApiKey");
+    if (j.api.spec.apiKey.empty()) {
+        logic::Out e;
+        e.type = "error";
+        e.reason = "no-key";
+        e.message = "no Anthropic API key is set ([AI] ApiKey)";
+        j.st->Push(e);
+        j.st->exited = true;
+        return;
+    }
+    LOG_INFO("[ai] job %u: Messages API%s, model %s, effort %s, %zu tool(s)", j.id,
+             j.api.spec.base == api::kApiBase ? "" : " (DevApiBase)", j.model.c_str(), j.api.spec.effort.c_str(),
+             j.api.spec.tools.size());
+    apibackend::JobSpec spec = j.api;
+    j.api.spec.apiKey.clear();
+    std::thread(&apibackend::RunJob, std::move(spec), j.st).detach();
+}
+
+// Hands the job to its worker once detection has finished: Claude Code when it was found, else (Backend=auto) the
+// Messages API when a key is set.
+void Launch(Job& j, const claude::Detected& d) {
+    if (!d.found && j.configBackend == "auto" && HaveApiKey()) return LaunchApi(j);
+    j.launched = true;
+    j.backend = "claude-code";
     if (!d.found) {
         logic::Out e;
         e.type = "error";
@@ -288,7 +321,10 @@ void Pump() {
     if (!j.launched) {
         bool done = false;
         const claude::Detected d = Detected(&done);
-        if (done) Launch(j, d);
+        if (j.configBackend == "api")
+            LaunchApi(j);
+        else if (done)
+            Launch(j, d);
     }
     std::vector<logic::Out> outs;
     {
@@ -298,7 +334,8 @@ void Pump() {
     for (const logic::Out& o : outs) {
         if (j.ended) break;  // one final event; anything after it (a late line) is dropped
         if (o.type == "step") LOG_INFO("[ai] job %u step %s %s", j.id, o.kind.c_str(), o.tool.c_str());
-        if (o.type == "started") LOG_INFO("[ai] job %u: claude started (pid %d)", j.id, o.turns);
+        if (o.type == "started" && j.backend == "api") LOG_INFO("[ai] job %u: started on the Messages API", j.id);
+        else if (o.type == "started") LOG_INFO("[ai] job %u: claude started (pid %d)", j.id, o.turns);
         Emit(j.mod, EventJson(j, o));
         if (o.type == "done" || o.type == "error") EndJob(j, o);
     }
@@ -330,26 +367,44 @@ void GameState(logic::AskEnv* e) {
     }
 }
 
-bool BackendUsable(const logic::Config& c, std::string* reason) {
+// The backend a job would use now: "claude-code", "api", "pending" (detection still runs: the job waits for it), or ""
+// with the reason ("off", "no-key", "no-claude"). Backend=auto takes Claude Code when it is found, else the Messages API
+// when a key is set.
+std::string PickBackend(const logic::Config& c, std::string* reason) {
+    reason->clear();
     if (c.backend == "off") {
         *reason = "off";
-        return false;
+        return {};
     }
     if (c.backend == "api") {
-        *reason = "api-unavailable";  // the Messages API backend comes with ai-04
-        return false;
+        if (HaveApiKey()) return "api";
+        *reason = "no-key";
+        return {};
     }
     bool done = false;
     const claude::Detected d = Detected(&done);
     if (!done) {
         *reason = "checking";
-        return true;  // the job waits for detection and fails with no-backend if nothing is found
+        return "pending";  // the job waits for detection and fails with no-backend if nothing is found
     }
-    if (!d.found) {
-        *reason = "no-claude";
-        return false;
+    if (d.found) return "claude-code";
+    if (c.backend == "auto" && HaveApiKey()) return "api";
+    *reason = "no-claude";
+    return {};
+}
+bool BackendUsable(const logic::Config& c, std::string* reason) { return !PickBackend(c, reason).empty(); }
+
+// The Messages API base: a private build's [AI] DevApiBase (a local replay server), else the one fixed host.
+std::string ApiBase() {
+    const std::string configured = logic::Trim(config::GetString(kSection, "DevApiBase", ""));
+    if (configured.empty()) return api::kApiBase;
+    const std::string dev = apibackend::DevApiBase(configured);
+    static bool s_warned = false;
+    if (dev.empty() && !s_warned) {
+        s_warned = true;
+        LOG_WARN("[ai] [AI] DevApiBase ignored (%s)", apibackend::PrivateBuild() ? "not http://127.0.0.1:<port>" : "public build");
     }
-    return true;
+    return dev.empty() ? std::string(api::kApiBase) : dev;
 }
 
 class AiModule final : public Module {
@@ -403,8 +458,9 @@ Status GetStatus() {
     s.claudeVersion = d.versionText;
     s.claudePath = d.path;
     std::string why;
-    if (BackendUsable(c, &why) && why.empty()) {
-        s.backend = "claude-code";
+    const std::string b = PickBackend(c, &why);
+    if (b == "claude-code" || b == "api") {
+        s.backend = b;
     } else {
         s.reason = why;
     }
@@ -426,20 +482,22 @@ uint32_t Ask(const AskReq& r, std::string* reason) {
     env.busy = g_job != nullptr;
     env.gesture = r.gesture;
     if (const char* refused = logic::AskRefusal(env); *refused) {
-        *reason = refused;
+        *reason = std::string(refused) == "no-backend" && why == "no-key" ? "no-key" : refused;
         return 0;
     }
     if (!AcquireMachine()) {
         *reason = "busy";
         return 0;
     }
-    if (!oasis::Running() && !oasis::Start()) LOG_WARN("[ai] Oasis could not start; the job will not reach the game");
+    // Claude Code reaches the tools through Oasis; the Messages API backend calls them in process.
+    if (c.backend != "api" && !oasis::Running() && !oasis::Start()) LOG_WARN("[ai] Oasis could not start; the job will not reach the game");
 
     // The job's tools: the registry's names that the specs cover, of mods in [AI] ToolMods (and core tools).
     std::vector<std::string> specs = r.tools;
     if (specs.empty()) specs.push_back(logic::ModToolPrefix(r.mod));
     std::vector<std::string> names;
-    for (const mcp::registry::ToolInfo& t : mcp::registry::List().tools)
+    const mcp::registry::Listing listing = mcp::registry::List();
+    for (const mcp::registry::ToolInfo& t : listing.tools)
         if (t.mod.empty() || logic::ToolModAllowed(c.toolMods, t.mod)) names.push_back(t.name);
 
     auto j = std::make_unique<Job>();
@@ -460,6 +518,23 @@ uint32_t Ask(const AskReq& r, std::string* reason) {
     s.baseDir = BaseDir();
     s.urlFile = UrlFile();
     s.melangeExe = claude::Narrow(MelangeExe());
+    // The same job for the Messages API, in case it runs there: the tools' definitions come from the registry.
+    j->configBackend = c.backend;
+    apibackend::JobSpec& a = j->api;
+    a.id = j->id;
+    a.spec.base = ApiBase();
+    a.allowLoopbackHttp = a.spec.base != api::kApiBase;
+    a.spec.model = c.model;
+    a.spec.effort = c.effort;
+    a.spec.maxTurns = s.maxTurns;
+    a.spec.maxBudgetUSD = c.maxBudgetUSD;
+    a.spec.preamble = Preamble();
+    a.spec.modSystem = r.system;
+    a.spec.prompt = r.prompt;
+    a.totalMs = static_cast<uint32_t>(c.timeoutSec) * 1000;
+    for (const std::string& n : s.tools)
+        for (const mcp::registry::ToolInfo& t : listing.tools)
+            if (t.name == n) a.spec.tools.push_back({t.name, t.description, t.schemaJson});
     LOG_INFO("[ai] job %u asked by %s (%zu tool(s), max %d turn(s), $%.2f)", j->id, r.mod.c_str(), s.tools.size(), s.maxTurns,
              s.maxBudgetUSD);
     const uint32_t id = j->id;

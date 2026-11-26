@@ -82,6 +82,7 @@ struct JobState {
     std::mutex mx;
     std::vector<logic::Out> outs;  // "started", "step", then one "done" or "error"
     std::shared_ptr<Proc> proc;
+    std::function<void()> stop;  // the Messages API backend: ends its request in flight (store::fetch::Abort)
     std::atomic<bool> cancel{false}, timedOut{false}, exited{false};
     void Push(logic::Out o) {
         std::lock_guard lk(mx);
@@ -89,11 +90,14 @@ struct JobState {
     }
     void Kill() {
         std::shared_ptr<Proc> p;
+        std::function<void()> f;
         {
             std::lock_guard lk(mx);
             p = proc;
+            f = stop;
         }
         if (p) p->Kill();
+        if (f) f();
     }
 };
 // The worker's body: detection already done (spec.claude), waits for the Oasis URL file, writes the job's MCP config and

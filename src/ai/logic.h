@@ -479,6 +479,7 @@ struct Out {
     int turns = 0;
     // error
     std::string reason, message;
+    std::string category;  // error "refusal" (Messages API backend): stop_details.category, "" when none
     bool abort = false;  // the job must be stopped now (an error before claude finished by itself)
 };
 

@@ -22,6 +22,16 @@ struct Sink {
     }
     virtual bool Write(const void* data, size_t n) = 0;
 };
+// Ends one request from another thread at once (Options::abort): Fire closes the request handle, so a blocked
+// send, receive or read returns. A request that starts after Fire fails as "cancelled". Melange 0.18 (wum.ai's
+// Messages API backend, whose requests run for minutes and must not be stopped by the Store's CancelActive).
+struct Abort {
+    void Fire();
+    bool Fired() const { return fired_.load(); }
+
+    std::atomic<bool> fired_{false};
+    void* request_ = nullptr;  // the open HINTERNET (fetch.cpp only, under its lock)
+};
 struct StringSink : Sink {
     std::string data;
     bool Write(const void* p, size_t n) override {
@@ -41,6 +51,11 @@ struct Options {
     // starts at exactly N; a 200 (the server ignored the range) restarts at 0, which Sink::Start reports. `cap` and
     // `progress` count from the start of the resource. file:/// seeks.
     uint64_t resumeFrom = 0;
+    Abort* abort = nullptr;         // Send only: another thread may end the request at once (implies !registerActive)
+    // Send only: also accept http:// to a loopback host (127.0.0.1, localhost, [::1]), without TLS and without a proxy.
+    // For a developer's local replay server (wum.ai's [AI] DevApiBase in private builds); every other http:// URL is
+    // still refused.
+    bool allowLoopbackHttp = false;
 };
 bool Get(const std::string& url, Sink& sink, const Options& o, std::string* err);
 // WinHTTP's resolve, connect and send timeouts: 10 s each, but no longer than o.totalMs (they come before the body,
@@ -62,7 +77,8 @@ struct HttpResponse {
 // https:// only (refuses file:// and anything else). Returns true when an HTTP response arrived (ANY status; the body
 // is read for every status up to o.cap), false on a transport failure (err set). Redirects are NOT followed
 // (WINHTTP_OPTION_REDIRECT_POLICY = NEVER), so an Authorization header never leaves the requested host. Same proxy,
-// TLS 1.2/1.3, timeouts, no-cookies and no-auto-auth as Get. o.resumeFrom and Sink are not used.
+// TLS 1.2/1.3, timeouts, no-cookies and no-auto-auth as Get. o.resumeFrom and Sink are not used. o.abort and
+// o.allowLoopbackHttp apply to Send only.
 bool Send(const std::string& url, const HttpRequest& req, HttpResponse* out, const Options& o, std::string* err);
 void CancelActive();   // any thread: closes the request in flight so a blocked read returns at once
 // "bytes 100-199/1000" (or ".../*"): first and last byte and the full length (0 for "*"). False when malformed.
