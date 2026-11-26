@@ -287,7 +287,7 @@ set(LOG_EXPORT_CORE_SOURCES
 include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
-    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/update_host.cpp
+    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp
     src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp src/launcher/mcp/bridge.cpp
     ${LAUNCHER_CORE_SOURCES}
     src/oasis/standalone/register.cpp src/core/secrets.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp

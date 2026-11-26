@@ -186,6 +186,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     L::rpc::InstallImport();
     L::rpc::InstallDisplay();
     L::rpc::InstallLaa();
+    L::rpc::InstallAi();
     L::storehost::Install();
     L::updatehost::Install();
     L::autobuild::Install();

@@ -864,11 +864,84 @@ async function displaySettings(browser) {
   }
 }
 
+// Settings > AI: Claude Code found or not, the key is write-only (the page never gets it back), Test says "refused" for
+// a key Anthropic would not accept, Clear empties it, the model select writes [AI] Model; everything but Test is
+// refused while the game runs.
+async function aiSettings(browser) {
+  const openAi = async (page) => {
+    await page.waitForSelector(".la", { timeout: 10000 });
+    await page.locator('[data-page-tab="settings"]').click();
+    await page.waitForSelector('[data-section="ai"] [data-ai]', { timeout: 10000 });
+  };
+  const mock = await startMock({ root, launcher: true });
+  const { page, errors } = await openPage(browser, mock, "restore");
+  try {
+    await attempt("ai: no Claude Code, no key", async () => {
+      await openAi(page);
+      check("ai: says Claude Code is not found", /Not found/.test((await page.locator("[data-ai-claude]").textContent()) ?? ""));
+      check("ai: says no backend yet", /No AI backend yet/.test((await page.locator("[data-ai-backend]").textContent()) ?? ""));
+      check("ai: key not set", /Not set/.test((await page.locator("[data-ai-key]").textContent()) ?? ""));
+      check("ai: Test and Clear are off without a key", (await page.locator("[data-ai-test]").isDisabled()) && (await page.locator("[data-ai-clear]").isDisabled()));
+      check("ai: Save is off for an empty box", await page.locator("[data-ai-save]").isDisabled());
+    });
+    await attempt("ai: a bad key is refused, a dummy is saved and tested", async () => {
+      await page.locator("[data-ai-input]").fill("hello world");
+      await page.locator("[data-ai-save]").click();
+      await page.waitForSelector('[data-section="ai"] [role="alert"]', { timeout: 5000 });
+      check("ai: the page says it is not a key", /does not look like an Anthropic API key/.test((await page.locator('[data-section="ai"] [role="alert"]').textContent()) ?? ""));
+      check("ai: nothing was stored", mock.state.launcher.ai.key === "");
+      await page.locator("[data-ai-input]").fill("sk-ant-dummy-key-not-real-1234");
+      await page.locator("[data-ai-save]").click();
+      await page.waitForFunction(() => /Set/.test(document.querySelector("[data-ai-key]")?.textContent ?? "") && !/Not set/.test(document.querySelector("[data-ai-key]")?.textContent ?? ""), null, { timeout: 5000 });
+      check("ai: the box is emptied after Save", (await page.locator("[data-ai-input]").inputValue()) === "");
+      check("ai: the key is never shown on the page", !(await page.locator("body").innerText()).includes("sk-ant-dummy"));
+      check("ai: backend is the API", /Anthropic API/.test((await page.locator("[data-ai-backend]").textContent()) ?? ""));
+      await page.locator("[data-ai-test]").click();
+      await page.waitForSelector("[data-ai-test-result]", { timeout: 5000 });
+      check("ai: a dummy key is refused", /Key refused/.test((await page.locator("[data-ai-test-result]").textContent()) ?? ""));
+      await shot(page, "40-settings-ai-key-refused");
+    });
+    await attempt("ai: the model select writes [AI] Model; Clear empties the key", async () => {
+      await page.locator("[data-ai-model]").selectOption("claude-sonnet-5-5");
+      await page.waitForFunction(() => document.querySelector("[data-ai-model]")?.value === "claude-sonnet-5-5", null, { timeout: 5000 });
+      check("ai: the model reached the ini", mock.state.launcher.ai.model === "claude-sonnet-5-5");
+      await page.locator("[data-ai-clear]").click();
+      await page.waitForFunction(() => /Not set/.test(document.querySelector("[data-ai-key]")?.textContent ?? ""), null, { timeout: 5000 });
+      check("ai: the key is cleared", mock.state.launcher.ai.key === "");
+    });
+    await attempt("ai: Claude Code found", async () => {
+      mock.state.launcher.ai.claude = { found: true, version: "2.1.332 (Claude Code)", path: "C:\\x\\claude.exe" };
+      await page.reload({ waitUntil: "load" });
+      await openAi(page);
+      check("ai: shows the Claude Code version", /2\.1\.332/.test((await page.locator("[data-ai-claude]").textContent()) ?? ""));
+      check("ai: backend is Claude Code", /Claude Code on this PC/.test((await page.locator("[data-ai-backend]").textContent()) ?? ""));
+    });
+    check("ai scenario: no page errors", errors.length === 0, errors.join(" | "));
+  } finally {
+    await page.close();
+    await mock.close();
+  }
+  const mock2 = await startMock({ root, launcher: true });
+  const r = await openPage(browser, mock2, "update-running");
+  try {
+    await attempt("ai: refused while the game runs", async () => {
+      await openAi(r.page);
+      check("ai: says to close the game", /Close the game to change the API key/.test((await r.page.locator("[data-ai-refused]").textContent()) ?? ""));
+      check("ai: the box and Save are disabled", (await r.page.locator("[data-ai-input]").isDisabled()) && (await r.page.locator("[data-ai-save]").isDisabled()));
+      check("ai: nothing was written", mock2.state.launcher.ai.writes === 0);
+    });
+    check("ai running scenario: no page errors", r.errors.length === 0, r.errors.join(" | "));
+  } finally {
+    await r.page.close();
+    await mock2.close();
+  }
+}
+
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 try {
   for (const scenario of [
     foundInstallRecommended, notFound, wrongBuild, ualPresent, reshadeBackupAndRestore, installedHome, oasisLinks, helpExportLogs, pluginsBusy, mapsAutoBuild,
-    importDownloadFlow, importLocalFileFlow, importHashErrorFlow, importCancelFlow, importStaleAndDamaged, updateReady, restoreVanilla, displaySettings,
+    importDownloadFlow, importLocalFileFlow, importHashErrorFlow, importCancelFlow, importStaleAndDamaged, updateReady, restoreVanilla, displaySettings, aiSettings,
   ]) {
     try {
       await scenario(browser);

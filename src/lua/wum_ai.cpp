@@ -154,11 +154,23 @@ int LRegisterClaude(lua_State* L) {
     return 1;
 }
 
+// wum.ai.requestKey(): Melange's own modal for the API key. The text never reaches Lua; the answer is the melange.ai
+// event {type = "key", state = "set" | "cleared" | "cancelled"}. Needs the click like ask().
+int LRequestKey(lua_State* L) {
+    ModRec* m = NeedMod(L, "requestKey");
+    if (!ai::ModAllowed(m->id)) return Fail(L, "not-allowed");
+    std::string why;
+    if (!ai::RequestKey(m->id, input::gesture::Recent(m->id.c_str(), kGestureMs), &why)) return Fail(L, why.c_str());
+    input::gesture::Clear(m->id.c_str());
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 void Shared(lua_State* L, int wum) {
     ai::SetSink(&g_sink);
     static const luaL_Reg kAi[] = {{"status", LStatus},           {"ask", LAsk},
                                    {"cancel", LCancel},           {"connectInfo", LConnectInfo},
-                                   {"registerClaude", LRegisterClaude}, {nullptr, nullptr}};
+                                   {"registerClaude", LRegisterClaude}, {"requestKey", LRequestKey}, {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kAi);
     lua_setfield(L, wum, "ai");

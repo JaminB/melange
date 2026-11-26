@@ -26,6 +26,7 @@
 #include "core/game.h"
 #include "core/log.h"
 #include "core/module.h"
+#include "core/secrets.h"
 #include "lua/sandbox_core.h"
 #include "mcp/registry.h"
 #include "melange/oasis.h"
@@ -71,6 +72,8 @@ void DeclareKeys() {
         config::EnsureKey(kSection, k.key, k.def);
         config::schema::MarkLive(kSection, k.key);  // read at every ask
     }
+    // The key itself: a secret (secrets.h knows [AI] ApiKey), stored as dpapi:, written by the modal and Melange.exe only.
+    config::EnsureKey(kSection, "ApiKey", "");
     // ToolMods is declared by Oasis' mcp provider (the registry's allowlist); EnsureKey there.
 }
 
@@ -263,7 +266,22 @@ void PumpRegs() {
     }
 }
 
+// The secure-entry modal's answers: its done callback can come from the render thread, the event goes out from here.
+std::mutex g_keyMx;
+std::vector<std::pair<std::string, std::string>> g_keyDone;  // (mod, state)
+bool g_keyOpen = false;
+
+void PumpKey() {
+    std::vector<std::pair<std::string, std::string>> done;
+    {
+        std::lock_guard lk(g_keyMx);
+        done.swap(g_keyDone);
+    }
+    for (const auto& d : done) Emit(d.first, jsonmini::Obj().Str("type", "key").Str("state", d.second).End());
+}
+
 void Pump() {
+    PumpKey();
     if (!g_regs.empty()) PumpRegs();
     if (!g_job) return;
     Job& j = *g_job;
@@ -370,6 +388,7 @@ Status GetStatus() {
     Status s;
     const logic::Config c = ReadConfig();
     s.model = c.model;
+    s.apiKey = secrets::GetConfigSecret(kSection, "ApiKey").empty() ? "unset" : "set";
     s.oasis = oasis::Running();
     s.busy = (g_job != nullptr) || MachineBusyElsewhere();
     if (!g_installed) {
@@ -465,6 +484,55 @@ bool Cancel(const std::string& mod, uint32_t job) {
         g_job->st->exited = true;
     }
     LOG_INFO("[ai] job %u cancelled", job);
+    return true;
+}
+
+bool RequestKey(const std::string& mod, bool gesture, std::string* reason) {
+    if (!g_installed || g_quit) {
+        *reason = "unavailable";
+        return false;
+    }
+    if (!ModAllowed(mod)) {
+        *reason = "not-allowed";
+        return false;
+    }
+    if (!gesture) {
+        *reason = "gesture";
+        return false;
+    }
+    {
+        std::lock_guard lk(g_keyMx);
+        if (g_keyOpen) {
+            *reason = "busy";
+            return false;
+        }
+        g_keyOpen = true;
+    }
+    static std::string s_mod;  // one modal at a time (g_keyOpen)
+    s_mod = mod;
+    secrets::EntryRequest rq;
+    rq.title = "Anthropic API key";
+    rq.label =
+        "Paste an Anthropic API key. Melange stores it encrypted for this Windows account and uses it only to ask Claude to "
+        "set up your match. No mod can read it.";
+    rq.hint = "Starts with sk-ant-. Clear removes the key.";
+    rq.section = kSection;
+    rq.key = "ApiKey";
+    rq.validationRegex = "sk-ant-[A-Za-z0-9_-]{8,380}";
+    rq.validationMessage = "An Anthropic API key starts with sk-ant- and has no spaces.";
+    rq.allowClear = true;
+    rq.done = [](secrets::EntryResult res, void*) {
+        std::lock_guard lk(g_keyMx);
+        g_keyOpen = false;
+        g_keyDone.emplace_back(s_mod, res == secrets::EntryResult::Saved ? "set" : res == secrets::EntryResult::Cleared ? "cleared" : "cancelled");
+    };
+    if (!secrets::RequestEntry(rq)) {
+        std::lock_guard lk(g_keyMx);
+        g_keyOpen = false;
+        *reason = secrets::EntryActive() ? "busy" : "unavailable";
+        return false;
+    }
+    LOG_INFO("[ai] API key entry opened for %s", mod.c_str());
     return true;
 }
 

@@ -107,7 +107,7 @@ Names:
   - `melange.spotify` `{type = "status", state, user, premium, linked, error, app}`: delivered only to the mods that use
     [`wum.spotify`](#wumspotify). (Melange 0.13; `app` from 0.14.1)
   - `melange.ai` `{type, job, ...}`: delivered only to the mod that called [`wum.ai.ask`](#wumai) (or
-    `registerClaude`). (Melange 0.18)
+    `registerClaude`, `requestKey`). (Melange 0.18)
   - Events that C++ modules post with `melange::lua::PostEvent` (to every listener) or `melange::lua::PostEventTo`
     (to one mod's listeners, Melange 0.12).
 - **Mod events:** `mod.<id>.<name>` from `wum.events.emit`.
@@ -1008,9 +1008,11 @@ Settings (`[AI]`, read at every ask): `Model` (default `claude-opus-5-5`; `claud
 | `wum.ai.cancel(job)` | Stops this mod's running job: claude and everything it started are ended, and the job's `error` event says `"cancelled"`. Returns `true`, or `false` when that job is not running. |
 | `wum.ai.connectInfo()` | For a "Connect Claude Code" sheet: `{command, melangeExe, claudeFound, checking, claudeVersion, registered}`. `command` is the line that registers this game's Melange.exe as an MCP server in the player's Claude Code (`claude mcp add --scope user melange -- "<game>\Melange.exe" --mcp`; it holds no token). `registered` is `true` or `false` once `claude mcp get melange` answered (it runs once per session, in the background), `nil` before. `melangeExe` is `nil` when Melange.exe is not next to melange.asi. |
 | `wum.ai.registerClaude()` | Runs that `claude mcp add` line for the player. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "register", ok, message}`), or `nil, reason`: `"gesture"`, `"no-claude"`, `"no-exe"`, `"busy"` (one is running) or `"unavailable"`. |
+| `wum.ai.requestKey()` | Opens Melange's own modal (an overlay drawn by the game, not by Lua) where the player pastes an Anthropic API key, with Save, Clear and Cancel. The key is stored encrypted for this Windows account as `[AI] ApiKey` (`dpapi:...` in Melange.ini; `ini.get` and Oasis show `********`) and is used only by the API backend when Claude Code is not found. The text never reaches Lua, the bus, the logs or an RPC reply: after it closes, `status().apiKey` is `"set"` or `"unset"`, which is all a mod can learn. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "key", state = "set" \| "cleared" \| "cancelled"}`), or `nil, reason`: `"gesture"`, `"not-allowed"`, `"busy"` (a modal is already open) or `"unavailable"`. |
 
 **Events.** `melange.ai` goes only to the mod that asked. Payloads:
 
+- `{type = "key", state}`: the key modal closed (see `requestKey`); `state` is `"set"`, `"cleared"` or `"cancelled"`.
 - `{type = "started", job, backend = "claude-code", model}`: claude is running.
 - `{type = "step", job, kind, tool, summary}` as the job goes: `kind` is `"thinking"`, `"text"` (`summary` is the first
   120 bytes of the model's text), `"tool"` (`tool` is the MCP tool name, `summary` its arguments as compact JSON, at

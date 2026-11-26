@@ -55,6 +55,11 @@ ConnectInfo GetConnectInfo();
 // {type = "register", ok, message}. false and "no-claude" | "no-exe" | "busy" | "gesture".
 bool RegisterClaude(const std::string& mod, bool gesture, std::string* reason);
 
+// Opens Melange's own secure-entry modal for [AI] ApiKey (core/secrets.h: the text goes to DPAPI and the ini, never to
+// Lua). Needs the click like ask(). false and "not-allowed" | "gesture" | "busy" (a modal is already open) |
+// "unavailable". The answer comes as a melange.ai event {type = "key", state = "set" | "cleared" | "cancelled"}.
+bool RequestKey(const std::string& mod, bool gesture, std::string* reason);
+
 // Delivery to Lua, installed once by wum_ai.cpp. Main thread.
 class Sink {
 public:

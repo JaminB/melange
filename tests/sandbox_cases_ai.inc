@@ -21,7 +21,7 @@ void TestAi() {
                            "s.claude.version .. ' ' .. s.apiKey .. ' ' .. tostring(s.busy) .. ' ' .. tostring(s.oasis) .. ' ' .. "
                            "tostring(s.reason)"),
              "claude-code claude-opus-5-5 true 2.1.332 (Claude Code) unset false true nil", "status() in the console");
-    for (const char* fn : {"ask({prompt = 'x'})", "cancel(1)", "registerClaude()"})
+    for (const char* fn : {"ask({prompt = 'x'})", "cancel(1)", "registerClaude()", "requestKey()"})
         Expect(has(Eval(nullptr, std::string("return pcall(function() return wum.ai.") + fn + " end)"), "needs a mod context"),
                std::string(fn) + " needs a mod context");
 
@@ -34,7 +34,7 @@ void TestAi() {
     const size_t asks0 = fa::g_asks.size();
     input::gesture::Mark("ainot", true);
     for (const char* call :
-         {"wum.ai.status()", "wum.ai.ask{prompt = 'x'}", "wum.ai.cancel(1)", "wum.ai.connectInfo()", "wum.ai.registerClaude()"})
+         {"wum.ai.status()", "wum.ai.ask{prompt = 'x'}", "wum.ai.cancel(1)", "wum.ai.connectInfo()", "wum.ai.registerClaude()", "wum.ai.requestKey()"})
         ExpectEq(Eval("ainot", std::string("local a, b = ") + call + " return tostring(a) .. ':' .. tostring(b)"), "nil:not-allowed",
                  std::string(call) + " outside ToolMods: not-allowed");
     Expect(fa::g_asks.size() == asks0 && fa::g_registers.empty(), "the host never saw them");
@@ -118,6 +118,24 @@ void TestAi() {
     fa::Emit("aimod", R"({"type":"register","ok":true,"message":"Added stdio MCP server melange"})");
     Frames(1);
     Expect(has(Eval("aimod", "return evs[#evs]"), "register:nil:"), "the register event arrives");
+
+    // ---- requestKey: gated by the click like ask(), the text never passes through Lua
+    ExpectEq(Eval("ainot", "local a, b = wum.ai.requestKey() return tostring(a) .. ':' .. tostring(b)"), "nil:not-allowed",
+             "requestKey for a mod outside ToolMods");
+    input::gesture::Clear("aimod");
+    ExpectEq(Eval("aimod", "local a, b = wum.ai.requestKey() return tostring(a) .. ':' .. tostring(b)"), "nil:gesture",
+             "requestKey without a click");
+    input::gesture::Mark("aimod", true);
+    fa::g_keyReason = "busy";
+    ExpectEq(Eval("aimod", "local a, b = wum.ai.requestKey() return tostring(a) .. ':' .. tostring(b)"), "nil:busy",
+             "requestKey while another modal is open");
+    Expect(input::gesture::Recent("aimod", 60000, false), "a refused requestKey keeps the click");
+    fa::g_keyReason.clear();
+    ExpectEq(Eval("aimod", "return tostring(wum.ai.requestKey())"), "true", "requestKey after a click");
+    Expect(!input::gesture::Recent("aimod", 60000, false), "requestKey used up the click");
+    fa::Emit("aimod", R"({"type":"key","state":"set"})");
+    Frames(1);
+    Expect(has(Eval("aimod", "return evs[#evs]"), "key:nil:"), "the key event arrives");
     sandbox::UnloadMod("aimod");
     sandbox::UnloadMod("ainot");
 }

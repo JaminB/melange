@@ -15,6 +15,8 @@ inline uint32_t g_running = 0;  // the job Cancel accepts
 inline ai::ConnectInfo g_connect;
 inline std::vector<std::pair<std::string, bool>> g_registers;  // (mod, gesture)
 inline std::string g_registerReason;
+inline std::vector<std::pair<std::string, bool>> g_keyAsks;  // (mod, gesture)
+inline std::string g_keyReason;
 inline ai::Sink* g_sink = nullptr;
 inline void Emit(const std::string& mod, const std::string& payload) {
     json::Value v;
@@ -52,6 +54,18 @@ bool RegisterClaude(const std::string& mod, bool gesture, std::string* reason) {
     }
     if (!fake_ai::g_registerReason.empty()) {
         *reason = fake_ai::g_registerReason;
+        return false;
+    }
+    return true;
+}
+bool RequestKey(const std::string& mod, bool gesture, std::string* reason) {
+    fake_ai::g_keyAsks.emplace_back(mod, gesture);
+    if (!gesture) {
+        *reason = "gesture";
+        return false;
+    }
+    if (!fake_ai::g_keyReason.empty()) {
+        *reason = fake_ai::g_keyReason;
         return false;
     }
     return true;
