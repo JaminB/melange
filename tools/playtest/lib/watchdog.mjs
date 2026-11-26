@@ -31,6 +31,7 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
   let lastScan = 0;
   let scanning = null; // a background process scan in flight
   let maxTickMs = 0;
+  let guardMs = 0;
   let exitedAt = 0;
   const finish = (reason, fallback = null) => { endLease(cfg, id, reason, sys, { fallback }); return { ended: reason }; };
   const endedFile = `${dirs(cfg).ended}/${id}.json`;
@@ -72,7 +73,9 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
 
     if (guards) {
       let g = null;
+      const g0 = Date.now();
       try { g = await guards(rec, { cfg, sys, tracked }); } catch { /* guards never stop the watchdog */ }
+      guardMs = Date.now() - g0;
       if (g?.kill) {
         // Fast path: kill the games this watchdog already matched by path (listGames, at most 10 s ago, and alive now)
         // before the teardown's own process scan, which costs about a second of PowerShell. TerminateProcess directly: taskkill /T
@@ -95,7 +98,8 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
     } else exitedAt = 0;
 
     rec.heartbeat = new Date(now).toISOString();
-    maxTickMs = Math.max(maxTickMs, Date.now() - now);
+    const passMs = Date.now() - now;
+    if (passMs > maxTickMs) { maxTickMs = passMs; rec.slowestPass = { ms: passMs, guardMs, at: new Date(now).toISOString() }; }
     rec.maxTickMs = maxTickMs; // the slowest watchdog pass so far (a guard can be late by this much)
     rec.games = [...tracked.values()].map(({ pid, start, dead: d }) => ({ pid, start, dead: d }));
     rec.gamePid = live[0]?.pid || 0;
