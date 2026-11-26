@@ -161,12 +161,14 @@ int PSize(lua_State* L) {
                : Dead(L, ud);
 }
 
-// st = {e, i, s, p, r, a} (design 1.1.3); hostId the host's SteamID as a string.
+// st = {e, i, s, p, r, a} (design 1.1.3); hostId the host's SteamID as a string. Since 0.18.0 hostId may be left out
+// (or be the caller's own SteamID): `a` is then this machine's own wum.peer.now(), offset 0 (the host, a solo listener).
 int PFollow(lua_State* L) {
     const bool stop = lua_isnoneornil(L, 2);
+    const bool self = lua_isnoneornil(L, 3);
     if (!stop) {
         luaL_checktype(L, 2, LUA_TTABLE);
-        luaL_checkstring(L, 3);
+        if (!self) luaL_checkstring(L, 3);
     }
     MEDIA_PLAYER_OR_CLOSED(ud, mod);
     if (stop) return host::Follow(mod, ud->id, nullptr, 0) ? True(L) : Dead(L, ud);
@@ -193,11 +195,32 @@ int PFollow(lua_State* L) {
         st.i.assign(s, std::min<size_t>(n, 128));
     }
     lua_pop(L, 1);
-    const char* hs = lua_tostring(L, 3);
-    char* end = nullptr;
-    const unsigned long long hostId = std::strtoull(hs, &end, 10);
-    if (!ok || !end || *end || hostId == 0 || !(st.r > 0) || st.p < 0) return Fail(L, "invalid");
+    unsigned long long hostId = 0;
+    if (!self) {
+        const char* hs = lua_tostring(L, 3);
+        char* end = nullptr;
+        hostId = std::strtoull(hs, &end, 10);
+        if (!end || *end || hostId == 0) return Fail(L, "invalid");
+    }
+    if (!ok || !(st.r > 0) || st.p < 0) return Fail(L, "invalid");
     return host::Follow(mod, ud->id, &st, hostId) ? True(L) : Dead(L, ud);
+}
+
+// p:video(on) (0.18.0): reopen at the current time with or without a picture.
+int PVideo(lua_State* L) {
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    const bool on = lua_toboolean(L, 2);
+    MEDIA_PLAYER_OR_CLOSED(ud, mod);
+    std::string why;
+    if (host::SetVideo(mod, ud->id, on, &why)) return True(L);
+    return why == "closed" ? Dead(L, ud) : Fail(L, why);
+}
+
+// p:id() (0.18.0): the number every melange.media event of this player carries as `player`.
+int PId(lua_State* L) {
+    MEDIA_PLAYER_OR_CLOSED(ud, mod);
+    lua_pushinteger(L, ud->id);
+    return 1;
 }
 
 void PushTracks(lua_State* L, const std::vector<host::Track>& v) {
@@ -239,6 +262,9 @@ int PState(lua_State* L) {
     if (s.hasDrift) SetNum(L, "drift", s.drift);
     SetStr(L, "syncAction", s.syncAction);
     SetStr(L, "helper", s.helper);
+    SetBool(L, "audioOnly", s.audioOnly);
+    if (!s.icyTitle.empty()) SetStr(L, "icyTitle", s.icyTitle);
+    SetStr(L, "kind", s.kind);
     return 1;
 }
 
@@ -333,7 +359,7 @@ int Available(lua_State* L) {
 int Pack(lua_State* L) {
     if (ModRec* m = Current()) host::Touch(m->id);
     const pack::Info i = pack::Get();
-    lua_createtable(L, 0, 10);
+    lua_createtable(L, 0, 12);
     SetStr(L, "state", pack::StateName(i.state));
     SetStr(L, "version", i.version);
     SetNum(L, "progress", i.progress);
@@ -343,6 +369,18 @@ int Pack(lua_State* L) {
     SetInt(L, "diskMB", i.diskMB);
     SetStr(L, "ytdlp", i.ytdlp);
     if (i.state == pack::State::Error) SetStr(L, "error", i.error.empty() ? "network" : i.error);
+    // 0.18.0: an older pack (media-v1) runs and a newer one can be installed with install(); a failed upgrade names its error.
+    SetBool(L, "updateAvailable", i.updateAvailable);
+    if (!i.updateError.empty()) SetStr(L, "updateError", i.updateError);
+    // 0.18.0: the media helper's protocol (1 = media pack v1) and what it allows.
+    SetInt(L, "proto", host::PackProto());
+    const melange::media::rules::Features f = host::PackFeatures();
+    lua_createtable(L, 0, 4);
+    SetBool(L, "audio", f.audio);
+    SetBool(L, "sources", f.sources);
+    SetBool(L, "search", f.search);
+    SetBool(L, "radio", f.radio);
+    lua_setfield(L, -2, "features");
     return 1;
 }
 
@@ -352,7 +390,10 @@ int Install(lua_State* L) {
     host::Touch(m->id);
     std::string why;
     if (!host::Available(&why)) return Fail(L, why == "unavailable" ? "disabled" : why);
-    if (pack::Get().state == pack::State::Ready) return Fail(L, "ready");
+    {
+        const pack::Info now = pack::Get();
+        if (now.state == pack::State::Ready && !now.updateAvailable) return Fail(L, "ready");  // an older pack that can be upgraded installs
+    }
     if (!input::gesture::Recent(m->id.c_str(), kGestureMs)) return Fail(L, "gesture");
     if (!pack::Install(m->id.c_str(), &why)) return Fail(L, why);
     input::gesture::Clear(m->id.c_str());  // one click, one install
@@ -365,11 +406,21 @@ int CancelInstall(lua_State* L) {
     return True(L);
 }
 
+// classify(text[, opts]): opts.audio == true also accepts the protocol 2 audio kinds (url_logic.h kAudioKinds). Without
+// it (or with anything but a table as opts, which 0.17 ignored) the answer is exactly 0.17's, so an older mod never
+// sees a kind it does not know.
 int Classify(lua_State* L) {
     size_t n = 0;
     const char* s = luaL_checklstring(L, 1, &n);
+    url::Options opts;
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "audio");
+        opts.audio = lua_isboolean(L, -1) && lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    }
     url::Classified c;
-    if (!url::Classify(std::string_view(s, n), &c)) return Fail(L, "unsupported-url");
+    url::Refusal why = url::Refusal::Unsupported;
+    if (!url::Classify(std::string_view(s, n), &c, opts, &why)) return Fail(L, url::RefusalName(why));
     lua_createtable(L, 0, 4);
     SetStr(L, "url", c.url);
     if (c.kind == url::Kind::YouTube) {
@@ -377,10 +428,17 @@ int Classify(lua_State* L) {
         if (!c.yt.id.empty()) SetStr(L, "id", c.yt.id);
         if (!c.yt.playlist.empty()) SetStr(L, "playlist", c.yt.playlist);
         if (c.yt.live) SetBool(L, "live", true);
-    } else {
+    } else if (c.kind == url::Kind::Magnet) {
         SetStr(L, "kind", "magnet");
         SetStr(L, "infohash", c.bt.infohash);
         if (!c.bt.name.empty()) SetStr(L, "name", c.bt.name);
+    } else if (c.kind == url::Kind::Radio) {
+        SetStr(L, "kind", url::KindName(c.kind));
+        SetStr(L, "uuid", c.audio.uuid);
+        SetBool(L, "live", true);
+    } else {  // soundcloud, bandcamp, archive, jamendo
+        SetStr(L, "kind", url::KindName(c.kind));
+        SetBool(L, "list", c.audio.list);
     }
     return 1;
 }
@@ -390,8 +448,11 @@ int Resolve(lua_State* L) {
     const char* s = luaL_checklstring(L, 1, &n);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     ModRec* m = NeedMod(L, "resolve");
+    // YouTube as in 0.12; protocol 2 also lists a SoundCloud set, a Bandcamp or Jamendo album and an archive.org item
+    // (or one track of them). Radio and magnets are not yt-dlp's.
     url::Classified c;
-    if (!url::Classify(std::string_view(s, n), &c) || c.kind != url::Kind::YouTube) return Fail(L, "unsupported-url");
+    if (!url::Classify(std::string_view(s, n), &c, url::Options{true}) || c.kind == url::Kind::Magnet || c.kind == url::Kind::Radio)
+        return Fail(L, "unsupported-url");
     Callback* cb = NewCallback(L, 2, CbKind::Media, "resolve");
     Activate(cb);
     std::string why;
@@ -492,14 +553,24 @@ int Open(lua_State* L) {
     spec.speed = std::clamp(OptNum(L, "speed", 1), 0.25, 4.0);
     spec.alang = OptStr(L, "audioLang");
     spec.slang = OptStr(L, "subLang");
+    spec.audioOnly = OptBool(L, "audioOnly", false);
     if (!url::ValidLang(spec.alang)) spec.alang.clear();  // a bad code is dropped, never passed on (S1)
     if (!url::ValidLang(spec.slang)) spec.slang.clear();
     if (link.empty() == (tud == nullptr)) return Fail(L, "unsupported-url");  // exactly one source
     if (!link.empty()) {
+        // Without audioOnly: a YouTube video, as in 0.12. With it (protocol 2): also one track of SoundCloud, Bandcamp,
+        // Jamendo or archive.org, or radio:<uuid> (the core resolves the stream). Sets and albums go through resolve.
         url::Classified c;
-        if (!url::Classify(link, &c) || c.kind != url::Kind::YouTube || c.yt.id.empty()) return Fail(L, "unsupported-url");
-        spec.url = url::CanonicalVideoUrl(c.yt.id);
-        spec.live = c.yt.live;
+        if (!url::Classify(link, &c, url::Options{spec.audioOnly})) return Fail(L, "unsupported-url");
+        if (c.kind == url::Kind::YouTube && !c.yt.id.empty()) {
+            spec.url = url::CanonicalVideoUrl(c.yt.id);
+            spec.live = c.yt.live;
+        } else if (spec.audioOnly && c.kind != url::Kind::YouTube && c.kind != url::Kind::Magnet && !c.audio.list) {
+            spec.url = c.url;
+            spec.live = c.kind == url::Kind::Radio;
+        } else {
+            return Fail(L, "unsupported-url");
+        }
     } else {
         if (tud->id == 0 || tud->serial != g->serial) return Closed(L);
         if (file < 0 || file != std::floor(file)) return Fail(L, "unsupported-url");
@@ -518,11 +589,65 @@ int Open(lua_State* L) {
     return 1;
 }
 
+// wum.media.search(opts, fn) -> id | nil, reason (Melange 0.18.0, media/search.cpp). fn gets {source, items, next} or
+// {error, message}. A wrong type in opts raises; a value out of range answers "invalid".
+int Search(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    ModRec* m = NeedMod(L, "search");
+    host::SearchSpec spec;
+    auto str = [&](const char* k, bool required) {
+        const int t = lua_getfield(L, 1, k);
+        std::string v;
+        if (t != LUA_TNIL) {
+            if (t != LUA_TSTRING) luaL_error(L, "wum.media.search: opts.%s must be a string", k);
+            size_t n = 0;
+            const char* s = lua_tolstring(L, -1, &n);
+            v.assign(s, std::min<size_t>(n, 4096));
+        } else if (required) {
+            luaL_error(L, "wum.media.search: opts.%s is required", k);
+        }
+        lua_pop(L, 1);
+        return v;
+    };
+    bool bad = false;
+    auto num = [&](const char* k, double def) {
+        const int t = lua_getfield(L, 1, k);
+        double v = def;
+        if (t != LUA_TNIL) {
+            if (t != LUA_TNUMBER) luaL_error(L, "wum.media.search: opts.%s must be a number", k);
+            v = lua_tonumber(L, -1);
+            if (!std::isfinite(v) || v != std::floor(v) || v < 0 || v > 1e9) bad = true;
+        }
+        lua_pop(L, 1);
+        return v;
+    };
+    spec.source = str("source", true);
+    spec.q = str("q", false);
+    spec.tag = str("tag", false);
+    spec.uuid = str("uuid", false);
+    spec.limit = static_cast<int>(num("limit", 20));
+    spec.offset = static_cast<int>(num("offset", 0));
+    if (bad) return Fail(L, "invalid");
+    Callback* cb = NewCallback(L, 2, CbKind::Media, "search");
+    Activate(cb);
+    std::string why;
+    const uint32_t id = host::Search(m->id, spec, cb->id, &why);
+    if (!id) {
+        KillCallback(cb->id);
+        return Fail(L, why);
+    }
+    const std::string mod = m->id;
+    CurrentGen()->cleanups.push_back([mod, id] { host::CancelSearch(mod, id); });
+    lua_pushinteger(L, id);
+    return 1;
+}
+
 void Shared(lua_State* L, int wum) {
     static const luaL_Reg kPlayer[] = {{"play", PPlay},       {"pause", PPause},     {"seek", PSeek},   {"speed", PSpeed},
                                        {"volume", PVolume},   {"mute", PMute},       {"track", PTrack}, {"quality", PQuality},
                                        {"size", PSize},       {"follow", PFollow},   {"state", PState}, {"close", PClose},
-                                       {nullptr, nullptr}};
+                                       {"video", PVideo},     {"id", PId},           {nullptr, nullptr}};
     static const luaL_Reg kTorrent[] = {{"files", TFiles}, {"status", TStatus}, {"close", TClose}, {nullptr, nullptr}};
     MakeMeta(L, mediaud::kPlayerMeta, kPlayer);
     MakeMeta(L, mediaud::kTorrentMeta, kTorrent);
@@ -530,6 +655,7 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kMedia[] = {{"available", Available}, {"pack", Pack},       {"install", Install},
                                       {"cancelInstall", CancelInstall},                {"classify", Classify},
                                       {"resolve", Resolve},     {"torrent", Torrent}, {"open", Open},
+                                      {"search", Search},
                                       {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kMedia);

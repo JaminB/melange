@@ -284,6 +284,12 @@ void TestQueries() {
     QueryCase(Compiled("archive-search"), {{"fl[]", "identifier"}, {"rows", "20"}, {"output", "json"}, {"q", "(jazz) AND mediatype:audio"}},
               true, "an archive search with fl[]");
     QueryCase(Compiled("sec-data"), {{"x", "1"}}, false, "any key on a source without a query");
+    // wum.media.search's archive request: fl[] is a list key (it repeats with different values, never the same twice)
+    QueryCase(Compiled("archive-search"),
+              {{"q", "(grateful dead 1977) AND mediatype:audio"}, {"fl[]", "identifier"}, {"fl[]", "title"}, {"fl[]", "creator"}, {"sort[]", "downloads desc"}, {"rows", "20"}, {"page", "1"}, {"output", "json"}},
+              true, "fl[] may repeat with different values");
+    QueryCase(Compiled("archive-search"), {{"fl[]", "title"}, {"fl[]", "title"}}, false, "fl[] twice with the same value");
+    QueryCase(Compiled("archive-search"), {{"rows", "20"}, {"rows", "10"}}, false, "a plain key still may not repeat");
 
     // canonical form and the cache key
     ExpectEq(netfeed::CanonicalQuery({{"range", "1y"}, {"interval", "1d"}}), std::string("interval=1d&range=1y"), "canonical query is sorted");

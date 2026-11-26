@@ -558,6 +558,10 @@ newly discovered mod without that flag starts enabled.
 | `HelperLowIntegrity` | 1 | run `holo-media.exe` at Low integrity (it can write only its cache folder) |
 | `CacheDir` | empty | empty = `%USERPROFILE%\AppData\LocalLow\Melange\media-cache`; must stay writable at Low integrity |
 | `AllowCustomLibmpv`, `CustomLibmpvPath` | 0, empty | 1 = load that library instead of the pack's `libmpv-2.dll`, unchecked (the LGPL's relinking right); logged |
+| `AllowHttpRadio` | 1 | 0 = refuse radio streams over plain `http` (many Icecast stations have no `https`); checked by the core and again by the helper (Melange 0.18) |
+| `AllowSearch` | 1 | 0 = `wum.media.search` answers `"disabled"` (Melange 0.18) |
+| `JamendoClientId` | empty | your Jamendo API client id (8 hex digits) for Jamendo search; empty = Jamendo search answers `"no-key"` (Melange 0.18) |
+| `SearchTimeoutMs` | 15000 | the longest one `wum.media.search` waits (1000 to 60000) (Melange 0.18) |
 
 - **Privacy.** Melange itself downloads nothing unless a mod calls `wum.media.install()` within two seconds of a click the
   user made on that mod's own button, which shows the size and the source. The pack and yt-dlp come only from this
@@ -570,6 +574,11 @@ newly discovered mod without that flag starts enabled.
 - **Uninstall.** Melange.exe's uninstall does not remove the media pack;
   `uninstall.ps1 -Purge` removes it (`Documents\Melange\media`) with the helper's cache
   (`AppData\LocalLow\Melange\media-cache`); you can also delete those folders by hand.
+- **Upgrading the pack (Melange 0.18).** When this build's own pack is not installed but media-v1 is, v1 keeps running
+  and `wum.media.pack()` reports `updateAvailable = true`; the install then copies libmpv and deno from the old folder
+  (hash-checked) and downloads only the 8 MB helper zip, falling back to the whole pack if they differ
+  ([media-helper.md](media-helper.md#upgrading-to-media-v2-helper-protocol-2)). A developer upgrade pack is
+  `scripts\make-dev-pack.ps1 -ReuseFrom 1`.
 - **Release builds** never contain a developer media manifest: `scripts\release.ps1` fails if
   `build\*\generated\media_dev_manifest.h` exists. `scripts\make-dev-pack.ps1 -Remove` deletes it.
 

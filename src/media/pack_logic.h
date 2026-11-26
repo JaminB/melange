@@ -44,6 +44,19 @@ struct Manifest {
     std::string laneUrl;  // media-ytdlp.json
     bool dev = false;     // a locally assembled pack (file:///, scripts/make-dev-pack.ps1)
     std::vector<File> files;
+    // Upgrade reuse (media-v2): the files in `reuse` (root-level paths) are byte-identical to the same files of the
+    // installed pack `reuseFrom`, so they are copied from that folder (re-hashed against `files`) and only a small zip
+    // with the other files, pack.json included, is downloaded. Empty `reuseFrom` = every file comes from `zipUrl`.
+    std::string reuseFrom;
+    std::vector<std::string> reuse;
+    std::string helperZipUrl;  // the zip of the files that are not reused
+    uint64_t helperZipSize = 0;
+    std::string helperZipSha256;
+    bool CanReuse() const { return !reuseFrom.empty() && !reuse.empty() && helperZipSize != 0 && !helperZipUrl.empty(); }
+    bool IsReused(std::string_view path) const;
+    uint64_t ReusedBytes() const;
+    // What a reuse install downloads and extracts: the same manifest with the zip and the file list reduced.
+    Manifest HelperOnly() const;
     uint64_t UnpackedBytes() const {
         uint64_t n = 0;
         for (const File& f : files) n += f.size;
@@ -51,6 +64,38 @@ struct Manifest {
     }
     const File* Find(std::string_view path) const;
 };
+
+inline bool Manifest::IsReused(std::string_view path) const {
+    for (const std::string& r : reuse)
+        if (r == path) return true;
+    return false;
+}
+inline uint64_t Manifest::ReusedBytes() const {
+    uint64_t n = 0;
+    for (const File& f : files)
+        if (IsReused(f.path)) n += f.size;
+    return n;
+}
+inline Manifest Manifest::HelperOnly() const {
+    Manifest h = *this;
+    h.zipUrl = helperZipUrl;
+    h.zipSize = helperZipSize;
+    h.zipSha256 = helperZipSha256;
+    h.files.clear();
+    for (const File& f : files)
+        if (!IsReused(f.path)) h.files.push_back(f);
+    h.reuseFrom.clear();
+    h.reuse.clear();
+    h.helperZipUrl.clear();
+    h.helperZipSize = 0;
+    h.helperZipSha256.clear();
+    return h;
+}
+// The consent text's size: the zip that is downloaded, in MiB, at least 1.
+inline uint32_t DownloadMB(uint64_t zipBytes) {
+    const uint64_t mb = (zipBytes + (1u << 20) - 1) >> 20;
+    return static_cast<uint32_t>(mb ? mb : 1);
+}
 
 // ---------------------------------------------------------------- character rules
 inline char LowerAscii(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
@@ -195,6 +240,18 @@ inline bool CheckManifest(const Manifest& m, std::string* why) {
     if (total > kMaxPackBytes) return fail("the pack is too large");
     for (const char* r : kRequired)
         if (!m.Find(r)) return fail(std::string("the pack has no ") + r);
+    if (!m.reuseFrom.empty() || !m.reuse.empty() || m.helperZipSize || !m.helperZipUrl.empty() || !m.helperZipSha256.empty()) {
+        if (!ValidVersion(m.reuseFrom) || m.reuseFrom == m.version) return fail("bad reuse source version");
+        if (m.reuse.empty() || m.reuse.size() >= m.files.size()) return fail("bad reuse list");
+        for (size_t i = 0; i < m.reuse.size(); ++i) {
+            const std::string& r = m.reuse[i];
+            if (!SafeSegment(r) || EqualNoCase(r, "pack.json") || !m.Find(r)) return fail("bad reuse path " + r);
+            for (size_t j = 0; j < i; ++j)
+                if (EqualNoCase(m.reuse[j], r)) return fail("duplicate reuse path " + r);
+        }
+        if (m.helperZipSize == 0 || m.helperZipSize > kMaxZipBytes || m.helperZipUrl.empty() || !ValidSha256Hex(m.helperZipSha256))
+            return fail("bad helper zip");
+    }
     return true;
 }
 
