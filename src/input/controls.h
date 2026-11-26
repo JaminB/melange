@@ -24,6 +24,11 @@ bool Binding(const char* messageName, std::string* label);
 // (<name>Pressed, then <name>Released at the deadline), from the input service's tick, so the window's focus does not
 // matter. `replace` releases every held input not in the list. Offline matches only. False with *why when refused.
 bool Drive(const std::vector<std::string>& inputs, int ms, bool replace, std::string* why);
+// The drive for the core test tools (test_fire, test_skip_turn): the same holds, offline and also in a network match,
+// but there only while the player whose turn it is runs on this machine (the engine's own replication gate), so each
+// post is replicated to the peers as a key press is. Once the turn is not this machine's a hold is dropped without
+// posting anything more. Refused (false, *why) online on a machine that does not own the turn.
+bool DriveActiveTurn(const std::vector<std::string>& inputs, int ms, std::string* why);
 struct DriveHeld { std::string name; bool posted; int msLeft; };
 struct DriveState { std::vector<DriveHeld> held; uint64_t posts = 0; std::string lastError; };
 DriveState DriveNow();
