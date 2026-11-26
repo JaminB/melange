@@ -141,6 +141,21 @@ is unloaded or the game exits.
 | `wum.storage.remove(key)` | Removes the key. |
 | `wum.storage.keys()` | The keys, sorted. |
 
+## `wum.json`
+
+JSON for mods (Melange 0.18). Strict RFC 8259, UTF-8 checked on input and output, at most 64 levels deep, at most 4 MB of
+text. Integers are exact: a JSON number without a fraction or exponent that fits 64 bits decodes to a Lua integer, and a Lua
+integer encodes as its digits (a larger integer decodes to a float). Lua has no `null` and cannot tell `[]` from `{}`, so
+there are three markers. Object keys encode in sorted order, so the same table always gives the same text.
+
+| Name | Description |
+|---|---|
+| `wum.json.encode(value)` | The JSON text, or `nil, message` (a function, a cycle, NaN or infinity, a non-string key, bad UTF-8, too deep or too large). `nil` encodes as `null`. A table that is a sequence `1..n` is an array; any other table is an object; an empty untagged table is `{}`. |
+| `wum.json.decode(text)` | The value, or `nil, message` (with line and column) for bad JSON, duplicate keys, bad UTF-8, a lone surrogate, nesting over 64 or text over 4 MB. Every JSON `null` becomes `wum.json.null`, so a key set to `null` is present and an absent key is `nil`. Every empty array is returned tagged with `wum.json.array`, so it encodes back as `[]`. |
+| `wum.json.null` | The value that stands for JSON `null`. It is a userdata that prints as `wum.json.null`. |
+| `wum.json.array(t)` | Tags `t` (a new table if omitted) as an array, so that an empty one encodes as `[]`. Returns `t`. Raises if `t` already has another metatable. |
+| `wum.json.object(t)` | Tags `t` as an object (keys must be strings), so an empty one is `{}`. Returns `t`. |
+
 ## `wum.game`
 
 Read-only game state.

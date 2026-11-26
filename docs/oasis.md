@@ -54,7 +54,7 @@ something is disabled, the console included.
 | `Enabled` | `1` | Load the Oasis module. With `0`, nothing of Oasis runs. |
 | `AutoStart` | `0` | Start the server when the game starts instead of on first open. |
 | `Port`, `PortRange` | `8765`, `10` | The first port to try and how many to try. |
-| `MaxClients` | `4` | Browser tabs (WebSocket clients) at once. |
+| `MaxClients` | `6` | Browser tabs (WebSocket clients) at once. |
 | `ReadOnly` | `0` | Refuse every call that changes something (ini, mods, captures). |
 | `RawInspect` | `1` | Allow the read-only memory view in the entity inspector. Anyone with the session cookie can read any address the process can, including Melange's own memory; set to `0` to turn it off. |
 | `WebRoot` | *(empty)* | Serve the web app from this folder instead of the copy built into `melange.asi` (development; relative to the game folder). |

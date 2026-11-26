@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.18.0
+
+(In progress: each area below is filled in by its own branch.)
+
+### Sandtide sim APIs
+
+### Rules
+
+- `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
+
+### AI/MCP
+
+### Net feeds and HUD batch
+
+### Media
+
+### Changed
+
+- `[Oasis] MaxClients` now defaults to 6.
+- The game also writes the Oasis launch URL to `Melange\oasis_url.txt` beside `melange.asi` (the Documents copy is shared by every game on the machine), and removes it when the game exits.
+
 ## 0.17.0
 
 The game's own team voices for client mods: play, cut and remix a team's speech lines, read from the player's install

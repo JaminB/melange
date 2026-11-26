@@ -958,6 +958,68 @@ void TestConfigStorage() {
     sandbox::UnloadMod("cfg");
 }
 
+void TestJson() {
+    auto E = [](const char* code) { return Eval(nullptr, code); };
+    ExpectEq(E("return wum.json.encode({a=wum.json.array{}})"), "{\"a\":[]}", "json: tagged empty array");
+    ExpectEq(E("return wum.json.encode({a={}})"), "{\"a\":{}}", "json: untagged empty table is an object");
+    ExpectEq(E("return wum.json.encode(wum.json.object{})"), "{}", "json: tagged empty object");
+    ExpectEq(E("return wum.json.encode({1,'x',true,wum.json.null})"), "[1,\"x\",true,null]", "json: array with null");
+    ExpectEq(E("return wum.json.encode({b=1,a=wum.json.null})"), "{\"a\":null,\"b\":1}", "json: keys sorted, null kept");
+    ExpectEq(E("return wum.json.encode({a=nil,b=2})"), "{\"b\":2}", "json: nil is absent");
+    ExpectEq(E("return wum.json.encode(nil)"), "null", "json: top-level nil");
+    ExpectEq(E("return wum.json.encode('a\"\\n\\1')"), "\"a\\\"\\n\\u0001\"", "json: escapes");
+    ExpectEq(E("return wum.json.encode(2.0), wum.json.encode(0.1), wum.json.encode(1e300), wum.json.encode(-3)"),
+             "2\t0.1\t1e+300\t-3", "json: number text");
+    ExpectEq(E("local t = wum.json.decode('{\"a\":null,\"b\":[],\"c\":{},\"d\":[1,2],\"e\":\"\\\\u00e9\\\\ud83d\\\\ude00\"}') "
+               "return t.a == wum.json.null, t.b ~= nil and #t.b, next(t.c) == nil, t.d[2], t.x == nil, #t.e"),
+             "true\t0\ttrue\t2\ttrue\t6", "json: decode shapes");
+    ExpectEq(E("local s = '{\"a\":null,\"b\":[],\"c\":{},\"d\":[1,2.5,\"x\"],\"e\":{\"f\":true}}' "
+               "return wum.json.encode(wum.json.decode(s))"),
+             "{\"a\":null,\"b\":[],\"c\":{},\"d\":[1,2.5,\"x\"],\"e\":{\"f\":true}}", "json: round trip");
+    ExpectEq(E("return wum.json.encode({a=wum.json.null}) ~= wum.json.encode({})"), "true", "json: null differs from absent");
+    ExpectEq(E("return wum.json.encode(wum.json.decode('[]')) , wum.json.encode(wum.json.decode('{}'))"), "[]\t{}",
+             "json: empty array vs empty object survive decode and encode");
+    ExpectEq(E("return tostring(wum.json.null), type(wum.json.null)"), "wum.json.null\tuserdata", "json: null sentinel");
+    ExpectEq(E("local v = wum.json.decode('9007199254740993') return math.type(v), v, wum.json.encode(v)"),
+             "integer\t9007199254740993\t9007199254740993", "json: 2^53+1 is exact");
+    ExpectEq(E("local v = wum.json.decode('-9223372036854775808') return math.type(v), wum.json.encode(v)"),
+             "integer\t-9223372036854775808", "json: int64 min");
+    ExpectEq(E("local v = wum.json.decode('9223372036854775807') return wum.json.encode(v)"), "9223372036854775807", "json: int64 max");
+    ExpectEq(E("local v = wum.json.decode('9223372036854775808') return math.type(v)"), "float", "json: beyond int64 is a float");
+    ExpectEq(E("return math.type(wum.json.decode('1.0')), math.type(wum.json.decode('1e2')), math.type(wum.json.decode('7'))"),
+             "float\tfloat\tinteger", "json: integer versus float decode");
+    auto Bad = [&](const char* code, const char* name) {
+        const std::string r = Eval(nullptr, code);
+        Expect(r.rfind("nil\t", 0) == 0, std::string("json: ") + name + " -> " + r);
+    };
+    Bad("return wum.json.decode('\"\\xff\"')", "bad UTF-8 in decode");
+    Bad("return wum.json.decode('\"\\xc0\\x80\"')", "overlong UTF-8 in decode");
+    Bad("return wum.json.encode('\\xff')", "bad UTF-8 in encode");
+    Bad("return wum.json.encode('\\xed\\xa0\\x80')", "surrogate UTF-8 in encode");
+    Bad("return wum.json.decode('[1,]')", "trailing comma");
+    Bad("return wum.json.decode('{\"a\":1,}')", "trailing comma in object");
+    Bad("return wum.json.decode('{\"a\":1,\"a\":2}')", "duplicate key");
+    Bad("return wum.json.decode('01')", "leading zero");
+    Bad("return wum.json.decode('1 2')", "trailing characters");
+    Bad("return wum.json.decode('')", "empty text");
+    Bad("return wum.json.decode('\"a\\nb\"')", "raw control character");
+    Bad("return wum.json.decode('\"\\\\ud800\"')", "lone surrogate");
+    Bad("return wum.json.decode('1e999')", "number out of range");
+    Bad("return wum.json.decode('// c\\n1')", "comment");
+    Bad("return wum.json.encode(print)", "function");
+    Bad("return wum.json.encode({[1.5]=1})", "non-string key");
+    Bad("return wum.json.encode(0/0)", "NaN");
+    Bad("return wum.json.encode(wum.json.array{a=1})", "array tag on a map");
+    ExpectEq(E("return wum.json.decode(string.rep('[', 64) .. string.rep(']', 64)) ~= nil"), "true", "json: depth 64 decodes");
+    Bad("return wum.json.decode(string.rep('[', 65) .. string.rep(']', 65))", "depth 65 decode");
+    ExpectEq(E("local t = {} for i = 1, 63 do t = {t} end return wum.json.encode(t) ~= nil"), "true", "json: depth 64 encodes");
+    Bad("local t = {} for i = 1, 64 do t = {t} end return wum.json.encode(t)", "depth 65 encode");
+    Bad("local t = {} t[1] = t return wum.json.encode(t)", "cycle");
+    Bad("return wum.json.decode(string.rep(' ', 4194305) .. '1')", "text over 4 MB");
+    Bad("local s = string.rep('x', 1000000) return wum.json.encode({s, s, s, s, s})", "encoded result over 4 MB");
+    Expect(E("return wum.json.array(5)").rfind("ERR:", 0) == 0, "json: array(5) raises");
+}
+
 void TestConsole() {
     ExpectEq(Eval(nullptr, "return 1+1"), "2", "return expression");
     ExpectEq(Eval(nullptr, "1+2"), "3", "bare expression");
@@ -1937,7 +1999,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"escapes", TestEscapes}, {"budget", TestBudget},   {"memory", TestMemory},
         {"events", TestEvents},   {"timers", TestTimers},   {"reload", TestReload},
-        {"config/storage", TestConfigStorage},              {"console", TestConsole},
+        {"config/storage", TestConfigStorage}, {"json", TestJson},              {"console", TestConsole},
         {"unsafe", TestUnsafe},   {"panels", TestPanels},   {"menus", TestMenus},
         {"samples", TestSamples},
         {"game", TestGame},       {"match", TestMatch},     {"graphics", TestGraphics}, {"sprites", TestSprites},

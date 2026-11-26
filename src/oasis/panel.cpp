@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -63,8 +64,9 @@ void CopyToClipboard(const std::string& text) {
     CloseClipboard();
 }
 
-// Documents\Melange\oasis_url.txt: the unmasked launch URL, for non-browser test scripts. Never read by
-// anything in melange.asi itself.
+// Documents\Melange\oasis_url.txt and <game folder>\Melange\oasis_url.txt: the unmasked launch URL, for non-browser
+// test scripts. The Documents copy is shared by every instance on the machine (the last one to start wins); the
+// game-folder copy belongs to this install alone. Never read by anything in melange.asi itself.
 std::wstring UrlFilePath() {
     PWSTR docs = nullptr;
     std::wstring dir;
@@ -76,18 +78,42 @@ std::wstring UrlFilePath() {
     return dir.empty() ? std::wstring() : dir + L"\\oasis_url.txt";
 }
 
+std::wstring InstanceUrlFilePath() {
+    const std::wstring& dir = game::DataDir();  // <folder with melange.asi>\Melange, created at startup
+    return dir.empty() ? std::wstring() : dir + L"\\oasis_url.txt";
+}
+
 void DeleteUrlFile() {
-    const std::wstring p = UrlFilePath();
-    if (!p.empty()) DeleteFileW(p.c_str());
+    for (const std::wstring& p : {UrlFilePath(), InstanceUrlFilePath()})
+        if (!p.empty()) DeleteFileW(p.c_str());
+}
+
+// At exit: this install's copy goes; the shared Documents copy only if it is still ours (another instance may have
+// started since and overwritten it).
+void ExitCleanup() {
+    const std::string mine = oasis::Url();
+    const std::wstring docs = UrlFilePath(), inst = InstanceUrlFilePath();
+    if (!docs.empty()) {
+        std::string now;
+        if (FILE* f = _wfopen(docs.c_str(), L"rb")) {
+            char buf[512];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), f)) > 0 && now.size() < 4096) now.append(buf, n);
+            fclose(f);
+        }
+        if (!now.empty() && now == mine) DeleteFileW(docs.c_str());
+    }
+    if (!inst.empty()) DeleteFileW(inst.c_str());
 }
 
 void WriteUrlFile() {
-    const std::wstring p = UrlFilePath();
-    if (p.empty()) return;
-    if (FILE* f = _wfopen(p.c_str(), L"wb")) {
-        const std::string url = oasis::Url();
-        fwrite(url.data(), 1, url.size(), f);
-        fclose(f);
+    const std::string url = oasis::Url();
+    for (const std::wstring& p : {UrlFilePath(), InstanceUrlFilePath()}) {
+        if (p.empty()) continue;
+        if (FILE* f = _wfopen(p.c_str(), L"wb")) {
+            fwrite(url.data(), 1, url.size(), f);
+            fclose(f);
+        }
     }
 }
 
@@ -185,6 +211,9 @@ void Draw(void*) {
 
 void Install() {
     DeleteUrlFile();  // a stale token from a previous run should never linger
+    // And none from this run once the game has gone (a kill leaves it; the next start deletes it above).
+    static bool s_atexit = (std::atexit(&ExitCleanup), true);
+    (void)s_atexit;
     overlay::AddPanel("oasis", "Oasis", &Draw, nullptr);
     const std::string hotkeyText = config::GetString(kSection, "Hotkey", "Ctrl+Shift+O");
     uint8_t dik = 0, mods = 0;

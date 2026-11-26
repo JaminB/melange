@@ -125,7 +125,7 @@ class Oasis final : public Module {
     bool Install() override {
         g_cfg.port = Int("Port", 8765);
         g_cfg.portRange = (std::max)(1, Int("PortRange", 10));
-        g_cfg.maxClients = (std::max)(1, Int("MaxClients", 4));
+        g_cfg.maxClients = (std::max)(1, Int("MaxClients", 6));
         g_cfg.readOnly = Bool("ReadOnly", false);
         g_autoStart = Bool("AutoStart", false);
         Bool("AutoOpen", false);
