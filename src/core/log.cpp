@@ -1,5 +1,7 @@
 #include "core/log.h"
 
+#include "core/secret_redact.h"
+
 #include <windows.h>
 
 #include <atomic>
@@ -41,6 +43,15 @@ void Write(const char* level, const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
+    // A key or a protected value must never reach the file, the JSONL mirror or a log export.
+    if (melange::secrets::NeedsRedact(msg)) {
+        try {
+            const std::string clean = melange::secrets::Redact(msg);
+            strncpy_s(msg, sizeof(msg), clean.c_str(), _TRUNCATE);
+        } catch (...) {  // out of memory: drop the text rather than risk the secret
+            strcpy_s(msg, sizeof(msg), "(line withheld: it held a secret)");
+        }
+    }
 
     // The tap (the JSONL log) allocates; out of memory it must not stop the line reaching the file, nor throw out
     // of the crash and out-of-memory reports that log through here.
@@ -65,6 +76,15 @@ void Write(const char* level, const char* fmt, ...) {
 }
 
 void WriteRaw(const char* text) {
+    std::string clean;
+    if (melange::secrets::NeedsRedact(text)) {
+        try {
+            clean = melange::secrets::Redact(text);
+        } catch (...) {
+            clean = "(line withheld: it held a secret)\r\n";
+        }
+        text = clean.c_str();
+    }
     AcquireSRWLockExclusive(&g_lock);
     Append(text, strlen(text));
     ReleaseSRWLockExclusive(&g_lock);

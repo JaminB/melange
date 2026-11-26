@@ -16,6 +16,12 @@
 
 ### Media
 
+### Secrets
+
+- Secret `Melange.ini` values (the Deep Desert grant salt now, and the API keys and contact addresses that later features add) are kept as `dpapi:<base64>`, encrypted for your Windows user. A plain value is still read. The Oasis Settings page shows `********` for them, and the settings editor can set or clear one but never shows it back.
+- Anything that looks like an Anthropic key (`sk-ant-...`) or a `dpapi:` value is masked as `********` in `Melange.log`, in the session log and in every log export, from the game and from Melange.exe.
+- A secure-entry box in the overlay (title, label, a check of what you type, Save, Clear and Cancel) for entering a key. What you type goes straight to the encrypted setting and never to a mod. `secrets.debug` opens it as a test.
+
 ### Changed
 
 - `[Oasis] MaxClients` now defaults to 6.

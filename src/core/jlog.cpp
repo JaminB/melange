@@ -18,6 +18,7 @@
 
 #include "core/events.h"
 #include "core/game.h"
+#include "core/secret_redact.h"
 #include "core/jlog_internal.h"
 #include "core/jlog_ring.h"
 #include "version.h"
@@ -522,6 +523,14 @@ void Rec::Emit() {
         return s;
     };
     std::string rest = tailFields(p_->level, p_->category, p_->msg, p_->data);
+    // The message and every field pass through here, so a key or a protected value never reaches events.jsonl or the ring.
+    if (melange::secrets::NeedsRedact(rest)) {
+        try {
+            rest = melange::secrets::Redact(rest);
+        } catch (...) {
+            rest = ",\"lvl\":\"WARN\",\"cat\":\"secrets\",\"msg\":\"record withheld: it held a secret\"}";
+        }
+    }
     auto withSeq = [](uint64_t seq, const std::string& r) { return "{\"v\":1,\"seq\":" + std::to_string(seq) + r; };
 
     uint64_t seq = 0;

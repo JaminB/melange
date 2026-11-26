@@ -18,6 +18,7 @@
 #pragma comment(lib, "uuid.lib")  // FOLDERID_*
 
 #include "core/log.h"
+#include "core/secret_redact.h"
 #include "miniz.h"
 #include "tools/hash.h"
 #include "tools/json_mini.h"
@@ -304,6 +305,8 @@ public:
     void Add(const std::string& archivePathIn, std::string data, const std::wstring& sourcePath, bool truncated,
              bool isText) {
         if (isText) {
+            // A key or a DPAPI-protected ini value (Melange.ini holds those) never leaves the machine, whatever the source.
+            data = melange::secrets::Redact(data);
             // Generated entries hold no ids, only version numbers the IPv4 pattern would hash.
             if (sourcePath != L"(generated)") data = RedactMedia(melange::redact::HashIdsAndIps(data, salt_), salt_);
             if (redactUserPaths_) data = RedactUserNames(data);
