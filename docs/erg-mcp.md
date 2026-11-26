@@ -45,9 +45,11 @@ The first tool that needs the server connects by the first of these that is set:
 
 1. `--url <launch url>` on the command line;
 2. the `ERG_MCP_URL` environment variable;
-3. `Documents\Melange\oasis_url.txt`, which the game writes while its Oasis runs (a file left by a game that has since
-   closed is skipped);
-4. `MELANGE_GAME_DIR`: erg-mcp starts `Melange.exe --serve --game <dir>` for that game folder (`MELANGE_EXE` names
+3. with `MELANGE_GAME_DIR` set, `<dir>\Melange\oasis_url.txt`, the copy that game writes beside its own files (it
+   never belongs to another game, so with several games running this is the one to use);
+4. `Documents\Melange\oasis_url.txt`, which the game writes while its Oasis runs (the last game to start wins; a file
+   left by a game that has since closed is skipped);
+5. `MELANGE_GAME_DIR`: erg-mcp starts `Melange.exe --serve --game <dir>` for that game folder (`MELANGE_EXE` names
    another `Melange.exe` than `<dir>\Melange.exe`) and stops it when it exits. Use this with the game closed.
 
 **Projects folder.** Each server keeps projects in its own game folder's `[Erg] ProjectsDir` (in that game's

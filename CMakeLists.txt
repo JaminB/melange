@@ -281,6 +281,7 @@ include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
     src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/update_host.cpp
+    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp src/launcher/mcp/bridge.cpp
     ${LAUNCHER_CORE_SOURCES}
     src/oasis/standalone/register.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
     src/oasis/standalone/json_write.cpp src/oasis/standalone/wormsign_provider.cpp src/oasis/standalone/level_provider.cpp
@@ -299,6 +300,15 @@ target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
     comctl32 dwmapi winhttp wintrust crypt32 lua50_ref)
+
+# Melange.exe --mcp: the JSON-RPC server with a fake game behind it, error mapping, discovery order, URL parsing, and a
+# WinHTTP WebSocket round trip against a throwaway local server.
+add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp
+    src/launcher/mcp/bridge.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/oasis/standalone/json_write.cpp)
+target_include_directories(launcher_mcp_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_options(launcher_mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_mcp_selftest PRIVATE winhttp bcrypt version shlwapi shell32 ole32 ws2_32)
 
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)

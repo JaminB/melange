@@ -98,3 +98,52 @@ A core tool name starts with `test_` or `melange_`. Flags: `kToolReadOnly`, `kTo
 `kToolIdempotent`, `kToolTesting` (listed and callable only with `[Testing] Enabled=1`). `fn(argsJson, ToolResult&,
 user)` gets arguments already checked against the schema. `CallAsync` is for the in-game AI's API backend: it queues the
 call, the main thread runs it on the next frame, and `done` is called there.
+
+## Melange.exe --mcp (for Claude Code and other MCP clients)
+
+`Melange.exe --mcp` is an MCP server on stdio. It finds the running game's Oasis server, forwards the tool list and the
+tool calls, and nothing else. Register it once; it does not need the game to be running at that moment.
+
+```
+claude mcp add --scope user melange -- "C:\Program Files (x86)\Steam\steamapps\common\WormsXHD\Melange.exe" --mcp
+```
+
+(use the folder your game is in). The command line has no token in it: the server reads the launch URL from the game
+each time it connects, so a game restart (new token) is picked up by the next call.
+
+```
+Melange.exe --mcp [--url <launch url>] [--url-file <path>] [--game <dir>] [--list-tools]
+```
+
+**Finding the game**, first that works:
+
+1. `--url <launch url>`;
+2. the `MELANGE_OASIS_URL` environment variable;
+3. `--url-file <path>`;
+4. `<game folder>\Melange\oasis_url.txt`, which each game writes beside its own files: `--game <dir>`, else the folder
+   `Melange.exe` is in;
+5. `Documents\Melange\oasis_url.txt`, which the last game to start wrote (skipped when `--game` is given, because it may
+   belong to another game).
+
+The first three are explicit: when one is given, nothing else is tried. With several games running, give each server its
+own `--game`, and each reaches its own game.
+
+**Behaviour**
+
+- The connection is made on the first `tools/list` or `tools/call` (and tried briefly at `initialize` to pick up the
+  mods' instructions), and again on every later call if the game went away. When the game's tool list changes (a mod
+  loaded, a phase change) and after a reconnect, the server sends `notifications/tools/list_changed`.
+- With no game running, `tools/list` is one tool, `melange_status`, which says to start the game.
+- `tools/list` shows the available tools and the ones that fail only by phase ("not in a lobby"; their description says
+  so). It never shows a tool of a mod outside `[AI] ToolMods`, a disabled `test_*` tool, or anything that is not a
+  registered tool: the server's only game verbs are `mcp.tools`, `mcp.call` and the `mcp` subscription, so `lua.eval`,
+  `ini.*`, `mods.*`, `input.*` and `render.*` are out of reach, and every other MCP method (resources, prompts, ...) is
+  "method not found".
+- Oasis errors become `isError` results with the reason: `-32001` not available here, `-32003` Oasis is read-only,
+  `-32000` the game's own policy text. Image results (`{type: "image"}`) are forwarded unchanged.
+- `notifications/cancelled` drops the pending call's answer (the game still finishes the tool). A call that gets no
+  answer for 120 s ends with an error result.
+- `--list-tools` prints what `tools/list` would return (JSON) and exits, for checking the setup by hand.
+- It runs before the window, WebView2, the updater and the single-instance check, so it never disturbs a launcher that
+  is open. Diagnostics go to stderr and `%LOCALAPPDATA%\Melange\mcp.log` (the launch token is masked); stdout carries
+  only the protocol.

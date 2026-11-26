@@ -14,6 +14,7 @@
 
 - An MCP tool registry. A client mod declares tools in `spice.json` (`"mcp": {"tools": "mcp/tools.json", "instructions": "mcp/instructions.md"}`) and binds them with `wum.web.tool(name, fn)`; core modules add tools with `melange::mcp::AddTool`. A bad `tools.json` is an error on the Mods page and turns that mod's tools off, the mod still loads.
 - Oasis `mcp.tools` (tools with schemas, annotations and `available`/`why` by phase) and `mcp.call`, with the `mcp` channel (`{rev}` on every change). Mutating tools are refused with `[Oasis] ReadOnly=1`. Melange.exe answers both as unavailable.
+- `Melange.exe --mcp [--url|--url-file|--game <dir>] [--list-tools]`: an MCP server on stdio for Claude Code and other MCP clients. It finds the running game by its Oasis URL file (the per-game `Melange\oasis_url.txt` first), lists and calls the tools of the mods in `[AI] ToolMods`, reconnects after a game restart and sends `tools/list_changed`; it forwards nothing but `mcp.tools` and `mcp.call`. See docs/mcp.md. erg-mcp now prefers `<MELANGE_GAME_DIR>\Melange\oasis_url.txt` over the shared Documents copy.
 - `[AI] ToolMods` (default `landsraad`) lists the mods whose tools MCP clients and AI jobs may see. `[Testing] Enabled` (default `0`) gates the core `test_*` tools.
 
 ### Net feeds and HUD batch

@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "launcher/app.h"
 #include "launcher/autobuild.h"
+#include "launcher/mcp/main_mcp.h"
 #include "launcher/rpc.h"
 #include "launcher/store_host.h"
 #include "launcher/update_host.h"
@@ -104,6 +105,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::vector<std::wstring> args;
     for (int i = 1; argv && i < argc; ++i) args.push_back(argv[i]);
+    // --mcp: an MCP server on stdio for the running game. Before everything else: no window, no WebView2, no updater, no
+    // single-instance check (a GUI launcher may be running), no launcher.log; stdout belongs to the protocol.
+    if (melange::launcher::mcp::IsMcpCommand(args)) {
+        if (argv) LocalFree(argv);
+        return melange::launcher::mcp::Main(args);
+    }
     // A downloaded Melange.exe started by the old one to install itself: no window, no server.
     if (L::updater::IsApplyCommand(args)) {
         if (argv) LocalFree(argv);
