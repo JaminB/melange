@@ -427,6 +427,11 @@ export function reclaim(cfg, sys = realSys, filter = null) {
   return done;
 }
 
+/**
+ * The live lease named by `id`, else (no id given) the one holding `inst`. A given id never falls back to the instance:
+ * an ended lease id plus `--inst C` used to resolve to whichever lease holds C now (seen 2026-11-26: another agent's
+ * `pt flow` with its ended lease launched and drove C and D under va-10's new lease 4 s after it was acquired).
+ */
 export function findLease(cfg, { id, inst }, sys = realSys) {
-  return listLeases(cfg, sys).find((l) => (id && l.id === id) || (inst && l.insts.includes(inst))) || null;
+  return listLeases(cfg, sys).find((l) => (id ? l.id === id : !!inst && l.insts.includes(inst))) || null;
 }

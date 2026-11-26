@@ -142,6 +142,20 @@ test("pt CLI: 6 parallel `lease --pair`: exactly 2 succeed, the rest fail cleanl
   assert.equal(fs.readdirSync(`${cfg.state}/leases`).filter((n) => n.startsWith("lease-") || n.startsWith("ending-")).length, 0);
 });
 
+test("an ended lease id never resolves to the lease that now holds the instance (release, flow)", async () => {
+  const { cfg, env } = mkenv();
+  const mine = pt(env, "lease", "--inst", "C,D", "--agent", "t", "--max-seconds", "90");
+  assert.equal(mine.json.ok, true, JSON.stringify(mine.json));
+  const id = mine.json.lease.id;
+  const rel = pt(env, "release", "--id", "L-20000101-000000-dead", "--inst", "C");
+  assert.equal(rel.json.ok, false); assert.equal(rel.json.error, "no such lease");
+  const fl = pt(env, "flow", "localnet", "--lease", "L-20000101-000000-dead", "--host", "C", "--join", "D");
+  assert.equal(fl.json.ok, false); assert.match(fl.json.error, /no such lease/);
+  assert.equal(pt(env, "status").json.leases.map((l) => l.id).join(), id, "the live lease is untouched");
+  assert.equal(pt(env, "release", "--inst", "C").json.ok, true, "inst alone still finds the holder");
+  assert.equal(resourceFiles(cfg).length, 0);
+});
+
 test("watchdog kills the game at the deadline after the leasing process is gone, restores ini and save", async (t) => {
   const { cfg, env } = mkenv();
   let standIn = 0; // a failed run must not leave its stand-in WormsMayhem.exe behind (five were found running, 2026-11-26)
