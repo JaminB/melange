@@ -271,6 +271,35 @@ node $PT verdict --lease $L --scenario <task> --check "desync=$( [ "$D" = PASS ]
 For a solo run, lease W (`--inst W` or `--solo`), deploy with `--profile solo`, then `pt launch`, `pt flow boot` and
 `pt flow quick` (or `custom`), and play turns with `--via panel` and `--via drive`.
 
+## Scenarios
+
+Scenario scripts live in `tools/playtest/scenarios/`. Each one leases, deploys, plays, checks, releases and writes
+its verdict.
+
+`choam-terminal.mjs` (gt-ch-1) tests the CHOAM market terminal locally. Pass `--inst solo` to take the first free solo
+instance (W first), and `--out <dir>` for its log and its JSON. It has these phases:
+
+- `online`: the menu, then a hot reload, then the network lobby (W hosts alone). In the menu and the lobby it runs
+  every HELP mnemonic, at least 10 of them typed with keys. Then it holds 4 panels for 5 minutes.
+- `perf`: only the 4-panel measurement, in the lobby. The open window is bracketed by closed baselines taken before
+  and after it.
+- `offline`: a cold start with `[NetFeeds] Enabled=0`.
+- `match`: Local Game > Versus with 1 human team and 3 CPU teams (route `versus4`). On the CPU's turns the terminal is
+  open and real keys are typed. On my turns the terminal collapses, then WASD and a bazooka shot run, then HOUSE is
+  checked. The match is killed at 5:00.
+- `brand`: the mark grep and a review of user-facing strings. It needs no game.
+
+How the scenario works:
+- **Typing into a mod**: `scenarios/bin/keyin.exe`, built from `scenarios/native/keyin.cs` with csc on first use.
+  - `post text` posts WM_KEYDOWN/WM_KEYUP to the game window. The game's pump turns them into characters for the mod
+    that holds focus. Posting WM_CHAR as well types every character twice.
+  - `real text` sends keybd_event with the window in front, so DirectInput sees the keys too. This route is used for
+    the input-leak check. Other games steal the foreground, so retry.
+- **Reading what a panel drew**: the deployed copy appends `CHOAM._ns = {...}` to its init.lua. The copy is never
+  committed. The scenario wraps `SKIN.text` to record the text of a panel, then removes the wrapper before it measures.
+- **Granting network consent**: run `pt verb "netfeed.consent choam allow"` right after launch. While the consent modal
+  is open, every automation key is swallowed and the idle menu starts the CPU demo.
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
@@ -299,3 +328,8 @@ Deploy it to D for any "0.17 peer joins a 0.18 host" test.
   `Documents\Melange\media`. Back up the whole folder before any pack test.
 - Instance windows open at their configured position on the second monitor, but some open at (0,0). Proof comes
   from GL readback and window capture, so overlap does not matter.
+- `pt lua` hands back the JSON-decoded value of the result, so `tostring(true)` comes back as the boolean `true`, not
+  the string `"true"`. Compare with `String(v) === "true"`. gt-ch-1 lost two leases to this bug.
+- A mod's hot reload is recorded in the session's `events.jsonl` (`cat: "sandbox"`, `msg: "reloaded"`,
+  `data.mod`), not in `Melange.log`.
+- Do not grep a scenario log for a bare `ERROR`: CHOAM's SRC table draws the column title "LAST ERROR".
