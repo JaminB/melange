@@ -43,7 +43,13 @@ export async function lua(lease, inst, code, { mod = "landsraad", target } = {})
   const args = ["lua", "--lease", lease, "--inst", inst];
   if (target) args.push("--target", target); else if (mod) args.push("--mod", mod);
   args.push(code);
-  const r = await pt(args, { timeoutSec: 60, quiet: true });
+  // a loaded box sometimes leaves one call unanswered (Oasis: "no answer within 15000 ms"): try again, twice
+  let r;
+  for (let k = 0; k < 3; k++) {
+    r = await pt(args, { timeoutSec: 60, quiet: true });
+    if (r.ok || !/no answer within|ECONNRESET|socket hang up/i.test(String(r.error || ""))) break;
+    log(`lua on ${inst}: no answer, retrying`);
+  }
   if (!r.ok) throw new Error(`lua on ${inst}: ${String(r.text || r.error || "").slice(0, 400)}`);
   return r.value;
 }
