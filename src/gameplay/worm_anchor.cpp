@@ -17,7 +17,8 @@
 //   jump, backflip and jetpack inputs and the fire inputs of the movement utilities (rope, parachute, jetpack,
 //   teleport). Turning (Input.MoveLeft/Right on the keyboard: A and D rotate the worm in place) and aiming pass.
 //   Inputs arrive on every machine through the same path (live or NetStored replay), so swallowing them here keeps
-//   the machines in step.
+//   the machines in step. The walk, jump and backflip presses it swallows are queued (0.18) and raised as the sim
+//   event sim.anchorInput from the anchor's sim tick hook, after the engine's Update.
 // Scripted kills (0.16, worm:kill): the engine's script-only Worm.KillNow (an IntMessage carrying the slot; every worm
 // subscribes, 0x5a5c3c) is posted from here. Its handler in 0x5adcf0 sets "waiting to die" (0x5a70e0) and calls
 // TimeToDie 0x5adbf0, which enters DeathThroes (state 7) with a 3000 ms timer at entity +0x128; the throes tick
@@ -197,7 +198,16 @@ constexpr const char* kFireBlocked[] = {"Input.FirePressed", "Input.FireUtilPres
                                         "Joypad.Input.Fire.SecondPressed"};
 // Weapons whose fire moves the worm (kNames at 0x90c920: 35, 36, 37, 55).
 constexpr const char* kMovementWeapons[] = {"kUtilityNinjaRope", "kUtilityParachute", "kUtilityJetpack", "kMysteryTeleport"};
+// What sim.anchorInput reports for each of kAlwaysBlocked (0.18): the walk, jump and backflip presses and their Joypad
+// twins (build #1077 has no Joypad backflip). The rest are swallowed without an event.
+constexpr sw::AnchorInput kAlwaysInput[] = {
+    sw::AnchorInput::Forward, sw::AnchorInput::Back, sw::AnchorInput::Jump, sw::AnchorInput::Backflip,
+    sw::AnchorInput::None,
+    sw::AnchorInput::None, sw::AnchorInput::None, sw::AnchorInput::None, sw::AnchorInput::None,
+    sw::AnchorInput::Forward, sw::AnchorInput::Back, sw::AnchorInput::Jump,
+};
 constexpr size_t kAlwaysN = sizeof kAlwaysBlocked / sizeof kAlwaysBlocked[0];
+static_assert(sizeof kAlwaysInput / sizeof kAlwaysInput[0] == kAlwaysN, "one sim.anchorInput entry per blocked input");
 constexpr size_t kFireN = sizeof kFireBlocked / sizeof kFireBlocked[0];
 melange::bus::MsgId g_always[kAlwaysN], g_fire[kFireN];
 bool g_movementWeapon[kWeaponNameCount];
@@ -230,10 +240,12 @@ void ResolveIds() {
         LOG_WARN("[worms] only %d of the movement utilities resolved (%s): the others stay usable when anchored", found, list);
 }
 
-bool Blocked(uint16_t id, int slot) {
+// `input`: what sim.anchorInput reports for a blocked id (None for the jetpack, MoveY and the fire inputs).
+bool Blocked(uint16_t id, int slot, sw::AnchorInput* input) {
+    *input = sw::AnchorInput::None;
     if (id == melange::bus::kInvalidId) return false;
-    for (melange::bus::MsgId b : g_always)
-        if (b == id) return true;
+    for (size_t i = 0; i < kAlwaysN; ++i)
+        if (g_always[i] == id) return *input = kAlwaysInput[i], true;
     for (melange::bus::MsgId b : g_fire) {
         if (b != id) continue;
         sw::WormInfo w;
@@ -262,8 +274,14 @@ int __fastcall HkInput(uintptr_t e, void*, uintptr_t msg) {
     if (slot >= 0 && msg && sw::Pinned(slot)) {
         ResolveIds();
         const uint16_t id = Rd<uint16_t>(msg + 4);
-        if (Blocked(id, slot)) {
-            if (g_logInputs) LOG_INFO("[worms] slot %d: input %s swallowed (anchored)", slot, melange::bus::NameOf(id));
+        sw::AnchorInput input;
+        if (Blocked(id, slot, &input)) {
+            // A walk, jump or backflip press becomes sim.anchorInput at the next tick hook (0.18).
+            const bool queued = input != sw::AnchorInput::None && sw::QueueAnchorInput(slot, input);
+            if (g_logInputs)
+                LOG_INFO("[worms] slot %d: input %s swallowed (anchored), tick %u%s%s", slot, melange::bus::NameOf(id),
+                         melange::sim::Tick(), queued ? ", sim.anchorInput " : "",
+                         queued ? sw::AnchorInputName(input) : "");
             return 1;
         }
     }
@@ -318,7 +336,11 @@ void SetHooks(bool on) {
     Enable(g_hChangeState, on, "ChangeState");
 }
 
-void TickHook(uint32_t, void*) { sw::RepinAll(); }
+// After the engine's Update: re-pin, then raise the anchor inputs the input hook queued since the last tick.
+void TickHook(uint32_t, void*) {
+    sw::RepinAll();
+    sw::DispatchAnchorInputs();
+}
 
 void SetKillHooks(bool on) {
     if (g_killHooksOn == on) return;

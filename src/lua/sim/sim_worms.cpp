@@ -42,6 +42,23 @@ KillState g_kills[kMaxWorms];
 KillFn g_killObserver = nullptr;
 void* g_killUser = nullptr;
 
+// Anchor inputs swallowed since the last tick hook (sim.anchorInput), and this match's count and fold of them.
+struct QueuedInput {
+    uint8_t slot;
+    AnchorInput input;
+    uint32_t tick;
+};
+QueuedInput g_inputs[kAnchorInputCap];
+int g_inputCount = 0;
+uint32_t g_inputTotal = 0, g_inputFold = 2166136261u, g_inputDropped = 0;
+
+void FoldInput(const QueuedInput& q) {
+    const uint8_t b[6] = {q.slot, static_cast<uint8_t>(q.input), static_cast<uint8_t>(q.tick),
+                          static_cast<uint8_t>(q.tick >> 8), static_cast<uint8_t>(q.tick >> 16),
+                          static_cast<uint8_t>(q.tick >> 24)};
+    for (uint8_t c : b) g_inputFold = (g_inputFold ^ c) * 16777619u;
+}
+
 bool ValidSlot(int slot) { return slot >= 0 && slot < kMaxWorms; }
 
 int Raise(l5::State* L) {
@@ -390,7 +407,53 @@ void RepinAll() {
 void ResetMatch() {
     for (auto& s : g_anchors) s = AnchorState{};
     for (auto& k : g_kills) k = KillState{};
+    g_inputCount = 0;
+    g_inputTotal = g_inputDropped = 0;
+    g_inputFold = 2166136261u;
 }
+
+const char* AnchorInputName(AnchorInput in) {
+    switch (in) {
+    case AnchorInput::Jump: return "jump";
+    case AnchorInput::Backflip: return "backflip";
+    case AnchorInput::Forward: return "forward";
+    case AnchorInput::Back: return "back";
+    default: return nullptr;
+    }
+}
+
+bool QueueAnchorInput(int slot, AnchorInput in) {
+    if (!AnchorInputName(in) || !Pinned(slot)) return false;
+    if (g_inputCount >= kAnchorInputCap) {
+        if (!g_inputDropped++)
+            LOG_WARN("[worms] more than %d anchor inputs in one tick: the rest are dropped (tick %u)", kAnchorInputCap,
+                     sim::Tick());
+        return false;
+    }
+    const QueuedInput q{static_cast<uint8_t>(slot), in, sim::Tick()};
+    g_inputs[g_inputCount++] = q;
+    ++g_inputTotal;
+    FoldInput(q);
+    return true;
+}
+
+int DispatchAnchorInputs() {
+    if (!g_inputCount) return 0;
+    QueuedInput local[kAnchorInputCap];
+    const int n = g_inputCount;
+    memcpy(local, g_inputs, sizeof(QueuedInput) * n);
+    g_inputCount = 0;
+    using simbridge::Arg;
+    for (int i = 0; i < n; ++i) {
+        const Arg args[3] = {{Arg::Num, static_cast<float>(local[i].slot), nullptr},
+                             {Arg::Str, 0, AnchorInputName(local[i].input)},
+                             {Arg::Num, static_cast<float>(local[i].tick), nullptr}};
+        simbridge::DispatchArgs("sim.anchorInput", args, 3);
+    }
+    return n;
+}
+
+uint32_t AnchorInputCount() { return g_inputTotal; }
 
 // sin and cos from IEEE basic operations only (+, -, *, floor), so the result does not depend on the C runtime's
 // transcendental code paths (CPU-dispatched in the UCRT): bit-identical on every peer that runs this build.
@@ -530,6 +593,14 @@ size_t HashBytes(uint8_t* out, size_t cap) {
         memcpy(out + n, s.pin, 12);
         n += 12;
     }
+    if (!g_inputTotal) return n;  // no anchor input yet: the 0.17 bytes
+    const uint16_t pending = static_cast<uint16_t>(g_inputCount);
+    memcpy(out + n, &pending, 2);
+    n += 2;
+    memcpy(out + n, &g_inputTotal, 4);
+    n += 4;
+    memcpy(out + n, &g_inputFold, 4);
+    n += 4;
     return n;
 }
 

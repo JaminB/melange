@@ -8,7 +8,8 @@ additions `wum.sim.worm(slot)` (worm state and the anchor), `wum.sim.worms()`, `
 `wum.sim.holdTurn(ticks)`, `wum.sim.releaseTurn()` and `wum.sim.turnHold()`, and the turn and round counters
 `wum.sim.turn()` and `wum.sim.round()` and the rising-water helper `wum.sim.waterSchedule{...}`, and the Melange 0.16
 additions `wum.sim.carve`/`carveLine` (removing land), `worm:kill{...}` and `worm:aim()`, and `wum.sim.melee` (melee
-weapons as tools, hit events and overrides). A client mod sees a hold through the events
+weapons as tools, hit events and overrides), and the Melange 0.18 sim event `sim.anchorInput` (a walk, jump or
+backflip press of an anchored worm; see [Worms and the anchor](developer-guide.md#worms-and-the-anchor)). A client mod sees a hold through the events
 `melange.turnHold` and `melange.turnHoldEnd` below.
 
 ## The environment

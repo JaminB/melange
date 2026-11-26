@@ -938,6 +938,26 @@ starts drowning the pin is **released** (`anchored()` returns `true, false`) and
 with the match. The `WormAnchor` module (`[WormAnchor] LogInputs=1` logs each swallowed input) holds the hooks;
 without it, or on another game build, `worm(slot)` answers `nil, "unavailable"` and `anchor` fails the same way.
 
+**Swallowed presses: `sim.anchorInput`** (Melange 0.18). When the anchor swallows a walk, jump or backflip press of a
+pinned worm, the sim mods get the event `sim.anchorInput`, `fn(name, slot, input, tick)`, through `wum.events.on`:
+
+| Argument | Meaning |
+|---|---|
+| `slot` | The worm (0 to 15). It is always the active worm: the engine sends the worm's inputs only to the worm whose turn it is |
+| `input` | `"jump"` (`Input.JumpPressed`), `"backflip"` (`Input.JumpBackPressed`), `"forward"` (`Input.MoveForwardPressed`) or `"back"` (`Input.MoveBackwardPressed`). The Joypad presses `Joypad.Input.JumpPressed`, `MoveForwardPressed` and `MoveBackwardPressed` count too; build #1077 has no Joypad backflip |
+| `tick` | The sim tick the press was swallowed at. The handler runs in the anchor's sim tick hook, after the engine's Update, so `wum.sim.tick()` inside it is normally `tick + 1` |
+
+The event is raised only for presses: holding a key does not repeat it. It is not raised for a free worm, nor for a
+worm whose pin was released (dying or drowning), nor for the other inputs the anchor swallows (`Input.MoveY`, the
+jetpack inputs and the fire of the movement utilities). The press reaches the worm through the replicated input stream
+on every machine at the same tick, live, online and in a replay, so a handler can change the match (start a
+`holdTurn`, `anchor(false)`, ...) the same way everywhere. Presses are raised in the order the engine delivered them,
+at most 16 between two tick hooks (the rest are dropped with a warning). Once a match has queued one, the presses (the
+pending count, the count this match and a fold of every slot, input and tick) are part of the `melange.wormanchor`
+hash; before that the contributor hashes the same bytes as in Melange 0.17. An older Melange never raises the event,
+so a mod that relies on it asks for Melange 0.18 in its `spice.json` range. With `[WormAnchor] LogInputs=1` each
+swallowed input is logged with its tick, and a press that raises the event is marked `sim.anchorInput <input>`.
+
 ### Carving the land
 
 `wum.sim.carve(x, y, z, radius)` removes every destructible voxel whose centre lies within `radius` world units of
