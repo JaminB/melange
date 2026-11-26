@@ -17,6 +17,8 @@
 - spice.json `network.sources`: a `client-only` mod lists the public data sources it fetches from, by id from Melange's reviewed source registry (`src/netfeed/sources.json`, 22 sources a mod may declare plus 3 internal ones). A mod never names a host; an unknown id is dropped with a warning, an internal id or a `content` mod with `network` does not load.
 - Network consent: enabling such a mod opens a consent modal that lists every source and its host and says the hosts see the player's IP address. Allow or Keep offline is kept per mod and asked again when the authors or the source list change. High-risk sources are separate checkboxes, off by default (`[NetFeeds] Allow.<id>`). The overlay's Thumper/Network panel shows the answers.
 - `wum.net.available()`, the `[NetFeeds]` ini section, and the `melange.net` consent event.
+- `wum.net.sources()`, `fetch()`, `cancel()` and `stats()`: Melange fetches for the mod on two worker threads (one request in flight per host, a rate per source shared by every mod, 16 waiting requests per mod, no redirects, gzip, 20 s limit) and hands the answer to the mod's callback decoded (`json`, `csv`, or `rss` for RSS and Atom feeds) within `[NetFeeds] ConvertMsPerFrame` per frame. Answers are cached in memory and under `%LOCALAPPDATA%\Melange\netcache` (`CacheMB`); a copy younger than 24 h stands in when the source fails; 429/503 honour Retry-After and 403/451 rest the source 10 minutes (`melange.net` source events). In a match, `MatchKBps` paces requests and low-priority ones wait out this machine's turns. One `Melange.log` line per answer, never with a key.
+- `netfeed::FetchInternal` for Melange's own callers of the internal sources (Holo's search).
 
 ### Media
 

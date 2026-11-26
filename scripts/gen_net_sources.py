@@ -26,7 +26,7 @@ PARAM_RE = re.compile(r"^[A-Za-z0-9_\[\]]{1,40}$")
 DECODERS = {"json": 1, "csv": 2, "rss": 4, "text": 8}
 RISKS = {"low": "Low", "medium": "Medium", "high": "High"}
 KNOWN = {"id", "name", "host", "hostPattern", "discover", "paths", "query", "key", "contact", "rate", "maxBytes",
-         "minTtl", "decode", "attribution", "tos", "risk", "since", "internal"}
+         "minTtl", "decode", "attribution", "tos", "risk", "since", "internal", "timeoutSec"}
 
 
 def fail(msg):
@@ -128,6 +128,8 @@ def validate(doc):
             fail("%s: maxBytes must be 1 KB-8 MB" % where)
         if not (isinstance(s.get("minTtl"), int) and 0 <= s["minTtl"] <= 86400):
             fail("%s: minTtl must be 0-86400 s" % where)
+        if "timeoutSec" in s and not (isinstance(s["timeoutSec"], int) and 5 <= s["timeoutSec"] <= 60):
+            fail("%s: timeoutSec must be 5-60 s" % where)
         dec = s.get("decode")
         if not isinstance(dec, list) or not dec or any(d not in DECODERS for d in dec) or len(set(dec)) != len(dec):
             fail("%s: decode must be a non-empty unique list of %s" % (where, sorted(DECODERS)))
@@ -161,14 +163,14 @@ def generate(doc, digest):
         for d in s["decode"]:
             mask |= DECODERS[d]
         rows.append(
-            "    {%s, %s, %s, %s, %s,\n     kPaths%d, kQuery%d, %s, %s, %s, %s,\n     %d, %d, %d, %d, %du, %d, %du,\n     %s, %s, Risk::%s, %s, %s},"
+            "    {%s, %s, %s, %s, %s,\n     kPaths%d, kQuery%d, %s, %s, %s, %s,\n     %d, %d, %d, %d, %du, %d, %du,\n     %s, %s, Risk::%s, %s, %s, %d},"
             % (c_str(s["id"]), c_str(s["name"]), c_str(s["host"]), c_str(s.get("hostPattern", "")), c_str(s.get("discover", "")),
                i, i,
                c_str(key["param"]) if key else "nullptr", c_str(key["pattern"]) if key else "nullptr",
                "true" if key and key["required"] else "false", c_str(s.get("contact", "")),
                rate["perMin"], rate["burst"], rate.get("perDay", 0), rate.get("perDayKeyed", 0), s["maxBytes"], s["minTtl"], mask,
                c_str(s["attribution"]), c_str(s["tos"]), RISKS[s["risk"]], c_str(s["since"]),
-               "true" if s.get("internal", False) else "false"))
+               "true" if s.get("internal", False) else "false", s.get("timeoutSec", 20)))
     lines.append("inline constexpr Source kSources[] = {")
     lines.extend(rows)
     lines.append("};")

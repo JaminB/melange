@@ -41,6 +41,12 @@ struct Options {
     // starts at exactly N; a 200 (the server ignored the range) restarts at 0, which Sink::Start reports. `cap` and
     // `progress` count from the start of the resource. file:/// seeks.
     uint64_t resumeFrom = 0;
+    // Send only (Melange 0.18, netfeed): ask for gzip/deflate and let WinHTTP undo it (WINHTTP_OPTION_DECOMPRESSION);
+    // `cap` then counts the decompressed body.
+    bool decompress = false;
+    // Send only (Melange 0.18, netfeed): how long to wait for the answer's headers (0 = stallMs). The stall limit then
+    // applies to the body only, so a slow server that answers within this time is not cut off by stallMs.
+    uint32_t headerMs = 0;
 };
 bool Get(const std::string& url, Sink& sink, const Options& o, std::string* err);
 // WinHTTP's resolve, connect and send timeouts: 10 s each, but no longer than o.totalMs (they come before the body,

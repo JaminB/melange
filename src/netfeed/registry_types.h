@@ -33,5 +33,6 @@ struct Source {
     Risk risk;
     const char* since;         // the Melange version that added the source
     bool internal;             // Melange's own callers only (netfeed::FetchInternal); never declarable by a mod
+    int timeoutSec;            // the whole request, headers included (sources.json timeoutSec, default 20; a slow host more)
 };
 }  // namespace melange::netfeed

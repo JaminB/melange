@@ -990,6 +990,35 @@ Detect it with `if wum.net then ... end`; a mod that needs it declares `"melange
 | Name | Description |
 |---|---|
 | `wum.net.available()` | `true`, or `false, reason`: `"disabled"` (`[NetFeeds] Enabled=0`), `"unavailable"` (the module did not start), `"undeclared"` (the mod has no `network` block, or none of its sources is in this Melange's registry), `"consent"` (the player has not answered the consent modal yet, or the mod's authors or source list changed since), `"offline"` (the player chose Keep offline). Never raises; the console sees `false, "undeclared"`. |
+| `wum.net.sources()` | The calling mod's declared sources, in declared order: `{{id, name, host, state, needsKey, hasKey, needsContact, hasContact, attribution, tos, risk, allowed}, ...}`. `state` is `"ok"`, `"needs-key"`, `"needs-contact"`, `"not-allowed"` (a high-risk source the player has not turned on, or one turned off with `[NetFeeds] Allow.<id>=0`), `"cooldown"` (the host asked to wait: a 429, 503, 403 or 451) or `"unknown"`. Never the key. `{}` for the console and a mod without `network`. |
+| `wum.net.fetch(source, req[, fn])` | Queues a GET. `req = {path, query = {k = v}, decode = "json" \| "csv" \| "rss" \| "text", ttl = seconds, maxBytes, priority = "high" \| "normal" \| "low"}`. The source must be declared and allowed, `path` must match one of its path patterns, every `query` key must be one it lists (values are strings, numbers or booleans, at most 600 bytes, matching the key's pattern), `decode` (default: the source's first) must be one it allows, and `ttl` below the source's minimum is raised to it. Returns a request id, or `nil, reason`: `"undeclared"`, `"not-allowed"`, `"path"`, `"query"`, `"decode"`, `"busy"` (16 requests of this mod already waiting), `"needs-key"`, `"needs-contact"`, `"consent"`, `"offline"`, `"disabled"`, `"unavailable"`. Raises only for wrong argument types. |
+| `wum.net.cancel(id)` | `true` if `id` was this mod's waiting request; its callback then runs once with `{ok = false, error = "cancelled"}`. |
+| `wum.net.stats()` | `{requests, hits, bytes, inFlight, queued, perSource = {[id] = {requests, hits, errors, lastError, nextAt}}}`: totals for this machine, and the calling mod's declared sources (`nextAt`: when the source may be asked again, unix seconds). |
+
+**Answers.** `fn(res)` runs once, on the main thread, never inside `fetch()`. A reload or an unload of the mod drops its
+waiting requests: their callbacks never run.
+- Success: `{ok = true, status, data | body, fetchedAt, age, cached, stale, bytes, source, linkIds}`. `data` is the decoded
+  answer (`body`, the text, for `"text"`); `fetchedAt` is the copy's `os.time()`, `age` its age in seconds; `cached` is
+  `true` when no request was made (a copy younger than `ttl`); `linkIds` maps each https link Melange handed out in this
+  answer to its id.
+- Failure: `{ok = false, error, status, retryAfter, message}`, `error` one of `"network"`, `"timeout"`, `"status"` (a
+  non-2xx answer; redirects are never followed), `"size"`, `"decode"`, `"rate"` (the source's shared rate, its daily
+  quota, or a 429/503), `"blocked"` (a 403 or 451: the source rests 10 minutes), `"cancelled"`.
+- When the source cannot answer (a network error, a timeout, a 5xx, `"rate"` or `"blocked"`) and Melange holds a copy
+  younger than 24 hours, the callback gets that copy instead: `{ok = true, stale = true, cached = true, message, ...}`.
+
+**Decoded shapes.**
+- `json`: plain tables; JSON `null` is `wum.json.null` and an empty array is tagged like `wum.json.decode`'s.
+- `csv`: `{header = {"Date", "1 Mo", ...}, rows = {{"11/25/2026", 4.27, ...}, ...}}`; cells that are entirely a number
+  become numbers; RFC 4180 quoting; at most 100000 cells.
+- `rss` (RSS 2.0, RSS 1.0 or Atom): `{title, items = {{title, link, linkId, published, source, summary}, ...}}`, at most
+  200 items. Tags and entities are stripped, `summary` is cut to 400 bytes, `published` is unix seconds (UTC) or `nil`.
+  `link` is text for display; `linkId` is set for https links.
+
+Every source has a rate shared by all mods on this machine, one request in flight per host, a size cap and a minimum
+`ttl`. Answers are cached in memory (16 MB) and on disk (`[NetFeeds] CacheMB`), so polling inside the `ttl` costs no
+request. In a match, requests are paced by `[NetFeeds] MatchKBps`, `"low"` priority ones wait while it is this
+machine's turn, and `[NetFeeds] AllowInMatch=0` holds them until the match ends (cached copies still answer).
 
 **Consent.** When a mod with `network` is enabled, the overlay shows Melange's consent modal (in a match it waits until the
 match is over). It lists every declared source with its host and says that those hosts see the player's IP address and
@@ -999,7 +1028,8 @@ player checks one (`[NetFeeds] Allow.<id>=1`). The overlay's Thumper/Network pan
 Revoke.
 
 **Event.** `melange.net` goes to the mods that declared `network`: `{type = "consent", state = "allowed" | "offline" |
-"pending"}` whenever the player answers, revokes, or the grant no longer matches the mod.
+"pending"}` whenever the player answers, revokes, or the grant no longer matches the mod, and `{type = "source", id,
+state = "cooldown" | "ok"}` when one of its sources starts or ends a cooldown.
 
 ## `wum.lobby`
 

@@ -852,9 +852,9 @@ include(${CMAKE_SOURCE_DIR}/cmake/holo/media_host.cmake)
 add_executable(spotify_selftest tests/spotify_selftest.cpp src/tools/json_read.cpp)
 # netfeed (wum.net, Melange 0.18.0) without the game or the network: the registry (and that sources_table.h is current),
 # the pattern matcher, path and query checks, the cache key, token buckets, Retry-After and cooldowns, the consent grant
-# hash, and spice.json "network" parsing.
+# hash, spice.json "network" parsing, the decoders on tests/fixtures/netfeed and the engine against a fake transport.
 add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
-    src/core/log.cpp)
+    src/core/log.cpp src/netfeed/decode.cpp src/netfeed/engine.cpp)
 target_include_directories(netfeed_selftest PRIVATE src src/sdk)
 target_compile_definitions(netfeed_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

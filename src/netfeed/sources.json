@@ -1,6 +1,6 @@
 {
   "format": "melange-net-sources-1",
-  "comment": "The netfeed source registry (Melange 0.18.0). scripts/gen_net_sources.py turns this file into src/netfeed/sources_table.h; netfeed_selftest fails when the header is stale. A mod names sources by id in spice.json network.sources and never a host. Every path is a full-match pattern on the request path, every query key a full-match pattern on its raw value. internal: true sources are for Melange's own callers (netfeed::FetchInternal) and can never be declared by a mod.",
+  "comment": "The netfeed source registry (Melange 0.18.0). scripts/gen_net_sources.py turns this file into src/netfeed/sources_table.h; netfeed_selftest fails when the header is stale. A mod names sources by id in spice.json network.sources and never a host. Every path is a full-match pattern on the request path, every query key a full-match pattern on its raw value. internal: true sources are for Melange's own callers (netfeed::FetchInternal) and can never be declared by a mod. timeoutSec (default 20, at most 60) bounds one request, the wait for the headers included, for a host that is slow to answer.",
   "sources": [
     {
       "id": "yahoo-chart", "name": "Yahoo Finance (unofficial)", "host": "query1.finance.yahoo.com",
@@ -74,7 +74,8 @@
       },
       "rate": {"perMin": 6, "burst": 2}, "maxBytes": 1048576, "minTtl": 900, "decode": ["csv"],
       "attribution": "Source: U.S. Department of the Treasury",
-      "tos": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics", "risk": "low", "since": "0.18.0"
+      "tos": "https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics", "risk": "low", "timeoutSec": 45,
+      "since": "0.18.0"
     },
     {
       "id": "treasury-fiscal", "name": "U.S. Treasury Fiscal Data", "host": "api.fiscaldata.treasury.gov",

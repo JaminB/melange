@@ -14,6 +14,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <ctime>
 #include <deque>
 #include <map>
@@ -384,6 +385,20 @@ Answer For(const std::string& mod) {
     auto it = g_mods.find(mod);
     if (it == g_mods.end()) return Answer::None;
     return Compute(it->second);
+}
+
+std::vector<std::string> Sources(const std::string& mod) {
+    if (!g_built) Rebuild();
+    auto it = g_mods.find(mod);
+    return it == g_mods.end() ? std::vector<std::string>() : it->second.sources;
+}
+
+std::vector<std::string> ModsUsing(const std::string& source) {
+    if (!g_built) Rebuild();
+    std::vector<std::string> out;
+    for (const auto& [id, n] : g_mods)
+        if (n.active && std::find(n.sources.begin(), n.sources.end(), source) != n.sources.end()) out.push_back(id);
+    return out;
 }
 
 void Install() {

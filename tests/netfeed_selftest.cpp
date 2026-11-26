@@ -1,6 +1,8 @@
 // Offline self-test for src/netfeed (wum.net, Melange 0.18.0): the source registry and that sources_table.h is current,
 // the pattern matcher, path and query accept/refuse cases, the canonical cache key, token buckets and daily quotas,
-// Retry-After and cooldowns, the consent grant hash, and spice.json "network" parsing. No game, no network.
+// Retry-After and cooldowns, the consent grant hash, and spice.json "network" parsing; then (netfeed_selftest_fetch.inc) the
+// decoders on the fixtures and the engine (cache, joins, limits, cooldowns, quotas, the match gate) against a fake
+// transport. No game, no network.
 // Exit code 0 = all passed.
 #include <windows.h>
 
@@ -11,7 +13,13 @@
 #include <string>
 #include <vector>
 
+#include <atomic>
+#include <filesystem>
+#include <memory>
+
 #include "mods/spice.h"
+#include "netfeed/decode.h"
+#include "netfeed/engine.h"
 #include "netfeed/logic.h"
 #include "netfeed/registry.h"
 #include "tools/hash.h"
@@ -446,6 +454,7 @@ void TestSpice() {
     big += "]";
     Expect(Fails("client-only", R"({"sources": )" + big + "}", "network.sources"), "more than 32 ids are refused");
 }
+#include "netfeed_selftest_fetch.inc"
 }  // namespace
 
 int main() {
@@ -457,7 +466,8 @@ int main() {
 
     const std::pair<const char*, void (*)()> tests[] = {{"registry", TestRegistry}, {"rx", TestRx},           {"paths", TestPaths},
                                                         {"queries", TestQueries},   {"buckets", TestBuckets}, {"retry", TestRetry},
-                                                        {"grant hash", TestGrantHash}, {"spice", TestSpice}};
+                                                        {"grant hash", TestGrantHash}, {"spice", TestSpice},
+                                                        {"decoders", TestDecoders}, {"engine", TestEngine}};
     for (const auto& [name, fn] : tests) {
         const int before = g_fail;
         fn();

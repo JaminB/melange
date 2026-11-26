@@ -747,6 +747,7 @@ const char* KindName(CbKind k) {
         case CbKind::Media: return "media";
         case CbKind::Peer: return "peer";
         case CbKind::Spotify: return "spotify";
+        case CbKind::Net: return "net";
     }
     return "?";
 }
