@@ -1,0 +1,44 @@
+05:47:50.329 [+   0.094] [18684] INFO  [wormsign] tick clock installed (mod environment digest: changed)
+05:47:50.329 [+   0.094] [18684] INFO  [wormsign] desync detector ready (exchange on, on desync: report)
+05:48:49.570 [+  59.328] [18684] INFO  [starthold] levels holds the start: Multi.foldspace_caldera is not a level registered in this game
+05:49:32.478 [+ 102.234] [18684] INFO  [starthold] levels released
+05:50:27.559 [+ 157.313] [18684] INFO  [net] turn started: player 2c14efd8 local surrenderNext=0
+05:50:27.561 [+ 157.313] [18684] INFO  [mod] va-kit @0: kit: plan pickAt=10 logState=true default{weapon=1 endAfterTicks=300} [1]{weapon=2 endAfterTicks=nil} [3]{weapon=2 endAfterTicks=nil} [5]{weapon=2 endAfterTicks=nil} [7]{weapon=2 endAfterTicks=nil} [9]{weapon=2 endAfterTicks=nil}
+05:50:27.826 [+ 157.578] [18684] INFO  [wormsign] session 1 begins
+05:50:28.850 [+ 158.609] [18684] INFO  [wormsign] exchanging hashes with JoinB (Melange 0.17.0, content ed21e3cd322aaa47, same contributors)
+05:50:28.942 [+ 158.703] [18684] INFO  [net] ===== match 1 in progress =====
+05:50:38.920 [+ 168.672] [18684] INFO  [mod] va-kit @501: kit: hotseat turn 1 at 501
+05:50:39.158 [+ 168.922] [18684] INFO  [mod] va-kit @511: kit: pick turn 1 weapon 2 at 511 -> ok
+05:50:39.245 [+ 169.000] [18684] INFO  [mod] va-kit @517: kit: turn 1 tick 517 team 0 slot 0 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+05:50:44.916 [+ 174.672] [18684] INFO  [mod] va-kit @801: kit: end turn 1 at 801 -> ok
+05:50:47.368 [+ 177.125] [18684] INFO  [net] turn end at t=18400 (active player; queue empty)
+05:50:52.006 [+ 181.766] [18684] INFO  [mod] va-kit @1153: kit: Turn.Ended at 1153 turn 1
+05:50:52.008 [+ 181.766] [18684] INFO  [net] turn started: player 2c153cb8 remote surrenderNext=0
+05:51:15.316 [+ 205.078] [18684] INFO  [mod] va-kit @1653: kit: hotseat turn 2 at 1653
+05:51:15.529 [+ 205.281] [18684] INFO  [mod] va-kit @1663: kit: pick turn 2 weapon 1 at 1663 -> ok
+05:51:15.671 [+ 205.422] [18684] INFO  [mod] va-kit @1669: kit: turn 2 tick 1669 team 1 slot 4 weapon 1 plan 1 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+05:51:21.495 [+ 211.250] [18684] INFO  [mod] va-kit @1953: kit: end turn 2 at 1953 -> ok
+05:51:23.898 [+ 213.656] [18684] INFO  [net] turn end at t=41440 (spectator; queued 1, head t=41440 sov 2)
+05:51:23.898 [+ 213.656] [18684] INFO  [mod] va-kit @2073: kit: Turn.Ended at 2073 turn 2
+05:51:23.898 [+ 213.656] [18684] INFO  [net] turn started: player 2c14efd8 local surrenderNext=0
+05:51:33.907 [+ 223.672] [18684] INFO  [mod] va-kit @2573: kit: hotseat turn 3 at 2573
+05:51:34.107 [+ 223.859] [18684] INFO  [mod] va-kit @2583: kit: pick turn 3 weapon 2 at 2583 -> ok
+05:51:34.217 [+ 223.969] [18684] INFO  [mod] va-kit @2589: kit: turn 3 tick 2589 team 0 slot 1 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+05:51:39.892 [+ 229.656] [18684] INFO  [mod] va-kit @2873: kit: end turn 3 at 2873 -> ok
+05:51:42.306 [+ 232.063] [18684] INFO  [net] turn end at t=59840 (active player; queue empty)
+05:51:46.926 [+ 236.688] [18684] INFO  [mod] va-kit @3225: kit: Turn.Ended at 3225 turn 3
+05:51:46.926 [+ 236.688] [18684] INFO  [net] turn started: player 2c153cb8 remote surrenderNext=0
+05:52:07.988 [+ 257.750] [18684] INFO  [mod] va-kit @3725: kit: hotseat turn 4 at 3725
+05:52:08.170 [+ 257.922] [18684] INFO  [mod] va-kit @3735: kit: pick turn 4 weapon 1 at 3735 -> ok
+05:52:08.292 [+ 258.047] [18684] INFO  [mod] va-kit @3741: kit: turn 4 tick 3741 team 1 slot 5 weapon 1 plan 1 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+05:52:14.002 [+ 263.766] [18684] INFO  [mod] va-kit @4025: kit: end turn 4 at 4025 -> ok
+05:52:24.492 [+ 274.250] [18684] INFO  [net] turn end at t=82880 (spectator; queued 1, head t=82880 sov 2)
+05:52:24.493 [+ 274.250] [18684] INFO  [mod] va-kit @4145: kit: Turn.Ended at 4145 turn 4
+05:52:24.493 [+ 274.250] [18684] INFO  [net] turn started: player 2c14efd8 local surrenderNext=0
+05:52:34.439 [+ 284.203] [18684] INFO  [mod] va-kit @4645: kit: hotseat turn 5 at 4645
+05:52:34.610 [+ 284.359] [18684] INFO  [mod] va-kit @4655: kit: pick turn 5 weapon 2 at 4655 -> ok
+05:52:34.765 [+ 284.516] [18684] INFO  [mod] va-kit @4661: kit: turn 5 tick 4661 team 0 slot 2 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+05:52:36.453 [+ 286.203] [18684] INFO  [wormsign] peers: exchange=1 inMatch=1 key=937a631d02895195 tick=4739 peers=1 bad=0 | sent=209 (129197 B, 0 failed) received=189 (120065 B)
+05:52:36.453 [+ 286.203] [18684] INFO  [wormsign]   JoinB: exchanging mods=1 compared=4463 lastCommon=4463 theirs=4463 lag=276 diverged=0 apart=0
+05:52:40.499 [+ 290.250] [18684] INFO  [mod] va-kit @4945: kit: end turn 5 at 4945 -> ok
+05:52:42.909 [+ 292.672] [18684] INFO  [net] turn end at t=101280 (active player; queue empty)

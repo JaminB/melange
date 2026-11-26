@@ -108,7 +108,8 @@ export function evaluate(a, b, { minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lin
     if (!x.peers || !x.peers.length) {
       const ex = !requirePeers && /\[wormsign\] desync detector ready \(exchange on/.test(x.melange) && contentHashes(x.melange).length > 0;
       checks.push(chk(`peers ${x.name}`, ex, ex ? "no `wormsign.peers` rows in this recorded log; the detector's hash exchange ran (allowed: requirePeers off)"
-        : "no `wormsign.peers` rows: the verb did not run and the log has no earlier block"));
+        : x.peersFrom === "verb" ? "`wormsign.peers` answered with no peer rows: no online match with a peer is running"
+          : "no `wormsign.peers` rows: the verb did not run and the log has no earlier block"));
       continue;
     }
     const bad = x.peers.filter((r) => r.diverged !== 0 || r.compared < minTicks || r.state === "diverged");
@@ -132,7 +133,8 @@ export function evaluate(a, b, { minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lin
   const n = Math.min(ta.ended.length, tb.ended.length);
   const endedSame = ta.ended.slice(0, n).every((t, i) => t === tb.ended[i]);
   const endedGap = Math.abs(ta.ended.length - tb.ended.length), startedGap = Math.abs(ta.started - tb.started);
-  const inflight = (endedGap === 1 || startedGap === 1) ? " (one turn in flight on one peer)" : "";
+  // "in flight" only for a live match on both peers (no online turn at all on one peer is not a turn in flight)
+  const inflight = ta.started > 0 && tb.started > 0 && (endedGap === 1 || startedGap === 1) ? " (one turn in flight on one peer)" : "";
   checks.push(chk("turnsStarted", startedGap <= 1 && Math.max(ta.started, tb.started) >= minTurns, `${a.name} ${ta.started}, ${b.name} ${tb.started}${inflight}; want >= ${minTurns}`));
   checks.push(chk("turnEnds", endedSame && endedGap <= 1 && n >= 1,
     `${a.name} [${tickList(ta.ended)}] ${b.name} [${tickList(tb.ended)}] from ${ta.endedFrom}/${tb.endedFrom}${inflight}${endedSame ? "" : " DIFFERENT"}`));

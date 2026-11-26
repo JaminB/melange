@@ -72,6 +72,27 @@ test("the Grave Spade run turned into a desync is FAIL", () => {
   assert.ok(names(A.evaluate(a, b, { lines: GS_LINES, requirePeers: false })).includes("peers A"));
 });
 
+// The va-13 live runs on P1 (2026-11-26, 0.17.0): a va-kit match checked by `pt desync --turns 3` after 4 turns (PASS), and a
+// pair whose B va-kit held an extra file, deployed with --exempt va-kit (no match came up; the check FAILs and names va-kit).
+const live = (kind, n, extra = {}) => { const melange = rd(`live-${kind}-${n}.Melange.log`); return { name: n, melange, peers: A.lastPeersBlock(melange), jsonl: [], bundles: [], ...extra }; };
+
+test("the live P1 va-kit match (4 turns, peers from the verb) is PASS", () => {
+  const v = A.evaluate(live("pass", "A"), live("pass", "B"), { minTurns: 3 });
+  assert.equal(v.verdict, "PASS", JSON.stringify(v.checks.filter((c) => !c.pass)));
+  assert.match(v.checks.find((c) => c.name === "peers A").detail, /JoinB: exchanging mods=1 compared=4463 diverged=0/);
+  assert.match(v.checks.find((c) => c.name === "turnEnds").detail, /A \[1153,2073,3225,4145\] B \[1153,2073,3225,4145\] from kit\/kit/);
+});
+
+test("the live pair with an extra file in B's va-kit is FAIL and names va-kit", () => {
+  const v = A.evaluate(live("modsdiffer", "A", { peersFrom: "verb" }), live("modsdiffer", "B", { peersFrom: "verb" }),
+    { minTurns: 3, modDiffs: ["va-kit: A 8e9147706d vs B d8d7790613"] });
+  assert.equal(v.verdict, "FAIL");
+  for (const n of ["mods", "peers A", "peers B", "turnsStarted"]) assert.ok(names(v).includes(n), n);
+  assert.deepEqual(v.mods, ["va-kit: A 8e9147706d vs B d8d7790613"]);
+  assert.match(v.checks.find((c) => c.name === "peers A").detail, /no peer rows: no online match/);
+  assert.doesNotMatch(v.checks.find((c) => c.name === "turnEnds").detail, /in flight/);
+});
+
 test("a known desync (DESYNC at tick 6191, worms) is FAIL and names the tick and the component", () => {
   const bad = (n) => ({ name: n, melange: rd(`bad-${n}.Melange.log`), jsonl: n === "A" ? rd("bad-A.events.jsonl").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [], bundles: n === "A" ? ["desync-20261005-012707-p3444-m1-t6191.zip"] : [],
     peers: A.parsePeers(`[wormsign]   X: diverged mods=1 compared=6191 lastCommon=6190 theirs=6200 lag=-9 diverged=6191 apart=12`) });
