@@ -38,6 +38,36 @@ come from `https://github.com/JaminB/melange/releases/download/media-...` only, 
 SHA-256 are compiled into `melange.asi` (`src/media/pack_manifest.h`), so a Melange build accepts exactly one pack; the
 yt-dlp manifest carries a serial number that may never go down. `[Media] AllowDownload=0` blocks both.
 
+### Upgrading to media-v2 (helper protocol 2)
+
+media-v2 carries the protocol 2 helper beside the very same `libmpv-2.dll` and `deno.exe` as media-v1 (`media/media.lock.json`
+pins both). Nobody should download 84 MB again for a 10 MB change, so the release has two zips: the whole pack
+`melange-media-2.zip` and `media-v2-helper.zip` (the helper, `pack.json`, the notices; about 8 MB). Both are published by
+the same workflow run with `--latest=false`, and `media-pack.ps1 -ReuseFrom 1` fails when libmpv or deno differ from the
+media-v1 table frozen in `pack_manifest.h`.
+
+- **While only media-v1 is installed**, it keeps running (helper protocol 1, so a video party works). `wum.media.pack()`
+  says `state = "ready"`, `version = "1"`, `proto = 1`, `updateAvailable = true`, and `downloadMB` is the small zip. A
+  protocol 1 helper never receives a protocol 2 form: audio-only and the new sites answer `"pack-update"`.
+- **`wum.media.install()`** (still on the user's click) starts the upgrade. The state is `"updating"` while it runs, so a
+  video that is playing is not stopped. Core re-hashes `libmpv-2.dll` and `deno.exe` of the old folder against the new
+  manifest and copies them (through a 1 MiB buffer, hashing again; the log says `[media] reused libmpv-2.dll from the media
+  pack 1 (verified)`), downloads and extracts only the helper zip, checks `pack.json` against the whole manifest, renames
+  the folder into place and deletes the old one (when its helper is still running it stays and the next start removes it).
+- **A tampered or missing libmpv or deno** (any hash, size or location that differs) falls back to the whole zip, with a log
+  line. A failed upgrade returns to `"ready"` with `updateError` set, so media-v1 stays usable.
+- **`[Media] PackUrl`** replaces the URL of whichever zip the install uses (the helper zip when libmpv and deno can be
+  reused, else the full zip); the size and hash stay the manifest's.
+- The new pack runs from the next helper launch; a running protocol 1 helper keeps its own files until it stops.
+
+Publishing is the owner's: push the tag `media-v2`, then commit the published hashes (`scripts/gen-media-manifest.py
+--zip ... --helper-zip ... --reuse-from 1 --reuse libmpv-2.dll,deno.exe --v2-out v2.txt` checks both zips against each
+other and writes the values for `namespace v2` in `src/media/pack_manifest.h`, where `kPublished` flips to `true`).
+Until then a build compiles in media-v1 and installs nothing newer.
+
+Developer upgrade pack: `scripts\make-dev-pack.ps1 -ReuseFrom 1 -Helper ... -Libmpv <media\libmpv-2.dll> -Deno <media\deno.exe>`
+also writes the helper zip and `media_dev_upgrade.h`; rebuild, and a machine that has media-v1 upgrades by the copy.
+
 Installing streams the zip to disk with a running hash (a dropped download resumes), then extracts only the exact names
 of the manifest, each checked against its size and hash, into a temporary folder that is renamed into place. No step
 holds more than a few MB of memory, since the game is a 2 GB process.

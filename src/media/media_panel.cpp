@@ -23,6 +23,8 @@ void Draw(void*) {
         ImGui::ProgressBar(static_cast<float>(i.progress), ImVec2(-1, 0), i.state == State::Downloading ? overlay : nullptr);
     }
     if (!i.error.empty()) ImGui::TextColored(kAmber, "Last error: %s (details in the log)", i.error.c_str());
+    if (i.updateAvailable) ImGui::TextColored(kAmber, "A newer media pack is available (the update needs a click in the mod that uses it).");
+    if (!i.updateError.empty()) ImGui::TextColored(kAmber, "Last update error: %s (details in the log)", i.updateError.c_str());
     ImGui::Text("yt-dlp: %s", i.ytdlp.empty() ? "not installed" : i.ytdlp.c_str());
     ImGui::TextWrapped("Folder: %s", core::Narrow(i.folder).c_str());
     ImGui::Text("Size: about %u MB to download, %u MB on disk", i.downloadMB, i.diskMB);
@@ -31,7 +33,7 @@ void Draw(void*) {
     ImGui::Spacing();
 
     const bool busy = i.state == State::Downloading || i.state == State::Verifying || i.state == State::Installing;
-    if (busy && ImGui::Button("Cancel download")) CancelInstall();
+    if ((busy || (i.state == State::Updating && i.updateAvailable)) && ImGui::Button("Cancel download")) CancelInstall();
     if (i.state == State::Ready) {
         if (ImGui::Button("Check for a yt-dlp update")) CheckYtdlpLane(true);
         ImGui::SameLine();

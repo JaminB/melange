@@ -346,6 +346,9 @@ int Pack(lua_State* L) {
     SetInt(L, "diskMB", i.diskMB);
     SetStr(L, "ytdlp", i.ytdlp);
     if (i.state == pack::State::Error) SetStr(L, "error", i.error.empty() ? "network" : i.error);
+    // 0.18.0: an older pack (media-v1) runs and a newer one can be installed with install(); a failed upgrade names its error.
+    SetBool(L, "updateAvailable", i.updateAvailable);
+    if (!i.updateError.empty()) SetStr(L, "updateError", i.updateError);
     return 1;
 }
 
@@ -355,7 +358,10 @@ int Install(lua_State* L) {
     host::Touch(m->id);
     std::string why;
     if (!host::Available(&why)) return Fail(L, why == "unavailable" ? "disabled" : why);
-    if (pack::Get().state == pack::State::Ready) return Fail(L, "ready");
+    {
+        const pack::Info now = pack::Get();
+        if (now.state == pack::State::Ready && !now.updateAvailable) return Fail(L, "ready");  // an older pack that can be upgraded installs
+    }
     if (!input::gesture::Recent(m->id.c_str(), kGestureMs)) return Fail(L, "gesture");
     if (!pack::Install(m->id.c_str(), &why)) return Fail(L, why);
     input::gesture::Clear(m->id.c_str());  // one click, one install

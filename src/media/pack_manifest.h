@@ -36,3 +36,73 @@ inline constexpr File kFiles[] = {
 inline constexpr const char kYtdlpLaneUrl[] = "https://github.com/JaminB/melange/releases/download/media-ytdlp/media-ytdlp.json";
 }  // namespace melange::media::manifest
 #endif
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The media-v2 upgrade (helper protocol 2). Not generated: gen-media-manifest.py writes only the part above, and the
+// follow-up that pins media-v2 (after the owner publishes it) fills the placeholders below and flips kPublished.
+namespace melange::media::manifest {
+struct PackFile {
+    const char* path;
+    uint64_t size;
+    const char* sha256;
+};
+
+// The published pack media-v1, frozen. A build whose own pack is newer still runs it (helper protocol 1: the video
+// party keeps working) until the user's click installs the newer one.
+namespace v1 {
+inline constexpr const char kVersion[] = "1";
+inline constexpr PackFile kFiles[] = {
+    {"holo-media.exe", 9823072ull, "59eb44323a54a60c0b349b1f3318af280ce8f41e5d8d1e60609c22421098e8ad"},
+    {"deno.exe", 98081568ull, "924397800533d3eb0ed0c889b20ad70e18b970d93acd8135bc043f425e528266"},
+    {"libmpv-2.dll", 101554176ull, "0f2382ff89ef9966353dc0770b833c6a4551643452ec69fdeb373e28809bd7b4"},
+    {"LICENSES/boost-BSL-1.0.txt", 1338ull, "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"},
+    {"LICENSES/deno-MIT.txt", 1074ull, "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588"},
+    {"LICENSES/holo-media-MIT.txt", 1063ull, "22fa035c8bfcd2af7cf333ae8c5374949a2b777e864835019e574461ccab6bc4"},
+    {"LICENSES/LGPL-2.1.txt", 26419ull, "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"},
+    {"LICENSES/libtorrent-BSD-3-Clause.txt", 12046ull, "a6d5236f9d0c8f4ffe37afd6fd916ce6bec25981e3087a4e2635c69719cc42bc"},
+    {"LICENSES/openssl.txt", 10175ull, "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"},
+    {"pack.json", 1360ull, "82ad34ecbf0a1035622feeada88e3f640d14203bde7d49674c230641fcf7d458"},
+    {"SOURCES.md", 3239ull, "07234cae3d9cd31025e418759d65bd3e45599537a4dcce3685c8a5cc05d24970"},
+};
+}  // namespace v1
+
+// media-v2: the protocol 2 helper beside the same libmpv and deno. PLACEHOLDERS (all-zero hashes, size 0 where the
+// published zip decides it) until media-v2 exists: while kPublished is false the build compiles in media-v1 above
+// (or a dev pack) and installs nothing newer. The follow-up commit fills every "TODO(media-v2)" value from the
+// published zips (scripts/gen-media-manifest.py --helper-zip prints them) and sets kPublished = true.
+namespace v2 {
+inline constexpr bool kPublished = false;
+inline constexpr const char kVersion[] = "2";
+inline constexpr const char kZipUrl[] = "https://github.com/JaminB/melange/releases/download/media-v2/melange-media-2.zip";
+inline constexpr uint64_t kZipSize = 0ull;  // TODO(media-v2)
+inline constexpr const char kZipSha256[] = "0000000000000000000000000000000000000000000000000000000000000000";  // TODO(media-v2)
+inline constexpr const char kHelperZipUrl[] = "https://github.com/JaminB/melange/releases/download/media-v2/media-v2-helper.zip";
+inline constexpr uint64_t kHelperZipSize = 0ull;  // TODO(media-v2)
+inline constexpr const char kHelperZipSha256[] = "0000000000000000000000000000000000000000000000000000000000000000";  // TODO(media-v2)
+inline constexpr uint32_t kDiskMB = 200;
+// libmpv and deno are byte-identical to media-v1's (media/media.lock.json): the real hashes, copied from the v1 folder.
+inline constexpr const char kReuseFrom[] = "1";
+inline constexpr const char kReuse[] = "libmpv-2.dll,deno.exe";
+inline constexpr PackFile kFiles[] = {
+    {"holo-media.exe", 0ull, "0000000000000000000000000000000000000000000000000000000000000000"},  // TODO(media-v2)
+    {"deno.exe", 98081568ull, "924397800533d3eb0ed0c889b20ad70e18b970d93acd8135bc043f425e528266"},
+    {"libmpv-2.dll", 101554176ull, "0f2382ff89ef9966353dc0770b833c6a4551643452ec69fdeb373e28809bd7b4"},
+    {"pack.json", 0ull, "0000000000000000000000000000000000000000000000000000000000000000"},  // TODO(media-v2)
+    {"SOURCES.md", 0ull, "0000000000000000000000000000000000000000000000000000000000000000"},  // TODO(media-v2)
+};  // TODO(media-v2): plus the LICENSES/* rows of the published zip
+}  // namespace v2
+
+// A developer upgrade (scripts/make-dev-pack.ps1 -ReuseFrom ...): the reuse recipe and the helper zip of the dev pack
+// above. Without that header there is no reuse.
+}  // namespace melange::media::manifest
+#if __has_include("media_dev_upgrade.h")
+#include "media_dev_upgrade.h"
+#else
+namespace melange::media::manifest::dev_upgrade {
+inline constexpr const char kReuseFrom[] = "";
+inline constexpr const char kReuse[] = "";
+inline constexpr const char kHelperZipUrl[] = "";
+inline constexpr uint64_t kHelperZipSize = 0ull;
+inline constexpr const char kHelperZipSha256[] = "";
+}  // namespace melange::media::manifest::dev_upgrade
+#endif
