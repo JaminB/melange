@@ -9,3 +9,4 @@ require('./watchdog-guards.test.mjs');
 require('./evidence.test.mjs');
 require('./assert.test.mjs');
 require('./turns.test.mjs');
+require('./sandtide-clock.test.mjs');

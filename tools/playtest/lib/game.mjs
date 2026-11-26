@@ -314,7 +314,8 @@ export function verbLuaResult(lines) {
 
 // ---------------------------------------------------------------- launch
 /** Strip the log timestamp/level prefix from a Melange.log line. */
-export const logMsg = (l) => l.replace(/^\S+ \[[^\]]*\] \[\d+\] \w+\s+/, "");
+// The thread id is padded to 5 characters ("[ 9492]" for a 4-digit one), so the pattern allows leading spaces.
+export const logMsg = (l) => l.replace(/^\S+ \[[^\]]*\] \[\s*\d+\] \w+\s+/, "");
 
 export async function launch(cfg, { lease: id, inst, size = "1280x720", ptMjs, readySec = 120, noIni = false, docsUrl = false, sys = realSys } = {}) {
   const t = resolveTarget(cfg, { lease: id, inst }, sys);

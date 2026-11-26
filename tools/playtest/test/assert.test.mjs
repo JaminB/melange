@@ -178,3 +178,11 @@ test("modDiffsOf: an extra file in one instance's plugin is named; exempt plugin
   assert.equal(d.length, 1); assert.match(d[0], /^va-kit: A \w{10} vs B \w{10}$/);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("featureLines strips the prefix when the thread id is padded ('[ 9492]')", () => {
+  const a = "15:37:27.031 [+  96.203] [ 9492] INFO  [mod] sandtide @1: sandtide: turn start team=1 tick=1";
+  const b = "15:37:31.505 [+  99.004] [48120] INFO  [mod] sandtide @1: sandtide: turn start team=1 tick=1";
+  const re = /\[mod\] sandtide @\d+: sandtide: turn start/;
+  assert.deepEqual(A.featureLines(a, re), A.featureLines(b, re));
+  assert.equal(A.featureLines(a, re)[0], "[mod] sandtide @1: sandtide: turn start team=1 tick=1");
+});
