@@ -76,6 +76,12 @@ export function requiredIni(cfg, inst, dir) {
     ["Logging", "Dir", `${dir}/Melange/logs`], // never the user's Documents logs (MaxSessions would prune them)
   ];
 }
+/**
+ * TestIso keys of a launch: Enabled=1 always, the others only where the ini has no value (pt deploy's profile writes
+ * them too). A build with the TestIso module then writes <inst>/Melange/oasis_url.txt even before 0.18.0 and keeps its
+ * replays out of Documents. Builds without the module ignore the section.
+ */
+export const testIsoIni = (inst) => [["TestIso", "Enabled", "1"], ["TestIso", "UrlFile", "Melange\\oasis_url.txt"], ["TestIso", "ReplaysDir", "Melange\\replays-va"], ["TestIso", "Tag", inst]];
 export function applyIni(cfg, inst, notes) {
   const f = `${instDir(cfg, inst)}/Melange.ini`;
   if (!fs.existsSync(f)) { notes.push(`${inst}: no Melange.ini (game not provisioned?)`); return; }
@@ -84,12 +90,13 @@ export function applyIni(cfg, inst, notes) {
     if (sec === "Logging" && k === "Dir" && (getIni(n, sec, k) || "")) continue; // already redirected: leave it
     n = setIni(n, sec, k, v);
   }
+  for (const [sec, k, v] of testIsoIni(inst)) if (k === "Enabled" ? getIni(n, sec, k) !== v : !getIni(n, sec, k)) n = setIni(n, sec, k, v);
   // Wormsign retention runs at every launch, even with Record=0, and would prune the user's replays: only ever raise the limits
   for (const [k, v] of [["KeepMatches", 100000], ["MaxMB", 100000]]) {
     const cur = Number(getIni(n, "Wormsign", k));
     if (getIni(n, "Wormsign", k) === undefined || cur < v) n = setIni(n, "Wormsign", k, String(v));
   }
-  if (n !== t) { fs.writeFileSync(f, n); notes.push(`${inst}: Melange.ini adjusted (Automation/Oasis/Logging.Dir); the lease restores it`); }
+  if (n !== t) { fs.writeFileSync(f, n); notes.push(`${inst}: Melange.ini adjusted (Automation/Oasis/Logging.Dir/TestIso); the lease restores it`); }
 }
 
 export function writeLocalCfg(dir, w, h) {
@@ -189,20 +196,27 @@ export function oasisPortRange(cfg, inst) {
   return [p, p + r - 1];
 }
 
+/** True when this run may read the shared Documents oasis_url.txt (opt-in, for pre-0.18 builds only). */
+export const docsFallbackOn = (cfg, info) => cfg.oasisDocumentsFallback === true || info?.docsUrl === true;
+
 /**
- * The launch URL of one instance: <inst>/Melange/oasis_url.txt (TestIso UrlFile). Builds without TestIso only write
- * Documents\Melange\oasis_url.txt, which every instance shares, so that file is accepted as a fallback ONLY when it was
- * written after this instance launched and its port lies in this instance's own [Oasis] range (reported as source).
+ * The launch URL of one instance: <inst>/Melange/oasis_url.txt, written by Melange 0.18.0+ (and TestIso UrlFile).
+ * Never Documents by default: that file is shared by every instance (the last one to start wins). Builds older than
+ * 0.18.0 write only the Documents file; for those, `pt launch --docs-url` (or config oasisDocumentsFallback=true)
+ * accepts it ONLY when it was written after this instance launched and its port lies in this instance's own [Oasis]
+ * range, and caches it per run (reported as source documents-fallback / cached-fallback). Without a URL, `pt lua`
+ * falls back to the lua.eval verb.
  */
 export function oasisUrl(cfg, inst, info) {
   const own = oasis.readUrlFile(`${dataDir(cfg, inst)}/oasis_url.txt`);
   if (own) return { url: own, source: "instance" };
+  if (!docsFallbackOn(cfg, info)) return null;
   // The shared Documents file is deleted by every later launch, so a URL captured from it at launch is cached per run.
   const cached = info?.leaseId && oasis.readUrlFile(`${dirs(cfg).runs}/${info.leaseId}/${inst}/oasis.url`);
   if (cached) return { url: cached, source: "cached-fallback" };
   const doc = `${cfg.documents}/oasis_url.txt`;
   const t = oasis.readUrlFile(doc);
-  if (t && cfg.oasisDocumentsFallback !== false) {
+  if (t) {
     try {
       const port = Number(new URL(t).port);
       const [lo, hi] = oasisPortRange(cfg, inst);
@@ -286,11 +300,23 @@ export async function runSequence(cfg, inst, info, lines, { waitSec = 60, wait =
   }
 }
 
+/** The result of a `lua.eval` verb from the lines before its marker: "[sandbox] lua.eval ok|error: <text>" (sandbox_module.cpp). */
+export function verbLuaResult(lines) {
+  for (const l of [...lines].reverse()) {
+    const m = /\[sandbox\] lua\.eval (ok|error): ?(.*)$/.exec(l);
+    if (!m) continue;
+    if (m[1] === "error") return { ok: false, text: m[2] };
+    let value; try { value = JSON.parse(m[2]); } catch { value = m[2]; }
+    return { ok: true, text: m[2], value };
+  }
+  return { text: null };
+}
+
 // ---------------------------------------------------------------- launch
 /** Strip the log timestamp/level prefix from a Melange.log line. */
 export const logMsg = (l) => l.replace(/^\S+ \[[^\]]*\] \[\d+\] \w+\s+/, "");
 
-export async function launch(cfg, { lease: id, inst, size = "1280x720", ptMjs, readySec = 120, noIni = false, sys = realSys } = {}) {
+export async function launch(cfg, { lease: id, inst, size = "1280x720", ptMjs, readySec = 120, noIni = false, docsUrl = false, sys = realSys } = {}) {
   const t = resolveTarget(cfg, { lease: id, inst }, sys);
   const { lease } = t; inst = t.inst;
   const dir = instDir(cfg, inst);
@@ -342,7 +368,7 @@ export async function launch(cfg, { lease: id, inst, size = "1280x720", ptMjs, r
   const cur = readJson(lf);
   if (cur && cur !== "bad" && !sys.procAlive(cur.watchdogPid, cur.watchdogStart) && ptMjs) { startWatchdog(cfg, lease.id, ptMjs, sys); notes.push("watchdog was not alive: restarted"); }
 
-  const info = { inst, leaseId: lease.id, pid: game.pid, start: game.start, startedMs: t0, hwnd: "0", sessionDir: null, size, pos, oasisPort: cfg.instances[inst].oasis, ready: false, notes };
+  const info = { inst, leaseId: lease.id, pid: game.pid, start: game.start, startedMs: t0, hwnd: "0", sessionDir: null, size, pos, oasisPort: cfg.instances[inst].oasis, ready: false, notes, ...(docsUrl ? { docsUrl: true } : {}) };
   const save = () => writeJson(infoFile(cfg, lease.id, inst), info);
   fs.mkdirSync(`${run}/${inst}`, { recursive: true });
   save();

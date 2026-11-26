@@ -192,8 +192,20 @@ test("Oasis client: hello, welcome, lua.eval result, RpcError, bad token", async
   } finally { server.closeAllConnections?.(); server.close(); }
 });
 
-test("Oasis URL: Documents fallback only for this instance's port range and a fresh file", () => {
+test("Oasis URL: never from Documents unless opted in", () => {
   const cfg = mkcfg();
+  fs.writeFileSync(`${cfg.testenv}/W/Melange.ini`, "[Oasis]\nPort=8830\nPortRange=3\n");
+  fs.mkdirSync(`${cfg.state}/runs/L-y/W`, { recursive: true });
+  fs.writeFileSync(`${cfg.documents}/oasis_url.txt`, "http://127.0.0.1:8830/?k=abc");
+  fs.writeFileSync(`${cfg.state}/runs/L-y/W/oasis.url`, "http://127.0.0.1:8830/?k=cached");
+  assert.equal(G.oasisUrl(cfg, "W", { leaseId: "L-y", startedMs: Date.now() - 5000 }), null, "default: Documents and the cache are ignored");
+  assert.equal(G.oasisUrl(cfg, "W", { leaseId: "L-y", startedMs: Date.now() - 5000, docsUrl: true }).source, "cached-fallback", "pt launch --docs-url");
+  fs.writeFileSync(`${cfg.testenv}/W/Melange/oasis_url.txt`, "http://127.0.0.1:8830/?k=own");
+  assert.equal(G.oasisUrl(cfg, "W", { leaseId: "L-y" }).source, "instance");
+});
+
+test("Oasis URL: Documents fallback only for this instance's port range and a fresh file", () => {
+  const cfg = { ...mkcfg(), oasisDocumentsFallback: true };
   fs.writeFileSync(`${cfg.testenv}/W/Melange.ini`, "[Oasis]\nPort=8830\nPortRange=3\n");
   const doc = `${cfg.documents}/oasis_url.txt`;
   fs.writeFileSync(doc, "http://127.0.0.1:8831/?k=abc");
@@ -206,7 +218,7 @@ test("Oasis URL: Documents fallback only for this instance's port range and a fr
 });
 
 test("Oasis URL captured from the Documents fallback is cached for the run", () => {
-  const cfg = mkcfg();
+  const cfg = { ...mkcfg(), oasisDocumentsFallback: true };
   fs.writeFileSync(`${cfg.testenv}/W/Melange.ini`, "[Oasis]\nPort=8830\nPortRange=3\n");
   fs.mkdirSync(`${cfg.state}/runs/L-x/W`, { recursive: true });
   const info = { leaseId: "L-x", startedMs: Date.now() - 1000 };
@@ -234,4 +246,24 @@ test("required ini: owns its Oasis port, redirects logs, only raises Wormsign re
   assert.equal(G.getIni(n, "Wormsign", "Record"), "0");
   assert.equal(G.getIni(n, "Automation", "Enabled"), "1");
   assert.equal(notes.length, 1);
+});
+
+test("required ini: TestIso Enabled=1 always, its other keys only where empty", () => {
+  const cfg = mkcfg();
+  const f = `${cfg.testenv}/W/Melange.ini`;
+  fs.writeFileSync(f, ["[TestIso]", "Enabled=0", "ReplaysDir=Melange\\custom", ""].join("\n"));
+  G.applyIni(cfg, "W", []);
+  const n = fs.readFileSync(f, "utf8");
+  assert.equal(G.getIni(n, "TestIso", "Enabled"), "1");
+  assert.equal(G.getIni(n, "TestIso", "ReplaysDir"), "Melange\\custom", "an existing value is kept");
+  assert.equal(G.getIni(n, "TestIso", "UrlFile"), "Melange\\oasis_url.txt");
+  assert.equal(G.getIni(n, "TestIso", "Tag"), "W");
+});
+
+test("lua.eval verb result: ok text parsed as JSON, error, or nothing", () => {
+  const ok = G.verbLuaResult(["x [auto] exec: lua.eval @m return 1+1", "x INFO  [sandbox] lua.eval ok: 2"]);
+  assert.deepEqual(ok, { ok: true, text: "2", value: 2 });
+  assert.equal(G.verbLuaResult(["x [sandbox] lua.eval ok: hello"]).value, "hello");
+  assert.deepEqual(G.verbLuaResult(["x [sandbox] lua.eval error: [string] attempt to call nil"]), { ok: false, text: "[string] attempt to call nil" });
+  assert.deepEqual(G.verbLuaResult(["x [auto] exec: lua.eval 1"]), { text: null });
 });

@@ -12,7 +12,7 @@ import * as G from "./lib/game.mjs";
 import sys from "./lib/sys.mjs";
 import fs from "node:fs";
 
-const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist"]);
+const BOOL = new Set(["no-wait", "no-ini", "mark", "pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help", "allow-dist", "docs-url", "no-verb"]);
 const MULTI = new Set(["ini", "secret"]); // repeatable
 function parse(argv) {
   const a = { _: [] };
@@ -111,7 +111,7 @@ const PT = fileURLToPath(import.meta.url);
 async function gameCommand(cmd, a, cfg, timeout) {
   try {
     if (cmd === "launch") {
-      const info = await G.launch(cfg, { lease: leaseArg(a), inst: a.inst, size: a.size || "1280x720", ptMjs: PT, noIni: !!a["no-ini"], readySec: Math.min(Number(a["ready-sec"] ?? 120), timeout - 10) });
+      const info = await G.launch(cfg, { lease: leaseArg(a), inst: a.inst, size: a.size || "1280x720", ptMjs: PT, noIni: !!a["no-ini"], docsUrl: !!a["docs-url"], readySec: Math.min(Number(a["ready-sec"] ?? 120), timeout - 10) });
       out({ ok: true, ...info, oasis: G.oasisUrl(cfg, info.inst, info)?.source ?? null }); return 0;
     }
     const t = G.resolveTarget(cfg, { lease: leaseArg(a), inst: a.inst });
@@ -147,7 +147,8 @@ async function gameCommand(cmd, a, cfg, timeout) {
         if (a["no-verb"] || e.code !== undefined) throw e;
         // no Oasis: fall back to the testcmd verb `lua.eval @<mod> <code>` through the automation queue
         const v = await G.runSequence(cfg, t.inst, info, [`lua.eval ${a.mod ? "@" + a.mod + " " : ""}${code.replace(/\r?\n/g, " ")}`], { waitSec });
-        out({ ok: v.found !== false, via: "verb", rpcError: String(e.message || e), lines: v.lines }); return v.found === false ? 1 : 0;
+        const res = G.verbLuaResult(v.lines);
+        out({ ok: v.found !== false && res.ok !== false, via: "verb", rpcError: String(e.message || e), ...res, lines: v.lines }); return v.found === false || res.ok === false ? 1 : 0;
       }
       const res = r.result || {};
       let value; try { value = JSON.parse(res.text); } catch { value = res.text; }
