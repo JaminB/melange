@@ -8,6 +8,13 @@ checks it, and the protocol between the two. The protocol is defined by four hea
 (the frame section) and `src/media/url_logic.h` (which links are accepted). A change to any of them needs both sides
 and a new protocol number.
 
+Melange 0.18.0 speaks protocol 2. `url_logic.h` adds the audio kinds (SoundCloud, Bandcamp, archive.org, Jamendo and
+`radio:<uuid>`, accepted only when the caller asks for them, one row each in `kAudioKinds`), and `ValidStreamUrl`, the
+rule a radio station's resolved stream URL must pass on both sides: `http` or `https`, at most 1024 bytes, no user
+info, and a DNS name or a public IPv4 literal as host (no loopback, private, link-local, CGNAT, multicast or
+`localhost`). The core still uses a protocol 1 helper (`kProtoV1`, media pack v1), which has none of the protocol 2
+features.
+
 ## The media pack
 
 The pack is downloaded once per machine, on the user's click in a mod's own panel, into `Documents\Melange\media\<ver>\`:

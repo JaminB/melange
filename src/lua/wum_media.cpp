@@ -365,11 +365,21 @@ int CancelInstall(lua_State* L) {
     return True(L);
 }
 
+// classify(text[, opts]): opts.audio == true also accepts the protocol 2 audio kinds (url_logic.h kAudioKinds). Without
+// it (or with anything but a table as opts, which 0.17 ignored) the answer is exactly 0.17's, so an older mod never
+// sees a kind it does not know.
 int Classify(lua_State* L) {
     size_t n = 0;
     const char* s = luaL_checklstring(L, 1, &n);
+    url::Options opts;
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "audio");
+        opts.audio = lua_isboolean(L, -1) && lua_toboolean(L, -1);
+        lua_pop(L, 1);
+    }
     url::Classified c;
-    if (!url::Classify(std::string_view(s, n), &c)) return Fail(L, "unsupported-url");
+    url::Refusal why = url::Refusal::Unsupported;
+    if (!url::Classify(std::string_view(s, n), &c, opts, &why)) return Fail(L, url::RefusalName(why));
     lua_createtable(L, 0, 4);
     SetStr(L, "url", c.url);
     if (c.kind == url::Kind::YouTube) {
@@ -377,10 +387,17 @@ int Classify(lua_State* L) {
         if (!c.yt.id.empty()) SetStr(L, "id", c.yt.id);
         if (!c.yt.playlist.empty()) SetStr(L, "playlist", c.yt.playlist);
         if (c.yt.live) SetBool(L, "live", true);
-    } else {
+    } else if (c.kind == url::Kind::Magnet) {
         SetStr(L, "kind", "magnet");
         SetStr(L, "infohash", c.bt.infohash);
         if (!c.bt.name.empty()) SetStr(L, "name", c.bt.name);
+    } else if (c.kind == url::Kind::Radio) {
+        SetStr(L, "kind", url::KindName(c.kind));
+        SetStr(L, "uuid", c.audio.uuid);
+        SetBool(L, "live", true);
+    } else {  // soundcloud, bandcamp, archive, jamendo
+        SetStr(L, "kind", url::KindName(c.kind));
+        SetBool(L, "list", c.audio.list);
     }
     return 1;
 }

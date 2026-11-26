@@ -16,6 +16,9 @@
 
 ### Media
 
+- `wum.media.classify(text, {audio = true})` also accepts SoundCloud, Bandcamp, archive.org and Jamendo links and `radio:<uuid>` station ids, with their canonical forms. Without the option it answers exactly as in 0.17.
+- The media helper protocol is 2. Melange still uses a protocol 1 helper (media pack v1).
+
 ### Changed
 
 - `[Oasis] MaxClients` now defaults to 6.

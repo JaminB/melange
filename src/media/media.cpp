@@ -180,6 +180,7 @@ bool g_btBound = false;  // a torrent was started outside a match (the firewall 
 uint64_t g_idleSince = 0;
 bool g_lowHelper = true;
 bool g_noYtdlp = false;      // the running helper has no yt-dlp (relaunched once the lane installs one)
+int g_helperProto = 0;       // the running helper's hello.proto (kProtoV1..kProto), 0 before hello
 uint64_t g_ytdlpPoll = 0;
 
 // pack events
@@ -644,7 +645,7 @@ void OnBtStatus(const pipe::BtStatusEvt& e) {
 void Dispatch(std::vector<pipe::Message>& msgs) {
     for (pipe::Message& m : msgs) {
         if (auto* h = std::get_if<pipe::HelloEvt>(&m)) {
-            if (h->proto != proto::kProto) {
+            if (h->proto < proto::kProtoV1 || h->proto > proto::kProto) {  // a v1 pack's helper is still used
                 LOG_ERROR("[media] the helper speaks protocol %d, Melange %d: not used", h->proto, proto::kProto);
                 EndSession("protocol mismatch");
                 SetHState(HState::Dead);
@@ -656,6 +657,8 @@ void Dispatch(std::vector<pipe::Message>& msgs) {
             const std::string mpvVer = h->mpv.rfind("mpv ", 0) == 0 ? h->mpv : "mpv " + shown(h->mpv);
             LOG_INFO("[media] helper ready: %s, ffmpeg %s, libtorrent %s, hwdec %s%s", mpvVer.c_str(), shown(h->ffmpeg).c_str(),
                      shown(h->libtorrent).c_str(), shown(h->hwdec).c_str(), g_session && g_session->Low() ? ", low integrity" : "");
+            g_helperProto = h->proto;
+            if (h->proto < proto::kProto) LOG_INFO("[media] the helper speaks protocol %d: no protocol %d features", h->proto, proto::kProto);
             SetHState(HState::Ready);
             Replay();
         } else if (auto* p = std::get_if<pipe::PropEvt>(&m)) {

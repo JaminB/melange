@@ -1,7 +1,7 @@
 // Cases for the media headers shared by the x86 core and the x64 helper (url_logic.h, shm_logic.h, pipe_codec.h),
 // included by tests/media_selftest.cpp and helper/holo-media/tests/shared_headers_test.cpp so both architectures run
 // the same checks. The includer defines CHECK(cond, what) and includes <atomic>, <chrono>, <string>, <thread>, <vector>.
-// Frozen with the headers (Melange 0.12.0 C0).
+// Frozen with the headers (Melange 0.12.0 C0); UrlAudio covers protocol 2 (Melange 0.18.0).
 
 namespace shared_cases {
 namespace url = melange::media::url;
@@ -68,6 +68,251 @@ inline void Url() {
     CHECK(url::IsVideoFile("a/b/Movie.MKV") && url::IsVideoFile("x.webm") && !url::IsVideoFile("x.m3u8") && !url::IsVideoFile("mkv"),
           "video file extensions");
     CHECK(url::IsRefusedFile("list.M3U") && url::IsRefusedFile("a.edl") && !url::IsRefusedFile("a.mp4"), "refused file types");
+}
+
+// ---------------------------------------------------------------- protocol 2: audio kinds and stream URLs
+inline std::string ClsA(const std::string& s, url::Refusal* why = nullptr) {
+    url::Classified c;
+    return url::Classify(s, &c, url::Options{true}, why) ? c.url : std::string("-");
+}
+
+inline void UrlAudio() {
+    using K = url::Kind;
+    CHECK(proto::kProto == 2 && proto::kProtoV1 == 1, "protocol 2, protocol 1 kept as kProtoV1");
+
+    // Accepted with {audio = true}: input, kind, canonical url, list.
+    struct Acc {
+        const char* in;
+        K kind;
+        const char* url;
+        bool list;
+    };
+    const Acc acc[] = {
+        {"https://soundcloud.com/forss/flickermood", K::SoundCloud, "https://soundcloud.com/forss/flickermood", false},
+        {"https://www.soundcloud.com/forss/flickermood", K::SoundCloud, "https://soundcloud.com/forss/flickermood", false},
+        {"https://m.soundcloud.com/forss/flickermood/", K::SoundCloud, "https://soundcloud.com/forss/flickermood", false},
+        {"HTTPS://SoundCloud.com/Forss/FlickerMood?in=x&si=abc#t=1:00", K::SoundCloud, "https://soundcloud.com/forss/flickermood", false},
+        {"https://soundcloud.com/the_user-1/a_b-2", K::SoundCloud, "https://soundcloud.com/the_user-1/a_b-2", false},
+        {"https://soundcloud.com/forss/sets/soulhack", K::SoundCloud, "https://soundcloud.com/forss/sets/soulhack", true},
+        {"https://soundcloud.com/forss/SETS/soulhack/", K::SoundCloud, "https://soundcloud.com/forss/sets/soulhack", true},
+        {"https://ytdl.bandcamp.com/track/my-track", K::Bandcamp, "https://ytdl.bandcamp.com/track/my-track", false},
+        {"https://Artist-9.BandCamp.com/album/Some-Album-2?from=fan", K::Bandcamp, "https://artist-9.bandcamp.com/album/some-album-2", true},
+        {"https://a.bandcamp.com/track/x/", K::Bandcamp, "https://a.bandcamp.com/track/x", false},
+        {"https://archive.org/details/gd1977-05-08.sbd.hicks.4982.sbeok.shnf", K::Archive,
+         "https://archive.org/details/gd1977-05-08.sbd.hicks.4982.sbeok.shnf", true},
+        {"https://www.archive.org/details/Item_ID-1/?sort=title", K::Archive, "https://archive.org/details/Item_ID-1", true},
+        {"https://archive.org/details/gd77/gd77d1t01.mp3", K::Archive, "https://archive.org/details/gd77/gd77d1t01.mp3", false},
+        {"https://archive.org/details/gd77/Track%20One.FLAC", K::Archive, "https://archive.org/details/gd77/Track%20One.FLAC", false},
+        {"https://archive.org/details/x/a(1)+b.ogg", K::Archive, "https://archive.org/details/x/a%281%29%2Bb.ogg", false},
+        {"https://archive.org/details/x/%C3%A9t%C3%A9.opus", K::Archive, "https://archive.org/details/x/%C3%A9t%C3%A9.opus", false},
+        {"https://archive.org/details/x/a.m4a", K::Archive, "https://archive.org/details/x/a.m4a", false},
+        {"https://www.jamendo.com/track/1234567/some-song", K::Jamendo, "https://www.jamendo.com/track/1234567", false},
+        {"https://jamendo.com/track/42", K::Jamendo, "https://www.jamendo.com/track/42", false},
+        {"https://www.jamendo.com/album/98765/an-album/?x=1", K::Jamendo, "https://www.jamendo.com/album/98765", true},
+        {"radio:9617a958-0601-11e8-ae97-52543be04c81", K::Radio, "radio:9617a958-0601-11e8-ae97-52543be04c81", false},
+        {"  radio:00000000-0000-0000-0000-000000000000\n", K::Radio, "radio:00000000-0000-0000-0000-000000000000", false},
+    };
+    for (const Acc& a : acc) {
+        const bool on = url::KindEnabled(a.kind);
+        url::Classified c;
+        const bool ok = url::Classify(a.in, &c, url::Options{true});
+        if (!on) {
+            CHECK(!ok, std::string("kind switched off (OD-3), refused: ") + a.in);
+            continue;
+        }
+        CHECK(ok && c.kind == a.kind && c.url == a.url && c.audio.list == a.list,
+              std::string("audio accepts: ") + a.in + " -> " + (ok ? c.url : "refused"));
+        CHECK(ClsA(c.url) == c.url, std::string("canonical form is idempotent: ") + a.url);
+        CHECK(c.url.size() <= proto::kMaxMagnetBytes, std::string("canonical form fits the peer string cap: ") + a.url);
+        CHECK(Cls(a.in) == "-", std::string("without {audio = true} refused as in 0.17: ") + a.in);
+        CHECK(std::string(url::KindName(c.kind)).size() > 0, std::string("kind has a name: ") + a.in);
+    }
+    url::Classified c;
+    CHECK(url::Classify("radio:9617a958-0601-11e8-ae97-52543be04c81", &c, url::Options{true}) &&
+              c.audio.uuid == "9617a958-0601-11e8-ae97-52543be04c81" && std::string(url::KindName(c.kind)) == "radio",
+          "radio carries its uuid");
+
+    // The 0.17 table gives the same answer with {audio = true}: a YouTube or magnet link never becomes an audio kind.
+    const std::string ih = "c9e15763f722f23e98a29decdfae341b98d53056";
+    for (const std::string& old :
+         {std::string("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), std::string("  https://youtube.com/watch?v=dQw4w9WgXcQ&t=42s#x \n"),
+          std::string("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), std::string("https://youtu.be/dQw4w9WgXcQ?si=abc"),
+          std::string("https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG"),
+          std::string("https://www.youtube.com/live/dQw4w9WgXcQ/"), std::string("magnet:?xt=urn:btih:") + ih,
+          std::string("magnet:?xt=urn:btmh:1220") + std::string(64, 'A'), std::string("http://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+          std::string("https://www.youtube.com/embed/dQw4w9WgXcQ"), std::string("file:///C:/x.mp4"), std::string("javascript:alert(1)")}) {
+        url::Classified a, b;
+        const bool oa = url::Classify(old, &a), ob = url::Classify(old, &b, url::Options{true});
+        CHECK(oa == ob && a.url == b.url && a.kind == b.kind && b.kind != K::SoundCloud && b.kind != K::Radio,
+              "0.17 table unchanged with {audio = true}: " + old);
+    }
+    CHECK(url::Classify("https://www.youtube.com/watch?v=dQw4w9WgXcQ", &c, url::Options{false}) && c.kind == K::YouTube,
+          "Options{} is protocol 1");
+
+    // Short links: their own reason with {audio = true}, the plain refusal without.
+    url::Refusal why = url::Refusal::Unsupported;
+    if (url::KindEnabled(K::SoundCloud)) {
+        CHECK(ClsA("https://on.soundcloud.com/AbCdEf123", &why) == "-" && why == url::Refusal::ShortLink &&
+                  std::string(url::RefusalName(why)) == "short-link",
+              "on.soundcloud.com is refused as a short link");
+    }
+    CHECK(ClsA("https://evil.example/x", &why) == "-" && why == url::Refusal::Unsupported &&
+              std::string(url::RefusalName(why)) == "unsupported-url",
+          "an unknown link is unsupported-url");
+    CHECK(!url::Classify("https://on.soundcloud.com/AbCdEf123", &c, url::Options{}, &why) && why == url::Refusal::Unsupported,
+          "without {audio = true} a short link is just unsupported");
+
+    // Refused even with {audio = true}: hostile and look-alike inputs.
+    const std::string longSeg(101, 'a');
+    for (const std::string& bad : {
+             // SoundCloud
+             std::string("http://soundcloud.com/forss/flickermood"), std::string("https://soundcloud.com:443/forss/flickermood"),
+             std::string("https://user@soundcloud.com/forss/flickermood"), std::string("https://soundcloud.com@evil.com/forss/flickermood"),
+             std::string("https://soundcloud.com.evil.com/forss/flickermood"), std::string("https://evil.com/soundcloud.com/forss/x"),
+             std::string("https://api.soundcloud.com/tracks/123"), std::string("https://soundcloud.com/forss"),
+             std::string("https://soundcloud.com/forss/likes"), std::string("https://soundcloud.com/forss/sets"),
+             std::string("https://soundcloud.com/discover/sets"), std::string("https://soundcloud.com/forss/flickermood/s-AbC123"),
+             std::string("https://soundcloud.com/forss/sets/x/s-AbC123"), std::string("https://soundcloud.com/forss//flickermood"),
+             std::string("https://soundcloud.com/forss/../flickermood"), std::string("https://soundcloud.com/for%73s/flickermood"),
+             std::string("https://soundcloud.com/forss/flicker mood"), std::string("https://soundcloud.com/forss/flicker\nmood"),
+             std::string("https://soundcloud.com/forss/flickermood\\x"), std::string("https://soundcloud.com/") + longSeg + "/x",
+             std::string("https://soundcloud.com/forss/\xC3\xA9t\xC3\xA9"), std::string("https://soundcloud.com/forss/\"--exec=calc\""),
+             // Bandcamp
+             std::string("https://bandcamp.com/track/x"), std::string("https://www.bandcamp.com/track/x"),
+             std::string("https://a.b.bandcamp.com/track/x"), std::string("https://-a.bandcamp.com/track/x"),
+             std::string("https://a_b.bandcamp.com/track/x"), std::string("https://a.bandcamp.com.evil.com/track/x"),
+             std::string("https://music.custom-domain.com/track/x"), std::string("https://a.bandcamp.com/track"),
+             std::string("https://a.bandcamp.com/music"), std::string("https://a.bandcamp.com/track/x/y"),
+             std::string("https://a.bandcamp.com/track/x_y"), std::string("https://a.bandcamp.com:8080/track/x"),
+             std::string("https://a.bandcamp.com/merch/x"), std::string("https://") + std::string(64, 'a') + ".bandcamp.com/track/x",
+             // archive.org
+             std::string("https://archive.org/details/"), std::string("https://archive.org/details/../etc"),
+             std::string("https://archive.org/details/.hidden"), std::string("https://archive.org/details/a@b"),
+             std::string("https://archive.org/download/gd77/gd77d1t01.mp3"), std::string("https://archive.org/details/gd77/a.m3u"),
+             std::string("https://archive.org/details/gd77/a.mp3.exe"), std::string("https://archive.org/details/gd77/a"),
+             std::string("https://archive.org/details/gd77/disc1/a.mp3"), std::string("https://archive.org/details/gd77/..%2Fx.mp3"),
+             std::string("https://archive.org/details/gd77/a%2Fb.mp3"), std::string("https://archive.org/details/gd77/a%5Cb.mp3"),
+             std::string("https://archive.org/details/gd77/a%00.mp3"), std::string("https://archive.org/details/gd77/%2E.mp3"),
+             std::string("https://archive.org/details/gd77/a%ZZ.mp3"), std::string("https://archive.org/details/gd77/a%C3.mp3"),
+             std::string("https://archive.org/details/gd77/%C0%AF.mp3"), std::string("https://archive.org/details/gd77/%ED%A0%80.mp3"),
+             std::string("https://archive.org/details/gd77/") + std::string(252, 'n') + ".mp3",
+             std::string("https://archive.org/details/") + longSeg, std::string("https://archive.org.evil.com/details/gd77"),
+             std::string("https://web.archive.org/details/gd77"), std::string("https://archive.org/details/gd77/a.mp3/b.mp3"),
+             // Jamendo
+             std::string("https://www.jamendo.com/track/"), std::string("https://www.jamendo.com/track/abc"),
+             std::string("https://www.jamendo.com/track/0123"), std::string("https://www.jamendo.com/track/1234567890123"),
+             std::string("https://www.jamendo.com/track/12/slug/extra"), std::string("https://www.jamendo.com/artist/12"),
+             std::string("https://www.jamendo.com/track/12/sl\"ug"), std::string("https://evil.jamendo.com.example/track/12"),
+             std::string("https://www.jamendo.com/track/-12"), std::string("https://www.jamendo.com/track/1%32"),
+             // radio
+             std::string("radio:"), std::string("radio:9617A958-0601-11E8-AE97-52543BE04C81"), std::string("RADIO:9617a958-0601-11e8-ae97-52543be04c81"),
+             std::string("radio:9617a958-0601-11e8-ae97-52543be04c8"), std::string("radio:9617a958-0601-11e8-ae97-52543be04c811"),
+             std::string("radio:9617a958x0601-11e8-ae97-52543be04c81"), std::string("radio:9617a958-0601-11e8-ae97-52543be04c8g"),
+             std::string("radio:9617a958-0601-11e8-ae97-52543be04c81?x"), std::string("radio:http://evil/stream"),
+             std::string("radio: 9617a958-0601-11e8-ae97-52543be04c81"), std::string("radio://9617a958-0601-11e8-ae97-52543be04c81"),
+             // other schemes and shapes
+             std::string("http://archive.org/details/gd77"), std::string("ftp://archive.org/details/gd77"), std::string("file:///C:/a.mp3"),
+             std::string("https://"), std::string("https:///details/gd77"), std::string("C:\\music\\a.mp3"), std::string("data:audio/mp3;base64,AAAA"),
+             std::string("https://soundcloud.com/forss/flickermood") + std::string(4100, 'a')}) {
+        CHECK(ClsA(bad) == "-", "audio refuses: " + bad.substr(0, 120));
+    }
+    std::string nul = "https://soundcloud.com/forss/flicker";
+    nul.push_back('\0');
+    nul += "mood";
+    CHECK(ClsA(nul) == "-", "an embedded NUL is refused");
+
+    // Stream URLs (radio, checked by the core and again by the helper).
+    struct Su {
+        const char* in;
+        bool http;
+        const char* out;  // nullptr = refused
+    };
+    const Su su[] = {
+        {"https://stream.example.com/live.mp3", false, "https://stream.example.com/live.mp3"},
+        {"HTTPS://Stream.Example.COM/Live.mp3?x=1#frag", false, "https://stream.example.com/Live.mp3?x=1"},
+        {"http://ice1.somafm.com:8000/groovesalad-128-mp3", true, "http://ice1.somafm.com:8000/groovesalad-128-mp3"},
+        {"http://ice1.somafm.com/groovesalad-128-mp3", false, nullptr},
+        {"https://8.8.8.8/stream", false, "https://8.8.8.8/stream"},
+        {"https://93.184.216.34:443/a.aac", false, "https://93.184.216.34:443/a.aac"},
+        {"https://a-b.c-d.example/hls/index.m3u8?token=abc%20def", false, "https://a-b.c-d.example/hls/index.m3u8?token=abc%20def"},
+        {"https://stream.example.com", false, "https://stream.example.com"},
+        {"https://stream.example.com?x", false, "https://stream.example.com?x"},
+        {"https://127.0.0.1/x", true, nullptr},
+        {"https://127.1/x", true, nullptr},
+        {"https://0x7f.0.0.1/x", true, nullptr},
+        {"https://2130706433/x", true, nullptr},
+        {"https://017700000001/x", true, nullptr},
+        {"https://010.0.0.1/x", true, nullptr},
+        {"https://10.1.2.3/x", true, nullptr},
+        {"https://172.16.0.1/x", true, nullptr},
+        {"https://172.31.255.255/x", true, nullptr},
+        {"https://172.32.0.1/x", true, "https://172.32.0.1/x"},
+        {"https://192.168.1.1/x", true, nullptr},
+        {"https://169.254.169.254/latest/meta-data", true, nullptr},
+        {"https://100.64.0.1/x", true, nullptr},
+        {"https://100.128.0.1/x", true, "https://100.128.0.1/x"},
+        {"https://0.0.0.0/x", true, nullptr},
+        {"https://224.0.0.1/x", true, nullptr},
+        {"https://255.255.255.255/x", true, nullptr},
+        {"https://198.18.0.1/x", true, nullptr},
+        {"https://1.2.3.256/x", true, nullptr},
+        {"https://1.2.3/x", true, nullptr},
+        {"https://1.2.3.4.5/x", true, nullptr},
+        {"https://[::1]/x", true, nullptr},
+        {"https://[2001:db8::1]:8000/x", true, nullptr},
+        {"https://localhost/x", true, nullptr},
+        {"https://LOCALHOST:8000/x", true, nullptr},
+        {"https://foo.localhost/x", true, nullptr},
+        {"https://nas.local/x", true, nullptr},
+        {"https://router.lan/x", true, nullptr},
+        {"https://intranet/x", true, nullptr},
+        {"https://svc.internal/x", true, nullptr},
+        {"https://user:pw@stream.example.com/x", true, nullptr},
+        {"https://stream.example.com@127.0.0.1/x", true, nullptr},
+        {"https://stream.example.com:0/x", true, nullptr},
+        {"https://stream.example.com:65536/x", true, nullptr},
+        {"https://stream.example.com:08000/x", true, nullptr},
+        {"https://stream.example.com:/x", true, nullptr},
+        {"https://stream.example.com:80a/x", true, nullptr},
+        {"https://stream.example.com./x", true, nullptr},
+        {"https://.example.com/x", true, nullptr},
+        {"https://a..example.com/x", true, nullptr},
+        {"https://-a.example.com/x", true, nullptr},
+        {"https://st%72eam.example.com/x", true, nullptr},
+        {"https://stream.example.com/a b", true, nullptr},
+        {"https://stream.example.com/a\\b", true, nullptr},
+        {"https://stream.example.com/\"x", true, nullptr},
+        {"https://str\xC3\xA9\x61m.example.com/x", true, nullptr},
+        {"file:///C:/Windows/win.ini", true, nullptr},
+        {"rtmp://stream.example.com/x", true, nullptr},
+        {"concat:https://stream.example.com/a|file:x", true, nullptr},
+        {"https:/stream.example.com/x", true, nullptr},
+        {"", true, nullptr},
+    };
+    for (const Su& t : su) {
+        std::string out;
+        const bool ok = url::ValidStreamUrl(t.in, t.http, &out);
+        CHECK(t.out ? (ok && out == t.out) : !ok,
+              std::string("stream url ") + (t.out ? "accepted: " : "refused: ") + t.in + (ok ? " -> " + out : std::string()));
+        std::string again;
+        if (ok) CHECK(url::ValidStreamUrl(out, t.http, &again) && again == out, std::string("stream url canonical is stable: ") + t.in);
+    }
+    std::string longUrl = "https://stream.example.com/" + std::string(proto::kMaxStreamUrlBytes, 'a');
+    CHECK(!url::ValidStreamUrl(longUrl, true), "a stream url over 1024 bytes is refused");
+    longUrl.resize(proto::kMaxStreamUrlBytes);
+    CHECK(url::ValidStreamUrl(longUrl, true), "a stream url of exactly 1024 bytes is accepted");
+    std::string nulUrl = "https://stream.example.com/a";
+    nulUrl.push_back('\0');
+    CHECK(!url::ValidStreamUrl(nulUrl, true), "a stream url with a NUL is refused");
+    CHECK(!url::ValidStreamUrl("https://" + std::string(254, 'a') + ".com/x", true), "a host over 253 bytes is refused");
+    CHECK(!url::ValidStreamUrl("https://" + std::string(64, 'a') + ".com/x", true), "a DNS label over 63 bytes is refused");
+
+    // UTF-8 rule used for archive.org file names.
+    CHECK(url::ValidUtf8("abc") && url::ValidUtf8("\xC3\xA9") && url::ValidUtf8("\xE2\x82\xAC") && url::ValidUtf8("\xF0\x9F\x8E\xB5"),
+          "well-formed UTF-8");
+    CHECK(!url::ValidUtf8("\xC3") && !url::ValidUtf8("\xC0\xAF") && !url::ValidUtf8("\xE0\x80\xAF") && !url::ValidUtf8("\xED\xA0\x80") &&
+              !url::ValidUtf8("\xF4\x90\x80\x80") && !url::ValidUtf8("\xFF") && !url::ValidUtf8("\x80"),
+          "broken, overlong, surrogate and out-of-range UTF-8");
 }
 
 inline void ShmRules() {
@@ -334,6 +579,7 @@ inline void Pipe() {
 
 inline void All() {
     Url();
+    UrlAudio();
     ShmRules();
     ShmThreads();
     Pipe();

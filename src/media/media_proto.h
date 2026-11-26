@@ -1,12 +1,15 @@
 #pragma once
 // The media helper protocol (melange.asi <-> holo-media.exe): message names, versions, caps and timings.
-// Shared by the x86 core and the x64 helper, so it is plain C++ with no Windows headers. Frozen for Melange 0.12.0:
-// a change needs both sides and a new kProto (docs/media-helper.md).
+// Shared by the x86 core and the x64 helper, so it is plain C++ with no Windows headers. A change needs both sides and
+// a new kProto (docs/media-helper.md). Protocol 1 was frozen for Melange 0.12.0; protocol 2 (Melange 0.18.0) adds the
+// audio kinds of url_logic.h and the stream-URL rule. A core still talks to a protocol 1 helper (the media pack v1),
+// which simply has none of the protocol 2 features.
 #include <cstddef>
 #include <cstdint>
 
 namespace melange::media::proto {
-inline constexpr int kProto = 1;
+inline constexpr int kProto = 2;    // this build's protocol (core and helper)
+inline constexpr int kProtoV1 = 1;  // media pack v1's helper (Melange 0.12 to 0.17): the oldest one the core accepts
 
 // ---- pipe (newline-delimited JSON, one object per line, "t" names the message)
 inline constexpr size_t kMaxLine = 64 * 1024;  // bytes per line without the '\n'; longer lines are dropped whole
@@ -16,6 +19,7 @@ inline constexpr size_t kMaxEventQueue = 256;  // helper->core messages queued f
 
 // ---- strings (bytes, UTF-8)
 inline constexpr size_t kMaxUrlBytes = 4096;     // wum.media.classify input, canonical YouTube URLs are far shorter
+inline constexpr size_t kMaxStreamUrlBytes = 1024;  // a radio station's resolved stream URL (url::ValidStreamUrl)
 inline constexpr size_t kMaxMagnetBytes = 1024;  // a canonical magnet (fits the peer bus string cap)
 inline constexpr size_t kMaxNameBytes = 200;     // magnet dn
 inline constexpr size_t kMaxTrackers = 8;        // magnet tr

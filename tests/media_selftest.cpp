@@ -36,7 +36,7 @@ void Check(bool ok, const std::string& what) {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> parts[] = {
-        {"url", shared_cases::Url},       {"shm", shared_cases::ShmRules}, {"shm threads", shared_cases::ShmThreads},
+        {"url", shared_cases::Url},       {"url audio", shared_cases::UrlAudio}, {"shm", shared_cases::ShmRules}, {"shm threads", shared_cases::ShmThreads},
         {"pipe", shared_cases::Pipe},     {"pack", pack_cases::Run},       {"host", host_cases::Run}};
     for (const auto& [name, fn] : parts) {
         const int before = g_fail;

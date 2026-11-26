@@ -16,6 +16,40 @@ void TestMedia() {
     ExpectEq(Eval(nullptr, "local a, b = wum.media.classify('http://youtu.be/dQw4w9WgXcQ') return tostring(a) .. ':' .. b"),
              "nil:unsupported-url", "classify: http is refused");
     Expect(starts(Eval(nullptr, "return pcall(wum.media.classify, {})"), "false"), "classify: a non-string raises");
+    // Protocol 2 (0.18.0): {audio = true} adds the audio kinds; without it every one of them is refused as in 0.17.
+    const char* kDump =
+        "local function d(c, w) if not c then return 'nil:' .. tostring(w) end local k = {} for n in pairs(c) do k[#k + 1] = n end "
+        "table.sort(k) local o = {} for _, n in ipairs(k) do o[#o + 1] = n .. '=' .. tostring(c[n]) end return table.concat(o, ' ') end ";
+    const std::pair<const char*, const char*> audio[] = {
+        {"https://soundcloud.com/Forss/FlickerMood?si=x", "kind=soundcloud list=false url=https://soundcloud.com/forss/flickermood"},
+        {"https://soundcloud.com/forss/sets/soulhack", "kind=soundcloud list=true url=https://soundcloud.com/forss/sets/soulhack"},
+        {"https://ytdl.bandcamp.com/album/some-album", "kind=bandcamp list=true url=https://ytdl.bandcamp.com/album/some-album"},
+        {"https://archive.org/details/gd77", "kind=archive list=true url=https://archive.org/details/gd77"},
+        {"https://archive.org/details/gd77/t%201.mp3", "kind=archive list=false url=https://archive.org/details/gd77/t%201.mp3"},
+        {"https://www.jamendo.com/track/1234/x", "kind=jamendo list=false url=https://www.jamendo.com/track/1234"},
+        {"radio:9617a958-0601-11e8-ae97-52543be04c81",
+         "kind=radio live=true url=radio:9617a958-0601-11e8-ae97-52543be04c81 uuid=9617a958-0601-11e8-ae97-52543be04c81"},
+        {"https://on.soundcloud.com/AbCd", "nil:short-link"},
+        {"https://evil.example/a.mp3", "nil:unsupported-url"},
+    };
+    for (const auto& [link, want] : audio) {
+        const std::string l = std::string("'") + link + "'";
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", {audio = true}))"), want,
+                 std::string("classify{audio}: ") + link);
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + "))"), "nil:unsupported-url",
+                 std::string("classify without opts refuses: ") + link);
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", {audio = 1}))"), "nil:unsupported-url",
+                 std::string("classify with audio not true refuses: ") + link);
+    }
+    for (const char* old : {"https://youtu.be/dQw4w9WgXcQ?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG", "https://www.youtube.com/live/dQw4w9WgXcQ",
+                            "magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&dn=x", "http://youtu.be/dQw4w9WgXcQ"}) {
+        const std::string l = std::string("'") + old + "'";
+        const std::string plain = Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + "))");
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", {audio = true}))"), plain,
+                 std::string("classify{audio} matches 0.17 on: ") + old);
+        ExpectEq(Eval(nullptr, std::string(kDump) + "return d(wum.media.classify(" + l + ", 'audio'))"), plain,
+                 std::string("a non-table opts is ignored as in 0.17: ") + old);
+    }
     ExpectEq(Eval(nullptr, "return tostring(wum.media.available())"), "true", "available() with the host up");
     fm::g_available = false;
     fm::g_reason = "unsupported-os";
