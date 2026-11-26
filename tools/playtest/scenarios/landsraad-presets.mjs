@@ -230,6 +230,13 @@ return "hash=" .. tostring(h) .. "\\nsource=" .. tostring(src) .. "\\nmode=" .. 
     ck("local.recorded", !!out.wsr && /recorder: session \d+ -> /.test(rd(wlog)), out.wsr);
   } catch (e) { ck("local.l1-error", false, String(e.message || e)); }
 
+  if (!out.testSha || !out.wsr) {   // the first half did not finish: nothing to reload
+    check("local.second-half-skipped", false, "the first half did not save a preset and a recording");
+    await finishLease(L, "landsraad-presets-local-1", c1);
+    fs.rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+
   // ---- kill the game and relaunch. Inside the same lease when the harness allows it: the lease end restores the ini,
   // and the Your-settings values live in the ini ([Mod.landsraad]), so a new lease would erase them.
   const c2 = [];
