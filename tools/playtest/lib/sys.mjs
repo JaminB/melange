@@ -74,8 +74,18 @@ export function mainWindow(pid) {
   return /^\d+$/.test(out) ? out : "0";
 }
 
+/** TerminateProcess right now (no tree walk): the guards' fast path. killTree still sweeps children afterwards. */
+export function killNow(pid) {
+  try { process.kill(pid, "SIGKILL"); return true; } catch { return false; }
+}
+
+/** Kill the processes whose parent was `pid` (after killNow, a dead parent can no longer be walked by taskkill /T). */
+export function killChildren(pid) {
+  ps(`$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process -Filter "ParentProcessId=${Number(pid)}" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`, 20000);
+}
+
 export function killTree(pid) {
   spawnSync("taskkill.exe", ["/F", "/T", "/PID", String(pid)], { windowsHide: true, timeout: 20000 });
 }
 
-export default { procStart, procAlive, pidExists, listGames, listGamesAsync, boundPorts, killTree, mainWindow };
+export default { procStart, procAlive, pidExists, listGames, listGamesAsync, boundPorts, killTree, killNow, killChildren, mainWindow };

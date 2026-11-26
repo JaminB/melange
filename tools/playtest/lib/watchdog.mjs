@@ -71,10 +71,12 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
       try { g = await guards(rec, { cfg, sys, tracked }); } catch { /* guards never stop the watchdog */ }
       if (g?.kill) {
         // Fast path: kill the games this watchdog already matched by path (listGames, at most 10 s ago, and alive now)
-        // before the teardown's own process scan, which costs about a second of PowerShell. endLease kills anything left.
+        // before the teardown's own process scan, which costs about a second of PowerShell. TerminateProcess directly: taskkill /T
+        // took 3.6 s on a loaded machine (W, 2026-11-26). endLease still runs killTree on anything left.
         const fast = [];
-        for (const t of tracked.values()) if (!t.dead && sys.pidExists(t.pid)) { try { sys.killTree(t.pid); fast.push(t.pid); } catch { /* the teardown retries */ } }
+        for (const t of tracked.values()) if (!t.dead && sys.pidExists(t.pid)) { try { (sys.killNow || sys.killTree)(t.pid); fast.push(t.pid); } catch { /* the teardown retries */ } }
         if (fast.length) { rec.killedAt = new Date().toISOString(); rec.guardKilled = fast; }
+        if (sys.killNow && sys.killChildren) for (const pid of fast) { try { sys.killChildren(pid); } catch { /* best effort */ } } // helpers the game started
         try { writeJson(file, rec); } catch { /* the ended record falls back to the last tick */ }
         return finish(g.reason || "guard");
       }
