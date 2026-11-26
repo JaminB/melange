@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./lib/config.mjs";
 import * as L from "./lib/lease.mjs";
 import { runWatchdog } from "./lib/watchdog.mjs";
+import * as D from "./lib/doctor.mjs";
 
-const BOOL = new Set(["pair", "solo", "reclaim", "json", "all", "help"]);
+const BOOL = new Set(["pair", "solo", "reclaim", "json", "baseline", "normalise", "all", "help"]);
 function parse(argv) {
   const a = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -62,13 +63,19 @@ async function main() {
     out({ ok: r.ok, id: l.id, endReason: r.ended?.endReason ?? null, already: !!r.already, restored: r.ended?.restored, killed: r.ended?.killed });
     return r.ok ? 0 : 1;
   }
+  if (cmd === "doctor") {
+    const res = { ok: true, ...D.census(cfg) };
+    if (a.baseline) res.baseline = D.baseline(cfg);
+    if (a.normalise) { res.normalised = D.normalise(cfg); Object.assign(res, { after: D.census(cfg).instances }); }
+    out(res); return 0;
+  }
   if (cmd === "status") {
     const leases = L.listLeases(cfg).map(brief);
     const ended = a.id ? L.readJson(`${L.dirs(cfg).ended}/${a.id}.json`) : undefined;
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, release, status" });
+  out({ ok: false, error: "commands: lease, release, status, doctor" });
   return 1;
 }
 main().then((c) => process.exit(c ?? 0), (e) => { out({ ok: false, error: String(e?.stack || e) }); process.exit(1); });
