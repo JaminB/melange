@@ -6,6 +6,7 @@
 #include <iostream>
 #include <limits>
 
+#include "render/mirage/draw_batch.h"
 #include "render/mirage/draw_queue.h"
 #include "render/mirage/draw_sprites.h"
 
@@ -91,7 +92,7 @@ bool Close(float a, float b) { return std::fabs(a - b) < 1e-3f; }
 void TestScreenRouting() {
     using melange::mirage::drawqueue::IsHud;
     for (Kind k : {Kind::HudLine, Kind::HudRect, Kind::HudText, Kind::HudImage, Kind::HudImageUV, Kind::HudVideo, Kind::ClipPush,
-                   Kind::ClipPop}) {
+                   Kind::ClipPop, Kind::HudBatch}) {
         Check(IsHud(k), "screen routing: every HUD kind is a HUD kind");
         Check(RouteStage(k, 0) == Stage::Hud, "screen routing: HUD kinds outside a callback go to Hud");
         Check(RouteStage(k, 0, Stage::Screen) == Stage::Screen, "screen routing: HUD kinds inside a Screen callback stay at Screen");
@@ -406,6 +407,184 @@ void BenchSprites() {
     }
     std::printf("sprite batch: %.3f ms per 1000 sprites (4096, one texture, %zu run)\n", best * 1000.0 / 4096.0, b.runs.size());
 }
+// Melange 0.18: batched HUD geometry (draw_batch.h).
+struct Box2 {
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+};
+Box2 Bounds(const std::vector<melange::draw::BatchVertex>& v) {
+    Box2 b;
+    for (const auto& p : v) {
+        b.x0 = std::min(b.x0, p.x);
+        b.y0 = std::min(b.y0, p.y);
+        b.x1 = std::max(b.x1, p.x);
+        b.y1 = std::max(b.y1, p.y);
+    }
+    return b;
+}
+bool HasVertex(const std::vector<melange::draw::BatchVertex>& v, float x, float y) {
+    for (const auto& p : v)
+        if (std::fabs(p.x - x) < 1e-3f && std::fabs(p.y - y) < 1e-3f) return true;
+    return false;
+}
+// The sum of the triangles' areas weighted by the mean vertex alpha (0..1): the ink a stroke lays down.
+double Ink(const std::vector<melange::draw::BatchVertex>& v) {
+    double sum = 0;
+    for (size_t i = 0; i + 2 < v.size(); i += 3) {
+        const auto &a = v[i], &b = v[i + 1], &c = v[i + 2];
+        const double area = std::fabs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
+        sum += area * ((a.c >> 24) + (b.c >> 24) + (c.c >> 24)) / (3.0 * 255.0);
+    }
+    return sum;
+}
+
+void TestBatchPolyline() {
+    namespace db = melange::mirage::drawbatch;
+    using Vv = std::vector<melange::draw::BatchVertex>;
+    const melange::draw::Rgba red = 0xff0000ffu;  // an opaque colour
+    auto line = [&](std::vector<float> pts, float w, db::Join j, db::Cap c, bool closed) {
+        Vv v;
+        const bool ok = db::AppendPolyline(v, pts.data(), pts.size() / 2, red, w, j, c, closed);
+        Check(ok, "batch: a small stroke fits the cap");
+        Check(v.size() % 3 == 0, "batch: a whole number of triangles");
+        return v;
+    };
+
+    // A straight line: 18 vertices, the box of the 1 px feather around the core, ink = length * width.
+    Vv v = line({10, 10, 50, 10}, 4, db::Join::Round, db::Cap::Butt, false);
+    Box2 b = Bounds(v);
+    Check(v.size() == 18, "batch straight line: three bands of two triangles");
+    Check(Close(b.x0, 10) && Close(b.x1, 50) && Close(b.y0, 7.5f) && Close(b.y1, 12.5f), "batch straight line: width 4 plus a half pixel of feather each side");
+    Check(std::fabs(Ink(v) - 40.0 * 4.0) < 40.0 * 0.6, "batch straight line: the ink is about length * width");
+    Check(v[0].c >> 24 == 0 && v[1].c >> 24 == 255, "batch straight line: the fringe is transparent, the core opaque");
+    // Round caps add half discs at both ends.
+    v = line({10, 10, 50, 10}, 4, db::Join::Round, db::Cap::Round, false);
+    b = Bounds(v);
+    Check(v.size() > 18 && Close(b.x0, 7.5f) && Close(b.x1, 52.5f), "batch round caps: extend the line by the radius plus the feather");
+    // Thin widths still draw, dimmer.
+    v = line({0, 0, 20, 0}, 0.5f, db::Join::Round, db::Cap::Butt, false);
+    Check(!v.empty() && v[1].c >> 24 < 255, "batch thin line: alpha below 1 under one pixel of width");
+
+    // 90 degree turns: miter reaches the corner, bevel does not, round stays within the radius.
+    const std::vector<float> corner = {0, 0, 10, 0, 10, 10};
+    v = line(corner, 2, db::Join::Miter, db::Cap::Butt, false);
+    b = Bounds(v);
+    Check(HasVertex(v, 11.5f, -1.5f) && Close(b.x1, 11.5f) && Close(b.y0, -1.5f), "batch 90 degree miter: a sharp outer corner (feather included)");
+    Vv bevel = line(corner, 2, db::Join::Bevel, db::Cap::Butt, false);
+    Check(!HasVertex(bevel, 11.5f, -1.5f) && HasVertex(bevel, 10.f, -1.5f) && HasVertex(bevel, 11.5f, 0.f), "batch 90 degree bevel: cut across the corner");
+    Check(bevel.size() < v.size(), "batch 90 degree bevel: fewer vertices than the miter");
+    Vv round = line(corner, 2, db::Join::Round, db::Cap::Butt, false);
+    Check(!HasVertex(round, 11.5f, -1.5f) && round.size() > bevel.size(), "batch 90 degree round: an arc, no corner");
+    Check(Ink(round) < Ink(v) + 1e-6 && Ink(round) > Ink(bevel), "batch joins: ink bevel < round < miter");
+
+    // The miter limit: a very sharp turn falls back to a bevel (no spike), a gentler one keeps its miter.
+    v = line({0, 0, 10, 0, 0, 1}, 2, db::Join::Miter, db::Cap::Butt, false);
+    b = Bounds(v);
+    Check(b.x1 < 12.f, "batch miter limit: a 6 degree corner is bevelled, not a spike");
+    v = line({0, 0, 10, 0, 0, 6}, 2, db::Join::Miter, db::Cap::Butt, false);  // a ~31 degree interior angle: ratio 3.7 <= 4
+    Check(Bounds(v).x1 > 11.4f, "batch miter limit: a 31 degree corner stays mitered");
+    v = line({0, 0, 10, 0, 0, 5}, 2, db::Join::Miter, db::Cap::Butt, false);  // ~26.6 degrees: ratio 4.4 > 4
+    Check(Bounds(v).x1 < 12.f, "batch miter limit: ratio 4.4 falls back");
+
+    // A U-turn with a round join is a half disc past the turn.
+    v = line({0, 0, 10, 0, 0, 0.001f}, 4, db::Join::Round, db::Cap::Butt, false);
+    Check(v.size() > 36, "batch u-turn: round join present");
+
+    // Smooth joins are stitched: no extra vertices at all for a gentle bend.
+    std::vector<float> arc;
+    for (int i = 0; i < 100; ++i) arc.push_back(static_cast<float>(i) * 4.f), arc.push_back(30.f * std::sin(static_cast<float>(i) * 0.1f));
+    v = line(arc, 3, db::Join::Round, db::Cap::Butt, false);
+    Check(v.size() == 99 * 18, "batch smooth curve: 18 vertices per segment and nothing at the joins");
+    // ... and the stitched strip does not overlap itself: ink is the same as the sum of the segments' ink.
+    Vv sum;
+    for (int i = 0; i + 1 < 100; ++i) db::AppendPolyline(sum, &arc[2 * i], 2, red, 3, db::Join::Round, db::Cap::Butt, false);
+    Check(std::fabs(Ink(v) - Ink(sum)) / Ink(sum) < 0.02, "batch smooth curve: stitching keeps the ink of the loose segments (within 2%)");
+
+    // A closed polygon has no caps; a square has four miter joins.
+    v = line({0, 0, 10, 0, 10, 10, 0, 10}, 2, db::Join::Miter, db::Cap::Round, true);
+    b = Bounds(v);
+    Check(v.size() == 4 * 18 + 4 * 18, "batch closed square: four segments and four miter joins, no caps");
+    Check(Close(b.x0, -1.5f) && Close(b.x1, 11.5f) && Close(b.y0, -1.5f) && Close(b.y1, 11.5f), "batch closed square: bounds");
+    Vv open = line({0, 0, 10, 0, 10, 10, 0, 10}, 2, db::Join::Miter, db::Cap::Butt, false);
+    Check(open.size() == 3 * 18 + 2 * 18, "batch open square: three segments and two joins");
+    // A repeated closing point is not a zero-length segment.
+    v = line({0, 0, 10, 0, 10, 10, 0, 10, 0, 0}, 2, db::Join::Miter, db::Cap::Round, true);
+    Check(v.size() == 4 * 18 + 4 * 18, "batch closed square: a repeated first point is dropped");
+
+    // Degenerate input.
+    v = line({5, 5, 5, 5}, 4, db::Join::Round, db::Cap::Butt, false);
+    Check(v.empty(), "batch degenerate: two equal points with butt caps draw nothing");
+    v = line({5, 5, 5, 5}, 4, db::Join::Round, db::Cap::Round, false);
+    b = Bounds(v);
+    Check(!v.empty() && Close(b.x0, 2.5f) && Close(b.x1, 7.5f), "batch degenerate: two equal points with round caps are a dot");
+    const float nan = std::nanf(""), inf = INFINITY;
+    v = line({nan, 0, inf, 1, -inf, 2}, 3, db::Join::Round, db::Cap::Round, false);
+    Check(v.empty(), "batch degenerate: only non-finite points draw nothing");
+    Vv clean = line({0, 0, 20, 0}, 3, db::Join::Round, db::Cap::Butt, false);
+    v = line({0, 0, nan, 5, 20, 0}, 3, db::Join::Round, db::Cap::Butt, false);
+    Check(v.size() == clean.size(), "batch degenerate: a non-finite point is skipped and its neighbours joined");
+    v = line({0, 0, 0.0001f, 0, 20, 0, 20, 0}, 3, db::Join::Round, db::Cap::Butt, false);
+    Check(v.size() == clean.size(), "batch degenerate: repeated points collapse");
+    v = line({0, 0, 20, 0}, 0, db::Join::Round, db::Cap::Butt, false);
+    Check(v.empty(), "batch degenerate: zero width draws nothing");
+    v = line({0, 0, 3, 0, 0, 0.0001f}, 2, db::Join::Miter, db::Cap::Butt, false);
+    for (const auto& p : v) Check(std::isfinite(p.x) && std::isfinite(p.y), "batch degenerate: a needle turn keeps every vertex finite");
+
+    // The cap argument stops a runaway expansion.
+    std::vector<float> big;
+    for (int i = 0; i < 8192; ++i) big.push_back(static_cast<float>(i) * 3.f), big.push_back(static_cast<float>(i % 2) * 40.f);
+    Vv capped;
+    Check(!db::AppendPolyline(capped, big.data(), 8192, red, 3, db::Join::Round, db::Cap::Round, false, 5000) && capped.size() < 5000 + 200,
+          "batch vertex cap: the builder stops and reports it");
+    Vv full;
+    Check(!db::AppendPolyline(full, big.data(), 8192, red, 3, db::Join::Round, db::Cap::Round, false),
+          "batch vertex cap: an 8192-point zigzag needs more than the module cap");
+    full.clear();
+    Check(db::AppendPolyline(full, big.data(), 8192, red, 3, db::Join::Round, db::Cap::Round, false, size_t(1) << 24) && full.size() > db::kMaxVertsPerMod,
+          "batch vertex cap: ... and fits a larger cap");
+    Check(db::kMaxVertsPerMod == 262144, "batch vertex cap: 262144 per mod");
+}
+
+void TestBatchSegmentsRectsTris() {
+    namespace db = melange::mirage::drawbatch;
+    using Vv = std::vector<melange::draw::BatchVertex>;
+    Vv v;
+    const float segs[] = {0, 0, 10, 0, 0, 5, 10, 5, 0, 0, std::nanf(""), 3};
+    Check(db::AppendSegments(v, segs, 3, 0xffffffffu, 2), "batch segments: fits");
+    Check(v.size() == 2 * 18, "batch segments: 18 vertices each, a non-finite segment is skipped");
+    Vv capped;
+    Check(!db::AppendSegments(capped, segs, 3, 0xffffffffu, 2, 20), "batch segments: the cap stops it");
+
+    v.clear();
+    db::AppendRect(v, 10, 20, 30, 40, 0xff112233u, 0, 0);
+    Check(v.size() == 6 && Close(Bounds(v).x1, 30), "batch rect: fill only is 6 vertices");
+    v.clear();
+    db::AppendRect(v, 30, 40, 10, 20, 0xff112233u, 0, 0);
+    Check(v.size() == 6 && Close(Bounds(v).x0, 10) && Close(Bounds(v).y0, 20), "batch rect: corners in either order");
+    v.clear();
+    db::AppendRect(v, 0, 0, 20, 10, 0xff112233u, 0xff000000u, 2);
+    Check(v.size() == 30, "batch rect: inset fill plus four border quads");
+    Check(Close(Bounds(v).x0, 0) && Close(Bounds(v).x1, 20), "batch rect: the border stays inside the rectangle");
+    // The border pieces and the fill tile the rectangle exactly: total area 200.
+    Check(std::fabs(Ink(v) * 1.0 - 200.0) < 1e-3, "batch rect: fill and border cover the area once");
+    v.clear();
+    db::AppendRect(v, 0, 0, 3, 10, 0xff112233u, 0xff000000u, 2);
+    Check(v.size() == 6 && v[0].c == 0xff000000u, "batch rect: a border wider than half the rectangle fills it with the outline");
+    v.clear();
+    db::AppendRect(v, 0, 0, 20, 10, 0x00112233u, 0xff000000u, 1);
+    Check(v.size() == 24, "batch rect: a transparent fill adds no vertices (hollow candle)");
+    v.clear();
+    db::AppendRect(v, 0, 0, std::nanf(""), 10, 0xffffffffu, 0, 0);
+    db::AppendRect(v, 0, 0, 10, INFINITY, 0xffffffffu, 0, 0);
+    db::AppendRect(v, 5, 5, 5, 9, 0xffffffffu, 0, 0);
+    Check(v.empty(), "batch rect: non-finite and empty rectangles are skipped");
+
+    v.clear();
+    const melange::draw::BatchVertex a{0, 0, 1}, b{1, 0, 2}, c{0, 1, 3}, bad{std::nanf(""), 0, 4};
+    db::AppendTri(v, a, b, c);
+    db::AppendTri(v, a, bad, c);
+    Check(v.size() == 3 && v[2].c == 3, "batch tri: a non-finite vertex skips the triangle");
+}
+
 }  // namespace
 
 int main() {
@@ -422,6 +601,8 @@ int main() {
     TestSpriteDrawable();
     TestSpriteGeometry();
     TestSpriteBatch();
+    TestBatchPolyline();
+    TestBatchSegmentsRectsTris();
     TestMips();
     BenchSprites();
 

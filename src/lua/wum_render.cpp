@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "lua/lua_fastarray.h"
 #include "lua/sandbox_core.h"
 #include "lua/wum_media_handles.h"
 #include "melange/draw.h"
@@ -20,6 +21,7 @@
 #include "render/input_regions.h"
 #include "render/mirage/camoverride_logic.h"
 #include "render/mirage/pose.h"
+#include "render/mirage/draw_batch.h"
 #include "render/mirage/draw_font_core.h"
 #include "render/mirage/draw_queue.h"
 
@@ -159,6 +161,351 @@ void CheckKeys(lua_State* L, int idx, std::initializer_list<const char*> keys, c
         for (const char* key : keys) known = known || strcmp(k, key) == 0;
         if (!known) luaL_argerror(L, idx, msg);
     }
+}
+
+// ---- Melange 0.18 batched HUD primitives: hudPolyline, hudSegments, hudRects, hudTris. Each expands its shapes into one
+// triangle list (draw_batch.h) submitted as one HUD primitive; a mod's expanded vertices are capped per frame.
+namespace batch = melange::mirage::drawbatch;
+
+uint64_t Mix(uint64_t h, uint64_t x) {
+    h ^= x;
+    h *= 0x100000001b3ULL;
+    return h ^ (h >> 31);
+}
+uint64_t MixF(uint64_t h, double d) {
+    uint64_t bits;
+    memcpy(&bits, &d, sizeof bits);
+    return Mix(h, bits);
+}
+
+// The numbers of the array table at `idx`, and a hash of them. Raises for a non-table or a non-number element. The
+// table's array part is read directly (lua_fastarray.h); anything it leaves, such as a table with a hash part, is read
+// in chunks of 64 through the API (one stack check and one settop per chunk). The hash covers the exact bits of each value.
+uint64_t ReadNumbers(lua_State* L, int idx, std::vector<double>& out, const char* name) {
+    luaL_checktype(L, idx, LUA_TTABLE);
+    const size_t n = lua_rawlen(L, idx);
+    if (n > 4 * 65536) luaL_argerror(L, idx, "too many values");
+    out.resize(n);
+    size_t i = FastNumberPrefix(L, idx, n, out.data());
+    constexpr size_t kChunk = 64;
+    if (i < n) luaL_checkstack(L, static_cast<int>(kChunk) + 2, "too many values");
+    while (i < n) {
+        const size_t m = std::min(kChunk, n - i);
+        const int base = lua_gettop(L);
+        for (size_t k = 0; k < m; ++k)
+            if (lua_rawgeti(L, idx, static_cast<lua_Integer>(i + k + 1)) != LUA_TNUMBER)
+                luaL_argerror(L, idx, (std::string(name) + " must hold only numbers").c_str());
+        for (size_t k = 0; k < m; ++k) out[i + k] = lua_tonumberx(L, base + 1 + static_cast<int>(k), nullptr);
+        lua_settop(L, base);
+        i += m;
+    }
+    uint32_t h1 = 2166136261u ^ static_cast<uint32_t>(n), h2 = 0x9E3779B9u + static_cast<uint32_t>(n);
+    for (const double d : out) {
+        uint32_t w[2];
+        memcpy(w, &d, sizeof w);
+        h1 = (h1 ^ w[0]) * 16777619u;
+        h1 = (h1 ^ w[1]) * 16777619u;
+        h2 = (h2 + w[0]) * 0x85EBCA6Bu;
+        h2 = (h2 ^ (h2 >> 15)) + w[1];
+    }
+    return (static_cast<uint64_t>(h1) << 32) | h2;
+}
+
+float BatchWidth(lua_State* L, int idx, lua_Number def, const char* what) {
+    const lua_Number w = luaL_optnumber(L, idx, def);
+    if (!std::isfinite(w) || !(w > 0) || w > 512) luaL_argerror(L, idx, what);
+    return static_cast<float>(w);
+}
+
+float BatchOutlineWidth(lua_State* L, int idx) {
+    const lua_Number w = lua_tonumber(L, -1);
+    if (lua_type(L, -1) != LUA_TNUMBER || !std::isfinite(w) || !(w > 0) || w > 256)
+        luaL_argerror(L, idx, "opts.outlineWidth must be a number above 0 and at most 256");
+    return static_cast<float>(w);
+}
+
+std::vector<double> g_batchNums;
+std::vector<float> g_batchPts;
+
+using BatchGeom = std::shared_ptr<const std::vector<draw::BatchVertex>>;
+
+// Geometry kept from earlier frames, by a hash of everything it was built from (the mod, the call, its arguments): a
+// chart drawn unchanged every frame skips the expansion. An entry unused for 3 frames goes; at most 1M vertices are kept.
+struct BatchEntry {
+    BatchGeom geom;
+    uint64_t frame = 0;
+};
+std::unordered_map<uint64_t, BatchEntry> g_batchCache;
+size_t g_batchCacheVerts = 0;
+uint64_t g_batchSweepFrame = 0;
+constexpr size_t kBatchCacheMaxVerts = 1u << 20;
+
+void SweepBatchCache(uint64_t frame) {
+    if (g_batchSweepFrame == frame) return;
+    g_batchSweepFrame = frame;
+    for (auto it = g_batchCache.begin(); it != g_batchCache.end();) {
+        if (it->second.frame + 3 < frame) {
+            g_batchCacheVerts -= it->second.geom->size();
+            it = g_batchCache.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+// Vertices left of this mod's budget this frame (what a builder may still produce).
+size_t BatchRoom(ModRec* m) {
+    const uint64_t frame = draw::FrameSerial();
+    SweepBatchCache(frame);
+    if (m->batchFrame != frame) {
+        m->batchFrame = frame;
+        m->batchVerts = 0;
+    }
+    return batch::kMaxVertsPerMod - m->batchVerts;
+}
+
+BatchGeom FindBatch(ModRec* m, uint64_t key) {
+    BatchRoom(m);
+    auto it = g_batchCache.find(key);
+    if (it == g_batchCache.end()) return nullptr;
+    it->second.frame = draw::FrameSerial();
+    return it->second.geom;
+}
+
+BatchGeom KeepBatch(uint64_t key, std::vector<draw::BatchVertex>&& v) {
+    auto g = std::make_shared<const std::vector<draw::BatchVertex>>(std::move(v));
+    if (!g->empty() && g_batchCacheVerts + g->size() <= kBatchCacheMaxVerts) {
+        g_batchCacheVerts += g->size();
+        g_batchCache[key] = {g, draw::FrameSerial()};
+    }
+    return g;
+}
+
+// True when `g` fits the mod's per-frame budget (and is then handed to the draw queue).
+bool SubmitBatch(ModRec* m, const BatchGeom& g) {
+    if (g->size() > BatchRoom(m)) return false;
+    m->batchVerts += static_cast<uint32_t>(g->size());
+    if (!g->empty()) draw::HudBatch(g);
+    return true;
+}
+
+// wum.draw.hudPolyline(pts, color[, width = 1[, {join = "round"|"miter"|"bevel", cap = "round"|"butt", closed = false,
+//   outline = colour, outlineWidth = 2}]]) -> true, or false past the frame's vertex budget.
+int HudPolyline(lua_State* L) {
+    ModRec* m = Current();
+    if (!m) return luaL_error(L, "wum.draw.hudPolyline needs a mod context");
+    uint64_t key = ReadNumbers(L, 1, g_batchNums, "pts");
+    const size_t n = g_batchNums.size();
+    if (n < 4 || n % 2 != 0 || n > 2 * batch::kMaxPolylinePoints)
+        return luaL_argerror(L, 1, "pts must be a flat {x1, y1, x2, y2, ...} of 2 to 8192 points");
+    const draw::Rgba color = CheckColor(L, 2, 0xffffffff);
+    const float width = BatchWidth(L, 3, 1, "width must be a number above 0 and at most 512");
+    batch::Join join = batch::Join::Round;
+    batch::Cap cap = batch::Cap::Round;
+    bool closed = false, outlined = false;
+    draw::Rgba outline = 0;
+    float outlineWidth = 2;
+    if (!lua_isnoneornil(L, 4)) {
+        luaL_checktype(L, 4, LUA_TTABLE);
+        CheckKeys(L, 4, {"join", "cap", "closed", "outline", "outlineWidth"},
+                  "options are join, cap, closed, outline and outlineWidth");
+        if (lua_getfield(L, 4, "join") != LUA_TNIL) {
+            const char* j = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+            if (strcmp(j, "round") == 0) join = batch::Join::Round;
+            else if (strcmp(j, "miter") == 0) join = batch::Join::Miter;
+            else if (strcmp(j, "bevel") == 0) join = batch::Join::Bevel;
+            else luaL_argerror(L, 4, "opts.join must be \"round\", \"miter\" or \"bevel\"");
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 4, "cap") != LUA_TNIL) {
+            const char* c = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+            if (strcmp(c, "round") == 0) cap = batch::Cap::Round;
+            else if (strcmp(c, "butt") == 0) cap = batch::Cap::Butt;
+            else luaL_argerror(L, 4, "opts.cap must be \"round\" or \"butt\"");
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 4, "closed") != LUA_TNIL) {
+            if (lua_type(L, -1) != LUA_TBOOLEAN) luaL_argerror(L, 4, "opts.closed must be a boolean");
+            closed = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 4, "outline") != LUA_TNIL) {
+            outline = CheckColor(L, lua_gettop(L), 0);
+            outlined = true;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 4, "outlineWidth") != LUA_TNIL) outlineWidth = BatchOutlineWidth(L, 4);
+        lua_pop(L, 1);
+    }
+    for (const uint64_t x : {uint64_t{1}, uint64_t{reinterpret_cast<uintptr_t>(m)}, uint64_t{color}, uint64_t{static_cast<uint32_t>(join)},
+                             uint64_t{static_cast<uint32_t>(cap)}, uint64_t{closed}, uint64_t{outlined}, uint64_t{outline}})
+        key = Mix(key, x);
+    key = MixF(MixF(key, width), outlineWidth);
+    BatchGeom g = FindBatch(m, key);
+    if (!g) {
+        const size_t room = BatchRoom(m);
+        g_batchPts.assign(g_batchNums.begin(), g_batchNums.end());
+        std::vector<draw::BatchVertex> v;
+        v.reserve(std::min<size_t>(room, n * 18));
+        bool ok = true;
+        if (outlined) ok = batch::AppendPolyline(v, g_batchPts.data(), n / 2, outline, width + 2 * outlineWidth, join, cap, closed, room);
+        if (ok) ok = batch::AppendPolyline(v, g_batchPts.data(), n / 2, color, width, join, cap, closed, room);
+        if (!ok) {  // over the budget: nothing is drawn or kept
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        g = KeepBatch(key, std::move(v));
+    }
+    lua_pushboolean(L, SubmitBatch(m, g));
+    return 1;
+}
+
+// wum.draw.hudSegments(segs, color[, width = 1]): independent {x0, y0, x1, y1, ...} segments, butt caps.
+int HudSegments(lua_State* L) {
+    ModRec* m = Current();
+    if (!m) return luaL_error(L, "wum.draw.hudSegments needs a mod context");
+    uint64_t key = ReadNumbers(L, 1, g_batchNums, "segs");
+    const size_t n = g_batchNums.size();
+    if (n % 4 != 0 || n > 4 * batch::kMaxSegments)
+        return luaL_argerror(L, 1, "segs must be a flat {x0, y0, x1, y1, ...} of at most 16384 segments");
+    const draw::Rgba color = CheckColor(L, 2, 0xffffffff);
+    const float width = BatchWidth(L, 3, 1, "width must be a number above 0 and at most 512");
+    key = MixF(Mix(Mix(Mix(key, 2), uint64_t{reinterpret_cast<uintptr_t>(m)}), color), width);
+    BatchGeom g = FindBatch(m, key);
+    if (!g) {
+        g_batchPts.assign(g_batchNums.begin(), g_batchNums.end());
+        const size_t room = BatchRoom(m);
+        std::vector<draw::BatchVertex> v;
+        v.reserve(std::min<size_t>(room, n * 5));
+        if (!batch::AppendSegments(v, g_batchPts.data(), n / 4, color, width, room)) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        g = KeepBatch(key, std::move(v));
+    }
+    lua_pushboolean(L, SubmitBatch(m, g));
+    return 1;
+}
+
+// wum.draw.hudRects(rects, colors[, {outline = colour, outlineWidth = 1}]): {x0, y0, x1, y1, ...}; colors is one colour
+// (a number or string) or a table with one colour per rect. The outline is a border inside each rectangle.
+int HudRects(lua_State* L) {
+    ModRec* m = Current();
+    if (!m) return luaL_error(L, "wum.draw.hudRects needs a mod context");
+    uint64_t key = ReadNumbers(L, 1, g_batchNums, "rects");
+    const size_t n = g_batchNums.size();
+    if (n % 4 != 0 || n > 4 * batch::kMaxRects)
+        return luaL_argerror(L, 1, "rects must be a flat {x0, y0, x1, y1, ...} of at most 16384 rectangles");
+    const size_t count = n / 4;
+    std::vector<draw::Rgba> colors;
+    draw::Rgba one = 0xffffffff;
+    if (lua_type(L, 2) == LUA_TTABLE) {
+        if (lua_rawlen(L, 2) != count) return luaL_argerror(L, 2, "colors must hold one colour per rect");
+        colors.resize(count);
+        // Integers straight from the array part; strings (or anything else) go through CheckColor below.
+        std::vector<double> raw(count);
+        const size_t fast = FastNumberPrefix(L, 2, count, raw.data());
+        for (size_t i = 0; i < fast; ++i) {
+            const double d = raw[i];
+            if (!(d >= -2147483648.0 && d <= 4294967295.0) || d != std::floor(d))
+                luaL_argerror(L, 2, "colors must hold integers 0xRRGGBBAA or \"#RRGGBB[AA]\" strings");
+            const auto v = static_cast<uint32_t>(static_cast<int64_t>(d));
+            colors[i] = Pack(v >> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+            key = Mix(key, colors[i]);
+        }
+        for (size_t i = fast; i < count; ++i) {
+            lua_rawgeti(L, 2, static_cast<lua_Integer>(i + 1));
+            const int t = lua_type(L, -1);
+            if (t != LUA_TNUMBER && t != LUA_TSTRING)
+                luaL_argerror(L, 2, "colors must hold integers 0xRRGGBBAA or \"#RRGGBB[AA]\" strings");
+            colors[i] = CheckColor(L, lua_gettop(L), 0xffffffff);
+            key = Mix(key, colors[i]);
+            lua_pop(L, 1);
+        }
+    } else {
+        one = CheckColor(L, 2, 0xffffffff);
+    }
+    draw::Rgba outline = 0;
+    float ow = 1;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        CheckKeys(L, 3, {"outline", "outlineWidth"}, "options are outline and outlineWidth");
+        if (lua_getfield(L, 3, "outline") != LUA_TNIL) outline = CheckColor(L, lua_gettop(L), 0);
+        lua_pop(L, 1);
+        if (lua_getfield(L, 3, "outlineWidth") != LUA_TNIL) ow = BatchOutlineWidth(L, 3);
+        lua_pop(L, 1);
+    }
+    key = MixF(Mix(Mix(Mix(Mix(key, 3), uint64_t{reinterpret_cast<uintptr_t>(m)}), colors.empty() ? one : 0), outline), ow);
+    BatchGeom g = FindBatch(m, key);
+    if (!g) {
+        if (count * 6 > BatchRoom(m)) {  // even the cheapest rectangles would not fit
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        std::vector<draw::BatchVertex> v;
+        v.reserve(count * ((outline >> 24) ? 30 : 6));
+        for (size_t i = 0; i < count; ++i)
+            batch::AppendRect(v, static_cast<float>(g_batchNums[4 * i]), static_cast<float>(g_batchNums[4 * i + 1]),
+                              static_cast<float>(g_batchNums[4 * i + 2]), static_cast<float>(g_batchNums[4 * i + 3]),
+                              colors.empty() ? one : colors[i], outline, ow);
+        g = KeepBatch(key, std::move(v));
+    }
+    lua_pushboolean(L, SubmitBatch(m, g));
+    return 1;
+}
+
+// wum.draw.hudTris(verts[, {format = "rgba"|"xy", color = colour}]): a triangle list; "rgba" (default) is {x, y, rgba,
+// ...} with an integer 0xRRGGBBAA per vertex, "xy" is {x, y, ...} drawn in opts.color. Triangles with a non-finite
+// coordinate are skipped.
+int HudTris(lua_State* L) {
+    ModRec* m = Current();
+    if (!m) return luaL_error(L, "wum.draw.hudTris needs a mod context");
+    bool xy = false;
+    draw::Rgba color = 0xffffffff;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        CheckKeys(L, 2, {"format", "color"}, "options are format and color");
+        if (lua_getfield(L, 2, "format") != LUA_TNIL) {
+            const char* f = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+            if (strcmp(f, "xy") == 0) xy = true;
+            else if (strcmp(f, "rgba") != 0) luaL_argerror(L, 2, "opts.format must be \"rgba\" or \"xy\"");
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 2, "color") != LUA_TNIL) color = CheckColor(L, lua_gettop(L), 0xffffffff);
+        lua_pop(L, 1);
+    }
+    uint64_t key = ReadNumbers(L, 1, g_batchNums, "verts");
+    const size_t stride = xy ? 2 : 3, n = g_batchNums.size();
+    if (n % stride != 0) return luaL_argerror(L, 1, xy ? "verts must be x, y pairs" : "verts must be x, y, rgba triples");
+    const size_t count = n / stride;
+    if (count % 3 != 0 || count > batch::kMaxTriVerts)
+        return luaL_argerror(L, 1, "verts must hold whole triangles, at most 49152 vertices");
+    key = Mix(Mix(Mix(key, 4), uint64_t{reinterpret_cast<uintptr_t>(m)}), xy ? color : 0);
+    key = Mix(key, xy);
+    if (BatchGeom cached = FindBatch(m, key)) {
+        lua_pushboolean(L, SubmitBatch(m, cached));
+        return 1;
+    }
+    std::vector<draw::BatchVertex> v;
+    v.reserve(count);
+    for (size_t t = 0; t < count; t += 3) {
+        draw::BatchVertex tri[3];
+        for (size_t k = 0; k < 3; ++k) {
+            const double* d = &g_batchNums[(t + k) * stride];
+            draw::Rgba c = color;
+            if (!xy) {
+                const double r = d[2];
+                if (!(r >= 0) || r > 4294967295.0 || r != std::floor(r))
+                    return luaL_argerror(L, 1, "each rgba must be an integer 0xRRGGBBAA");
+                const auto rr = static_cast<uint32_t>(r);
+                c = Pack(rr >> 24, (rr >> 16) & 255, (rr >> 8) & 255, rr & 255);
+            }
+            tri[k] = {static_cast<float>(d[0]), static_cast<float>(d[1]), c};
+        }
+        batch::AppendTri(v, tri[0], tri[1], tri[2]);
+    }
+    lua_pushboolean(L, SubmitBatch(m, KeepBatch(key, std::move(v))));
+    return 1;
 }
 
 // wum.draw.font ids: id -> the loading generation's serial (fonts die with their generation).
@@ -1643,6 +1990,7 @@ int WormPoseCaps(lua_State* L) {
 void Shared(lua_State* L, int wum) {
     static const luaL_Reg kDraw[] = {{"line", Line},       {"box", Box},         {"sphere", Sphere},     {"axes", Axes},
                                      {"quad", Quad},       {"text", Text},       {"hudLine", HudLine},   {"hudRect", HudRect},
+                                     {"hudPolyline", HudPolyline}, {"hudSegments", HudSegments}, {"hudRects", HudRects}, {"hudTris", HudTris},
                                      {"hudText", HudText}, {"hudImage", HudImage}, {"texture", Texture}, {"sprite", Sprite},
                                      {"mesh", MeshDraw},   {"newMesh", NewMesh}, {"freeMesh", FreeMesh},
                                      {"on", On},           {"off", Off},

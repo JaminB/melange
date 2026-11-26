@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,7 @@ namespace melange::mirage::drawqueue {
 // HudImageUV, HudVideo: uv[] holds u0, v0, u1, v1. ClipPush: the clip rectangle in p[0..1]; ClipPop: nothing.
 enum class Kind : uint8_t {
     Line, Box, Sphere, Axes, Quad, Text, Mesh, HudLine, HudRect, HudText, HudImage,
-    HudImageUV, HudVideo, ClipPush, ClipPop,
+    HudImageUV, HudVideo, ClipPush, ClipPop, HudBatch,
 };
 
 inline bool IsHud(Kind kind) {
@@ -27,6 +28,7 @@ inline bool IsHud(Kind kind) {
         case Kind::HudVideo:
         case Kind::ClipPush:
         case Kind::ClipPop:
+        case Kind::HudBatch:
             return true;
         default:
             return false;
@@ -50,6 +52,7 @@ struct Primitive {
     bool hasModel = false;
     std::vector<draw::Vertex> meshV;
     std::vector<uint16_t> meshI;
+    std::shared_ptr<const std::vector<draw::BatchVertex>> batch;  // HudBatch: a triangle list
     bool textEx = false;          // HudText from HudTextEx: laid out with textOpts
     draw::TextOptions textOpts;
 };

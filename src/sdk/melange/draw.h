@@ -1,7 +1,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 #include "melange/render.h"
 namespace melange::draw {
 using Rgba = uint32_t;  // 0xAABBGGRR, as ImGui's IM_COL32
@@ -63,6 +65,17 @@ void HudLine(float x0, float y0, float x1, float y1, Rgba c, float widthPx = 1.f
 void HudRect(float x0, float y0, float x1, float y1, Rgba c, bool filled, float widthPx = 1.f, int frames = 1);
 void HudText(float x, float y, const char* utf8, Rgba c, float sizePx = 16.f, int frames = 1);
 void HudImage(float x0, float y0, float x1, float y1, unsigned texture, Rgba tint = 0xffffffff, int frames = 1);
+
+// ---- Melange 0.18 batched HUD geometry: a triangle list (3 vertices per triangle, window pixels, per-vertex colour)
+// drawn untextured with one glDrawArrays, in call order with the other HUD primitives, at the same stage and inside the
+// same clip stack as them. The vertex count is cut down to a multiple of 3. wum.draw.hudPolyline, hudSegments, hudRects
+// and hudTris expand their shapes into this.
+struct BatchVertex {
+    float x, y;
+    Rgba c;
+};
+// The list is shared, not copied: a caller that draws the same geometry every frame keeps it and passes it again.
+void HudBatch(std::shared_ptr<const std::vector<BatchVertex>> tris, int frames = 1);
 
 // ---- Melange 0.12 HUD additions (same stages and queueing as the HUD calls above).
 // Only the texture rectangle (u0, v0)-(u1, v1) of `texture`.

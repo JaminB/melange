@@ -425,6 +425,22 @@ void DrawTextEx(const Primitive& p, const float rgba[4], uint32_t& verts) {
     verts += static_cast<uint32_t>(g_glyphs.size()) * 4;
 }
 
+// HudBatch: the whole triangle list from client-side arrays in one glDrawArrays, untextured.
+void DrawBatch(const Primitive& p, uint32_t& verts) {
+    if (!p.batch || p.batch->empty()) return;
+    SetTexture(0);
+    EndQuads();
+    const draw::BatchVertex* v = p.batch->data();
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(2, GL_FLOAT, sizeof(draw::BatchVertex), &v->x);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(draw::BatchVertex), &v->c);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(p.batch->size() - p.batch->size() % 3));
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    verts += static_cast<uint32_t>(p.batch->size());
+}
+
 void DrawHudOne(const Primitive& p, uint32_t& prims, uint32_t& verts) {
     float rgba[4];
     UnpackColor(p.color, rgba);
@@ -511,6 +527,9 @@ void DrawHudOne(const Primitive& p, uint32_t& prims, uint32_t& verts) {
             verts += 4;
             break;
         }
+        case Kind::HudBatch:
+            DrawBatch(p, verts);
+            break;
         case Kind::ClipPush:
             g_clips.Push(drawqueue::ClipToScissor(x0, y0, x1, y1, g_windowW, g_windowH, g_viewport));
             ApplyClip();

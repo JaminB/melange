@@ -502,7 +502,7 @@ add_executable(sandbox_selftest
     tests/sandbox_selftest.cpp
     src/lua/sandbox.cpp src/lua/sandbox_limits.cpp
     src/lua/wum_core.cpp src/lua/wum_ui.cpp src/lua/wum_render.cpp src/lua/wum_unsafe.cpp src/lua/wum_input.cpp src/lua/wum_audio.cpp
-    src/lua/wum_media.cpp src/lua/wum_peer.cpp src/lua/wum_json.cpp src/input/gesture.cpp
+    src/lua/wum_media.cpp src/lua/wum_peer.cpp src/lua/wum_json.cpp src/lua/lua_fastarray.cpp src/input/gesture.cpp
     src/audio/wav.cpp src/audio/clips.cpp
     src/tools/json_read.cpp)
 target_include_directories(sandbox_selftest PRIVATE src src/sdk)

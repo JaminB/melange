@@ -47,6 +47,8 @@ struct ModRec {
     uint32_t spriteCount = 0;
     uint64_t meshFrame = 0;    // wum.draw.mesh: per-frame budget, keyed by draw::FrameSerial()
     uint32_t meshCount = 0, meshFrameVerts = 0;
+    uint64_t batchFrame = 0;   // wum.draw.hudPolyline/hudSegments/hudRects/hudTris: vertex budget, keyed by FrameSerial()
+    uint32_t batchVerts = 0;
     // wum.log rate limit
     uint64_t logWindow = 0;
     uint32_t logCount = 0, logDropped = 0;
