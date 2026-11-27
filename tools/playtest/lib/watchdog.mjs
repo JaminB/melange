@@ -56,7 +56,9 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
     const applyScan = (live) => {
       const alive = new Set(live.map((g) => g.pid));
       for (const g of live) if (!tracked.has(g.pid)) tracked.set(g.pid, { pid: g.pid, start: g.start, dead: false });
-      for (const t of tracked.values()) if (!alive.has(t.pid)) t.dead = true;
+      // A scan that times out on a loaded box (a GPU hang stalls WMI) comes back empty: it must not mark a live game
+      // dead, or the lease ends as "game-exited" 60 s later and kills the game it thought gone (gt-ch-1, 2026-11-27).
+      for (const t of tracked.values()) if (!alive.has(t.pid) && !sys.pidExists(t.pid)) t.dead = true;
     };
     if (!scanning && now - lastScan >= (tracked.size ? 10000 : 4000)) {
       lastScan = now;
