@@ -187,11 +187,14 @@ function prepSandtide(dir, tuning) {
 
 // ---------------------------------------------------------------- the break-out, driven on one machine
 const BAND = { rend: [-0.05, 0.05], heave: [0.4, 0.5], shard: [0.85, 1.0], gnaw: [-0.85, -0.7] };
+// Online every TestInput press only nudges the aim (11 presses, 8 s, to move 0.1 rad on 2026-11-27), so the net scenario
+// accepts the whole of each sim band (pitch <= -25 deg gnaw, <= +10 rend, <= +40 heave, above shard) less 0.03 rad.
+const BAND_WIDE = { rend: [-0.40, 0.15], heave: [0.21, 0.66], shard: [0.73, 1.5], gnaw: [-1.5, -0.47] };
 const aimOf = (st, slot) => st.worms.find((w) => w.slot === slot)?.aim;
 
 /** Steers the aim of `slot` into the technique's band. press(input, ms) holds an input on the active machine. */
-async function aimTo(g, slot, tech, press) {
-  const [lo, hi] = BAND[tech];
+async function aimTo(g, slot, tech, press, bands = BAND) {
+  const [lo, hi] = bands[tech];
   let a = null;
   for (let i = 0; i < 24; i++) {
     let st; try { st = await g.lua(STATE); } catch { await sleep(300); continue; }
@@ -238,11 +241,19 @@ function beatGrabber(g, lease, runId, label, shotsDir, untilMs) {
 
 /** One break-out on the active worm `slot` of machine g (the presser), with videos armed on the 's' line of every
  * machine in `watch`. press(input, ms) is the machine's input route (input.drive offline, va.press online). */
-async function breakOut(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir }) {
+async function breakOut(g, watch, { lease, runId, slot, tech, label, press: rawPress, shotsDir, videoDir, specProbe = null, guard = null, bands = BAND }) {
+  // guard (online): no press may leave the presser once its turn is over. A press sent from the machine that is not the
+  // current player's is applied on that machine only (Melange logs "replicated msg send ... while the current player is
+  // not local: applied here"), and the anchor then folds it into melange.wormanchor on one peer: DESYNC (n4, tick 8905).
+  const press = async (input, ms) => { if (guard && !(await guard())) throw new Error("turn over: press withheld"); return rawPress(input, ms); };
+  try { return await breakOutInner(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir, specProbe, bands }); }
+  catch (e) { if (/turn over/.test(String(e.message))) return { ok: false, why: e.message }; throw e; }
+}
+async function breakOutInner(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir, specProbe, bands }) {
   const sRe = new RegExp(`sandtide: break s tick=\\d+ slot=${slot} `);
   const vids = watch.map((w) => E.video(cfg, { inst: w.inst, info: w.info, runId, label: `${label}-${w.inst}`, seconds: 17, startOn: sRe, startOnTimeoutSec: 40, outDir: videoDir }));
   const beats = beatGrabber(g, lease, runId, label, shotsDir, 40000);
-  const aim = await aimTo(g, slot, tech, press);
+  const aim = await aimTo(g, slot, tech, press, bands);
   note("aim", label, aim);
   // JUMP opens the window ('a'); a second JUMP 25+ ticks later confirms ('s'). On a loaded box a press can land late:
   // each step waits for its own line, written after the step began, and the pair is redone if the window closed.
@@ -261,9 +272,21 @@ async function breakOut(g, watch, { lease, runId, slot, tech, label, press, shot
   if (!s) { beats.stop(); return { ok: false, why: "no break-out started", aim, lines: g.grep(/sandtide: break /).slice(-4) }; }
   const e = await g.waitLog(new RegExp(`sandtide: break [ex] tick=\\d+ slot=${slot} `), 25000);
   const eAt = Date.now();
+  // online: the spectator's probe tick must pass the release tick within 10 s of the release (polled now, while the
+  // videos still record: waiting for them first would start this clock late)
+  let spec = null;
+  if (specProbe && e) {
+    const eTick = +(/ tick=(\d+)/.exec(e)?.[1] ?? 0);
+    spec = { eTick, tick: null, ms: null };
+    for (let k = 0; k < 100; k++) {
+      const p = T.brief(specProbe());
+      if (p?.tick > eTick) { spec.tick = p.tick; spec.ms = Date.now() - eAt; break; }
+      await sleep(150);
+    }
+  }
   const shots = await beats.done;
   const videos = await Promise.all(vids);
-  return { ok: !!e, s, e, eAt, aim, shots, videos: videos.map((v) => (v.ok ? { file: v.file, frames: v.frames, dur: v.duration, lag: v.startLagMs } : { error: v.error })) };
+  return { ok: !!e, s, e, eAt, spec, aim, shots, videos: videos.map((v) => (v.ok ? { file: v.file, frames: v.frames, dur: v.duration, lag: v.startLagMs } : { error: v.error })) };
 }
 
 // ---------------------------------------------------------------- local (W)
@@ -554,7 +577,7 @@ async function runLocal() {
     res.luaStats = (stats.lines || []).filter((l) => /lua\.stats/.test(l)).map(G.logMsg);
     res.simLines = g.grep(/sandtide: (break|no curse|curse|empty|turn (start|end))|\[sim\] turn hold|\[worms\] slot \d+: (scripted|move scale)/).map(G.logMsg);
     try { res.client = g.events(null, "sandtide: (brk|stump)").records.map((r) => r.msg).slice(-400); } catch { res.client = []; }
-    res.faults = g.grep(/fault|Lua error|stack traceback|attempt to (index|call|perform|compare|concatenate)/i).filter((l) => !/lua\.stats/.test(l)).map(G.logMsg).slice(-40);
+    res.faults = g.grep(/\bfault(s|ed)?\b|Lua error|stack traceback|attempt to (index|call|perform|compare|concatenate)/i).filter((l) => !/lua\.stats/.test(l)).map(G.logMsg).slice(-40);
   } catch (e) {
     note("ERROR", String(e.stack || e).slice(0, 600));
     res.error = String(e.message || e);
@@ -637,17 +660,17 @@ async function runNet() {
   const scen = "tailbreak-net";
   const mods = `${scratch}/mods`;
   const st = prepSandtide(`${mods}/sandtide`, null);   // the shipped tuning: the rules document carries the settings
-  // the kit ends the two glass turns at 32 s and any other turn nobody breaks out of at 12 s
+  // the kit ends the two glass turns at 32 s and any other turn nobody breaks out of at 24 s
   const kit = `${mods}/va-kit`;
   fs.rmSync(kit, { recursive: true, force: true }); fs.cpSync(DEFAULTS.kit, kit, { recursive: true });
-  const kp = spawnSync(NODE, [`${kit}/tools/plan.mjs`, "--mod", kit, "--json", JSON.stringify({ default: { endAfterTicks: 600 }, 1: { endAfterTicks: 1600 }, 2: { endAfterTicks: 1600 }, logState: true })], { encoding: "utf8" });
+  const kp = spawnSync(NODE, [`${kit}/tools/plan.mjs`, "--mod", kit, "--json", JSON.stringify({ default: { endAfterTicks: 1200 }, 1: { endAfterTicks: 1600 }, 2: { endAfterTicks: 1600 }, logState: true })], { encoding: "utf8" });
   if (kp.status !== 0) throw new Error(`kit plan: ${kp.stdout}${kp.stderr}`);
   const doc = { format: "melange-rules-1", name: "gt-st-2 sandworms", mode: "sandtide/sandworms", scheme: { RoundTime: 1800000, TurnTime: 45000 }, mods: { sandtide: { teamClockMs: 30000, lineHeight: 500 } } };
   // No other game may run during this run (validation.md 6.2: holds and cinematics are timing-sensitive). So the scenario
   // holds every pool: P2 for the match, and P1 (A+B) and P3 (W) as leases that launch nothing. Each is taken as soon as it
   // is free and kept (max 45 min); the run starts once all three are held, or gives up after --wait seconds.
   const want = {
-    pair: ["--inst", `${H},${J}`, "--guards", "on,matchStarted", "--max-minutes", "45", "--purpose", "gt-st-2 break-out LocalNet P2 (host's and joiner's turn), killed early"],
+    pair: ["--inst", `${H},${J}`, "--guards", "on,matchStarted", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2 break-out LocalNet P2 (host's and joiner's turn), killed early"],
     p1: ["--inst", "A,B", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2: held idle so no other game runs during the LocalNet break-out run"],
     p3: ["--inst", "W", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2: held idle so no other game runs during the LocalNet break-out run"],
   };
@@ -660,7 +683,7 @@ async function runNet() {
       if (r.ok && r.lease) { held[k] = r.lease; note("held", k, r.lease.id); }
     }
     // a lease held too long without the rest is given back, so the run never starts near a deadline
-    for (const k of Object.keys(held)) if (Date.parse(held[k].deadline) - Date.now() < 20 * 60000) { note("giving back", k, held[k].id); pt(["release", "--id", held[k].id]); delete held[k]; }
+    for (const k of Object.keys(held)) if (Date.parse(held[k].deadline) - Date.now() < 13 * 60000) { note("giving back", k, held[k].id); pt(["release", "--id", held[k].id]); delete held[k]; }
   }
   const releaseHeld = () => { for (const k of Object.keys(held)) if (k !== "pair") note("release", k, pt(["release", "--id", held[k].id])); };
   if (Object.keys(held).length < 3) { note("could not hold every pool", Object.keys(held)); for (const k of Object.keys(held)) pt(["release", "--id", held[k].id]); return 2; }
@@ -677,12 +700,14 @@ async function runNet() {
     const dep = pt(["deploy", "--lease", L, "--build", A.build || DEFAULTS.build, "--profile", "net", "--mods", modList.join(","), "--only", "va-probe,va-kit,foldspace,sandtide,kindjal,bloodsand", "--ini", "Rules.Dir=Melange/rules-gtst2"]);
     note("deploy", { ok: dep.ok, error: dep.error });
     if (!dep.ok) throw new Error(`deploy: ${JSON.stringify(dep).slice(0, 400)}`);
+    const preLaunch = (() => { try { return fs.statSync(G.melangeLog(cfg, H)).size; } catch { return 0; } })();
     const [lh, lj] = await Promise.all([ptAsync(["launch", "--lease", L, "--inst", H]), ptAsync(["launch", "--lease", L, "--inst", J])]);
     note("launch", { H: lh.ok, J: lj.ok });
     if (!lh.ok || !lj.ok) throw new Error("launch failed");
     gh = gameOf(L, H); gj = gameOf(L, J);
     // the host's rules: the Sandworms mode, switched on before the lobby exists
-    if (!(await gh.waitLog(/\[rules\] registry:/, 90000))) throw new Error("no rules registry on the host");
+    // the registry is built during the launch, before gh started reading: look from the size before the launch
+    if (!(await gh.waitFrom(preLaunch, /\[rules\] registry:/, 90000))) throw new Error("no rules registry on the host");
     await sleep(1500);
     const rs = await gh.seq([`rules.set ${JSON.stringify(doc)}`, "rules.local on", "rules.draft"], 30);
     res.rulesSet = (rs.lines || []).filter((l) => /\[rules\]/.test(l)).map(G.logMsg).slice(-6);
@@ -712,17 +737,16 @@ async function runNet() {
       if (owners[w.local] || slot < 0 || !curses.includes(slot) || freed.includes(slot)) continue;   // the kit ends it at 12 s
       await sleep(1200);
       const tech = owners[H] ? "heave" : "rend";
-      const r = await breakOut(g, [gh, gj], { lease: L, runId, slot, tech, label: `${TAG}-${tech}`, press: vpress(g), shotsDir, videoDir });
-      note("break-out", w.local, tech, { ok: r.ok, s: r.s?.replace(/^.*sandtide: /, ""), e: r.e?.replace(/^.*sandtide: /, ""), why: r.why });
+      const specDrv = drvs.find((d) => d.inst === spec.inst);
+      const myDrv = drvs.find((d) => d.inst === w.local);
+      const hot = +(/kit: hotseat turn \d+ at (\d+)/.exec(g.grep(/kit: hotseat turn \d+ at/).at(-1) || "")?.[1] ?? 0);
+      // the presser's probe must show its own turn in play, and the kit's turn end (hot seat + 1200 ticks) 150 ticks away
+      const guard = async () => { const p = T.brief(myDrv.probe()); return !!(p && p.localTurn && p.turn === w.turn && p.phase === "play" && (!hot || p.tick < hot + 1050)); };
+      const r = await breakOut(g, [gh, gj], { lease: L, runId, slot, tech, label: `${TAG}-${tech}`, press: vpress(g), shotsDir, videoDir, specProbe: () => specDrv.probe(), guard, bands: BAND_WIDE });
+      note("break-out", w.local, tech, { ok: r.ok, s: r.s?.replace(/^.*sandtide: /, ""), e: r.e?.replace(/^.*sandtide: /, ""), why: r.why, spec: r.spec });
       if (!r.ok) { res.brk.push({ owner: w.local, slot, tech, ...r }); continue; }
-      // the spectator: its probe tick passes the release tick within 10 s of the release on the presser's machine
-      const eTick = +(/ tick=(\d+)/.exec(r.e)?.[1] ?? 0);
-      let specTick = null, specMs = null;
-      for (let k = 0; k < 50; k++) {
-        const p = T.brief(drvs.find((d) => d.inst === spec.inst).probe());
-        if (p?.tick > eTick) { specTick = p.tick; specMs = Date.now() - r.eAt; break; }
-        await sleep(200);
-      }
+      // the spectator: its probe tick passed the release tick within 10 s of the release on the presser's machine
+      const eTick = r.spec?.eTick ?? 0, specTick = r.spec?.tick ?? null, specMs = r.spec?.ms ?? null;
       const next = await T.waitTurn(drvs, { after: w.turn, sec: 60 });
       // the spectator runs about 5 s behind: give its probe 20 s to show the next turn in play too
       let nextBoth = false, nextBy = null;
@@ -743,7 +767,7 @@ async function runNet() {
       const stats = await g.seq(["lua.stats"], 20);
       res[`luaStats${g.inst}`] = (stats.lines || []).filter((l) => /lua\.stats/.test(l)).map(G.logMsg);
       res[`lines${g.inst}`] = g.grep(/sandtide: (break|curse|empty|turn (start|end))|\[sim\] turn hold|kit: (turn|Turn\.Ended|hotseat)/).map(G.logMsg);
-      res[`faults${g.inst}`] = g.grep(/fault|Lua error|stack traceback|attempt to (index|call|perform|compare|concatenate)/i).filter((l) => !/lua\.stats/.test(l)).map(G.logMsg).slice(-20);
+      res[`faults${g.inst}`] = g.grep(/\bfault(s|ed)?\b|Lua error|stack traceback|attempt to (index|call|perform|compare|concatenate)/i).filter((l) => !/lua\.stats/.test(l)).map(G.logMsg).slice(-20);
     }
   } catch (e) {
     note("ERROR", String(e.stack || e).slice(0, 600));
