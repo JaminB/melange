@@ -5,6 +5,8 @@
 //        1 MCP protocol through Melange.exe --mcp (no LLM): initialize, tools/list, a proposal tool round trip
 //        5 security: B's propose and proposal_patch answer not-host; [AI] ToolMods="" lists no mod tools
 //        3 the in-lobby prompt on A (claude-code backend): Ask, Reject, Refine, Accept (B sees it), Undo
+//        stale: r2's leftover (va-27): the Accept spends the proposal; a leftover the draft moved past is flagged and refused
+//          by propose; proposal_set over it, propose and Accept apply; then a stale leftover is left for the next step
 //        2 external `claude -p` with a throwaway --mcp-config: the example prompt, the proposal card on A, Accept,
 //          B's rules; then the match: turns played with the test_* tools, the inventory per turn, the digests, pt desync
 //   node landsraad-prompt.mjs local [--tag t]   W, the Local Game menu: the in-lobby prompt (claude-code) with Reject,
@@ -430,6 +432,68 @@ async function lobbyPrompt(inst, peer, label) {
   return true;
 }
 
+// ---------------------------------------------------------------- the stale leftover (va-27 gate r2), no LLM
+// r2 (L-20261127-211649-0ea8): after the in-lobby Accept and Undo, an external client ran proposal_set and propose without a
+// discard; the stored leftover's old draftRev made the host's Accept a conflict. This replays that sequence through the
+// game's MCP registry (mcp.call, the registry Melange.exe --mcp forwards to), then leaves a stale leftover in place for
+// the external claude -p of the next step, so that step always meets r2's state instead of only by chance.
+/** The host's draft moves on (a host edit): the same document written again, which bumps its revision. */
+function bumpDraft(host) {
+  return lua(host, "local d, r = wum.rules.draft(); if type(d) ~= 'table' then return {ok = false, why = 'no draft'} end; local ok, nr = wum.rules.setDraft(d, {baseRev = r}); return {ok = ok and true or false, from = r, rev = nr}");
+}
+async function makeStaleLeftover(host, label) {
+  const g0 = (await tool(host, "landsraad_get_rules", { which: "proposal" })).s;
+  const ops = g0?.doc?.scheme ? [{ op: "add", path: "/scheme/TurnTime", value: 45000 }] : [{ op: "add", path: "/scheme", value: { TurnTime: 45000 } }];
+  const pa = (await tool(host, "landsraad_proposal_patch", { baseRev: g0?.rev ?? 0, ops })).s;
+  const b = bumpDraft(host);
+  const g1 = (await tool(host, "landsraad_get_rules", { which: "proposal" })).s;
+  save(`${label}.json`, { g0: g0 && { exists: g0.exists, rev: g0.rev, draftRev: g0.draftRev }, patch: pa, bump: b, g1: g1 && { exists: g1.exists, rev: g1.rev, draftRev: g1.draftRev, stale: g1.stale } });
+  return { pa, b, g1 };
+}
+async function staleLeftover(host, guest) {
+  // 1. the in-lobby Accept spent the stored proposal (before the fix it stayed, with the old draftRev)
+  const g = (await tool(host, "landsraad_get_rules", { which: "proposal" })).s;
+  check("stale.accept-spends-proposal", g && g.exists === false && !g.stale, JSON.stringify(g && { exists: g.exists, rev: g.rev, draftRev: g.draftRev, stale: g.stale }));
+  // 2. a leftover the host's draft moved past says stale, and propose refuses it (the AI can still act on it)
+  const pend0 = lua(host, DBG + "local p = D.AI.pending(); return p and p.id or 0");
+  const m1 = await makeStaleLeftover(host, "stale-leftover1");
+  check("stale.leftover-flagged", m1.pa?.ok && m1.b?.ok && m1.g1?.exists && m1.g1?.stale === true && m1.g1?.draftRev === m1.b.from, JSON.stringify({ patch: m1.pa?.status, bump: m1.b, g1: m1.g1 && { rev: m1.g1.rev, draftRev: m1.g1.draftRev, stale: m1.g1.stale } }));
+  const sp = (await tool(host, "landsraad_propose", { title: "Stale leftover", summary: "gt-ai: must be refused" })).s;
+  const pend1 = lua(host, DBG + "local p = D.AI.pending(); return p and p.id or 0");
+  check("stale.propose-refused", sp?.ok === false && sp?.status === "conflict" && sp?.draftRev === m1.b.rev && pend1 === pend0, JSON.stringify(sp).slice(0, 300));
+  // 3. r2's sequence: proposal_set over the leftover (no discard), propose, the host's Accept applies it
+  const cur = (await tool(host, "landsraad_get_rules", { which: "proposal" })).s;
+  const draft = (await tool(host, "landsraad_get_rules", { which: "draft" })).s;
+  const doc = JSON.parse(JSON.stringify(draft?.doc || { format: "melange-rules-1", mode: "vanilla/FE.Scheme.Standard" }));
+  doc.scheme = { ...(doc.scheme || {}), WormHealth: 75 };
+  const set = (await tool(host, "landsraad_proposal_set", { doc, baseRev: cur?.rev })).s;
+  const g2 = (await tool(host, "landsraad_get_rules", { which: "proposal" })).s;
+  check("stale.set-starts-from-draft", set?.ok && g2?.draftRev === draft?.rev && !g2?.stale, JSON.stringify({ set: set?.status, rev: set?.rev, draftRev: g2?.draftRev, draft: draft?.rev, stale: g2?.stale }));
+  const pr = (await tool(host, "landsraad_propose", { title: "75 hp", summary: "gt-ai: r2's proposal_set without a discard" })).s;
+  openAiTab(host);
+  await sleep(1500);
+  const st = uiState(host);
+  const tA = Date.now();
+  const ac = lua(host, DBG + "return D.AI.ui.accept()");
+  await sleep(1500);
+  const after = lua(host, DBG + "local d = D.ST.doc(); local s = d and d.scheme or {}; return {hp = s.WormHealth or false, notice = D.AI.ui.S.notice and D.AI.ui.S.notice.text or false}");
+  check("stale.set-accept-applied", pr?.status === "awaiting-host" && !!st?.pending && ac === true && after?.hp === 75, JSON.stringify({ propose: pr?.status, pending: st?.pending, accept: ac, after }));
+  shot(host, "stale-set-accepted");
+  let seen = null;
+  for (let k = 0; k < 20 && !seen; k++) {
+    const v = lua(guest, "local l = wum.rules.lobby(); local d = l and l.doc; return {hp = d and d.scheme and d.scheme.WormHealth or false}");
+    if (v && v.hp === 75) seen = { ...v, ms: Date.now() - tA }; else await sleep(1000);
+  }
+  check("stale.peer-sees-set", !!seen, JSON.stringify(seen));
+  const un = lua(host, DBG + "return D.AI.ui.undo()");
+  await sleep(1200);
+  const back = lua(host, DBG + "local d = D.ST.doc(); local s = d and d.scheme or {}; return {hp = s.WormHealth or false}");
+  check("stale.undo", un === true && back?.hp !== 75, JSON.stringify(back));
+  // 4. a fresh stale leftover for the external claude -p (r2's state, on purpose)
+  const m2 = await makeStaleLeftover(host, "stale-leftover2");
+  check("stale.leftover-for-ext", m2.pa?.ok && m2.b?.ok && m2.g1?.stale === true, JSON.stringify(m2.g1 && { rev: m2.g1.rev, draftRev: m2.g1.draftRev, stale: m2.g1.stale }));
+}
+
 // ---------------------------------------------------------------- part 2 + the match on the pair
 async function externalAndMatch(host, guest, toolNames) {
   const allowed = toolNames.filter((n) => n.startsWith("landsraad_"));
@@ -570,7 +634,7 @@ function startReplay(dummyKey) {
 // ---------------------------------------------------------------- parts
 // --steps mcp,sec,lobby,ext,match picks steps (default all); --reuse <lease> continues in a live lobby of that lease
 // (no deploy, launch or lobby flows); --keep leaves the lease running at the end (for a later --reuse).
-const STEPS = new Set((opt("steps", "mcp,sec,lobby,ext,match")).split(","));
+const STEPS = new Set((opt("steps", "mcp,sec,lobby,stale,ext,match")).split(","));
 const REUSE = opt("reuse", null), KEEP = argv.includes("--keep");
 // the instance of the local and api parts: W, or a list tried in turn ("W,B") when W is busy (any idle instance works solo)
 const SOLOS = opt("inst", "W").toUpperCase().split(",");
@@ -609,6 +673,7 @@ async function runNet() {
     if (STEPS.has("mcp")) names = (await partMcp(A)).names;
     if (STEPS.has("sec")) await partSecurityPair(A, B);
     if (STEPS.has("lobby")) await lobbyPrompt(A, B, "lobby-net");
+    if (STEPS.has("stale")) await staleLeftover(A, B);
     if (STEPS.has("ext")) await externalAndMatch(A, B, names);
     if (STEPS.has("match")) {
       keep = false;
