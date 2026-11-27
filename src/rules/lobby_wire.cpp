@@ -1,5 +1,6 @@
 #include "rules/lobby_wire.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -7,6 +8,7 @@
 
 namespace melange::rules::wire {
 namespace {
+constexpr const char* kPublishing = "the latest rules edit is being published";
 std::vector<std::string_view> SplitSemi(std::string_view v) {
     std::vector<std::string_view> out;
     size_t i = 0;
@@ -176,7 +178,7 @@ HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vec
     HoldVerdict v;
     v.total = members.size();
     if (hash16.empty() && !pending) return v;
-    if (pending) v.lines.push_back("the latest rules edit is being published");
+    if (pending) v.lines.push_back(kPublishing);
     for (const Member& m : members) {
         const std::string who = m.self ? std::string("this machine") : m.name;
         std::string reason;
@@ -195,6 +197,16 @@ HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vec
         v.lines.push_back(who + " " + reason);
     }
     v.hold = !v.lines.empty();
+    for (const auto& l : v.lines) v.why += (v.why.empty() ? "" : "; ") + l;
+    return v;
+}
+
+HoldVerdict HoldNow(const std::string& wantHash, const std::string& pubHash, const HoldVerdict& polled) {
+    if (wantHash == pubHash) return polled;
+    HoldVerdict v = polled;
+    if (std::find(v.lines.begin(), v.lines.end(), kPublishing) == v.lines.end()) v.lines.insert(v.lines.begin(), kPublishing);
+    v.hold = true;
+    v.why.clear();
     for (const auto& l : v.lines) v.why += (v.why.empty() ? "" : "; ") + l;
     return v;
 }

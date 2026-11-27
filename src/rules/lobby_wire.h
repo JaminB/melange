@@ -76,6 +76,11 @@ struct HoldVerdict {
 };
 // The owner's hold: published `hash16` ("" = no rules published: no hold), `pending` = an edit is not published yet.
 HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vector<Member>& members);
+// The owner's hold as the start check reads it on EVERY frame: `polled` (the last lobby poll's EvaluateHold, which runs
+// only every few frames) or, when the document the owner wants published (`wantHash`, "" = none) is not the published
+// one (`pubHash`), a hold at once: an edit or a switch change made since that poll must not let a start through on the
+// previous document. The next poll sees the held start and publishes (or clears) at once.
+HoldVerdict HoldNow(const std::string& wantHash, const std::string& pubHash, const HoldVerdict& polled);
 
 // A member's applied value against the host's own: "" when it matches, else what differs.
 std::string CompareApplied(const Applied& ours, const Applied& theirs);

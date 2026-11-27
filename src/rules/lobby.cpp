@@ -383,9 +383,15 @@ void Evaluate() {
     }
 }
 
+// Read by the start hold on every frame, while the lobby is polled only every kPollEvery frames: an edit (or a switch
+// change) made since the last poll holds at once, else a Start in those frames would leave the lobby on the previous
+// document (gt-ld-1: an edit 46 ms before Start was dropped). The next poll sees the held start and publishes at once.
 bool HoldReason(std::string* why, void*) {
-    if (!g_installed || !hl::Current() || hl::Owner() != hl::Me() || !InLobbyScreen() || !g_verdict.hold) return false;
-    if (why) *why = g_verdict.why;
+    if (!g_installed || !hl::Current() || hl::Owner() != hl::Me() || !InLobbyScreen()) return false;
+    const Resolved* want = Wanted();
+    const wire::HoldVerdict v = wire::HoldNow(want ? want->hash16 : std::string(), g_pubHash, g_verdict);
+    if (!v.hold) return false;
+    if (why) *why = v.why;
     return true;
 }
 
