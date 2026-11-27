@@ -19,7 +19,7 @@
 // the mouse cannot reach it on the test box) and a watcher that records every change of the lobby state and the pill
 // (LANDSRAAD_WATCH, for the owner change); the plugin worktree itself is never changed. Needs `pt` from the playtest
 // worktree, a build with the private test modules, and the plugin worktree.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -258,6 +258,17 @@ return "hash=" .. tostring(h) .. "\\nsource=" .. tostring(src) .. "\\nmode=" .. 
     const wsr = fs.readdirSync(`${TESTENV}/W/Melange/replays-va`).filter((f) => f.endsWith(".wsr")).map((f) => ({ f, t: fs.statSync(`${TESTENV}/W/Melange/replays-va/${f}`).mtimeMs })).sort((x, y) => y.t - x.t);
     out.wsr = wsr.length ? `${TESTENV}/W/Melange/replays-va/${wsr[0].f}` : "";
     ck("local.recorded", !!out.wsr && /recorder: session \d+ -> /.test(rd(wlog)), out.wsr);
+    // The kill leaves only the TICK chunks already on disk (500 ticks each), and the replay check wants more than 1000
+    // compared ticks. On a loaded box two 20 s turns gave just 0..999 (g1, 2026-11-27): keep the match running, under
+    // its guards, until the file holds 1500 ticks or 90 s have passed.
+    for (let i = 0; i < 18 && out.wsr; i++) {
+      const r = spawnSync(process.env.PYTHON || "python", ["-I", path.resolve(HERE, "..", "..", "wsr", "wsr.py"), "info", out.wsr], { encoding: "utf8", timeout: 60000 });
+      const tm = /^ticks (\d+)/m.exec(r.stdout || "");
+      out.wsrTicks = tm ? +tm[1] : 0;
+      if (out.wsrTicks >= 1500) break;
+      await sleep(5000);
+    }
+    log("L1 recording ticks on disk before the kill:", out.wsrTicks);
   } catch (e) { ck("local.l1-error", false, String(e.message || e)); }
 
   if (!out.testSha || !out.wsr) {   // the first half did not finish: nothing to reload
