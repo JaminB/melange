@@ -280,7 +280,15 @@ async function pairToLobby(L, host, join, c, { noIni = {} } = {}) {
   if (!c.add("launch", la.every((x) => x.ok), la.map((x) => x.error || x.pid).join(" "))) return false;
   const boots = await Promise.all([host, join].map(async (i) => {
     const b = await pt(["flow", "boot", "--lease", L, "--inst", i], { timeoutSec: 240 });
-    return b.ok ? pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 240 }) : b;
+    if (!b.ok) return b;
+    // a failed net-boot verification on the loaded box passes when net-boot runs again (memory: never ESC at the main
+    // menu to recover, rerun the flow); one retry, recorded as a fact
+    let nb = await pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 240 });
+    if (!nb.ok) {
+      c.fact(`net-boot-retry-${i}`, nb.failed?.why || nb.error || "failed");
+      nb = await pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 240 });
+    }
+    return nb;
   }));
   if (!c.add("net-boot", boots.every((x) => x.ok), boots.map((x) => x.failed?.why || "ok").join(" | "))) return false;
   const h = await pt(["flow", "net-host", "--lease", L, "--inst", host], { timeoutSec: 200 });
