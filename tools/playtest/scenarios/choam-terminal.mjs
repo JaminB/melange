@@ -181,17 +181,29 @@ async function perModStats() {
   return { ...s, msLastFrame: d?.msLastFrame ?? s.ms, choamBytes: choam?.bytes ?? null, choamInstr: choam?.instructions ?? null, choamFaults: choam?.faults ?? null };
 }
 
-async function leaveDemo() {
+async function leaveDemo({ reopen = true } = {}) {
   const st = await luaJ("return {m = wum.game.inMatch(), a = (wum.game.ui() or {}).attract}");
   if (st && st.m && !(PHASE === "match")) {
     log("attract demo: leaving it");
     await lua("return tostring(CHOAM.close())");
     await keys("key ESCAPE;wait 2500");
-    await lua("return tostring(CHOAM.open())");
+    if (reopen) await lua("return tostring(CHOAM.open())");
     await sleep(800);
     return true;
   }
   return false;
+}
+
+// net-boot fails at boot-team while the attract demo plays (memory: harness notes): leave the demo first, and once
+// more and retry should the demo have started meanwhile.
+async function netBoot() {
+  for (let attempt = 1; ; attempt++) {
+    await leaveDemo({ reopen: false });
+    const nb = await ptI("flow", ["net-boot", "--slot", "A"], 300);
+    if (nb.ok || attempt >= 2) return nb;
+    log("net-boot failed at", nb.failedStep || nb.error || "?", "- leaving the demo and retrying");
+    await keys("key ESCAPE;wait 1500;key ESCAPE;wait 1500");
+  }
 }
 
 // One function into panel 1 (split 1): typed with keys, or CHOAM.exec. Waits for data or a settled message.
@@ -355,7 +367,7 @@ async function phaseOnline() {
     await lua("return tostring(CHOAM.close())");
     await lua(REC_REMOVE);
     await sleep(1500);
-    const nb = await ptI("flow", ["net-boot", "--slot", "A"], 300);
+    const nb = await netBoot();
     log("net-boot", nb.ok, nb.error || nb.failedStep || "");
     const nh = nb.ok ? await ptI("flow", ["net-host"], 300) : { ok: false };
     log("net-host", nh.ok, nh.error || nh.failedStep || "");
@@ -703,7 +715,7 @@ async function phasePerf() {
     out.run = await begin("gt-ch-1 perf: CHOAM 4 panels 5 min in the lobby against closed baselines");
     await verb("netfeed.consent choam allow");
     await lua("wum.config.set('debug', true) return 'ok'");
-    const nb = await ptI("flow", ["net-boot", "--slot", "A"], 300);
+    const nb = await netBoot();
     const nh = nb.ok ? await ptI("flow", ["net-host"], 300) : { ok: false };
     log("net-boot", nb.ok, "net-host", nh.ok);
     if (!nh.ok) throw new Error("no lobby");
