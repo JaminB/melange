@@ -34,6 +34,7 @@ const only = arg("only", "") ? arg("only").split(",") : null;
 const want = (s) => !only || only.includes(s);
 if (!lease || !outDir) { console.error("usage: holo-queue.mjs --lease <id> --part lobby|match --out <dir> --build <dist> --holo13 <dir> --holo12 <dir> [--only a,b]"); process.exit(1); }
 fs.mkdirSync(outDir, { recursive: true });
+const isLobby = part === "lobby" || part === "all", isMatch = part === "match" || part === "all";
 const INSTS = ["A", "B", "C", "D"], MEMBERS = ["B", "C", "D"], NEW = ["A", "B", "C"];
 const FOLD = "C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace";
 const PROBE = "C:/Users/Jamin/Desktop/melange-private/testmods/va-probe";
@@ -64,6 +65,8 @@ const ptA = (...a) => new Promise((res) => execFile(NODE, [PT, ...a], { encoding
   try { res(lastJson(so)); } catch { res({ ok: false, error: String((e && e.message) || "no output").slice(0, 400) }); }
 }));
 const out = { lease, part, at: new Date().toISOString(), steps: [], checks: {} };
+// checks of earlier invocations of the same part (a part runs as several --only calls) are kept
+try { const prev = JSON.parse(fs.readFileSync(path.join(outDir, `checks-${part}.json`), "utf8")); if (prev.lease === lease) { out.checks = prev.checks || {}; out.steps = prev.steps || []; } } catch { /* first call */ }
 const save = () => fs.writeFileSync(path.join(outDir, `checks-${part}.json`), JSON.stringify(out, null, 1));
 const log = (o) => { out.steps.push({ t: new Date().toISOString().slice(11, 23), ...o }); console.log(JSON.stringify(o).slice(0, 600)); save(); };
 const check = (name, ok, detail) => { out.checks[name] = { ok: !!ok, detail }; log({ check: name, ok: !!ok }); };
@@ -87,6 +90,7 @@ const PRE = `if not GT2J then
     return 'null'
   end
 end
+GT2R = GT2R or function(a, b, c) local o = a if o == nil then o = false end return GT2J({ok = o, why = b, c = c}) end
 local H = HOLO_TEST
 `;
 const luaRaw = (inst, code, t = 30) => pt("lua", "--lease", lease, "--inst", inst, "--mod", "holo", PRE + code, "--timeout", String(t));
@@ -145,7 +149,9 @@ return GT2J({ver = H.VERSION, me = H.NET.me(), host = H.NET.isHost(), hostId = H
   ps = ps and {t = ps.time, paused = ps.paused, drift = ps.drift, buf = ps.buffering, following = ps.following, sync = ps.syncAction} or nil,
   ts = ts and {t = ts.time, paused = ts.paused, drift = ts.drift, buf = ts.buffering, audioOnly = ts.audioOnly, following = ts.following, kind = ts.kind} or nil,
   pending = pend, members = H.NET.members(), gt = GT2 and {sent = GT2.sent, recv = GT2.recv, ev = GT2.ev} or nil})`;
-const snap = (inst) => lua(inst, SNAP);
+const arr = (x) => (Array.isArray(x) ? x : x && typeof x === "object" ? Object.values(x) : []);
+const norm = (s) => { if (s && typeof s === "object") { for (const k of ["q", "mq", "members"]) s[k] = arr(s[k]); if (s.gt) s.gt.ev = arr(s.gt.ev); } return s; };
+const snap = (inst) => norm(lua(inst, SNAP));
 const snapAll = async (label) => { const s = await par((i) => snap(i)); if (label) dump(`state-${part}-${label}.json`, s); return s; };
 
 // wait until pred(state by inst) holds; every poll is a snapshot of each named instance
@@ -235,10 +241,24 @@ if (want("pack")) {
   }
   check(`${part}: media pack proto 2 (dev media-v2) ready on A`, p && p.state === "ready" && p.proto === 2, { pack: p, media: fs.readdirSync("C:/Users/Jamin/Documents/Melange/media") });
 }
+// Create Match with Max Players left at 4 (pt's net-host route picks 2 for its pairs): Game Type, Game Style, Max
+// Players, Private Slots, then the tick. Verified by LocalNet's "created lobby ... max 4" and the host's lobby state.
+const host4 = async () => {
+  const m = pt("logs", "--lease", lease, "--inst", "A", "--mark");
+  keys("A", "key DOWN;wait 400;key DOWN;wait 400;key DOWN;wait 400;key RETURN;wait 4500;key UP;key UP;key UP;key UP;wait 300;key DOWN;wait 400;key DOWN;wait 400;key DOWN;wait 400;key DOWN;wait 400;key RETURN;wait 3000");
+  const t0 = Date.now();
+  let lines = [];
+  while (Date.now() - t0 < 40000) {
+    lines = pt("logs", "--lease", lease, "--inst", "A", "--src", "melange", "--since", m.mark, "--grep", "LocalNet: created lobby|WaitingGameStart", "--limit", "10").lines || [];
+    if (lines.some((l) => /WaitingGameStart/.test(l))) break;
+    await sleep(2000);
+  }
+  return { ok: lines.some((l) => /created lobby .*max 4/.test(l)) && lines.some((l) => /WaitingGameStart/.test(l)), lines };
+};
 if (want("hostA")) {
   const nb = flow("net-boot", "A");
-  const nh = nb.ok ? flow("net-host", "A") : { ok: false };
-  check(`${part}: A hosts a LocalNet lobby`, nb.ok && nh.ok, { netBoot: nb.failed || nb.ok, netHost: nh.failed || nh.ok });
+  const nh = nb.ok ? await host4() : { ok: false };
+  check(`${part}: A hosts a 4-player LocalNet lobby`, nb.ok && nh.ok, { netBoot: nb.failed || nb.ok, netHost: nh.lines || nh.failed || nh.ok });
 }
 // launch, boot to the main menu and go on into the NETWORK GAME submenu at once (the idle main menu starts the CPU demo
 // after about a minute), side by side for several instances
@@ -260,10 +280,10 @@ if (want("launch4")) {
   // the match part: the pack is already installed, so all four start together
   const rs = Object.fromEntries(await Promise.all(INSTS.map(async (i) => [i, await bootNet(i)])));
   dump("launch4.json", rs);
-  const nh = rs.A.netBoot === true ? flow("net-host", "A") : { ok: false };
-  check(`${part}: four launched; A hosts a LocalNet lobby`, INSTS.every((i) => rs[i].netBoot === true) && nh.ok, { rs, netHost: nh.failed || nh.ok });
+  const nh = rs.A.netBoot === true ? await host4() : { ok: false };
+  check(`${part}: four launched; A hosts a 4-player LocalNet lobby`, INSTS.every((i) => rs[i].netBoot === true) && nh.ok, { rs, netHost: nh.lines || nh.failed || nh.ok });
 }
-if (want("join")) {
+const joinAll = async () => {
   // B joins first: LocalNet hands the lobby to its first member when the owner leaves (scenario 8)
   const res = {};
   for (const i of ["B", "C", "D"]) {
@@ -271,21 +291,26 @@ if (want("join")) {
     res[i] = { join: nj.ok || nj.failed };
     await sleep(2500);
   }
-  const lob = await until((s) => INSTS.every((i) => s[i] && s[i].inSession && (s[i].members || []).length === 4) , { sec: 60, label: "lobby4" });
-  check(`${part}: all four in A's lobby`, lob.ok && lob.s.A.host === true, { flows: res, members: lob.s && lob.s.A && lob.s.A.members });
+  const lob = await until((s) => INSTS.every((i) => s[i] && s[i].inSession && (s[i].members || []).length === 4), { sec: 60, label: "lobby4" });
+  return { ok: lob.ok && lob.s.A.host === true, flows: res, members: lob.s && lob.s.A && lob.s.A.members };
+};
+if (want("join")) {
+  const r = await joinAll();
+  check(`${part}: all four in A's lobby`, r.ok, r);
 }
 if (["instr", "s1", "s2", "s3", "s4", "s5", "s6", "s8", "s7prep", "s7"].some(want)) {
   const r = await par((i) => lua(i, INSTR));
+  log({ quality: await par((i) => lua(i, "local ok, why = pcall(H.PARTY.setQuality, 360) return GT2J({ok = ok, why = why})")) });
   log({ instr: r });
   await learnIds();
   check(`${part}: Holo versions (A, B, C 1.3.0; D 1.2.0)`, ["A", "B", "C"].every((i) => r[i] && r[i].ver === "1.3.0") && r.D && r.D.ver === "1.2.0", r);
 }
 
 // ---------------------------------------------------------------- lobby scenarios
-if (part === "lobby" && want("s1")) {
+if (isLobby && want("s1")) {
   // 1. staging: before Start the host's queue is the staging queue; 1.3 members see it ("sq") and add to it; the 1.2
   // member sees nothing and cannot add before a party runs.
-  const r = await par((i) => lua(i, `return GT2J({H.QUEUE.add('${{ A: V.bbb, B: V.sintel, C: V.tears, D: V.elephants }[i]}')})`));
+  const r = await par((i) => lua(i, `return GT2R(H.QUEUE.add('${{ A: V.bbb, B: V.sintel, C: V.tears, D: V.elephants }[i]}'))`));
   log({ s1adds: r });
   const w = await until((s) => urls(s.A.q).length === 3 && NEW.every((i) => same(ids(s[i].q), ids(s.A.q))), { sec: 45, label: "s1" });
   const s = w.s;
@@ -293,7 +318,7 @@ if (part === "lobby" && want("s1")) {
   check("1 staging: A, B, C add before Start; B and C mirror A's staging queue (same ids, version)", w.ok && NEW.every((i) => s[i].role === "none") &&
     by[V.bbb] == null && by[V.sintel] === idOf.B && by[V.tears] === idOf.C && s.B.qv === s.A.qv && s.C.qv === s.A.qv,
     { A: s.A.q, Bq: ids(s.B.q), Cq: ids(s.C.q), qv: [s.A.qv, s.B.qv, s.C.qv], adds: r });
-  check("1 staging: D (Holo 1.2) is refused before Start and sees no staging queue", r.D && r.D[0] == null && (s.D.q || []).length === 0 && !urls(s.A.q).includes(V.elephants),
+  check("1 staging: D (Holo 1.2) is refused before Start and sees no staging queue", r.D && r.D.ok === false && (s.D.q || []).length === 0 && !urls(s.A.q).includes(V.elephants),
     { dAdd: r.D, dQueue: s.D.q });
   keys("B", "key F6;wait 1500");
   grab("B", "s1-staging-B");
@@ -302,12 +327,12 @@ if (part === "lobby" && want("s1")) {
 }
 
 const BBB_M = V.bbb, SINTEL_M = V.sintel;
-if (part === "lobby" && want("s6")) {
+if (isLobby && want("s6")) {
   // 6. music: A adds a YouTube song, B (a member) adds another (madd of a media item, checked by the host); A plays the
   // first at 60 s; B and C follow it on the audio-only player. Drift = player position minus the followed target.
-  const a = lua("A", `return GT2J({H.MUSIC.addLink('${BBB_M}')})`);
+  const a = lua("A", `return GT2R(H.MUSIC.addLink('${BBB_M}'))`);
   await sleep(1500);
-  const b = lua("B", `return GT2J({H.MUSIC.addLink('${SINTEL_M}')})`);
+  const b = lua("B", `return GT2R(H.MUSIC.addLink('${SINTEL_M}'))`);
   log({ musicAdds: { A: a, B: b } });
   const w = await until((s) => (s.A.mq || []).filter((x) => x.k === "yt" && !x.ck).length >= 2 && ["B", "C"].every((i) => (s[i].mq || []).length === (s.A.mq || []).length), { sec: 120, label: "s6-queue" });
   const yt = (w.s.A.mq || []).find((x) => x.u && x.u.includes("aqz-KE-bpKQ"));
@@ -316,7 +341,7 @@ if (part === "lobby" && want("s6")) {
     w.ok && yt && sb && sb.bi === idOf.B && (w.s.D.mq || []).filter((x) => x.k).length === 0,
     { A: w.s.A.mq, B: ids(w.s.B.mq), C: ids(w.s.C.mq), D: w.s.D.mq, adds: { a, b } });
   if (yt) {
-    log({ play: lua("A", `return GT2J({H.MUSIC.playItem(${yt.id}, 60000)})`) });
+    log({ play: lua("A", `return GT2R(H.MUSIC.playItem(${yt.id}, 60000))`) });
     const pl = await until((s) => NEW.every((i) => s[i].ts && s[i].ts.paused === false && !s[i].ts.buf && s[i].ts.t > 61), { insts: NEW, sec: 120, label: "s6-playing" });
     await sleep(6000);
     const samples = [];
@@ -345,7 +370,7 @@ if (part === "lobby" && want("s6")) {
     const aMqToD = cnt(s1.A, "sent", idOf.D, "mq") - cnt(s0.A, "sent", idOf.D, "mq");
     const pendD = s1.A.pending && s1.A.pending[idOf.D];
     // a queue change: one more page set for D
-    log({ addAfter: lua("C", `return GT2J({H.MUSIC.addLink('${V.cosmos}')})`) });
+    log({ addAfter: lua("C", `return GT2R(H.MUSIC.addLink('${V.cosmos}'))`) });
     await until((s) => (s.A.mq || []).some((x) => x.u && x.u.includes("Y-rmzh0PI3c") && !x.ck), { insts: ["A"], sec: 90 });
     await sleep(12000);
     const s2 = await snapAll("s6-mneed-2");
@@ -358,23 +383,25 @@ if (part === "lobby" && want("s6")) {
   }
 }
 
-if (part === "lobby" && want("s2")) {
+if (isLobby && want("s2")) {
   // 2. Start: the staging queue becomes the party queue; every member joins (autoJoin) and plays the first item.
-  log({ start: lua("A", "return GT2J({H.PARTY.start()})") });
+  log({ start: lua("A", "return GT2R(H.PARTY.start())") });
   const st = await until((s) => s.A.role === "host" && MEMBERS.every((i) => s[i].role === "peer" && s[i].cur === s.A.cur && s[i].ps && s[i].ps.paused === false && !s[i].ps.buf), { sec: 150, label: "s2-started" });
-  await sleep(8000);
+  // the followers converge after the start (a seek, then 5 % nudges): sample from the start for 50 s, judge the last 25 s
   const dr = [];
-  for (let k = 0; k < 4; k++) { const s = await par((i) => lua(i, "local p = H.PARTY.player() local st = p and p:state() return GT2J({t = st and st.time, drift = st and st.drift, paused = st and st.paused})")); dr.push(s); await sleep(3000); }
+  const tS = Date.now();
+  while (Date.now() - tS < 50000) { const s = await par((i) => lua(i, "local p = H.PARTY.player() local st = p and p:state() return GT2J({t = st and st.time, drift = st and st.drift, paused = st and st.paused, sync = st and st.syncAction})")); dr.push({ sec: (Date.now() - tS) / 1000, ...s }); await sleep(2500); }
   dump("s2-video-drift.json", dr);
-  const vd = dr.flatMap((x) => MEMBERS.map((i) => x[i] && x[i].drift)).filter((d) => typeof d === "number");
-  const dD = dr.map((x) => x.D && x.D.drift).filter((d) => typeof d === "number");
-  check("2 start: the party plays on all four (D on Holo 1.2 too), video drift under 0.3 s on B, C and D",
-    st.ok && vd.length >= 8 && Math.max(...vd.map(Math.abs)) < 0.3 && dD.length >= 3, { maxAbs: vd.length ? Math.max(...vd.map(Math.abs)) : null, D: dD, roles: st.s && INSTS.map((i) => st.s[i] && st.s[i].role) });
+  const late = dr.filter((x) => x.sec >= 25);
+  const per = Object.fromEntries(MEMBERS.map((i) => [i, late.map((x) => x[i] && x[i].drift).filter((d) => typeof d === "number")]));
+  const mx = Object.fromEntries(MEMBERS.map((i) => [i, per[i].length ? Math.max(...per[i].map(Math.abs)) : null]));
+  check("2 start: the party plays on all four (D on Holo 1.2 too); steady video drift (25-50 s after the start) under 0.3 s on B, C and D",
+    st.ok && MEMBERS.every((i) => per[i].length >= 4 && mx[i] < 0.3), { maxAbsLate: mx, late: per, roles: st.s && INSTS.map((i) => st.s[i] && st.s[i].role) });
   // B removes C's item (not playing): notice on A, B, C (C may undo); D's queue follows
   let s = await snapAll("s2-before");
   const cItem = (s.A.q || []).find((x) => x.bi === idOf.C);
   const n0 = Object.fromEntries(NEW.map((i) => [i, evOf(s[i], "party.notice").length]));
-  log({ rmOther: lua("B", `return GT2J({H.PARTY.requestRemove(${cItem && cItem.id})})`) });
+  log({ rmOther: lua("B", `return GT2R(H.PARTY.requestRemove(${cItem && cItem.id}))`) });
   let w = await until((x) => !ids(x.A.q).includes(cItem.id) && MEMBERS.every((i) => same(ids(x[i].q), ids(x.A.q))) && NEW.every((i) => evOf(x[i], "party.notice").length > n0[i]), { sec: 30, label: "s2-removed" });
   const noteC = w.s && w.s.C.notice;
   check("2 remove: B removes C's item; it leaves all four queues; A, B and C get the notice naming both; C (the adder) may undo",
@@ -382,37 +409,37 @@ if (part === "lobby" && want("s2")) {
     { notices: w.s && Object.fromEntries(NEW.map((i) => [i, w.s[i].notice])), queues: w.s && Object.fromEntries(INSTS.map((i) => [i, ids(w.s[i].q)])) });
   grab("C", "s2-notice-C");
   // C undoes: the host puts it back at its old index with its attribution (a new id)
-  log({ undo: lua("C", "return GT2J({H.PARTY.undoLast()})") });
+  log({ undo: lua("C", "return GT2R(H.PARTY.undoLast())") });
   w = await until((x) => (x.A.q || []).some((y) => y.u === cItem.u && y.bi === idOf.C) && MEMBERS.every((i) => same(urls(x[i].q), urls(x.A.q))), { sec: 30, label: "s2-undone" });
   check("2 undo: C's undo puts the item back for everyone, attribution kept; 'put back' notice",
     w.ok && NEW.every((i) => w.s[i].notice && /put back/.test(w.s[i].notice.text)), { notices: w.s && Object.fromEntries(NEW.map((i) => [i, w.s[i].notice])), A: w.s && w.s.A.q });
   // skip: B removes the playing item (A's)
   s = await snapAll("s2-before-skip");
   const playing = s.A.cur;
-  log({ skip: lua("B", `return GT2J({H.PARTY.requestRemove(${playing})})`) });
+  log({ skip: lua("B", `return GT2R(H.PARTY.requestRemove(${playing}))`) });
   w = await until((x) => x.A.cur && x.A.cur !== playing && !ids(x.A.q).includes(playing) && MEMBERS.every((i) => x[i].cur === x.A.cur && x[i].ps && x[i].ps.paused === false), { sec: 90, label: "s2-skipped" });
   check("2 skip: B removes the playing item: all four move to the next item (D too); 'skipped' notice on A, B, C",
     w.ok && NEW.every((i) => w.s[i].notice && /skipped/.test(w.s[i].notice.text)), { cur: w.s && Object.fromEntries(INSTS.map((i) => [i, w.s[i].cur])), notices: w.s && Object.fromEntries(NEW.map((i) => [i, w.s[i].notice])) });
 }
 
-if (part === "lobby" && want("s3")) {
+if (isLobby && want("s3")) {
   // 3. D (Holo 1.2) adds an item while the party runs and removes it again (own items only in 1.2)
-  log({ dAdd: lua("D", `return GT2J({H.QUEUE.add('${V.spring}')})`) });
+  log({ dAdd: lua("D", `return GT2R(H.QUEUE.add('${V.spring}'))`) });
   let w = await until((x) => INSTS.every((i) => urls(x[i].q).includes(V.spring)), { sec: 45, label: "s3-added" });
   const it = w.s && (w.s.A.q || []).find((x) => x.u === V.spring);
   check("3 D adds: the 1.2 member's add reaches A and every queue, attributed to D", w.ok && it && it.bi === idOf.D, { item: it });
-  log({ dRemove: lua("D", `return GT2J({H.PARTY.requestRemove(${it && it.id})})`) });
+  log({ dRemove: lua("D", `return GT2R(H.PARTY.requestRemove(${it && it.id}))`) });
   w = await until((x) => INSTS.every((i) => !urls(x[i].q).includes(V.spring)), { sec: 45, label: "s3-removed" });
   const other = w.s && (w.s.D.q || []).find((x) => x.bi && x.bi !== idOf.D);
-  const r = other ? lua("D", `return GT2J({H.PARTY.requestRemove(${other.id})})`) : null;
+  const r = other ? lua("D", `return GT2R(H.PARTY.requestRemove(${other.id}))`) : null;
   check("3 D removes its own item: gone from all four queues; D's 1.2 UI still refuses others' items locally (not-yours)",
-    w.ok && Array.isArray(r) && r[0] == null && r[1] === "not-yours", { removeOther: r, dQueue: w.s && w.s.D.q });
+    w.ok && r && r.ok === false && r.why === "not-yours", { removeOther: r, dQueue: w.s && w.s.D.q });
 }
 
-if (part === "lobby" && want("s4")) {
+if (isLobby && want("s4")) {
   // 4. rates. A adds 24 library songs (Spotify track URIs, no network); B removes them (others' items).
   const list = Array.from({ length: 24 }, (_, n) => `{uri = 'spotify:track:${fakeTrack(n + 1)}', name = 'gtho2 song ${n + 1}', artists = 'gtho2', durationMs = 180000}`).join(", ");
-  log({ addLocal: lua("A", `return GT2J({H.MUSIC.addLocal({${list}})})`) });
+  log({ addLocal: lua("A", `return GT2R(H.MUSIC.addLocal({${list}}))`) });
   let w = await until((x) => ["B", "C", "D"].every((i) => (x[i].mq || []).filter((y) => /^spotify:/.test(y.u || "")).length === 24), { sec: 60, label: "s4-songs" });
   check("4 set-up: 24 of A's library songs reach B, C and D (D's 1.2 shows Spotify items)", w.ok, { counts: w.s && Object.fromEntries(INSTS.map((i) => [i, (w.s[i].mq || []).length])) });
   const songs = ((w.s && w.s.B.mq) || []).filter((y) => /^spotify:/.test(y.u || "")).map((y) => y.id);
@@ -429,7 +456,7 @@ if (part === "lobby" && want("s4")) {
   const t0 = Date.now();
   while (Date.now() - t0 < 75000 && k < songs.length) {
     await sleep(3200);
-    lua("B", `return GT2J({H.MUSIC.requestRemove(${songs[k++]})})`);
+    lua("B", `return GT2R(H.MUSIC.requestRemove(${songs[k++]}))`);
     await sleep(600);
     const a = await snap("A");
     accepted = 24 - (a.mq || []).filter((y) => /^spotify:/.test(y.u || "")).length;
@@ -439,7 +466,7 @@ if (part === "lobby" && want("s4")) {
   const b1 = await snap("B");
   const rr1 = evOf(b1, "party.removeResult").length;
   await sleep(3500);
-  lua("B", `return GT2J({H.MUSIC.requestRemove(${songs[k++]})})`);
+  lua("B", `return GT2R(H.MUSIC.requestRemove(${songs[k++]}))`);
   w = await until((x) => evOf(x.B, "party.removeResult").length > rr1, { insts: ["B"], sec: 15, label: "s4-paused" });
   const a2 = await snap("A");
   const after = 24 - (a2.mq || []).filter((y) => /^spotify:/.test(y.u || "")).length;
@@ -448,17 +475,17 @@ if (part === "lobby" && want("s4")) {
     { accepted, toast: paused, afterExtra: after, refusal: w.s && evOf(w.s.B, "party.removeResult").slice(rr1), secs: (Date.now() - t0) / 1000 });
 }
 
-if (part === "lobby" && want("s5")) {
+if (isLobby && want("s5")) {
   // 5. member lock: A locks C; C's adds and removes are refused (locally, and by the host for a forced request); unlock
-  log({ lock: lua("A", `return GT2J({H.PARTY.setLock('${idOf.C}', true)})`) });
+  log({ lock: lua("A", `return GT2R(H.PARTY.setLock('${idOf.C}', true))`) });
   let w = await until((x) => x.C.locked === true, { insts: ["C"], sec: 20 });
-  const addR = lua("C", `return GT2J({H.QUEUE.add('${V.agent}')})`);
-  const mR = lua("C", `return GT2J({H.MUSIC.addLink('${V.hero}')})`);
+  const addR = lua("C", `return GT2R(H.QUEUE.add('${V.agent}'))`);
+  const mR = lua("C", `return GT2R(H.MUSIC.addLink('${V.hero}'))`);
   const s0 = await snap("A");
   const victim = (s0.q || []).find((x) => x.bi !== idOf.C && x.id !== s0.cur);
   const c0 = await snap("C");
   const rr0 = evOf(c0, "party.removeResult").length;
-  const locRm = lua("C", `return GT2J({H.PARTY.requestRemove(${victim && victim.id})})`);
+  const locRm = lua("C", `return GT2R(H.PARTY.requestRemove(${victim && victim.id}))`);
   // bypass C's own check: the raw request, as an older or modified client could send it
   lua("C", `H.NET.post(H.NET.hostId(), {t = 'rm', id = ${victim && victim.id}}) return 'sent'`);
   const w2 = await until((x) => evOf(x.C, "party.removeResult").length > rr0, { insts: ["C"], sec: 20, label: "s5-locked" });
@@ -467,49 +494,63 @@ if (part === "lobby" && want("s5")) {
   grab("C", "s5-locked-C");
   lua("C", "H.PARTY.setSetup(false) return 'closed'");
   check("5 lock: C is locked: its add, music add and remove are refused locally ('locked'); a forced remove is refused by the host (rmr locked); the item stays",
-    w.ok && addR && addR[0] == null && addR[1] === "locked" && mR && mR[0] == null && mR[1] === "locked" && locRm && locRm[1] === "locked" &&
+    w.ok && addR && addR.ok === false && addR.why === "locked" && mR && mR.ok === false && mR.why === "locked" && locRm && locRm.why === "locked" &&
     w2.ok && evOf(w2.s.C, "party.removeResult").slice(rr0).some((e) => e.b === "locked") && ids(a1.q).includes(victim.id),
     { add: addR, musicAdd: mR, remove: locRm, refusal: w2.s && evOf(w2.s.C, "party.removeResult").slice(rr0) });
-  log({ unlock: lua("A", `return GT2J({H.PARTY.setLock('${idOf.C}', false)})`) });
+  log({ unlock: lua("A", `return GT2R(H.PARTY.setLock('${idOf.C}', false))`) });
   w = await until((x) => x.C.locked === false, { insts: ["C"], sec: 20 });
-  log({ addAfter: lua("C", `return GT2J({H.QUEUE.add('${V.agent}')})`) });
+  log({ addAfter: lua("C", `return GT2R(H.QUEUE.add('${V.agent}'))`) });
   w = await until((x) => INSTS.every((i) => urls(x[i].q).includes(V.agent)), { sec: 45, label: "s5-unlocked" });
   check("5 unlock: C adds again and the item reaches all four", w.ok, { A: w.s && w.s.A.q });
 }
 
-if (part === "lobby" && want("s8")) {
-  // 8. the host leaves the lobby (ESC, RETURN on A): LocalNet hands it to its first member (B); every Holo ends the
-  // party; B adopts both queues (new ids) with their attribution; B continues the party and C, D follow B.
+if (isLobby && want("s8")) {
+  // 8. the host leaves the lobby (ESC, RETURN on A). LocalNet hands the lobby to its first member (B) and Holo on B
+  // adopts both queues at once (new ids, attribution kept; "Continue party" offered); WUM itself then ends the
+  // session for every member ("This session is no longer available"), and B keeps the adopted queue as its own.
   const s0 = await snapAll("s8-before");
   const vA = (s0.A.q || []).map((x) => `${x.u}|${x.bi || ""}`).sort();
   const mA = (s0.A.mq || []).filter((x) => !x.ck).map((x) => `${x.u}|${x.bi || ""}`).sort();
-  keys("A", "key ESCAPE;wait 2500;key RETURN;wait 4000");
-  const w = await until((x) => x.B.host === true && x.B.inSession && ["C", "D"].every((i) => x[i].hostId === idOf.B), { insts: ["B", "C", "D"], sec: 60, label: "s8-owner" });
-  const b = w.s && w.s.B;
+  const marks = Object.fromEntries(["B", "C", "D"].map((i) => [i, pt("logs", "--lease", lease, "--inst", i, "--mark").mark]));
+  keys("A", "key ESCAPE;wait 2500;key RETURN;wait 3000");
+  await sleep(6000);
+  const s1 = await snapAll("s8-after");
+  const owner = Object.fromEntries(["B", "C", "D"].map((i) => [i, (pt("logs", "--lease", lease, "--inst", i, "--src", "melange", "--since", marks[i], "--grep", "LocalNet: .*(owner is now|ownership handed|left lobby|claims ownership)", "--limit", "20").lines || []).map((l) => l.slice(0, 160))]));
+  const b = s1.B;
   const vB = ((b && b.q) || []).map((x) => `${x.u}|${x.bi || ""}`).sort();
   const mB = ((b && b.mq) || []).map((x) => `${x.u}|${x.bi || ""}`).sort();
-  check("8 host leaves: B owns the lobby and adopts the video and music queues with attribution (same links, same adders)",
-    w.ok && same(vA, vB) && same(mA, mB), { videoA: vA, videoB: vB, musicA: mA.length, musicB: mB.length, aAfter: lua("A", "return GT2J({inSession = H.NET.inSession()})") });
-  log({ continue: lua("B", "return GT2J({H.PARTY.continueParty()})") });
-  const w2 = await until((x) => x.B.role === "host" && ["C", "D"].every((i) => x[i].role === "peer" && x[i].cur === x.B.cur && same(urls(x[i].q), urls(x.B.q))), { insts: ["B", "C", "D"], sec: 120, label: "s8-continued" });
-  check("8 continue: B continues the party; C (1.3) and D (1.2) join it and mirror B's queue", w2.ok, { roles: w2.s && Object.fromEntries(["B", "C", "D"].map((i) => [i, [w2.s[i].role, w2.s[i].cur]])) });
+  const prompt = evOf(b, "party.continuePrompt").length > 0;
   grab("B", "s8-new-owner-B");
+  check("8 host leaves: the lobby passes to B, whose Holo adopts the video and music queues with attribution (same links, same adders) and offers Continue",
+    owner.B.some((l) => /owner is now JoinB|ownership handed to us/.test(l)) && same(vA, vB) && same(mA, mB) && prompt,
+    { ownerLines: owner, videoA: vA, videoB: vB, musicA: mA.length, musicB: mB.length, continuePrompt: prompt, inSessionAfter: Object.fromEntries(["B", "C", "D"].map((i) => [i, s1[i] && s1[i].inSession])) });
+}
+if (isLobby && want("rehost")) {
+  // WUM ended the session for B, C and D: dismiss the dialog, A hosts again, the three join (for the match part)
+  for (const i of ["B", "C", "D"]) keys(i, "key RETURN;wait 2500");
+  await sleep(2000);
+  const h = await host4();
+  const j = h.ok ? await joinAll() : { ok: false };
+  check(`${part}: after scenario 8, A hosts again and B, C, D rejoin`, h.ok && j.ok, { host: h.lines, join: j });
+  if (j.ok) { await par((i) => lua(i, INSTR)); await par((i) => lua(i, "local ok = pcall(H.PARTY.setQuality, 360) return GT2J({ok = ok})")); }
 }
 
 // ---------------------------------------------------------------- match
-if (part === "match" && want("s7prep")) {
-  // a party with three items and some library songs, so the match has something to add to and remove from
+if (isMatch && want("s7prep")) {
+  // a party with three items, so the match has something to add to and remove from (the lobby part's queue is cleared)
+  lua("A", "H.PARTY.stop() H.QUEUE.clear() H.MUSIC.stop() return 'ok'");
+  await sleep(1500);
   lua("A", `H.QUEUE.add('${V.bbb}') return 'ok'`);
   await sleep(1200);
   lua("B", `H.QUEUE.add('${V.sintel}') return 'ok'`);
   await sleep(1200);
   lua("C", `H.QUEUE.add('${V.tears}') return 'ok'`);
-  await until((x) => urls(x.A.q).length === 3, { insts: ["A"], sec: 40 });
-  log({ start: lua("A", "return GT2J({H.PARTY.start()})") });
+  await until((x) => urls(x.A.q).length >= 3, { insts: ["A"], sec: 40 });
+  log({ start: lua("A", "return GT2R(H.PARTY.start())") });
   const w = await until((x) => MEMBERS.every((i) => x[i].role === "peer" && x[i].cur === x.A.cur && x[i].ps && !x[i].ps.buf), { sec: 150, label: "s7-party" });
   check("7 prep: the party runs on all four before the match", w.ok, { roles: w.s && INSTS.map((i) => w.s[i] && [w.s[i].role, w.s[i].cur]) });
 }
-if (part === "match" && want("ready")) {
+if (isMatch && want("ready")) {
   const rs = {};
   for (const i of ["B", "C", "D", "A"]) { rs[i] = flow("ready", i, 120); await sleep(1500); }
   const t0 = Date.now();
@@ -521,7 +562,7 @@ if (part === "match" && want("ready")) {
   }
   check("7: the 4-peer LocalNet match starts on all four", INSTS.every((i) => started[i]), { ready: Object.fromEntries(Object.entries(rs).map(([k, v]) => [k, v.ok || v.failed])), started });
 }
-if (part === "match" && want("s7")) {
+if (isMatch && want("s7")) {
   // 7. during 6+ online turns, a member that is not on turn opens the panel (F6) and the pointer (F7) and adds or
   // removes; every queue follows. The four machines' turns come from the probe (pt turn wait).
   const plan = [
@@ -543,14 +584,14 @@ if (part === "match" && want("s7")) {
       keys(p.who, "key F6;wait 800;key F7;wait 800");
       const g = grab(p.who, `s7-t${tw.turn}-${p.who}`);
       let r, expect;
-      if (p.act === "add") { r = lua(p.who, `return GT2J({H.QUEUE.add('${p.url}')})`); expect = (x) => INSTS.every((i) => urls(x[i].q).includes(p.url)); }
+      if (p.act === "add") { r = lua(p.who, `return GT2R(H.QUEUE.add('${p.url}'))`); expect = (x) => INSTS.every((i) => urls(x[i].q).includes(p.url)); }
       else if (p.act === "rmOwn") {
         const it = (pre[p.who].q || []).find((x) => x.u === p.url);
-        r = lua(p.who, `return GT2J({H.PARTY.requestRemove(${it && it.id})})`);
+        r = lua(p.who, `return GT2R(H.PARTY.requestRemove(${it && it.id}))`);
         expect = (x) => INSTS.every((i) => !urls(x[i].q).includes(p.url));
       } else {
         const it = (pre.A.q || []).find((x) => x.bi && x.bi !== idOf[p.who] && x.id !== pre.A.cur);
-        r = lua(p.who, `return GT2J({H.PARTY.requestRemove(${it && it.id})})`);
+        r = lua(p.who, `return GT2R(H.PARTY.requestRemove(${it && it.id}))`);
         expect = (x) => it && INSTS.every((i) => !urls(x[i].q).includes(it.u));
       }
       const w = await until(expect, { sec: 25, label: `s7-t${tw.turn}-post` });
@@ -566,7 +607,7 @@ if (part === "match" && want("s7")) {
     turns >= 6 && done.length >= 6 && done.every((x) => x.ok), { turns, actions: done });
   out.turns = turns;
 }
-if (part === "match" && want("desync")) {
+if (isMatch && want("desync")) {
   const res = {};
   for (const x of ["B", "C", "D"]) {
     const r = ptAt(PT2, ["desync", "--lease", lease, "--peers", `A,${x}`, "--exempt", "holo,va-probe", "--turns", "6", "--timeout", "200"]);
