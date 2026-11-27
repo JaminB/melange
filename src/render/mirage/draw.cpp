@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/module.h"
 #include "melange/draw.h"
+#include "melange/gltrace.h"
 
 #include <windows.h>
 #include <GL/gl.h>
@@ -25,6 +26,7 @@
 #include "render/mirage/draw_gl.h"
 #include "render/mirage/draw_queue.h"
 #include "render/mirage/draw_sprites.h"
+#include "render/mirage/gputimers.h"
 #include "render/mirage/shadertex_logic.h"
 #include "render/mirage/stages.h"
 
@@ -666,7 +668,12 @@ void RunScreenPass() {
     StageState& s = g_stage[kScreenIdx];
     if (s.callbacks.empty() && s.queue.Idle()) return;
     EnterCb(render::Stage::Screen, &s);
+    // GpuRegion::Screen times the GPU's drawing of what the callbacks queued, not the callbacks themselves: the swap
+    // region counts the GPU waiting while Lua runs at present time, which is CPU time, not graphics cost.
+    constexpr int kScreenRegion = static_cast<int>(gltrace::GpuRegion::Screen);
+    mirage::gputimers::Begin(kScreenRegion);
     ExitCb(render::Stage::Screen, &s);
+    mirage::gputimers::End(kScreenRegion);
 }
 
 Stats GetStats() {

@@ -281,7 +281,8 @@ bool VerbStatus(std::string_view, void*) {
 }
 
 bool VerbGpu(std::string_view, void*) {
-    static const char* kNames[] = {"swap", "World", "WorldLate", "PostWorld", "Hud", "Final"};
+    static const char* kNames[] = {"swap", "World", "WorldLate", "PostWorld", "Hud", "Final", "Screen"};
+    static_assert(sizeof kNames / sizeof kNames[0] == static_cast<size_t>(gltrace::GpuRegion::Count));
     constexpr int kN = static_cast<int>(gltrace::GpuRegion::Count);
     std::string line;
     for (int i = 0; i < kN; ++i) {

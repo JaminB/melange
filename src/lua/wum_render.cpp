@@ -951,8 +951,9 @@ int Timing(lua_State* L) {
     // swap-to-swap command stream, then the stages. fps is CPU-bound on some machines (testenv B near 36), so a
     // graphics regression shows here and not in fps. Absent where the timers are not supported or not yet read.
     if (gltrace::GpuTimerSupported()) {
-        static const char* kNames[] = {"frame", "world", "worldLate", "postWorld", "hud", "final"};
-        lua_createtable(L, 0, 6);
+        static const char* kNames[] = {"frame", "world", "worldLate", "postWorld", "hud", "final", "screen"};
+        static_assert(sizeof kNames / sizeof kNames[0] == static_cast<size_t>(gltrace::GpuRegion::Count));
+        lua_createtable(L, 0, 7);
         for (int i = 0; i < static_cast<int>(gltrace::GpuRegion::Count); ++i) {
             const gltrace::GpuTime g = gltrace::GetGpuTime(static_cast<gltrace::GpuRegion>(i));
             if (!g.valid) continue;
