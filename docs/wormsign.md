@@ -28,6 +28,10 @@ without them), for a recording made with match rules on a build that cannot appl
 `[Wormsign] ReplayAnyContent=1`). A recording whose hash version differs from this build's plays without being
 compared.
 
+**Known limitation (Melange 0.18).** A LocalNet recording that ran an agreed online sim fix (`FixDrumFuse`) cannot be
+replayed: arming it is refused with the fixes named, and replaying it offline is not planned for this
+release. To check a LocalNet match, compare the two peers' recordings with `python tools/wsr/wsr.py diff a.wsr b.wsr`.
+
 The `wormsign.replay` test command does the same from scripts: `arm <file>`, `disarm`, `pause`, `resume`,
 `speed <x>`, `runto <tick>`, `restart [tick]` and `status`.
 

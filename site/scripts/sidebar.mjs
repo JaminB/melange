@@ -40,6 +40,9 @@ export const GROUPS = [
 			{ slug: 'creating-plugins', label: 'Creating a plugin' },
 			{ slug: 'spice', label: 'Spice manifest' },
 			{ slug: 'lua-api', label: 'Lua API (wum.*)' },
+			{ slug: 'rules', label: 'Match rules' },
+			{ slug: 'rules-fields', label: 'Rules fields and weapons' },
+			{ slug: 'mcp', label: 'MCP tools' },
 			{ slug: 'weapons', label: 'Weapon mods' },
 			{ slug: 'meshes', label: 'Mesh banks' },
 			{ slug: 'importers', label: 'Content importers' },
@@ -67,6 +70,7 @@ export const GROUPS = [
 			{ slug: 'gravespade-re-pose-anim', label: 'RE notes: worm animation' },
 			{ slug: 'gravespade-re-pose-cpu-skin', label: 'RE notes: CPU-skinned poses' },
 			{ slug: 'gravespade-re-pose-vertex', label: 'RE notes: skinned vertices' },
+			{ slug: 'sandtide-re-damage', label: 'RE notes: scripted damage' },
 		],
 	},
 	{

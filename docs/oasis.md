@@ -304,7 +304,7 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 | `display.set` ! | `{fullscreen: bool, width, height}` → `DisplayState` (+ `removedFs: true`) | Writes `/W` `/H` into `local.cfg` (everything else in it kept; created when missing) and `[Display] Fullscreen` into `Melange.ini` (and `Enabled=1` when turning it on). Turning fullscreen on removes `/FS` from `local.cfg`, and the result says so with `removedFs`. Refused (`-32000`) while the game runs, and for fullscreen without a `Melange.ini`; `-32602` for a size under 640x480 or not whole pixels; `-32002` while another setup change runs. |
 | `launcher.laa.get` | `{}` → `LaaState` | `LaaState`: `{enabled, active, byMelange, melangeIni, running, refused?}`. `enabled`: `[Game] LargeAddressAware` in `Melange.ini`; `active`: `WormsMayhem.exe` has the large-address-aware (4 GB) bit; `byMelange`: `Melange\laa.json` exists, so Melange set it and may clear it; `refused`: why `launcher.laa.set` would be refused now. |
 | `launcher.laa.set` ! | `{enabled: bool}` → `LaaState` | Writes `[Game] LargeAddressAware` and sets or clears the bit on a checked copy of the exe that is swapped in (supported build only; clearing needs the marker). Refused (`-32000`) while the game runs, without a `Melange.ini`, for an unsupported exe, or when the swap fails; `-32010` when Windows denies the write; `-32002` while another setup change runs. |
-| `ai.status` | `{}` → `AiState` | Melange.exe only. `AiState`: `{backend, active, model, claude: {found, version?, path?}, apiKey, melangeIni, running, refused?}`. `backend` is `[AI] Backend`; `active` is what the game would use (`claude-code` when found, else `api` with a key, else `none`); `apiKey` is `set`, `unset` or `unreadable` (stored by another Windows account), never the key. |
+| `ai.status` | `{}` → `AiState` | Melange 0.18, Melange.exe only (like the other `ai.*` methods). `AiState`: `{backend, active, model, claude: {found, version?, path?}, apiKey, melangeIni, running, refused?}`. `backend` is `[AI] Backend`; `active` is what the game would use (`claude-code` when found, else `api` with a key, else `none`); `apiKey` is `set`, `unset` or `unreadable` (stored by another Windows account), never the key. |
 | `ai.setKey` ! | `{key}` → `AiState` | Melange.exe only. Stores the key as `[AI] ApiKey = dpapi:...`. Refused (`-32602`) when it does not look like an Anthropic key (`sk-ant-`, no spaces), and (`-32000`) while the game runs, without a `Melange.ini` or while the write gate is closed. |
 | `ai.clearKey` ! | `{}` → `AiState` | Melange.exe only. Empties `[AI] ApiKey`; refused like `ai.setKey`. |
 | `ai.testKey` | `{}` → `{ok, state, message}` | Melange.exe only. `GET https://api.anthropic.com/v1/models` with the stored key (free). `state`: `ok`, `refused` (401 or 403: "Key refused by Anthropic.") or `error` (unreachable, or another status). |
@@ -325,6 +325,8 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 | `ini.set` | `{section, key, value}` → `{live, restart, changed}` | One line is changed in place (indentation, spacing, key spelling and an inline `; comment` kept) or added after the section's last key, and the file is replaced atomically in its own encoding. The key must be declared, present in the file, or in a `[Mod.<id>]` section. Values cannot contain line breaks or `;` or start or end with a space. `[Thumper] GrantSalt`, and `[Thumper] AutoGrantDeepDesert` other than `0`, are refused (`-32000`). |
 
 ### MCP tools
+
+Melange 0.18. The tools of the mods in `[AI] ToolMods` and the core tools ([mcp.md](mcp.md)).
 
 | Method | Params -> result | Notes |
 |---|---|---|
@@ -398,7 +400,7 @@ always-on counters, so it costs nothing extra to keep the hook installed or not.
 
 ### Rules (`rules.*`, the `rules` channel)
 
-The rules of a match ([rules.md](rules.md)) for the test harness and the erg-mcp planner. They use the same registry,
+Melange 0.18. The rules of a match ([rules.md](rules.md)) for the test harness and the erg-mcp planner. They use the same registry,
 validator, draft file and presets folder as `wum.rules`, so a document set here is what a Lua mod reads with
 `wum.rules.draft()`. Game only (`Melange.exe` lists them as unavailable). A document (`doc`) is the authoring document
 as an object or as its JSON text. The writes are refused when `[Oasis] ReadOnly=1`.

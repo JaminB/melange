@@ -60,6 +60,10 @@ Every module has its own section in `Melange.ini`, and `Enabled=0` turns a modul
 | `Oasis` | on | The local web app on 127.0.0.1 ([oasis.md](oasis.md)); nothing listens until you open it |
 | `Wormsign` | on | The match's tick clock and a per-tick state hash (`wum.wormsign.tick()`); records a rolling library of recent matches to `Documents\Melange\replays` (last 20 / 200 MB by default, `wum.wormsign.library()`), match replays checked tick by tick (*Wormsign/Replay*); online, it compares the hashes with other Melange players and reports the first tick where they disagree ([wormsign.md](wormsign.md)); build #1077 only |
 | `Update` | on (`CheckInGame=1`) | At most once a day, about 10 s after the game starts and off the main thread, asks GitHub for the latest Melange release and shows a toast when it is newer ("it installs the next time you open Melange.exe"). Downloads nothing; the time of the last check is in `Documents\Melange\update-check.json`. `Melange.exe`'s *Settings › Updates › Check for updates automatically* writes `CheckInGame` ([Updates](#updates)) |
+| `Rules` | on | Melange 0.18: match rules agreed in the lobby and applied at every match start (game style fields, weapons, mods' match settings), the host's draft in `Dir` (default `Documents\Melange\rules`) ([rules.md](rules.md)) |
+| `NetFeeds` | on | Melange 0.18: public data fetched by core for `client-only` mods that declare `network.sources`, after the player's consent ([Network feeds](#network-feeds)) |
+| `AI` | on (`Backend=auto`) | Melange 0.18: the in-game AI prompt (`wum.ai`) on the player's own Claude Code or API key, for the mods in `ToolMods` (default `landsraad`); `Backend=off` turns it off ([mcp.md](mcp.md)) |
+| `Testing` | off (`Enabled=0`) | Melange 0.18: `Enabled=1` lists the core `test_*` MCP tools for test harnesses ([mcp.md](mcp.md#core-test-tools-testing-enabled1)) |
 
 ![The "Smooth 60" item in the overlay's Game menu (captured before 0.4, when it read "Smooth 60 (toggle)"; it now has a check mark while on)](images/overlay/smooth60-menu-item.png)
 
@@ -892,8 +896,8 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.weapons.list()`, `.on(event, name, fn)`/`.off(h)`, `.explode(dx, dy, dz)`, `.active()` | Weapon clones: subscribe to a clone's `fire`/`tick`/`impact`/`explosion` events and queue extra explosions. Full reference: [weapons.md](weapons.md) |
 | `wum.sim.hash(v, ...)` | Adds numbers, strings, booleans or `nil` to this tick's state hash, for state the mod keeps in locals |
 | `wum.sim.setting(key)` | Melange 0.18: the calling mod's **match setting** (declared in `modes[].settings` or `matchSettings` of its `spice.json`): a number, boolean or string by the declared type. It is read from the rules document the match VM was given (the host's agreed rules, identical on every machine), else the declared default, so a mode works unchanged with no rules; a key the mod does not declare returns `nil, "undeclared"`. Integers stay within 2^24. The sim never reads the Melange.ini or a client setting: only what the host decided can change a match |
-| `wum.sim.settings()` | A table of all the calling mod's match settings, resolved as `setting` does |
-| `wum.sim.mode()`, `wum.sim.rulesHash()` | The id of the rules mode (`sandtide/sandworms`) and the 16-digit hash of the rules document, or `nil` when no rules are active in this match. Pass `rulesHash()` to `wum.sim.hash` if a script keeps its own state keyed on it |
+| `wum.sim.settings()` | Melange 0.18: a table of all the calling mod's match settings, resolved as `setting` does |
+| `wum.sim.mode()`, `wum.sim.rulesHash()` | Melange 0.18: the id of the rules mode (`sandtide/sandworms`) and the 16-digit hash of the rules document, or `nil` when no rules are active in this match. Pass `rulesHash()` to `wum.sim.hash` if a script keeps its own state keyed on it |
 | `wum.sim.worm(slot)` | A worm by slot (0 to 15), or `nil, "no worm"` when the slot has no container. See [Worms and the anchor](#worms-and-the-anchor) |
 | `wum.sim.worms()` | The slots that have a worm container, as a list, then their count |
 | `wum.sim.land()` | The land bounds `minX, minY, minZ, maxX, maxY, maxZ` (`Land.MinBounds` and `Land.MaxBounds`), or `nil, reason` |

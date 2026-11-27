@@ -49,6 +49,18 @@
     {
       "name": "wum.sim.turnHold",
       "reason": "Sim VM (Lua 5.0) API (Melange 0.11), mentioned in the intro and the client events; the client sandbox scan does not cover src/lua/sim."
+    },
+    {
+      "name": "wum.rules.presets",
+      "reason": "A nested table (Melange 0.18) whose functions are listed as wum.rules.presets.list/load/save/delete/rename; three-level names are outside this check."
+    },
+    {
+      "name": "wum.sim.endTurn",
+      "reason": "Sim VM (Lua 5.0) API (Melange 0.18), mentioned in the intro; the client sandbox scan does not cover src/lua/sim."
+    },
+    {
+      "name": "wum.sim.setting",
+      "reason": "Sim VM (Lua 5.0) API (Melange 0.18), mentioned with wum.rules.setting; the client sandbox scan does not cover src/lua/sim."
     }
   ]
 }

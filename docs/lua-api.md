@@ -10,8 +10,8 @@ additions `wum.sim.worm(slot)` (worm state and the anchor), `wum.sim.worms()`, `
 additions `wum.sim.carve`/`carveLine` (removing land), `worm:kill{...}` and `worm:aim()`, and `wum.sim.melee` (melee
 weapons as tools, hit events and overrides), and the Melange 0.18 sim event `sim.anchorInput` (a walk, jump,
 backflip or fire press of an anchored worm; see [Worms and the anchor](developer-guide.md#worms-and-the-anchor)), and `wum.sim.endTurn()` (ends the turn in play the
-way its timer does; see [Ending the turn](developer-guide.md#ending-the-turn)), and `worm:damage(points[, {show}])`, and `worm:moveScale(walk, jump)` (a slower walk and
-lower jumps for one worm). A client mod sees a hold through the events
+way its timer does; see [Ending the turn](developer-guide.md#ending-the-turn)), and `worm:damage(points[, {show}])` and `worm:moveScale(walk, jump)` (Melange 0.18: health taken at once, and a
+slower walk and lower jumps for one worm). A client mod sees a hold through the events
 `melange.turnHold` and `melange.turnHoldEnd` below.
 
 ## The environment
@@ -133,7 +133,7 @@ Settings declared in the `settings` array of `spice.json`. They are shown on the
 | `wum.config.get(key)` | The value (boolean, integer, number or string, by the declared `type`), or the default. |
 | `wum.config.set(key, value)` | Checks the type, `min`/`max` and `options`, then stores it. Raises on an undeclared key or a bad value. |
 | `wum.config.getFor(mod, key)` | Melange 0.18, needs `permissions.modSettings`: another loaded mod's **player** setting, typed like `get`. `nil, "unknown-mod"` when that mod is not loaded, `nil, "undeclared"` when it declares no such setting. Match settings are the host's and are never reachable here (see `wum.rules.setting`). |
-| `wum.config.setFor(mod, key, value)` | Needs `permissions.modSettings` (raises without it). The same checks as `set` against the target's declared type, range and options, but a refusal is a value: `true`, or `false, reason` (`"unknown-mod"`, `"undeclared"`, or the message `set` would raise, such as `wum.config: size is out of range`). |
+| `wum.config.setFor(mod, key, value)` | Melange 0.18, needs `permissions.modSettings` (raises without it). The same checks as `set` against the target's declared type, range and options, but a refusal is a value: `true`, or `false, reason` (`"unknown-mod"`, `"undeclared"`, or the message `set` would raise, such as `wum.config: size is out of range`). |
 
 ## `wum.storage`
 
@@ -162,16 +162,6 @@ there are three markers. Object keys encode in sorted order, so the same table a
 | `wum.json.null` | The value that stands for JSON `null`. It is a userdata that prints as `wum.json.null`. |
 | `wum.json.array(t)` | Tags `t` (a new table if omitted) as an array, so that an empty one encodes as `[]`. Returns `t`. Raises if `t` already has another metatable. |
 | `wum.json.object(t)` | Tags `t` as an object (keys must be strings), so an empty one is `{}`. Returns `t`. |
-
-## `wum.rules`
-
-The rules registry for lobby UIs (Melange 0.18, [rules.md](rules.md)). The draft, validation and lobby functions are
-listed with their own task; these three are the weapon catalog and the art.
-
-| Name | Description |
-|---|---|
-| `wum.rules.weapons([modeId])` | The 58 weapon entries of a game style, in the rules document's order, and the mode id whose style gave `base` (the argument; else the draft's mode; else `vanilla/FE.Scheme.Standard`; `nil` before the registry is built). A row: `key` (`"Bazooka"`, the rules document's name), `id` (the engine's weapon number), `kind` (`"weapon"` \| `"utility"` \| `"mystery"`), `cell` (weapons panel cell `row * 6 + col`, 0..41; `nil` for an item only crates give), `container` (`"kWeaponBazooka"`), `name` (what the game shows now: an enabled mod's `weaponText` rename, else the game's text), `vanillaName`, `help` (the help lines joined with newlines), `tags` (a list of `melee`, `airstrike`, `explosive`, `thrown`, `ballistic`, `fire`, `animal`, `utility`, `movement`), `hasIcon` (it has a panel icon), `clones` (the clones that share this weapon's values: `{name, title, mod, cell, ownIcon}`), `base = {ammo, crate, delay}` (the style's values; absent when unknown), and when they apply `renamedBy` / `iconBy` (the mod whose `weaponText` / `weaponIcons` changes it) and `takenBy` (a clone that takes its panel cell). The text is read once per launch. Unknown `modeId` raises. |
-| `wum.rules.cardTexture(modeId)` | A texture id of the calling mod for a mode's `card` (a PNG of at most 512x256 in the declaring mod's folder), for `wum.draw.hudImage` and friends; or `nil, reason` (unknown mode, no card, missing or too large). Loaded once per mod generation and counted in its 256 textures. |
 
 ## `wum.game`
 
@@ -775,7 +765,7 @@ Lets a client mod push its own data into [Oasis](oasis.md) and add a panel to it
 | `wum.web.channel(name)` | Registers `mod.<id>.<name>` and returns `ch`. `ch:publish(tbl)` sends one JSON value to every subscriber (a no-op when nobody is subscribed); `ch:subscribers()` is the current subscriber count. Removed automatically on hot reload or disable. |
 | `wum.web.method(name, fn)` | Registers `mod.<id>.<name>` as an RPC method. `fn(params)` gets the call's parameters as a table and must return a table (or raise, which the caller sees as an error); it runs on the main thread under the same instruction budget as any other callback, so a runaway `fn` is stopped and the call fails, it does not hang the page. |
 | `wum.web.panel{title=, entry="web/index.html"}` | Serves the folder containing `entry` (so its assets travel with it) in a sandboxed iframe at `/ext/<id>/`, listed in the page's tab bar. One panel per mod. Removed on hot reload or disable, which also closes its channels. |
-| `wum.web.tool(name, fn)` | Binds `fn(args, ctx)` to an MCP tool the mod declared in its `mcp/tools.json` (spice.json `"mcp": {"tools": "mcp/tools.json"}`, [docs/mcp.md](mcp.md)); returns a handle. A name the manifest does not declare raises (the error lists the declared ones). `args` is the arguments table, already checked against the tool's `inputSchema`; `ctx = {client = "mcp"|"ai", caller = "external"|"lobby-prompt", job = <id or nil>}`. Return a table (sent as `structuredContent` and as JSON text), a string (text), or `nil, message` / `error(message)` (an `isError` result the model sees). Runs on the main thread under the instruction budget, like `wum.web.method`; a Lua error is an answer, not a fault. Handlers are revoked on hot reload and disable. If the mod's `tools.json` is invalid the mod still loads, its tools stay off (the Mods page says why) and this call does nothing. |
+| `wum.web.tool(name, fn)` | Melange 0.18. Binds `fn(args, ctx)` to an MCP tool the mod declared in its `mcp/tools.json` (spice.json `"mcp": {"tools": "mcp/tools.json"}`, [docs/mcp.md](mcp.md)); returns a handle. A name the manifest does not declare raises (the error lists the declared ones). `args` is the arguments table, already checked against the tool's `inputSchema`; `ctx = {client = "mcp"|"ai", caller = "external"|"lobby-prompt", job = <id or nil>}`. Return a table (sent as `structuredContent` and as JSON text), a string (text), or `nil, message` / `error(message)` (an `isError` result the model sees). Runs on the main thread under the instruction budget, like `wum.web.method`; a Lua error is an answer, not a fault. Handlers are revoked on hot reload and disable. If the mod's `tools.json` is invalid the mod still loads, its tools stay off (the Mods page says why) and this call does nothing. |
 
 A panel page has no cookie and cannot reach `/ws` or `document` outside its own frame (`sandbox="allow-scripts"`, no
 `allow-same-origin`); it talks to the shell only through `/app/ext.js`, which exposes `OasisExt.call(method, params)`
@@ -1256,6 +1246,8 @@ is not built), `io`, `not-in-lobby`, `not-found`, `exists`, `full`, `bad-name`, 
 | `wum.rules.setting(key)` | The calling mod's match setting: the frozen value, else the declared default (an int is a Lua integer); `nil, "undeclared"` when the mod declares no such setting. For HUDs; the sim reads `wum.sim.setting`. |
 | `wum.rules.schema()` | The JSON Schema (draft 2020-12) of the authoring form for this machine's registry, as text. |
 | `wum.rules.frontendScheme()` | The game style key the vanilla menu has picked (`FE.Scheme.Standard`), or `nil`. |
+| `wum.rules.weapons([modeId])` | The 58 weapon entries of a game style, in the rules document's order, and the mode id whose style gave `base` (the argument; else the draft's mode; else `vanilla/FE.Scheme.Standard`; `nil` before the registry is built). A row: `key` (`"Bazooka"`, the rules document's name), `id` (the engine's weapon number), `kind` (`"weapon"` \| `"utility"` \| `"mystery"`), `cell` (weapons panel cell `row * 6 + col`, 0..41; `nil` for an item only crates give), `container` (`"kWeaponBazooka"`), `name` (what the game shows now: an enabled mod's `weaponText` rename, else the game's text), `vanillaName`, `help` (the help lines joined with newlines), `tags` (a list of `melee`, `airstrike`, `explosive`, `thrown`, `ballistic`, `fire`, `animal`, `utility`, `movement`), `hasIcon` (it has a panel icon), `clones` (the clones that share this weapon's values: `{name, title, mod, cell, ownIcon}`), `base = {ammo, crate, delay}` (the style's values; absent when unknown), and when they apply `renamedBy` / `iconBy` (the mod whose `weaponText` / `weaponIcons` changes it) and `takenBy` (a clone that takes its panel cell). The text is read once per launch. Unknown `modeId` raises. |
+| `wum.rules.cardTexture(modeId)` | A texture id of the calling mod for a mode's `card` (a PNG of at most 512x256 in the declaring mod's folder), for `wum.draw.hudImage` and friends; or `nil, reason` (unknown mode, no card, missing or too large). Loaded once per mod generation and counted in its 256 textures. |
 | `wum.rules.presets.list()` | The presets in `<[Rules] Dir>\presets`, by slug: `{slug, name, mode, changes?, modified, bytes, valid, errors?}`. A file that fails validation here is listed with `valid = false` and its `errors`. At most 200. |
 | `wum.rules.presets.load(slug)` | `doc, name`, `nil, "not-found"`, or `nil, "invalid", problems`. |
 | `wum.rules.presets.save(name, doc[, overwrite])` | `true, slug`, or `false, code[, problems]` (`exists` without `overwrite`, `full` at 200 presets, `bad-name`, `invalid`, `io`). The slug is the name in lowercase letters and digits joined by `-`, at most 48 characters. Needs `permissions.rules`. |
