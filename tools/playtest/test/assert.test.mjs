@@ -186,3 +186,15 @@ test("featureLines strips the prefix when the thread id is padded ('[ 9492]')", 
   assert.deepEqual(A.featureLines(a, re), A.featureLines(b, re));
   assert.equal(A.featureLines(a, re)[0], "[mod] sandtide @1: sandtide: turn start team=1 tick=1");
 });
+
+test("kit lines: a thread id with leading spaces is stripped, and an attract demo's earlier kit start is ignored", () => {
+  const line = (t, tid, m) => `${t} [+ 1.000] [${tid}] INFO  [mod] va-kit @${m}`;
+  const demo = line("02:59:17.097", "65520", "0: kit: plan x") + "\n" + line("02:59:19.943", "65520", "144: kit: hotseat turn 1 at 144");
+  const match = (tid) => line("03:02:01.213", tid, "0: kit: plan x") + "\n" + line("03:02:13.130", tid, "501: kit: hotseat turn 1 at 501");
+  assert.equal(A.msgOf(line("03:02:02.643", "  864", "0: kit: plan x")), "[mod] va-kit @0: kit: plan x");
+  const a = { name: "C", melange: demo + "\n" + match("65520"), peers: [{ peer: "JoinD", state: "ok", mods: 1, compared: 5000, diverged: 0 }], jsonl: [], bundles: [] };
+  const b = { name: "D", melange: match("  864"), peers: [{ peer: "HostC", state: "ok", mods: 1, compared: 5000, diverged: 0 }], jsonl: [], bundles: [] };
+  const v = A.evaluate(a, b, { minTurns: 0 });
+  const k = v.checks.find((c) => c.name === "lines:va-kit");
+  assert.equal(k.pass, true, k.detail);
+});

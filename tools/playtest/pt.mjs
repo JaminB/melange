@@ -105,7 +105,7 @@ async function main() {
     out(res); return 0;
   }
   if (cmd === "desync") { // pt desync --lease <pair> [--min-ticks 1500] [--turns n] [--lines re,re]: run it BEFORE the kill (it asks both games)
-    const r = await desyncCheck(cfg, { lease: a.lease || a.id, inst: a.inst, minTicks: a["min-ticks"] ? Number(a["min-ticks"]) : undefined, minTurns: a.turns ? Number(a.turns) : undefined, lines: a.lines ? a.lines.split(",").filter(Boolean) : [], waitSec: Math.min(Number(a["wait-sec"] ?? 30), timeout - 10) });
+    const r = await desyncCheck(cfg, { lease: a.lease || a.id, inst: a.inst, minTicks: a["min-ticks"] ? Number(a["min-ticks"]) : undefined, minTurns: a.turns ? Number(a.turns) : undefined, lines: a.lines ? a.lines.split(",").filter(Boolean) : [], exempt: a.exempt ? a.exempt.split(",").filter(Boolean) : [], waitSec: Math.min(Number(a["wait-sec"] ?? 30), timeout - 10) });
     out({ done: true, ...r }); return r.ok && r.pass ? 0 : 1;
   }
   if (cmd === "flow") return await flowCommand(a, cfg, timeout);

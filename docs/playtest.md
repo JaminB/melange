@@ -304,6 +304,15 @@ instance (W first), and `--out <dir>` for its log and its JSON. It has these pha
   checked. The match is killed at 5:00.
 - `brand`: the mark grep and a review of user-facing strings. It needs no game.
 
+`choam-net.mjs` (gt-ch-2) tests CHOAM on a LocalNet pair (P2): `--run 1` has CHOAM on C only (D has the folder, the plugin is
+off, the client-only handshake), `--run 2` on both. 4 panels in the lobby, then 12 turns with the va-kit ending the turns:
+the spectator types real keys (keybd_event) and no worm of the active machine may move, the active machine's terminal
+must be collapsed and unfocused, one real WASD walk and one fired bazooka per side, then `pt desync --exempt choam`.
+Lessons: CHOAM's test hooks (open/exec/split) need its `debug` setting; this box stalls both games for 8 to 15 s at once
+about every 10 minutes when the disk is nearly full or other agents run games, and a stall of 13 s or more ends the
+LocalNet session, so keep the match short (a 12 turn run takes 8 minutes) and retry a run that lost its session.
+`pt desync` compares the kit lines from each peer's last kit start (an attract demo before the match starts one).
+
 How the scenario works:
 - **Typing into a mod**: `scenarios/bin/keyin.exe`, built from `scenarios/native/keyin.cs` with csc on first use.
   - `post text` posts WM_KEYDOWN/WM_KEYUP to the game window. The game's pump turns them into characters for the mod
