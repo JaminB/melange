@@ -345,6 +345,14 @@ async function net() {
     const tryEdit = await luaTry(L, join, LS.step("WormHealth", 1, 1));
     const jv2 = await lua(L, join, "local d=LANDSRAAD_DBG.ST.view() return wum.json.encode({hp=d and d.scheme and d.scheme.WormHealth})");
     c.add("joiner-readonly", jv.readonly === true && jv.peer === true && jv.scheme?.WormHealth === 150 && jv2.hp === 150, { view: jv, afterEditTry: jv2, editTry: tryEdit.ok ? tryEdit.value : tryEdit.error });
+    // the joiner's Weapons tab shows the host's values: the lobby hands a peer the RESOLVED document (every weapon
+    // [ammo, crate, delay]), which the grid once read as "no override" and drew the mode's base values (gt-ai, fx-ld)
+    await lua(L, join, `local D=LANDSRAAD_DBG D.SHELL.selectTab("weapons") return D.SHELL.tab`);
+    await sleep(1500);
+    const wv = await lua(L, join, `local D=LANDSRAAD_DBG local d=D.ST.view() local function e(k) local r=D.ST.weapon(k) if not (r and d) then return nil end local a,c,dl=D.WPN.effective(d,r) return {ammo=a,crate=c,delay=dl,base=r.base,changed=D.WPN.isChanged(d,r),off=D.WPN.rowMatches(r,d,"","off"),delayed=D.WPN.rowMatches(r,d,"","delayed")} end return wum.json.encode({tab=D.SHELL.tab, bazooka=e("Bazooka"), sheep=e("Sheep"), rawBazooka=d and d.weapons and d.weapons.Bazooka, rawSheep=d and d.weapons and d.weapons.Sheep})`);
+    await grab(L, join, "joiner-weapons", "docshot");
+    c.add("joiner-weapons-view", wv.tab === "weapons" && wv.bazooka?.delay === 1 && wv.bazooka?.changed === true && wv.bazooka?.delayed === true &&
+      wv.sheep?.ammo === 0 && wv.sheep?.changed === true && wv.sheep?.off === true, wv);
     await lua(L, join, LS.close);
     // joiner ready, then an edit on the host right before its Start: the start must hold until the joiner re-acks
     const rj = await pt(["flow", "ready", "--lease", L, "--inst", join], { timeoutSec: 120 });
