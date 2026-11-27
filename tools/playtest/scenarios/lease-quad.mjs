@@ -27,13 +27,18 @@ while (Date.now() - t0 < sec * 1000) {
     if (r.ok) { held[k] = r.lease.id; L.startWatchdog(cfg, r.lease.id, PT); console.error(`${new Date().toISOString()} holding ${k} ${r.lease.id}`); }
   }
   if (held.P1 && held.P2) {
-    L.endLease(cfg, held.P1, "released");
-    L.endLease(cfg, held.P2, "released");
+    // free the two holds' resource files first (instant), take the 4-instance lease, and only then end the holds
+    // properly (their restore and guardian pass take seconds, long enough for another agent's poll to win a pool).
+    // Nothing runs on the held instances, so ending them after the new lease changes nothing there.
+    L.sweepLease(cfg, held.P1);
+    L.sweepLease(cfg, held.P2);
     let r = null;
     for (let i = 0; i < 20 && !(r && r.ok); i++) {
       r = L.tryAcquire(cfg, { mode: "inst", insts: ["A", "B", "C", "D"], agent, purpose, maxMinutes, guards });
-      if (!r.ok) L.sleepSync(100);
+      if (!r.ok) L.sleepSync(50);
     }
+    L.endLease(cfg, held.P1, "released");
+    L.endLease(cfg, held.P2, "released");
     if (r && r.ok) {
       L.startWatchdog(cfg, r.lease.id, PT);
       console.log(JSON.stringify({ ok: true, lease: r.lease.id, deadline: r.lease.deadline }));

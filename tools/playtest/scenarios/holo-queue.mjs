@@ -501,8 +501,10 @@ if (isLobby && want("s5")) {
   log({ unlock: lua("A", `return GT2R(H.PARTY.setLock('${idOf.C}', false))`) });
   w = await until((x) => x.C.locked === false, { insts: ["C"], sec: 20 });
   log({ addAfter: lua("C", `return GT2R(H.QUEUE.add('${V.agent}'))`) });
-  w = await until((x) => INSTS.every((i) => urls(x[i].q).includes(V.agent)), { sec: 45, label: "s5-unlocked" });
-  check("5 unlock: C adds again and the item reaches all four", w.ok, { A: w.s && w.s.A.q });
+  // before Start the item lands in the staging queue, which only the 1.3 members see; with a party running D sees it too
+  const party = (await snap("A")).role === "host";
+  w = await until((x) => (party ? INSTS : NEW).every((i) => urls(x[i].q).includes(V.agent)), { sec: 45, label: "s5-unlocked" });
+  check("5 unlock: C adds again and the item reaches A, B and C (and D when a party runs)", w.ok, { A: w.s && w.s.A.q, party });
 }
 
 if (isLobby && want("s8")) {
