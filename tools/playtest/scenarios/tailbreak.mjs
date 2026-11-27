@@ -674,16 +674,22 @@ async function runNet() {
     p1: ["--inst", "A,B", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2: held idle so no other game runs during the LocalNet break-out run"],
     p3: ["--inst", "W", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2: held idle so no other game runs during the LocalNet break-out run"],
   };
-  const held = {};
+  const held = {}, backoff = {};
   const holdEnd = Date.now() + Number(A.wait || 1800) * 1000;
   while (Object.keys(held).length < 3 && Date.now() < holdEnd) {
     for (const k of Object.keys(want)) {
-      if (held[k]) continue;
+      if (held[k] || (backoff[k] && Date.now() < backoff[k])) continue;
       const r = pt(["lease", ...want[k], "--agent", "gt-st-2", "--wait", "15"], { timeoutSec: 60 });
       if (r.ok && r.lease) { held[k] = r.lease; note("held", k, r.lease.id); }
     }
     // a lease held too long without the rest is given back, so the run never starts near a deadline
-    for (const k of Object.keys(held)) if (Date.parse(held[k].deadline) - Date.now() < 13 * 60000) { note("giving back", k, held[k].id); pt(["release", "--id", held[k].id]); delete held[k]; }
+    for (const k of Object.keys(held)) if (Date.parse(held[k].deadline) - Date.now() < 13 * 60000) { note("giving back", k, held[k].id); pt(["release", "--id", held[k].id]); delete held[k]; backoff[k] = Date.now() + 180000; }
+    // another agent holding pools idle for its own exclusive run is waiting for ours: after 15 min without the rest, give
+    // everything back for 3 min so one of the two runs can go first
+    if (Object.keys(held).length && Object.keys(held).length < 3 && Object.values(held).every((l) => Date.now() - Date.parse(l.acquired) > 15 * 60000)) {
+      note("15 min without every pool: giving all back for 3 min");
+      for (const k of Object.keys(held)) { pt(["release", "--id", held[k].id]); delete held[k]; backoff[k] = Date.now() + 180000; }
+    }
   }
   const releaseHeld = () => { for (const k of Object.keys(held)) if (k !== "pair") note("release", k, pt(["release", "--id", held[k].id])); };
   if (Object.keys(held).length < 3) { note("could not hold every pool", Object.keys(held)); for (const k of Object.keys(held)) pt(["release", "--id", held[k].id]); return 2; }
@@ -736,13 +742,13 @@ async function runNet() {
       note("turn", w.turn, "team", w.team, "local", w.local, "slot", slot, "cursed", curses, "freed", freed);
       if (owners[w.local] || slot < 0 || !curses.includes(slot) || freed.includes(slot)) continue;   // the kit ends it at 12 s
       await sleep(1200);
-      const tech = owners[H] ? "heave" : "rend";
+      const tech = owners[H] || owners[J] ? "heave" : "rend";   // the first break-out rends, the second heaves
       const specDrv = drvs.find((d) => d.inst === spec.inst);
       const myDrv = drvs.find((d) => d.inst === w.local);
       const hot = +(/kit: hotseat turn \d+ at (\d+)/.exec(g.grep(/kit: hotseat turn \d+ at/).at(-1) || "")?.[1] ?? 0);
       // the presser's probe must show its own turn in play, and the kit's turn end (hot seat + 1200 ticks) 150 ticks away
       const guard = async () => { const p = T.brief(myDrv.probe()); return !!(p && p.localTurn && p.turn === w.turn && p.phase === "play" && (!hot || p.tick < hot + 1050)); };
-      const r = await breakOut(g, [gh, gj], { lease: L, runId, slot, tech, label: `${TAG}-${tech}`, press: vpress(g), shotsDir, videoDir, specProbe: () => specDrv.probe(), guard, bands: BAND_WIDE });
+      const r = await breakOut(g, [gh, gj], { lease: L, runId, slot, tech, label: `${TAG}-t${w.turn}-${tech}`, press: vpress(g), shotsDir, videoDir, specProbe: () => specDrv.probe(), guard, bands: BAND_WIDE });
       note("break-out", w.local, tech, { ok: r.ok, s: r.s?.replace(/^.*sandtide: /, ""), e: r.e?.replace(/^.*sandtide: /, ""), why: r.why, spec: r.spec });
       if (!r.ok) { res.brk.push({ owner: w.local, slot, tech, ...r }); continue; }
       // the spectator: its probe tick passed the release tick within 10 s of the release on the presser's machine
