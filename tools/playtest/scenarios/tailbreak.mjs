@@ -987,8 +987,13 @@ async function runNet() {
     check(`spectator-moves-${role}`, b.specMs !== null && b.specMs <= 10000, `spectator ${b.spectator} probe tick ${b.specTick} > release tick ${b.eTick} after ${b.specMs} ms`);
     check(`videos-${role}`, (b.videos || []).filter((v) => v.file && v.frames > 300).length === 2, JSON.stringify(b.videos).slice(0, 300));
   }
-  if (A.offturn) check("offturn-real-key-ignored", res.offturn?.keyRun && !res.offturn.spec.length && !res.offturn.active.length,
-    res.offturn ? `key SPACE on ${res.offturn.spectator} in turn ${res.offturn.turn} (slot ${res.offturn.slot} active): spectator lines ${JSON.stringify(res.offturn.spec).slice(0, 160)}; active lines ${JSON.stringify(res.offturn.active).slice(0, 120)}` : "not run");
+  // gt-st-2 g5net: Melange's own trace of the key's Input.KeyTyped (a typed character, "replicated int send ... from
+  // melange.asi+0x4c3a45 ... applied here only") is logged once per match, the first time a spectator key is typed (fx2net
+  // logged it 13 s before its off-turn key, so that run's list was empty). It moves nothing in the sim; a gameplay input
+  // (Input.Jump, Input.Fire...) sent off-turn, or any Sandtide break line, is what n4 desynced on and still fails here.
+  const typed = (l) => /replicated \w+ send of Input\.KeyTyped /.test(l);
+  if (A.offturn) check("offturn-real-key-ignored", res.offturn?.keyRun && !res.offturn.spec.filter((l) => !typed(l)).length && !res.offturn.active.filter((l) => !typed(l)).length,
+    res.offturn ? `key SPACE on ${res.offturn.spectator} in turn ${res.offturn.turn} (slot ${res.offturn.slot} active): spectator lines ${JSON.stringify(res.offturn.spec).slice(0, 160)}; active lines ${JSON.stringify(res.offturn.active).slice(0, 120)} (Input.KeyTyped traces allowed)` : "not run");
   if (A.fire) {
     const f = res.fire;
     const same = f && f.presser.fired && f.presser.fired === f.spectator.fired && f.presser.jump && f.presser.jump === f.spectator.jump;
