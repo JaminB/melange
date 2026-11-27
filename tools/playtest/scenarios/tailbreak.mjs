@@ -174,8 +174,10 @@ function redPixels(file) {
 
 /** The red pixels of the tear that Sandtide drew (fx-gt-st-2): the frame `file` (the tear, the director's camera held)
  * against `bare`, the same held camera with nothing of Sandtide drawn (SANDTIDE_PROBE "hide", test copy only). A red pixel
- * of `file` counts unless `bare` has a red pixel within 2 px of it, so a red scene prop, hat or mouth (r6n: a red book at
+ * of `file` counts unless `bare` has a red pixel within 6 px of it, so a red scene prop, hat or mouth (r6n: a red book at
  * the frame's edge) is not taken for the effect, while anything red that Sandtide draws (blood, a raw cap) still counts.
+ * 6 px, not 2 (gt-st-2 g3n): the probe holds Sandtide's camera and clock but not the engine's hat animation, and a
+ * bunny-ear hat's pink lining swayed 3 to 4.5 px between the two grabs (16 edge pixels taken for Sandtide's red).
  * `changed`: pixels that differ by more than 24 levels (proof that the bare frame really lacks Sandtide's drawing). */
 function redAttributed(file, bare) {
   const a = decode(fs.readFileSync(file)), b = decode(fs.readFileSync(bare));
@@ -199,7 +201,7 @@ function redAttributed(file, bare) {
       if (Math.abs(a.data[o] - b.data[o]) + Math.abs(a.data[o + 1] - b.data[o + 1]) + Math.abs(a.data[o + 2] - b.data[o + 2]) > 24) changed++;
       if (!isRed(a, x, y)) continue;
       let inBare = false;
-      for (let dy = -2; dy <= 2 && !inBare; dy++) for (let dx = -2; dx <= 2 && !inBare; dx++) {
+      for (let dy = -6; dy <= 6 && !inBare; dy++) for (let dx = -6; dx <= 6 && !inBare; dx++) {
         const xx = x + dx, yy = y + dy;
         if (xx >= 0 && yy >= 0 && xx < a.w && yy < a.h && isRed(b, xx, yy)) inBare = true;
       }
@@ -311,22 +313,40 @@ function beatGrabber(g, lease, runId, label, shotsDir, untilMs, probeTear = fals
           await sleep(delay);
           // the tear: the camera held (SANDTIDE_PROBE, local test copies), grabbed as it is, then bare (nothing of Sandtide)
           const probe = name === "tear" && probeTear;
-          if (probe) { shots.probe = [await g.luaMod("sandtide", `return SANDTIDE_PROBE("freeze")`)]; await sleep(200); }
+          if (probe) {
+            // gt-st-2 g3n: the freeze, both grabs and the let-go run as ONE in-game automation sequence, so a slow return
+            // of the harness (g3n heave: a grab came back 7 s late while the probe held the show's clock) can never hold
+            // the show past its reveal beat or take the bare frame after the show
+            try {
+              const nT = E.shotName(runId, g.inst, `${label}-tear`), nB = E.shotName(runId, g.inst, `${label}-tear-bare`);
+              const m1t = `${G.dataDir(cfg, g.inst)}/m1t`;
+              for (const n of [nT, nB]) { try { fs.unlinkSync(`${m1t}/${n}.png`); } catch { /* none */ } }
+              const sq = await g.seq([`lua.eval @sandtide return SANDTIDE_PROBE("freeze")`, "wait 200", `mt.grab ${nT}`,
+                `lua.eval @sandtide return SANDTIDE_PROBE("hide")`, "wait 150", `mt.grab ${nB}`, `lua.eval @sandtide return SANDTIDE_PROBE()`], 30);
+              const unq = (t) => { try { const v = JSON.parse(t); return typeof v === "string" ? v : t; } catch { return t; } };
+              shots.probe = (sq.lines || []).map((l) => /\[sandbox\] lua\.eval (ok|error): ?(.*)$/.exec(l)).filter(Boolean).map((m) => (m[1] === "ok" ? unq(m[2]) : `ERR ${m[2]}`));
+              const take = async (n, key) => {
+                const src = `${m1t}/${n}.png`;
+                for (let i = 0; i < 80 && !fs.existsSync(src); i++) await sleep(100);
+                await sleep(150);
+                if (!fs.existsSync(src)) { shots[key] = `ERR ${src} did not appear`; return; }
+                fs.mkdirSync(shotsDir, { recursive: true });
+                const dest = `${shotsDir}/${n}.png`;
+                fs.copyFileSync(src, dest);
+                E.deleteExact(src, n);
+                shots[key] = dest;
+              };
+              await take(nT, "tear");
+              await take(nB, "tearBare");
+              note("probe", label, shots.probe, path.basename(String(shots.tear)), path.basename(String(shots.tearBare)), `${sq.ms} ms`);
+            } catch (e) { shots.tear = shots.tear || `ERR ${e.message}`; note("probe failed", label, e.message); }
+            continue;
+          }
           try {
             const r = await E.grab(cfg, { inst: g.inst, info: g.info, runId, label: `${label}-${name}`, via: "mtgrab", shotsDir, lease });
             shots[name] = r.ok ? r.file : `ERR ${r.error}`;
             note("grab", label, name, r.ok ? path.basename(r.file) : r.error);
           } catch (e) { shots[name] = `ERR ${e.message}`; }
-          if (probe) {
-            shots.probe.push(await g.luaMod("sandtide", `return SANDTIDE_PROBE("hide")`));
-            await sleep(150);
-            try {
-              const r = await E.grab(cfg, { inst: g.inst, info: g.info, runId, label: `${label}-tear-bare`, via: "mtgrab", shotsDir, lease });
-              shots.tearBare = r.ok ? r.file : `ERR ${r.error}`;
-            } catch (e) { shots.tearBare = `ERR ${e.message}`; }
-            shots.probe.push(await g.luaMod("sandtide", `return SANDTIDE_PROBE()`));
-            note("probe", label, shots.probe, path.basename(String(shots.tearBare)));
-          }
         }
       }
       await sleep(120);
