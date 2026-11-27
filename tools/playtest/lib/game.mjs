@@ -314,7 +314,7 @@ export function verbLuaResult(lines) {
 
 // ---------------------------------------------------------------- launch
 /** Strip the log timestamp/level prefix from a Melange.log line. */
-export const logMsg = (l) => l.replace(/^\S+ \[[^\]]*\] \[\d+\] \w+\s+/, "");
+export const logMsg = (l) => l.replace(/^\S+ \[[^\]]*\] \[\s*\d+\] \w+\s+/, "");
 
 export async function launch(cfg, { lease: id, inst, size = "1280x720", ptMjs, readySec = 120, noIni = false, docsUrl = false, sys = realSys } = {}) {
   const t = resolveTarget(cfg, { lease: id, inst }, sys);

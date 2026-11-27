@@ -143,7 +143,13 @@ export function evaluate(a, b, { minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lin
   const pats = [...extra.map((s) => ({ s, re: new RegExp(s), required: true }))];
   if (KIT.test(a.melange) || KIT.test(b.melange)) pats.unshift({ s: "va-kit", re: KIT, required: true });
   for (const p of pats) {
-    const la = featureLines(a.melange, p.re), lb = featureLines(b.melange, p.re);
+    let la = featureLines(a.melange, p.re), lb = featureLines(b.melange, p.re);
+    if (p.s === "va-kit") {
+      // a peer that sat in the main menu long enough ran the attract demo, whose sim started the kit once before the match
+      // (its own lines, on one peer only): compare from each peer's last kit start, the match's
+      const from = (l) => { const k = l.map((x, i) => (/kit: plan /.test(x) ? i : -1)).filter((i) => i >= 0).pop(); return k > 0 ? l.slice(k) : l; };
+      la = from(la); lb = from(lb);
+    }
     const m = Math.min(la.length, lb.length);
     let at = -1;
     for (let i = 0; i < m; i++) if (la[i] !== lb[i]) { at = i; break; }
@@ -173,8 +179,8 @@ export function evaluate(a, b, { minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lin
 
 // ---------------------------------------------------------------- the pair's Mods folders
 /** ["id: A <hash> vs B <hash>"] for enabled plugins whose content differs between two instance Mods folders. */
-export function modDiffsOf(cfg, ia, ib) {
-  const exempt = new Set(cfg.exemptPlugins || []);
+export function modDiffsOf(cfg, ia, ib, extraExempt = []) {
+  const exempt = new Set([...(cfg.exemptPlugins || []), ...extraExempt]);
   const pa = plugins.plan(`${instDir(cfg, ia)}/Mods`, {}).enabled, pb = plugins.plan(`${instDir(cfg, ib)}/Mods`, {}).enabled;
   const out = [];
   for (const id of [...new Set([...Object.keys(pa), ...Object.keys(pb)])].sort()) {
@@ -219,7 +225,7 @@ function jsonlOf(info) {
  * pt desync --lease <pair>: gather and judge. Runs `wormsign.peers` on both live games first (a killed game cannot answer: its
  * last logged block is used then and `peersFrom` says so).
  */
-export async function desyncCheck(cfg, { lease: id, inst, minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lines: extra = [], waitSec = 30, write = true } = {}, sys = realSys) {
+export async function desyncCheck(cfg, { lease: id, inst, minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lines: extra = [], waitSec = 30, write = true, exempt = [] } = {}, sys = realSys) {
   const lease = findLease(cfg, { id, inst: inst ? String(inst).split(",")[0].toUpperCase() : undefined }, sys);
   if (!lease) return { ok: false, error: id ? `no such lease ${id} (a killed pair's evidence is gone with its lease: run the check before the release)` : "no lease: pass --lease <pair lease>" };
   const insts = lease.insts;
@@ -238,7 +244,7 @@ export async function desyncCheck(cfg, { lease: id, inst, minTicks = DEFAULT_MIN
   let ga, gb;
   try { [ga, gb] = await Promise.all(insts.map(gather)); } catch (e) { return { ok: false, error: String(e.message || e), lease: lease.id }; }
   let modDiffs = [];
-  try { modDiffs = modDiffsOf(cfg, insts[0], insts[1]); } catch (e) { modDiffs = [`cannot read the Mods folders: ${e.message}`]; }
+  try { modDiffs = modDiffsOf(cfg, insts[0], insts[1], exempt); } catch (e) { modDiffs = [`cannot read the Mods folders: ${e.message}`]; }
   const v = evaluate(ga, gb, { minTicks, minTurns, lines: extra, modDiffs });
   const res = { ok: true, ...v, lease: lease.id, insts, peersFrom: { [ga.name]: ga.peersFrom, [gb.name]: gb.peersFrom }, minTicks, minTurns };
   if (write) { try { writeJson(`${dirs(cfg).runs}/${lease.id}/desync.json`, { at: new Date().toISOString(), ...res }); } catch { /* the verdict is on stdout anyway */ } }
