@@ -33,6 +33,9 @@ void TestRules() {
     ExpectEq(E("rl-read", "local r = wum.rules.registry() local n = 0 for _, f in ipairs(r.fields) do if f.name == 'TurnTime' then n = f.max end end "
                           "local st for _, m in ipairs(r.mods) do if m.id == 'sandtide' then st = m end end return #r.fields > 20, n > 0, #st.match, st.version"),
              "true\ttrue\t9\t1.1.0", "registry: fields and mods");
+    ExpectEq(E("rl-read", "local t for _, m in ipairs(wum.rules.registry().mods) do if m.id == 'rl-target' then t = m end end "
+                          "local p = t.player return #p, p[1].key, p[1].label, p[2].label, p[3].label"),
+             "3\tsize\tSize\tMode\tOn", "registry: a mod's player settings carry their spice labels");
     ExpectEq(E("rl-read", "return wum.rules.frontendScheme(), #wum.rules.schema() > 2000, wum.rules.schema():find('melange-rules-1', 1, true) ~= nil"),
              "FE.Scheme.Standard\ttrue\ttrue", "frontendScheme and schema");
 

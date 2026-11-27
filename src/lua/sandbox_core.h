@@ -23,6 +23,7 @@ struct Limits {
 
 struct SettingDecl {
     std::string key, type, def;
+    std::string label;  // spice "label" ("" when absent): wum.rules.registry().mods[].player
     double min = 0, max = 0;
     bool hasMin = false, hasMax = false;
     std::vector<std::string> options;

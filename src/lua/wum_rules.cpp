@@ -119,6 +119,7 @@ void PushPlayerSettings(lua_State* L, const std::string& modId) {
         SetS(L, "key", d.key);
         SetS(L, "type", d.type);
         SetS(L, "default", d.def);
+        if (!d.label.empty()) SetS(L, "label", d.label);  // the spice label; absent when the mod gave none
         if (d.hasMin) lua_pushnumber(L, d.min), lua_setfield(L, -2, "min");
         if (d.hasMax) lua_pushnumber(L, d.max), lua_setfield(L, -2, "max");
         if (!d.options.empty()) PushStrings(L, d.options), lua_setfield(L, -2, "options");

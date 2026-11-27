@@ -1066,6 +1066,7 @@ bool ReadManifest(ModRec* m, std::string* err) {
             SettingDecl d;
             d.key = k->string;
             d.type = t->string;
+            if (const json::Value* l = it.Get("label"); l && l->IsString()) d.label = l->string;
             if (const json::Value* o = it.Get("options"); o && o->IsArray())
                 for (const json::Value& x : o->items)
                     if (x.IsString()) d.options.push_back(x.string);
