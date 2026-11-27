@@ -576,7 +576,7 @@ newly discovered mod without that flag starts enabled.
   (`AppData\LocalLow\Melange\media-cache`); you can also delete those folders by hand.
 - **Upgrading the pack (Melange 0.18).** When this build's own pack is not installed but media-v1 is, v1 keeps running
   and `wum.media.pack()` reports `updateAvailable = true`; the install then copies libmpv and deno from the old folder
-  (hash-checked) and downloads only the 8 MB helper zip, falling back to the whole pack if they differ
+  (hash-checked) and downloads only the 4 MB helper zip, falling back to the whole pack if they differ
   ([media-helper.md](media-helper.md#upgrading-to-media-v2-helper-protocol-2)). A developer upgrade pack is
   `scripts\make-dev-pack.ps1 -ReuseFrom 1`.
 - **Release builds** never contain a developer media manifest: `scripts\release.ps1` fails if

@@ -444,6 +444,19 @@ void Player::Emit(pipe::PropEvt& e, int slot) {
     }
 }
 
+// paused-for-cache on the wire: mpv's own, or the load's start (starting_). Sent when it changes, or with `force` (a
+// new load: the core reset its own flag for the new gen).
+void Player::SendStall(bool force) {
+    const bool on = cacheWait_ || starting_;
+    if (!force && on == stallSent_) return;
+    stallSent_ = on;
+    pipe::PropEvt e;
+    e.name = proto::prop::kPausedForCache;
+    e.kind = pipe::PropEvt::Kind::Bool;
+    e.boolean = on;
+    Emit(e, -1);
+}
+
 void Player::Tick() {
     const double now = QpcMs();
     for (int s = 0; s < 3; ++s) {
@@ -464,6 +477,11 @@ void Player::OnProperty(void* p) {
     using K = pipe::PropEvt::Kind;
     pipe::PropEvt e;
     e.name = def.name;
+    if (e.name == proto::prop::kPausedForCache && (pr->format == MPV_FORMAT_NONE || !pr->data)) {
+        cacheWait_ = false;  // no file: not waiting on the cache
+        SendStall(false);
+        return;
+    }
     if (pr->format == MPV_FORMAT_NONE || !pr->data) {
         e.kind = K::None;
     } else if (def.fmt == MPV_FORMAT_DOUBLE) {
@@ -479,6 +497,11 @@ void Player::OnProperty(void* p) {
     } else if (def.fmt == MPV_FORMAT_FLAG) {
         e.kind = K::Bool;
         e.boolean = *static_cast<int*>(pr->data) != 0;
+        if (e.name == proto::prop::kPausedForCache) {
+            cacheWait_ = e.boolean;
+            SendStall(false);
+            return;
+        }
         if (e.name == proto::prop::kEofReached) {
             // keep-open=yes holds the last frame at the end instead of ending the file, so mpv sends no end-file
             // there: the first eof-reached of a load stands in for end-file{reason="eof"}.
@@ -560,6 +583,7 @@ void Player::OnEvent(void* p) {
             if (sf) entryGen_[sf->playlist_entry_id] = activeGen_;
             for (auto& t : thr_) t.pending = false;
             eofGen_ = 0;
+            starting_ = false;
             break;
         }
         case MPV_EVENT_FILE_LOADED: {
@@ -569,6 +593,8 @@ void Player::OnEvent(void* p) {
             e.name = proto::event::kFileLoaded;
             env_.send(pipe::Message{e}, false);
             HLOG("player %u gen %u: loaded", id_, activeGen_);
+            starting_ = true;  // until the first playback-restart: mpv is still seeking to open.start
+            SendStall(true);
             force_ = true;
             SetEvent(renderWake_);
             break;
@@ -598,6 +624,8 @@ void Player::OnEvent(void* p) {
             break;
         }
         case MPV_EVENT_PLAYBACK_RESTART:
+            starting_ = false;
+            SendStall(false);
             if (playingGen_ != activeGen_ + 1u) {  // once per load: what mpv decodes with and plays through
                 playingGen_ = activeGen_ + 1u;
                 HLOG("player %u gen %u: playing (ao %s, hwdec %s, vo %s, section %s)", id_, activeGen_, GetString("current-ao").c_str(),

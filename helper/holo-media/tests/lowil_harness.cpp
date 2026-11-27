@@ -94,6 +94,13 @@ bool g_medium = false;   // --medium: the [Media] HelperLowIntegrity=0 fallback,
 std::wstring g_play;     // --play <file>: passed to the Low-integrity --selftest
 std::wstring g_keepLog;  // --keep-log <file>: a copy of the helper's log (the cache folder is deleted)
 bool g_audio = false;    // --audio: the protocol 2 online checks (section 4)
+std::vector<std::string> g_items;  // --item <link> (repeatable, with --audio): resolve each link and play its first track instead
+                                   // (--track <link>: play that track link as it is, no resolve)
+int g_itemVolume = 5;              // --volume <0..100> for --item and --track
+double g_itemSeconds = 6;          // --seconds <n>: how far audio-pts must get for --item and --track (past --start)
+bool g_openPaused = false;         // --paused: --item/--track open paused and are unpaused 8 s later
+bool g_timeline = false;           // --timeline: print time-pos, audio-pts, paused-for-cache and events of --item/--track
+double g_itemStart = 0;            // --start <s>: open.start for --item and --track (Holo's music lane resumes mid-track)
 
 // Starts `argv` at Low integrity, suspended, in a kill-on-close job, then resumes it (the core's launch order).
 bool StartLow(const std::vector<std::wstring>& argv, bool captureStdout, Child* c) {
@@ -283,6 +290,60 @@ void AudioOnline(FakeCore& core) {
                                         : out->error + ": " + out->message)
                   : "no answer");
     };
+    if (!g_items.empty()) {
+        uint32_t pid = 60;
+        for (const std::string& item : g_items) {
+            pipe::ResolvedEvt r;
+            const bool track = item.starts_with("track:");
+            const std::string link = track ? item.substr(6) : item;
+            if (track) r.items.push_back(pipe::ResolveItem{});
+            else resolve(pipe::ResolveCmd{0, link}, link.c_str(), &r);
+            if (r.items.empty()) continue;
+            if (track) r.items[0].url = link;
+            pipe::OpenCmd op;
+            op.id = ++pid;
+            op.gen = 1;
+            op.audio = true;
+            op.url = r.items[0].url;
+            op.paused = g_openPaused;
+            op.volume = g_itemVolume;
+            op.start = g_itemStart;
+            core.Send(pipe::Message{op});
+            double maxPts = -1;
+            std::string err;
+            const ULONGLONG t0 = GetTickCount64(), until = t0 + 30000 + static_cast<ULONGLONG>(g_itemSeconds * 1000);
+            bool unpaused = !g_openPaused;
+            while (GetTickCount64() < until && err.empty() && maxPts < g_itemStart + g_itemSeconds) {
+                if (!unpaused && GetTickCount64() - t0 > 8000) {
+                    unpaused = true;
+                    pipe::SetCmd sc;
+                    sc.id = op.id;
+                    sc.prop = proto::setprop::kPause;
+                    sc.isBool = true;
+                    sc.boolean = false;
+                    core.Send(pipe::Message{sc});
+                    if (g_timeline) printf("  %6llu ms unpause sent\n", GetTickCount64() - t0);
+                }
+                core.WaitFor(20, [](const pipe::Message&) { return false; }, [&](const pipe::Message& m) {
+                    if (auto* p = As<pipe::PropEvt>(m); p && p->id == op.id && g_timeline &&
+                                                        (p->name == proto::prop::kTimePos || p->name == proto::prop::kAudioPts ||
+                                                         p->name == proto::prop::kPausedForCache))
+                        printf("  %6llu ms %s %s\n", GetTickCount64() - t0, p->name.c_str(),
+                               p->kind == pipe::PropEvt::Kind::Number ? std::to_string(p->number).c_str() : (p->boolean ? "true" : "false"));
+                    else if (auto* ev = As<pipe::EventEvt>(m); ev && ev->id == op.id && g_timeline)
+                        printf("  %6llu ms event %s\n", GetTickCount64() - t0, ev->name.c_str());
+                    if (auto* p = As<pipe::PropEvt>(m); p && p->id == op.id && p->name == proto::prop::kAudioPts &&
+                                                         p->kind == pipe::PropEvt::Kind::Number)
+                        maxPts = (std::max)(maxPts, p->number);
+                    else if (auto* er = As<pipe::ErrorEvt>(m); er && er->id == op.id) err = er->code + ": " + er->message;
+                });
+            }
+            Check(err.empty() && maxPts >= g_itemStart + g_itemSeconds, "p2 play --item " + op.url, err.empty() ? std::to_string(maxPts) + " s" : err);
+            core.Send(pipe::Message{pipe::CloseCmd{op.id}});
+            Sleep(300);
+        }
+        return;
+    }
     pipe::ResolvedEvt search, set, album, item, jam;
     pipe::ResolveCmd q;
     q.q = "big buck bunny blender";
@@ -679,8 +740,15 @@ int wmain(int argc, wchar_t** argv) {
         if (a == L"--online") online = true;
         else if (a == L"--audio") g_audio = true;
         else if (a == L"--medium") g_medium = true;
+        else if (a == L"--timeline") g_timeline = true;
+        else if (a == L"--paused") g_openPaused = true;
         else if (i + 1 < argc && a == L"--keep-log") g_keepLog = argv[++i];
         else if (i + 1 < argc && a == L"--play") g_play = argv[++i];
+        else if (i + 1 < argc && a == L"--item") g_items.push_back(holo::Utf8(argv[++i]));
+        else if (i + 1 < argc && a == L"--track") g_items.push_back("track:" + holo::Utf8(argv[++i]));
+        else if (i + 1 < argc && a == L"--volume") g_itemVolume = _wtoi(argv[++i]);
+        else if (i + 1 < argc && a == L"--seconds") g_itemSeconds = _wtof(argv[++i]);
+        else if (i + 1 < argc && a == L"--start") g_itemStart = _wtof(argv[++i]);
         else if (i + 1 < argc && a == L"--helper") helper = argv[++i];
         else if (i + 1 < argc && a == L"--libmpv") libmpv = argv[++i];
         else if (i + 1 < argc && a == L"--ytdlp") ytdlp = argv[++i];

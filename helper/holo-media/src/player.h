@@ -92,6 +92,7 @@ private:
     void OnEvent(void* ev);
     void OnProperty(void* ev);
     void Emit(melange::media::pipe::PropEvt& e, int slot);
+    void SendStall(bool force);
     void Teardown();
 
     const uint32_t id_;
@@ -121,6 +122,12 @@ private:
     uint32_t activeGen_ = 0;
     uint32_t eofGen_ = 0;
     uint32_t playingGen_ = 0;  // activeGen_ + 1 once that load's first playback-restart was logged  // activeGen_ + 1 once that load's end was reported (0 = not yet)
+
+    // paused-for-cache as the core sees it: mpv's own (cacheWait_), or a load that has not started playing yet
+    // (starting_: file-loaded until its first playback-restart, while mpv seeks to open.start). time-pos already reads
+    // open.start then, so without this the core's clock ran on, up to 5 s, over silence (gt-ho-1: an archive.org FLAC
+    // started mid-track took 12 to 30 s to play).
+    bool cacheWait_ = false, starting_ = false, stallSent_ = false;
 
     // throttled props (time-pos, audio-pts, demuxer-cache-time)
     struct Throttled {

@@ -10,7 +10,9 @@
 //  - a fade ramps the category volume from the volume it had (v0) to 0, then sets the mute flag and puts v0 back, so
 //    a change of the volume by the user while it is muted is never overwritten (it is not touched while muted);
 //  - fading back in clears the mute with the volume at 0 and ramps up to v0.
-// As insurance the interactive MusicSystem is muted too, in case a cue plays through it instead of the event category.
+// As insurance the interactive MusicSystem follows too, in case a cue plays through it instead of the event category:
+// muted at 0, and since Melange 0.18 scaled to the same level for a duck (gt-ho-1: a duck to 0.25 measured about 2 dB
+// short of the -12 dB the category reported, while mute, which already covered the MusicSystem, went deeper).
 #include "music/fmod_mute.h"
 
 #include <safetyhook.hpp>
@@ -36,8 +38,8 @@ GetCategoryFn pGetCategory;
 GetMusicSystemFn pGetMusicSystem;
 SetMuteFn pCatSetMute, pMsSetMute;
 GetMuteFn pCatGetMute;
-SetVolumeFn pCatSetVolume;
-GetVolumeFn pCatGetVolume;
+SetVolumeFn pCatSetVolume, pMsSetVolume;
+GetVolumeFn pCatGetVolume, pMsGetVolume;
 
 SafetyHookInline g_hook;
 bool g_installed = false, g_failed = false, g_live = false;
@@ -45,6 +47,8 @@ bool g_installed = false, g_failed = false, g_live = false;
 // What has been done to FMOD, so that an idle game costs nothing.
 bool g_haveV0 = false, g_volDirty = false, g_muteSet = false, g_msMuted = false;
 float g_v0 = 1.0f;
+bool g_msHaveV0 = false;   // the MusicSystem volume before a duck, read once per duck
+float g_msV0 = 1.0f, g_msSet = -1.0f;  // ... and the scaled volume last set (-1: untouched)
 int g_sinceCheck = 0;
 float g_prevLevel = 1.0f, g_loggedLevel = 1.0f;  // the settled level last reported (a ramp is not logged frame by frame)
 
@@ -61,6 +65,8 @@ bool Resolve(HMODULE m) {
     pCatSetVolume = Export<SetVolumeFn>(m, "_FMOD_EventCategory_SetVolume@8");
     pCatGetVolume = Export<GetVolumeFn>(m, "_FMOD_EventCategory_GetVolume@8");
     pMsSetMute = Export<SetMuteFn>(m, "_FMOD_MusicSystem_SetMute@8");  // optional
+    pMsSetVolume = Export<SetVolumeFn>(m, "_FMOD_MusicSystem_SetVolume@8");  // optional (the duck)
+    pMsGetVolume = Export<GetVolumeFn>(m, "_FMOD_MusicSystem_GetVolume@8");
     return pGetCategory && pCatSetMute && pCatGetMute && pCatSetVolume && pCatGetVolume;
 }
 
@@ -79,7 +85,7 @@ void* Category(void* es) {
 void Apply(void* es, float level, bool* live) {
     void* cat = Category(es);
     *live = cat != nullptr;
-    const bool engaged = g_haveV0 || g_muteSet || g_msMuted;
+    const bool engaged = g_haveV0 || g_muteSet || g_msMuted || g_msSet >= 0.0f;
     if (!cat || (level >= 1.0f && !engaged)) return;  // idle: nothing was touched, nothing to do
 
     if (level < 1.0f && !g_haveV0) {
@@ -126,6 +132,32 @@ void Apply(void* es, float level, bool* live) {
             }
         }
     }
+    // The duck on the MusicSystem: its volume scaled like the category's, put back at 1 and while muted.
+    if (pMsSetVolume && pMsGetVolume && pGetMusicSystem) {
+        const bool duck = level > 0.0f && level < 1.0f;
+        if (duck || g_msSet >= 0.0f) {
+            void* ms = nullptr;
+            if (pGetMusicSystem(es, &ms) == 0 && ms) {
+                if (duck) {
+                    if (!g_msHaveV0) {
+                        float v = 1.0f;
+                        if (pMsGetVolume(ms, &v) != 0 || !(v >= 0.0f && v <= 8.0f)) v = 1.0f;
+                        g_msV0 = v;
+                        g_msHaveV0 = true;
+                    }
+                    const float want = g_msV0 * level;
+                    if (want != g_msSet) {
+                        pMsSetVolume(ms, want);
+                        g_msSet = want;
+                    }
+                } else {
+                    pMsSetVolume(ms, g_msV0);
+                    g_msSet = -1.0f;
+                    g_msHaveV0 = false;
+                }
+            }
+        }
+    }
 }
 
 // Once a level has settled (it did not move since the previous update) and differs from the last one reported: what FMOD
@@ -141,7 +173,11 @@ void ReportSettled(void* es, float level) {
     pCatGetVolume(cat, &v);
     pCatGetMute(cat, &m);
     g_loggedLevel = level;
-    LOG_INFO("[audio] FMOD music category: level %.3f, volume %.3f (the player's %.3f), mute %d", level, v, g_v0, m);
+    float msv = -1.0f;
+    void* ms = nullptr;
+    if (pMsGetVolume && pGetMusicSystem && pGetMusicSystem(es, &ms) == 0 && ms) pMsGetVolume(ms, &msv);
+    LOG_INFO("[audio] FMOD music category: level %.3f, volume %.3f (the player's %.3f), mute %d; music system volume %.3f", level, v, g_v0,
+             m, msv);
 }
 
 bool SafeApply(void* es, float level, bool* live) {

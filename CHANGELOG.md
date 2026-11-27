@@ -93,6 +93,8 @@
   and `icyTitle` (the station's now-playing line). With media pack v1 it answers `"pack-update"`.
 - `wum.media.resolve` also lists SoundCloud sets, Bandcamp and Jamendo albums and archive.org items (up to 50 tracks),
   and its items may carry `artist` and `live`.
+  An archive.org track is the most streamable of its formats (VBR MP3, then Ogg or Opus, M4A, FLAC): a FLAC original
+  started mid-track took 12 to 30 s to play from archive.org.
 - Media helper protocol 2: per-site yt-dlp extractors for every item, radio streams with a protocol whitelist and a
   15 s network timeout, the `icy-title` property and a YouTube search for `wum.media.search`. New `[Media]
   AllowHttpRadio` (default 1).
@@ -104,12 +106,12 @@
 - Media pack upgrade (media-v2, protocol 2): while only media-v1 is installed it keeps running and `wum.media.pack()`
   reports `updateAvailable = true` (`updateError` after a failed upgrade); `wum.media.install()` then copies the
   unchanged `libmpv-2.dll` and `deno.exe` from the old folder (re-hashed) and downloads only the small helper zip
-  (`media-v2-helper.zip`, about 8 MB instead of 84 MB), falling back to the whole pack if they differ. The release
+  (`media-v2-helper.zip`, about 4 MB instead of 84 MB), falling back to the whole pack if they differ. The release
   workflow builds both zips and never marks either one latest.
 - `wum.media.search(opts, fn)`: music search over YouTube (through the media helper), the Radio Browser directory, archive.org and Jamendo. At most 30 items, cached for 10 minutes, 2 in flight and one per second per source per mod; every item's `url` is one `classify{audio = true}` accepts. Radio, archive and Jamendo run on the netfeed internal sources (no media pack needed). New `[Media]` keys `AllowSearch` (default 1), `JamendoClientId` and `SearchTimeoutMs` (default 15000).
 - `radio:<uuid>` players find their stream from the Radio Browser directory (the core resolves it, checks it and counts one click per station per session); `wum.media.pack().features.radio` is true.
 - netfeed accepts a repeated list key such as archive.org's `fl[]` (with different values).
-- `wum.audio.music.suppress(on, {level = 0..1})` ducks the game music to a fraction of the player's volume instead of muting it; the lowest level any mod asks wins and 0 silences. The saved music volume is never written.
+- `wum.audio.music.suppress(on, {level = 0..1})` ducks the game music (its FMOD category and the MusicSystem) to a fraction of the player's volume instead of muting it; the lowest level any mod asks wins and 0 silences. The saved music volume is never written.
 
 ### Secrets
 

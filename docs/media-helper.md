@@ -42,7 +42,7 @@ yt-dlp manifest carries a serial number that may never go down. `[Media] AllowDo
 
 media-v2 carries the protocol 2 helper beside the very same `libmpv-2.dll` and `deno.exe` as media-v1 (`media/media.lock.json`
 pins both). Nobody should download 84 MB again for a 10 MB change, so the release has two zips: the whole pack
-`melange-media-2.zip` and `media-v2-helper.zip` (the helper, `pack.json`, the notices; about 8 MB). Both are published by
+`melange-media-2.zip` and `media-v2-helper.zip` (the helper, `pack.json`, the notices; about 4 MB: the 9.9 MB libtorrent helper zips to 3.7 MB). Both are published by
 the same workflow run with `--latest=false`, and `media-pack.ps1 -ReuseFrom 1` fails when libmpv or deno differ from the
 media-v1 table frozen in `pack_manifest.h`.
 
@@ -132,7 +132,7 @@ The helper to Melange:
 | `t` | Fields | |
 |---|---|---|
 | `hello` | `proto`, `mpv`, `ffmpeg`, `libtorrent`, `hwdec` | first line |
-| `prop` | `id`, `gen`, `name`, `value`, `qpc` | `time-pos` and `audio-pts` (at most 10 a second, with the helper's QueryPerformanceCounter time in ms, which Melange uses to extrapolate), `pause`, `paused-for-cache`, `duration`, `track-list`, `demuxer-cache-time`, `eof-reached`, `video-params`, `media-title`, `speed`; protocol 2: `icy-title` |
+| `prop` | `id`, `gen`, `name`, `value`, `qpc` | `time-pos` and `audio-pts` (at most 10 a second, with the helper's QueryPerformanceCounter time in ms, which Melange uses to extrapolate), `pause`, `paused-for-cache` (also true from `file-loaded` until the load first plays, while mpv seeks to `start`: `time-pos` already reads `start` then, and the clock must not run), `duration`, `track-list`, `demuxer-cache-time`, `eof-reached`, `video-params`, `media-title`, `speed`; protocol 2: `icy-title` |
 | `event` | `id`, `gen`, `name` (`file-loaded`, `end-file`), `reason` (`eof`, `error`, `stop`) | |
 | `error` | `id`, `gen`, `rid`, `ih`, `code`, `message` | `load`, `shm`, `proto`, `torrent`, `disk`, `internal` |
 | `resolved` | `rid`, `title`, `items [{url, id, title, duration}]` (protocol 2: `id` only for YouTube, plus `artist` and `live`), or `error` (`ytdlp`, `network`, `private`, `timeout`) and `message` | |
@@ -185,7 +185,9 @@ bytes that are not UTF-8 read as Latin-1, trimmed, at most 512 bytes.
 **Resolve.** A set, album or archive.org item lists at most 50 tracks (archive.org's entries carry every format, about
 400 KB of JSON each), each a canonical track link of the same kind (archive.org's download paths become
 `archive.org/details/<id>/<file>`; files in subfolders and other hosts are dropped), with `artist` and `live` where
-yt-dlp says. `search {q, n}` runs yt-dlp with `use-extractors=youtube:search` and the argument
+yt-dlp says. Of an archive.org track's formats the most streamable one is chosen: the VBR MP3 derivative, then Ogg or
+Opus, then M4A, then the FLAC original (archive.org serves about 0.5 MB/s, and a FLAC original started mid-track took 12
+to 30 s to play). `search {q, n}` runs yt-dlp with `use-extractors=youtube:search` and the argument
 `ytsearch<n>:<q>` after `--`, so the query can never become an option; `q` has its control characters stripped, is
 trimmed and cut to 100 bytes (on both sides), and `n` is 1..30.
 
@@ -223,4 +225,6 @@ own part). `holo_media_logic_test` pins the per-kind option lists, the resolve a
 answers of every kind. `holo-media.exe --selftest` plays `av://lavfi:testsrc` into a private section in CI, then a
 440 Hz sine audio only on the same player (no section mapped, `audio-pts` advancing). `holo_media_lowil_test --audio`
 (local, online) resolves a search, a set, an album, an archive.org item and a Jamendo album and plays each audio kind
-and a radio stream at Low integrity.
+and a radio stream at Low integrity. `--item <link>` (resolve, then play the first track) and `--track <link>` (play
+it as it is), with `--start <s>`, `--volume <n>`, `--seconds <n>`, `--paused` and `--timeline`, play chosen items instead
+and print the `time-pos`, `audio-pts` and `paused-for-cache` timeline.
