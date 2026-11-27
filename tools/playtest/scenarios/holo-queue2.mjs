@@ -234,8 +234,11 @@ if (want("s2")) {
   const noteA = w.s && w.s.A.notice;
   check("2 remove: B removes A's queued item; it leaves both queues; both get the notice; A (the adder) may undo",
     w.ok && noteA && noteA.un === true && /removed/.test(noteA.text) && /removed/.test((w.s.B.notice || {}).text || ""), { item: aItem, notices: w.s && Object.fromEntries(NEW.map((i) => [i, w.s[i] && w.s[i].notice])) });
-  grab("A", "s2-notice-A");
+  // The undo window is 20 s from the notice. On a loaded box a docshot plus one pt call took longer (va-27 g3: undo
+  // "unknown", the notice had expired), so the shot runs beside the undo instead of before it.
+  const shotA = ptA("grab", "--lease", lease, "--inst", "A", "--label", "gtho2-s2-notice-A", "--via", "docshot", "--timeout", "60");
   log({ undo: lua("A", "return GT2R(H.PARTY.undoLast())") });
+  await shotA;
   w = await until((x) => aItem && (x.A.q || []).some((y) => y.u === aItem.u) && same(urls(x.B.q), urls(x.A.q)) && NEW.every((i) => x[i].notice && /put back/.test(x[i].notice.text)), { sec: 30, label: "s2-undone" });
   check("2 undo: A's undo puts the item back for both with a 'put back' notice", w.ok, { notices: w.s && Object.fromEntries(NEW.map((i) => [i, w.s[i] && w.s[i].notice])), A: w.s && w.s.A.q });
 }
