@@ -61,6 +61,7 @@ std::string ChunkKey(size_t i) { return "mlg.rules." + std::to_string(i); }
 struct Doc {
     std::string header;          // the raw header this verdict is for
     std::string hash16, mode, modeTitle, canonical, error, message;
+    uint64_t ownerTag = 0;       // the owner the header names: the document counts only while it still owns the lobby
     int changes = -1;
     bool ok = false;
     Resolved r;
@@ -270,6 +271,7 @@ void MemberTick() {
     Doc d;
     d.header = header;
     d.hash16 = h.hash16;
+    d.ownerTag = h.owner;
     if (!wire::Join(h, chunks, &canonical, &why)) {
         if (g_mismatchHeader != header) {
             g_mismatchHeader = header;
@@ -326,7 +328,8 @@ void MemberTick() {
         .Str("hash16", d.hash16).Str("mode", d.mode).Str("ack", g_myAck).Str("why", d.message).Int("changes", d.changes);
 }
 
-std::vector<wire::Member> GatherMembers(std::vector<Member>* out) {
+// docHash: the lobby document the members' acks are read against (Snapshot passes "" for a document whose owner left).
+std::vector<wire::Member> GatherMembers(std::vector<Member>* out, const std::string& docHash = g_doc.hash16) {
     std::vector<wire::Member> v;
     const uint64_t me = hl::Me(), owner = hl::Owner();
     auto add = [&](uint64_t id, bool self) {
@@ -354,8 +357,8 @@ std::vector<wire::Member> GatherMembers(std::vector<Member>* out) {
             if (!m.hasMlg) x.ack = "vanilla";
             else if (!wire::VersionAtLeast(m.version, wire::kMinMajor, wire::kMinMinor, wire::kMinPatch)) x.ack = "old";
             else if (a.kind == wire::AckKind::Off) x.ack = "off";
-            else if (a.kind == wire::AckKind::Ok && a.hash16 == g_doc.hash16 && !g_doc.hash16.empty()) x.ack = "ok";
-            else if (a.kind == wire::AckKind::Error && a.hash16 == g_doc.hash16 && !g_doc.hash16.empty()) x.ack = "err:" + a.code;
+            else if (a.kind == wire::AckKind::Ok && a.hash16 == docHash && !docHash.empty()) x.ack = "ok";
+            else if (a.kind == wire::AckKind::Error && a.hash16 == docHash && !docHash.empty()) x.ack = "err:" + a.code;
             else x.ack = "none";
             x.applied = self ? g_myApplied : hl::MemberData(id, "mlg.rules.applied");
             out->push_back(x);
@@ -631,18 +634,25 @@ State Snapshot() {
     s.inLobby = hl::Current() != 0;
     if (!s.inLobby) return s;
     s.owner = hl::Owner() == hl::Me();
-    s.hash16 = g_doc.hash16;
-    s.mode = g_doc.mode;
-    s.modeTitle = g_doc.modeTitle;
-    s.canonical = g_doc.canonical;
-    s.changes = g_doc.changes;
-    s.ourAck = g_myAck;
+    // The lobby is polled every kPollEvery frames, but the owner is read live: in the frames between an owner change and
+    // the next poll, g_doc still holds the old owner's document. It no longer counts (the freeze at match start drops it
+    // too), so it is not reported: gt-ld-2 saw the new owner's Landsraad pill show the old owner's rules as its own
+    // ("Rules: QuickGame | 5 changes | Agreed 1/1") for one poll after the host left.
+    const bool current = g_doc.hash16.empty() || g_doc.ownerTag == hl::Owner();
+    if (current) {
+        s.hash16 = g_doc.hash16;
+        s.mode = g_doc.mode;
+        s.modeTitle = g_doc.modeTitle;
+        s.canonical = g_doc.canonical;
+        s.changes = g_doc.changes;
+        s.ourAck = g_myAck;
+        s.holding = s.owner && g_verdict.hold;
+        s.why = g_verdict.why;
+    }
     s.pending = g_pending;
-    s.holding = s.owner && g_verdict.hold;
-    s.why = g_verdict.why;
     s.heldFrames = mods::starthold::HeldFrames("rules");
     s.status = wire::StatusFor(hl::Data("mlg.rules.status"), hl::Owner());
-    GatherMembers(&s.members);
+    GatherMembers(&s.members, current ? g_doc.hash16 : std::string());
     return s;
 }
 
