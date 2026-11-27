@@ -288,6 +288,7 @@ return "hash=" .. tostring(h) .. "\\nsource=" .. tostring(src) .. "\\nmode=" .. 
     L = await lease(["--inst", "W", "--guards", "on,matchStarted", "--max-minutes", "40", "--purpose", "gt-ld-2 presets local 2"]);
     if (!L) return check("local.lease2", false, "no lease");
   }
+  let keepAwake = null;
   try {
     if (!sameLease) {
       const dep = await pt(["deploy", "--lease", L.id, "--profile", "solo", "--build", BUILD, "--mods", `landsraad=${dbg},va-probe=${PRIVATE}/testmods/va-probe`,
@@ -299,6 +300,9 @@ return "hash=" .. tostring(h) .. "\\nsource=" .. tostring(src) .. "\\nmode=" .. 
     ck2("local.preset-file-survived-relaunch", fs.existsSync(presetFile(name)) && sha(presetFile(name)) === out.testSha, "same bytes after the kill");
     const bo = await pt(["flow", "boot", "--lease", L.id, "--inst", "W", "--run-id", `${TAG}-l2`], { timeoutSec: 300 });
     if (!bo.ok) throw new Error("boot: " + JSON.stringify(bo.failed));
+    // The idle CPU demo starts ~58 s after the last input and would eat the armed replay (f4: a 20 s hang on a loaded box
+    // stretched the idle menu to 94 s): keep moving the mouse until the replay is armed.
+    keepAwake = setInterval(() => { pt(["keys", "--lease", L.id, "--inst", "W", "moveto 20 740"], { timeoutSec: 30 }); }, 15000);
     const slug = slugOf(name);
     // The draft persists across the relaunch (it holds the same document): change it first, so only loading the preset
     // can bring the saved document back (r3 passed the canonical check with a failed load).
@@ -347,6 +351,7 @@ return table.concat(o, "\\n")`);
     } else ck2("net.replay-localnet-recording", false, "no LocalNet recording from this run (run --phase all, or pass --net-wsr)");
 
     // ---- replay: arm, Quick Game, rules from the recording
+    clearInterval(keepAwake);
     const ar = await pt(["verb", "--lease", L.id, "--inst", "W", `wormsign.replay arm ${out.wsr}`], { timeoutSec: 60 });
     save("replay-arm.json", ar);
     const q = await pt(["flow", "quick", "--lease", L.id, "--inst", "W", "--run-id", `${TAG}-l2`], { timeoutSec: 300 });
@@ -368,7 +373,7 @@ return table.concat(o, "\\n")`);
     ck2("local.replay-rules-applied", lg.includes(`frozen ${out.hash}`) && /from replay/.test(lg) && new RegExp(`replay: rules applied ${out.hash}`).test(lg), `hash ${out.hash}`);
     const cm = fin.match(/compared (\d+), matched (\d+)/);
     ck2("local.replay-no-divergence", !!cm && cm[1] === cm[2] && +cm[1] > 1000 && !/DIVERGENCE/.test(lg), fin.slice(0, 160) || "replay did not finish");
-  } catch (e) { ck2("local.l2-error", false, String(e.message || e)); }
+  } catch (e) { clearInterval(keepAwake); ck2("local.l2-error", false, String(e.message || e)); }
   await finishLease(L, sameLease ? "landsraad-presets-local" : "landsraad-presets-local-2", sameLease ? [...c1, ...c2] : c2);
   fs.rmSync(dir, { recursive: true, force: true });   // my own rules folder (the keep preset and the draft)
 }
