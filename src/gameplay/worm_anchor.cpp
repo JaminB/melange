@@ -18,7 +18,10 @@
 //   teleport). Turning (Input.MoveLeft/Right on the keyboard: A and D rotate the worm in place) and aiming pass.
 //   Inputs arrive on every machine through the same path (live or NetStored replay), so swallowing them here keeps
 //   the machines in step. The walk, jump and backflip presses it swallows are queued (0.18) and raised as the sim
-//   event sim.anchorInput from the anchor's sim tick hook, after the engine's Update.
+//   event sim.anchorInput from the anchor's sim tick hook, after the engine's Update. A fire press it lets through (any
+//   weapon but the movement utilities) is queued the same way as "fire" and passed on to the engine: the engine's
+//   Weapon.Fired comes only once a weapon is done (after both shotgun shots), so a sim mod that must know the worm
+//   has attacked this turn hears it from the press.
 // Scripted kills (0.16, worm:kill): the engine's script-only Worm.KillNow (an IntMessage carrying the slot; every worm
 // subscribes, 0x5a5c3c) is posted from here. Its handler in 0x5adcf0 sets "waiting to die" (0x5a70e0) and calls
 // TimeToDie 0x5adbf0, which enters DeathThroes (state 7) with a 3000 ms timer at entity +0x128; the throes tick
@@ -356,6 +359,14 @@ void ResolveIds() {
         LOG_WARN("[worms] only %d of the movement utilities resolved (%s): the others stay usable when anchored", found, list);
 }
 
+// A fire input (the press is passed on to the engine when Blocked says no).
+bool FireInput(uint16_t id) {
+    if (id == melange::bus::kInvalidId) return false;
+    for (melange::bus::MsgId b : g_fire)
+        if (b == id) return true;
+    return false;
+}
+
 // `input`: what sim.anchorInput reports for a blocked id (None for the jetpack, MoveY and the fire inputs).
 bool Blocked(uint16_t id, int slot, sw::AnchorInput* input) {
     *input = sw::AnchorInput::None;
@@ -449,6 +460,13 @@ int __fastcall HkInput(uintptr_t e, void*, uintptr_t msg) {
                          melange::sim::Tick(), queued ? ", sim.anchorInput " : "",
                          queued ? sw::AnchorInputName(input) : "");
             return 1;
+        }
+        if (FireInput(id)) {
+            // Let through, and raised as sim.anchorInput "fire" at the next tick hook (0.18).
+            const bool queued = sw::QueueAnchorInput(slot, sw::AnchorInput::Fire);
+            if (g_logInputs)
+                LOG_INFO("[worms] slot %d: input %s passed (anchored), tick %u%s", slot, melange::bus::NameOf(id),
+                         melange::sim::Tick(), queued ? ", sim.anchorInput fire" : "");
         }
     }
     return g_hInput.thiscall<int>(e, msg);

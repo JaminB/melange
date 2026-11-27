@@ -7,8 +7,9 @@
 ### Sandtide sim APIs
 
 - Sim event `sim.anchorInput` (`fn(name, slot, input, tick)`): an anchored worm's swallowed jump, backflip or walk
-  press (`"jump"`, `"backflip"`, `"forward"`, `"back"`), raised at the next sim tick on every machine alike. The
-  presses join the `melange.wormanchor` hash once a match has one.
+  press (`"jump"`, `"backflip"`, `"forward"`, `"back"`), and its fire press (`"fire"`, passed on to the engine: the
+  worm attacks), raised at the next sim tick on every machine alike. The presses join the `melange.wormanchor` hash
+  once a match has one.
 - `wum.sim.endTurn()`: a sim script ends the turn in play now, the way its timer running out does (`Timer.EndTurn`
   then `Timer.TurnTimedOut`, in the current tick on every machine). Refused with `nil, "no turn"` during the intro,
   between turns, after the shot or a second time in a turn, and with `"in hit"` inside a melee hit. A `holdTurn`

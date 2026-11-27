@@ -493,6 +493,7 @@ const char* AnchorInputName(AnchorInput in) {
     case AnchorInput::Backflip: return "backflip";
     case AnchorInput::Forward: return "forward";
     case AnchorInput::Back: return "back";
+    case AnchorInput::Fire: return "fire";
     default: return nullptr;
     }
 }

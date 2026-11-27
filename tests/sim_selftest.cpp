@@ -1545,8 +1545,18 @@ void TestWorms() {
         Expect(n == sw::kHashBytes && pending == 0 && total == 4 && got == fold,
                "hash bytes: 0 pending, 4 this match, the FNV-1a fold of slot, input and tick");
     }
+    // A fire press the anchor lets through (the worm attacks) is raised as "fire" (fx-st: Weapon.Fired comes only once a
+    // weapon is done, after both shotgun shots).
+    Expect(std::string(sw::AnchorInputName(AI::Fire)) == "fire", "AnchorInputName(Fire) is \"fire\"");
+    Expect(sw::QueueAnchorInput(1, AI::Fire), "a fire press of the pinned worm is queued");
+    core::Update();
+    const std::string at18 = "@" + std::to_string(t15 + 3) + ";";
+    Expect(Storage("worms", "inputs") == want1 + "sim.anchorInput:1:backflip:" + t16 + at17 + "sim.anchorInput:1:forward:" + t16 +
+                                             at17 + "sim.anchorInput:1:back:" + t16 + at17 + "sim.anchorInput:1:fire:" +
+                                             std::to_string(t15 + 2) + at18,
+           "fire raised at the next tick: " + Storage("worms", "inputs"));
     for (int i = 0; i < sw::kAnchorInputCap + 4; ++i) sw::QueueAnchorInput(1, AI::Jump);
-    Expect(sw::AnchorInputCount() == 4 + sw::kAnchorInputCap, "the queue holds 16 presses a tick, the rest are dropped");
+    Expect(sw::AnchorInputCount() == 5 + sw::kAnchorInputCap, "the queue holds 16 presses a tick, the rest are dropped");
     Expect(sw::DispatchAnchorInputs() == sw::kAnchorInputCap, "16 raised");
     Expect(melange::simbridge::EvalMatch("mods.worms.wum.sim.storage.inputs = ''").ok, "console clears the record");
     Expect(fake.slots[1].w.pos[0] == 1 && fake.slots[1].w.flags == sw::kNailFlags, "the fake physics could not move the anchored worm");
