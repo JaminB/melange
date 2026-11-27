@@ -403,16 +403,32 @@ export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {
     if ((!lease || lease === "bad") && fallback && !fs.existsSync(`${D.ended}/${id}.json`)) lease = fallback; // record deleted under a live game
     if (!lease || lease === "bad") { sweepLease(cfg, id); return { ok: true, orphan: true }; }
     const games = gamesOf(cfg, lease, sys);
+    const killed = games.map((g) => g.pid);
     for (const g of games) sys.killTree(g.pid);
     touch();
     const killedAt = lease.killedAt || (games.length ? new Date().toISOString() : null); // the watchdog's fast guard kill sets lease.killedAt
-    for (let i = 0; i < 30 && gamesOf(cfg, lease, sys).length; i++) { touch(); sleepSync(500); }
-    const left = gamesOf(cfg, lease, sys);
+    // The lease's games still running once `pids` are gone or 15 s have passed (one process scan per poll).
+    const waitGone = (pids) => {
+      let now = gamesOf(cfg, lease, sys);
+      for (let i = 0; i < 30 && now.some((g) => pids.includes(g.pid)); i++) { touch(); sleepSync(500); now = gamesOf(cfg, lease, sys); }
+      return now;
+    };
+    // A game of the lease's instances that is still (or newly) there is killed too: a launch that raced the teardown is
+    // the lease's game. gt-ld-2 f4 (2026-11-27): the freeze guard's teardown started 7 s before the scenario's relaunch
+    // of W; that game was recorded as a survivor, never killed, played 13 CPU demo matches and kept W busy for an hour.
+    const killAll = (list) => {
+      for (const g of list) { sys.killTree(g.pid); if (!killed.includes(g.pid)) killed.push(g.pid); }
+      return waitGone(list.map((g) => g.pid));
+    };
+    let left = waitGone(killed);
+    for (let r = 0; r < 3 && left.length; r++) left = killAll(left);
     touch();
-    const restored = restoreAll(cfg, lease, sys, touch);
+    let restored = restoreAll(cfg, lease, sys, touch);
     touch();
+    const after = gamesOf(cfg, lease, sys); // a launch that passed its ending check just before the claim
+    if (after.length) { left = killAll(after); restored = restoreAll(cfg, lease, sys, touch); touch(); } // it wrote its ini at launch: restore again
     const verdict = guardVerdict(cfg, lease, restored, sys);
-    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...games.map((g) => g.pid)])], killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
+    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...killed])], killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);
     sweepLease(cfg, id);
     unlink(leaseFile(cfg, id));

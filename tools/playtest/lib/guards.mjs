@@ -98,6 +98,11 @@ export default async function guards(lease, { cfg, sys }) {
   for (const inst of lease.insts || []) {
     const info = readInfo(cfg, lease.id, inst);
     if (!info?.sessionDir || !info.pid) continue;
+    // A game that is gone (killed by the scenario before a relaunch, or crashed) cannot freeze, reach results or see
+    // water: its last probe line only looks frozen. The watchdog's exit grace handles a game that never comes back.
+    // gt-ld-2 f4 (2026-11-27): the scenario killed W to relaunch it, the freeze guard fired on the dead game's stale
+    // match tick 33 s later, and the teardown it started ran while the relaunched game came up; that game outlived the lease.
+    if (sys?.pidExists && !sys.pidExists(info.pid)) continue;
     let s = st.insts[inst];
     if (!s || s.pid !== info.pid) s = st.insts[inst] = { pid: info.pid, off: {}, logOff: 0, execAt: 0, status: null, wall: null, tick: null, tickAt: now, matchSince: null, waterAt: 0, waterWall: null, waterBase: null, waterWhy: null, maxAlive: [], unload: null, desync: [], demoAt: 0, demoChecked: false };
     scan(cfg, lease, inst, info, s, o, now);
