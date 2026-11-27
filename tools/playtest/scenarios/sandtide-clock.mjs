@@ -10,6 +10,10 @@
 //                  fires a bazooka at once. Ends at the first water rise or after 8 minutes.
 //   --run real     W, offline, the shipped defaults (teamClockMs 180000, RoundTime 300000), same play. Ends at the
 //                  5:00 water.
+//   --run flagfall W (or --inst), offline (fx-st): the scaled run with flagFall on and teamClockMs=20000 in the tuning
+//                  copy: team 0's first idle turn must end the moment its glass empties (wum.sim.endTurn from the sim's
+//                  clock poll, "[sim] end turn: sandtide ..."), its worms are cursed at that turn end, the tour hold runs
+//                  and the game plays on. Ends two turns after the curse or after 6 minutes.
 //   --run net      P1 (A hosts, B joins), LocalNet: the Sandworms mode through Landsraad's rules (the only way a
 //                  LocalNet lobby plays the Sandworms style; with rules active the sim reads wum.sim.settings(), not
 //                  tuning.lua): RoundTime 150000, teamClockMs 30000, lineHeight 500. Team 0 idles, team 1's machine
@@ -20,7 +24,7 @@
 // Every run holds a pt lease (guards on, allowWater for the measurement), backs up and checks the save through the
 // lease's guardian, and is killed by the release: a match never reaches its end.
 //
-// usage: node sandtide-clock.mjs --run scaled|real|net --build <dist dir> --plugins <melange-plugins worktree>
+// usage: node sandtide-clock.mjs --run scaled|real|net|flagfall --build <dist dir> --plugins <melange-plugins worktree>
 //          [--kindjal <mod dir>] [--map Multi.DinerMight] [--tag <t>] [--ev <dir to copy the evidence summary to>]
 //          [--max-minutes <n>] [--wait-lease <s>]
 // Environment: PT_MJS (the pt CLI it runs; default: the pt.mjs next to this folder). The analysis uses ../lib.
@@ -178,9 +182,10 @@ const WORMS = `local o = {} for _, w in ipairs(wum.game.worms() or {}) do o[#o +
 
 async function main(a) {
   const run = a.run;
-  if (!["scaled", "real", "net"].includes(run)) { log("usage: --run scaled|real|net --build <dist> --plugins <melange-plugins worktree>"); return 1; }
+  if (!["scaled", "real", "net", "flagfall"].includes(run)) { log("usage: --run scaled|real|net|flagfall --build <dist> --plugins <melange-plugins worktree>"); return 1; }
   const cfg = loadConfig();
   const net = run === "net";
+  const flag = run === "flagfall" || (net && a.flagfall === true);  // --run net --flagfall: the rules say flagFall
   const tag = String(a.tag || `${run}-${Date.now().toString(36)}`);
   const plugins = String(a.plugins || "").split(String.fromCharCode(92)).join("/");
   const build = String(a.build || "");
@@ -190,7 +195,7 @@ async function main(a) {
   const fold = String(a.foldspace || "C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace");
   const map = String(a.map || "Multi.DinerMight");
   const ev = a.ev ? String(a.ev) : null;
-  const limitMin = Number(a["max-minutes"] || (run === "scaled" ? 8 : run === "real" ? 10 : 10));
+  const limitMin = Number(a["max-minutes"] || (run === "scaled" ? 8 : run === "real" ? 10 : flag ? 6 : 10));
   if (!fs.existsSync(`${plugins}/plugins/sandtide/mod/spice.json`)) { log("no plugins/sandtide in", plugins); return 1; }
   if (!fs.existsSync(`${build}/melange.asi`)) { log("no melange.asi in", build); return 1; }
 
@@ -203,29 +208,41 @@ async function main(a) {
   const schemeFile = `${st}/schemes/sandworms.json`;
   const scheme = JSON.parse(fs.readFileSync(schemeFile, "utf8"));
   const P = { teamClockMs: 180000, roundMs: scheme.fields.RoundTime, turnTime: scheme.fields.TurnTime, lineHeight: 250, how: "shipped defaults" };
-  if (run === "scaled") {
-    const tuning = fs.readFileSync(`${plugins}/plugins/sandtide/mod/sim/tuning.lua`, "utf8").replace(/^(\s*)teamClockMs(\s*)=\s*\d+,/m, "$1teamClockMs$2= 40000,");
-    if (!/^\s*teamClockMs\s*= 40000,/m.test(tuning)) throw new Error("tuning.lua: no teamClockMs line");
+  if (run === "scaled" || run === "flagfall") {
+    const glass = flag ? 20000 : 40000;
+    let tuning = fs.readFileSync(`${plugins}/plugins/sandtide/mod/sim/tuning.lua`, "utf8").replace(/^(\s*)teamClockMs(\s*)=\s*\d+,/m, `$1teamClockMs$2= ${glass},`);
+    if (!new RegExp(`^\\s*teamClockMs\\s*= ${glass},`, "m").test(tuning)) throw new Error("tuning.lua: no teamClockMs line");
+    if (flag) {
+      tuning = tuning.replace(/^(\s*)flagFall(\s*)=\s*false,/m, "$1flagFall$2= true,");
+      if (!/^\s*flagFall\s*= true,/m.test(tuning)) throw new Error("tuning.lua: no flagFall line");
+    }
     fs.writeFileSync(`${stage}/tuning-scaled.lua`, tuning);
     const r = spawnSync("python", [`${plugins}/plugins/sandtide/tools/sync_tuning.py`, "--mod", st, "--tuning", `${stage}/tuning-scaled.lua`], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`sync_tuning.py: ${r.stderr || r.stdout}`);
     scheme.fields.RoundTime = 150000;
     fs.writeFileSync(schemeFile, JSON.stringify(scheme, null, 2) + "\n");
-    Object.assign(P, { teamClockMs: 40000, roundMs: 150000, how: "tuning copy teamClockMs=40000, scheme copy RoundTime=150000" });
+    Object.assign(P, { teamClockMs: glass, roundMs: 150000, flagFall: flag, how: `tuning copy teamClockMs=${glass}${flag ? " flagFall=true" : ""}, scheme copy RoundTime=150000` });
   }
   const rulesDoc = { format: "melange-rules-1", name: "gt-st-1 scaled", mode: "sandtide/sandworms", scheme: { RoundTime: 150000 }, mods: { sandtide: { teamClockMs: 30000, lineHeight: 500 } } };
-  if (net) Object.assign(P, { teamClockMs: 30000, roundMs: 150000, lineHeight: 500, how: "rules mode sandtide/sandworms: RoundTime 150000, teamClockMs 30000, lineHeight 500" });
+  if (net && flag) { rulesDoc.name = "fx-st flag fall"; rulesDoc.mods.sandtide.flagFall = true; }
+  if (net) Object.assign(P, { teamClockMs: 30000, roundMs: 150000, lineHeight: 500, flagFall: flag, how: `rules mode sandtide/sandworms: RoundTime 150000, teamClockMs 30000, lineHeight 500${flag ? ", flagFall true" : ""}` });
   log("stage", st, P);
 
   // ---- 2. lease (all or nothing; poll while the box is busy, up to --wait-lease s)
-  const insts = net ? String(a.insts || "A,B").toUpperCase().split(",") : [String(a.inst || "W").toUpperCase()];
+  // a local run takes the first free instance of --inst (W, or a list such as W,A,B: each is tried in turn)
+  const cands = net ? null : String(a.inst || "W").toUpperCase().split(",").filter(Boolean);
+  const insts = net ? String(a.insts || "A,B").toUpperCase().split(",") : [cands[0]];
+  let solo = net ? null : cands[0];
   const guards = `on,matchStarted,allowWater=${net ? 90 : 60}`;
   let lease = null;
   const waitUntil = Date.now() + Number(a["wait-lease"] || 1800) * 1000;
   while (!lease) {
-    const r = pt(["lease", "--inst", insts.join(","), "--guards", guards, "--max-minutes", String(limitMin + 12), "--agent", "gt-st-1", "--purpose", `sandtide clock ${run} (${tag})`, "--wait", "50"], 60);
-    if (r.ok && r.lease) { lease = r.lease.id; break; }
-    log("lease busy:", (r.reasons || [r.error]).join("; ").slice(0, 200));
+    for (const want of net ? [insts.join(",")] : cands) {
+      const r = pt(["lease", "--inst", want, "--guards", guards, "--max-minutes", String(limitMin + 12), "--agent", String(a.agent || "gt-st-1"), "--purpose", `sandtide clock ${run} (${tag})`, "--wait", net || cands.length === 1 ? "50" : "5"], 60);
+      if (r.ok && r.lease) { lease = r.lease.id; if (!net) { solo = want; insts[0] = want; } break; }
+      log("lease busy:", want, (r.reasons || [r.error]).join("; ").slice(0, 200));
+    }
+    if (lease) break;
     if (Date.now() > waitUntil) { log("no lease"); return 1; }
     await sleep(1000);
   }
@@ -249,21 +266,21 @@ async function main(a) {
     // ---- 4. to the match
     const infos = {};
     if (!net) {
-      const l = pt(["launch", "--lease", lease, "--inst", "W", "--ready-sec", "170"], 200);
+      const l = pt(["launch", "--lease", lease, "--inst", solo, "--ready-sec", "170"], 200);
       if (!l.ok) throw new Error(`launch: ${l.error}`);
-      infos.W = G.readInfo(cfg, lease, "W");
-      const b = pt(["flow", "boot", "--lease", lease, "--inst", "W", "--run-id", `gtst1-${tag}`], 200);
+      infos[solo] = G.readInfo(cfg, lease, solo);
+      const b = pt(["flow", "boot", "--lease", lease, "--inst", solo, "--run-id", `gtst1-${tag}`], 200);
       if (!b.ok) throw new Error(`boot: ${JSON.stringify(b.failed || b.error)}`);
       const fields = { ...scheme.fields };
       let started = false;
       for (let attempt = 1; attempt <= 3 && !started; attempt++) {
-        const mark = G.readFrom(G.melangeLog(cfg, "W"), 0).size;
-        const r = await G.rpc(cfg, "W", infos.W, "level.test", { base: map, teams: [{ human: true, worms: 3 }, { human: true, worms: 3 }], scheme: { name: scheme.key, fields } }, { timeoutMs: 20000 });
+        const mark = G.readFrom(G.melangeLog(cfg, solo), 0).size;
+        const r = await G.rpc(cfg, solo, infos[solo], "level.test", { base: map, teams: [{ human: true, worms: 3 }, { human: true, worms: 3 }], scheme: { name: scheme.key, fields } }, { timeoutMs: 20000 });
         log("level.test", attempt, JSON.stringify(r.result).slice(0, 200));
         for (let i = 0; i < 360 && !started; i++) {
-          const t = G.readFrom(G.melangeLog(cfg, "W"), mark).text;
+          const t = G.readFrom(G.melangeLog(cfg, solo), mark).text;
           if (/\[levels\] test failed/.test(t)) { log("level.test failed:", (t.match(/\[levels\] test failed.*/) || [""])[0]); break; }
-          if (/sandtide: game style (?!FETXT\.Scheme\.Sandworms)\S+ - not Sandworms/.test(t)) { log("another style started: ESCAPE"); pt(["keys", "--lease", lease, "--inst", "W", "--seq", "key ESCAPE;wait 2500"], 60); break; }
+          if (/sandtide: game style (?!FETXT\.Scheme\.Sandworms)\S+ - not Sandworms/.test(t)) { log("another style started: ESCAPE"); pt(["keys", "--lease", lease, "--inst", solo, "--seq", "key ESCAPE;wait 2500"], 60); break; }
           if (/sandtide: game style FETXT\.Scheme\.Sandworms - the Sandworms rules are on/.test(t)) started = true;
           else await sleep(250);
         }
@@ -293,7 +310,7 @@ async function main(a) {
       }
     }
     log("match up");
-    const watch = net ? insts : ["W"];
+    const watch = net ? insts : [solo];
     const drvs = Object.fromEntries(watch.map((i) => [i, T.realDrv(cfg, i, infos[i])]));
     const logOf = (i) => G.readFrom(G.melangeLog(cfg, i), 0).text;
 
@@ -301,19 +318,19 @@ async function main(a) {
     if (!net) {
       let line = null;
       for (let k = 0; k < 80 && line === null; k++) {
-        const m = /sandtide: sand line at Y (-?[\d.]+) .*base (-?[\d.]+)\)/.exec(logOf("W"));
+        const m = /sandtide: sand line at Y (-?[\d.]+) .*base (-?[\d.]+)\)/.exec(logOf(solo));
         if (m) line = { y: +m[1], base: +m[2] }; else await sleep(250);
       }
       if (line) {
-        const sp = JSON.parse((await G.rpc(cfg, "W", infos.W, "lua.eval", { target: "client", code: SPOTS })).result.text);
-        const lo = sp.pts.filter((p) => p.y > line.base + 15 && p.y < line.y - 12).sort((x, y) => x.d - y.d);
-        const ws = JSON.parse((await G.rpc(cfg, "W", infos.W, "lua.eval", { target: "client", code: WORMS })).result.text);
+        const sp = JSON.parse((await G.rpc(cfg, solo, infos[solo], "lua.eval", { target: "client", code: SPOTS })).result.text);
+        const lo = sp.pts.filter((p) => p.y > line.base + 40 && p.y < line.y - 12).sort((x, y) => x.d - y.d);
+        const ws = JSON.parse((await G.rpc(cfg, solo, infos[solo], "lua.eval", { target: "client", code: WORMS })).result.text);
         const used = [];
         for (const w of ws) {
           const p = lo.find((q) => used.every((u) => (q.x - u[0]) ** 2 + (q.z - u[1]) ** 2 > 70 ** 2));
           if (!p) { res.notes.push(`no spot below the line for slot ${w.slot}`); continue; }
           used.push([p.x, p.z]);
-          await G.rpc(cfg, "W", infos.W, "level.test.placeWorm", { worm: w.slot, pos: [p.x, p.y + 4, p.z] });
+          await G.rpc(cfg, solo, infos[solo], "level.test.placeWorm", { worm: w.slot, pos: [p.x, p.y + 4, p.z] });
         }
         res.line = { ...line, parked: used.length, worms: ws.length };
         log("parked", used.length, "of", ws.length, "worms below the line", line);
@@ -321,7 +338,7 @@ async function main(a) {
     }
 
     // ---- 6. the tour video(s), armed on the curse of team 0
-    const vids = (net ? insts : ["W"]).map((i) => ptBg(["video", "--lease", lease, "--inst", i, "--label", `tour-${i}`, "--seconds", "18", "--start-on", "sandtide: curse team=0 ", "--start-timeout", "480"], 520));
+    const vids = watch.map((i) => ptBg(["video", "--lease", lease, "--inst", i, "--label", `tour-${i}`, "--seconds", "18", "--start-on", "sandtide: curse team=0 ", "--start-timeout", "480"], 520));
 
     // ---- 7. play: team 0 idles (full turns), team 1 fires at once on its machine
     const hardAt = Date.now() + limitMin * 60000;
@@ -365,6 +382,12 @@ async function main(a) {
           grabs.push((async () => { await sleep(1500); for (const i of who) await ptBg(["grab", "--lease", lease, "--inst", i, "--label", `tour1-${i}`], 60); await sleep(3500); for (const i of who) await ptBg(["grab", "--lease", lease, "--inst", i, "--label", `tour2-${i}`], 60); })());
         }
       }
+      // the flag-fall run ends two turns after the curse (the tour hold ran and the game played on)
+      if (flag && !stopAt && curseSeen) {
+        const P0 = parseClock(sandtideLines(logOf(watch[0])));
+        const c0 = P0.curses.find((c) => c.team === 0 && c.status === "ok");
+        if (c0 && P0.turns.filter((t) => t.start !== null && t.start > c0.tick).length >= 2) { log("two turns after the curse: stop"); stopAt = Date.now() + 3000; }
+      }
       // the real-time run ends at the water; the scaled ones too (or at the limit)
       await sleep(300);
     }
@@ -379,6 +402,7 @@ async function main(a) {
       for (let k = 0; k < 40; k++) { const t = insts.map((i) => T.brief(drvs[i].probe())?.turn); if (t[0] === t[1]) break; await sleep(500); }
       await sleep(2000);
       const pats = ["\\[mod\\] sandtide @\\d+: sandtide: (turn start|turn end|clock|empty|curse|the turn hold)", "\\[sim\\] turn hold: (\\S+ armed|next turn start deferred|released at)"];
+      if (flag) pats.push("\\[sim\\] end turn: ");
       const dz = pt(["desync", "--lease", lease, "--turns", "3", "--lines", pats.join(",")], 150);
       res.desync = { verdict: dz.verdict, pass: dz.pass, checks: (dz.checks || []).map((c) => `${c.name}: ${c.pass ? "ok" : "FAIL"} ${String(c.detail || "").slice(0, 160)}`) };
       chk("desync", dz.ok && dz.pass, `${dz.verdict ?? dz.error}: ${(dz.checks || []).filter((c) => !c.pass).map((c) => c.name + " " + c.detail).join("; ").slice(0, 400) || "every check ok"}`);
@@ -423,9 +447,33 @@ async function main(a) {
         `empty0 ${e0 ? e0.tick : "-"}, empty1 ${e1 ? e1.tick : "-"}, curse ${c0 ? `team ${c0.team} seq ${c0.seq} slots ${c0.slots} hold ${c0.hold} status ${c0.status} tick ${c0.tick}` : "-"}, turn end ${endTurn ? endTurn.end : "-"}`);
       chk("team1-not-cursed", !S.curses.some((c) => c.team === 1) && !e1, `curses: ${S.curses.map((c) => `team${c.team}@${c.tick}/${c.status}`).join(", ") || "none"}; team 1 empty: ${e1 ? e1.tick : "never"}`);
     }
+    if (flag) {
+      // the glass's empty transition ends the turn from the sim at once (wum.sim.endTurn), and nothing refuses it
+      const text = per[main0].text;
+      const e0f = S.empties.find((e) => e.team === 0);
+      const tf = e0f ? S.turns.find((t) => t.start !== null && t.start <= e0f.tick && t.end !== null && t.end >= e0f.tick) : null;
+      const ends = [...text.matchAll(/\[sim\] end turn: (\S+) ended turn (\d+) at tick (\d+) \(.*?, (-?\d+) ms of turn time left\)/g)].map((m) => ({ mod: m[1], turn: +m[2], tick: +m[3], left: +m[4] }));
+      const refused = [...text.matchAll(/\[sim\] end turn: sandtide refused .*/g)].map((m) => m[0]);
+      const ef = e0f ? ends.find((x) => x.mod === "sandtide" && x.tick === e0f.tick) : null;
+      // the play stops at the empty tick: the probe (1 line a second) shows no "play" after it in that turn and the turn
+      // clock frozen; the engine then settles the turn as after its own timer (measured: ~120 ticks to Turn.Ended)
+      const after = e0f && tf ? per[main0].probe.filter((r) => r.tick !== null && r.tick > e0f.tick && r.tick <= tf.end) : [];
+      const playAfter = after.filter((r) => r.phase === "play" && r.tick > e0f.tick + 10);
+      const frozen = after.filter((r) => typeof r.left === "number").map((r) => r.left);
+      res.flagFall = { empty: e0f, turn: tf && { team: tf.team, start: tf.start, end: tf.end }, endTurns: ends, refused, after: after.map((r) => `${r.tick}:${r.phase}:${r.left}`) };
+      chk("flagfall-ends-turn", !!e0f && !!tf && tf.team === 0 && !!ef && ef.left > 10000 && refused.length === 0 && after.length > 0 && playAfter.length === 0 &&
+        frozen.every((x) => x === frozen[0]) && tf.end - e0f.tick <= 1500,
+        `empty team 0 at ${e0f ? e0f.tick : "-"}; sim end turn ${ef ? `turn ${ef.turn} tick ${ef.tick} with ${ef.left} ms left` : "-"}; probe after: ${res.flagFall.after.join(" ")}; turn end ${tf ? tf.end : "-"} (+${tf && e0f ? tf.end - e0f.tick : "-"} ticks); refused ${refused.length}`);
+      const warns = text.split("\n").filter((l) => /sandtide: flag ?fall|flagFall needs/i.test(l)).map((l) => l.replace(/^.*\] /, "").trim());
+      chk("flagfall-no-warning", warns.length === 0, warns.slice(0, 3).join(" | ") || "none");
+      const c0f = S.curses.find((c) => c.team === 0 && c.status === "ok" && c.hold > 0);
+      const nextStart = c0f ? S.turns.find((t) => t.start !== null && t.start > c0f.tick) : null;
+      chk("flagfall-tour-then-play-on", !!c0f && !!nextStart && nextStart.start >= c0f.tick + c0f.hold - 2 && S.holds.length > 0,
+        `curse ${c0f ? `tick ${c0f.tick} hold ${c0f.hold}` : "-"}; next turn start ${nextStart ? nextStart.start : "-"}; holds ended ${JSON.stringify(S.holds)}`);
+    }
     const W = waterRise(per[main0].probe, P.roundMs);
     res.water = W;
-    if (W && W.rise) {
+    if (flag) { /* stopped two turns after the curse, long before the water */ } else if (W && W.rise) {
       const sim = S.turns.filter((t) => t.start !== null);
       const crossTick = W.cross ? W.cross.tick : null;
       const after = crossTick === null ? [] : sim.filter((t) => t.start > crossTick);
