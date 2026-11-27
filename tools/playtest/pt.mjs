@@ -60,7 +60,8 @@ async function main() {
     const req = {
       mode, insts: a.inst ? a.inst.split(",").map((s) => s.trim().toUpperCase()) : [], agent: a.agent, purpose: a.purpose,
       maxMinutes: a["max-minutes"] ? Number(a["max-minutes"]) : undefined, maxSeconds: a["max-seconds"] ? Number(a["max-seconds"]) : undefined,
-      hooks: a["on-end-json"] ? [JSON.parse(a["on-end-json"])] : [], crashAfter: a["test-crash-after"] ? Number(a["test-crash-after"]) : undefined, guards: parseGuardSpec(a.guards), allowSix: !!a["allow-six"],
+      hooks: a["on-end-json"] ? [JSON.parse(a["on-end-json"])] : [], crashAfter: a["test-crash-after"] ? Number(a["test-crash-after"]) : undefined, guards: parseGuardSpec(a.guards), allowSix: !!a["allow-six"] || process.env.PT_ALLOW_SIX === "1", // PT_ALLOW_SIX=1: every lease of this process tree may take slots 5-6 (va-27 parallel waves)
+
     };
     const r = await L.acquire(cfg, req, { waitSec: Math.min(Number(a.wait ?? 0), timeout - 5), onPoll: (x) => log("busy:", x.reasons.join("; ")) });
     if (!r.ok) { out({ ok: false, error: r.error, reasons: r.reasons, done: true }); return 1; }

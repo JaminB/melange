@@ -23,6 +23,9 @@ import path from "node:path";
 const NODE = "C:/Users/Jamin/Desktop/WUMFix/tools/node/node.exe";
 const PT_HOME = decodeURIComponent(new URL("..", import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, "$1"); // tools/playtest/ of this worktree
 const PT = process.env.PT_MJS || PT_HOME + "pt.mjs";
+// HOLO_NO_YT=1 (fx-ho, va-27): YouTube answers "confirm you're not a bot" / 429 to this box, so the audio-only and gameMusic
+// steps measure a long archive.org track and the YouTube tile step is skipped (reported as not run).
+const NOYT = process.env.HOLO_NO_YT === "1";
 const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 ? argv[i + 1] : d; };
 const lease = arg("lease"), inst = arg("inst", "W"), phase = arg("phase", "B"), outDir = arg("out");
@@ -292,7 +295,7 @@ if (want("youtube")) {
 if (want("tile")) {
   // memory of the players (private bytes of the GAME process, as ho-core-players measured): nothing open, the audio-only
   // player, then the tile (a video player next to the audio)
-  const yt = items().find((x) => x.k === "yt");
+  const yt = NOYT ? (items().find((x) => x.k === "ia" && x.d > 300000) || items().find((x) => x.k === "ia")) : items().find((x) => x.k === "yt");
   lua("HOLO_TEST.MUSIC.stop() return 'ok'");
   await sleep(5000);
   const g0 = privBytes();
@@ -301,8 +304,8 @@ if (want("tile")) {
   await sleep(4000);
   const g1 = privBytes();
   const s1 = st();
-  log({ vmode: val(lua("return tostring(HOLO_TEST.TAPE.setVideoMode('tile'))")) });
-  const t = await waitFor((s) => s.hasVideo === true && s.p && s.p.audioOnly === false && !s.p.buf && s.p.w > 0 && s.p.paused === false, { maxSec: 90 });
+  if (!NOYT) log({ vmode: val(lua("return tostring(HOLO_TEST.TAPE.setVideoMode('tile'))")) });
+  const t = NOYT ? { ok: false, skipped: "HOLO_NO_YT: no tile on an archive.org track" } : await waitFor((s) => s.hasVideo === true && s.p && s.p.audioOnly === false && !s.p.buf && s.p.w > 0 && s.p.paused === false, { maxSec: 90 });
   await sleep(4000);
   const g2 = privBytes();
   const s = st();
@@ -315,7 +318,7 @@ if (want("tile")) {
   dump("privbytes.json", { stopped: g0, audioOnly: g1, tile: g2, audioOnlyCostMB: MBf(audioCost), tileExtraCostMB: MBf(videoCost),
     helperStopped: kidsTotal(g0), helperAudioOnly: kidsTotal(g1), helperTile: kidsTotal(g2) });
   check("Phase B: audio-only player costs under 3 MB private bytes (game process)", adv.ok && audioCost < 3 * 1048576, { audioOnlyCostMB: MBf(audioCost), tileExtraMB: MBf(videoCost), gameBytes: [g0.game, g1.game, g2.game], helperBytes: [kidsTotal(g0), kidsTotal(g1), kidsTotal(g2)], audioOnlyState: s1.p });
-  check("Phase B: YouTube tile shows a video and the audio plays", t.ok && s.hasVideo === true && s.vmode === "tile" && s.p && s.p.paused === false && s.p.w > 0 && a.ok && a.rmsDb > -80, { state: s, rmsDb: a.rmsDb, why: val(lua("return tostring(HOLO_TEST.TAPE.videoWhy())")) });
+  if (NOYT) log({ notRun: "Phase B: YouTube tile (YouTube is bot-blocked on this box)" }); else check("Phase B: YouTube tile shows a video and the audio plays", t.ok && s.hasVideo === true && s.vmode === "tile" && s.p && s.p.paused === false && s.p.w > 0 && a.ok && a.rmsDb > -80, { state: s, rmsDb: a.rmsDb, why: val(lua("return tostring(HOLO_TEST.TAPE.videoWhy())")) });
   log({ vmode: val(lua("return tostring(HOLO_TEST.TAPE.setVideoMode('off'))")) });
   lua("HOLO_TEST.MUSIC.stop() return 'ok'");
 }
@@ -596,8 +599,8 @@ async function interleavedGameMusic(label) {
 if (want("gamemusic")) {
   poke(); leaveDemo();
   // a long song (Big Buck Bunny, about 10 min) so the muted song cannot end and the next one open unmuted mid-capture
-  if (!items().some((x) => x.k === "yt")) await addAndCheck("yt", BBB, { maxSec: 80 });
-  const tgt = items().find((x) => x.k === "yt") || items()[0];
+  if (!NOYT && !items().some((x) => x.k === "yt")) await addAndCheck("yt", BBB, { maxSec: 80 });
+  const tgt = NOYT ? (items().find((x) => x.k === "ia" && x.d > 500000) || items().find((x) => x.k === "ia" && x.d > 300000) || items()[0]) : (items().find((x) => x.k === "yt") || items()[0]);
   log({ play: val(lua(`return tostring(HOLO_TEST.MUSIC.playItem(${tgt.id}, 90000))`)) });
   await waitFor((s) => s.p && s.p.paused === false && s.audible, { maxSec: 80 });
   lua("local p = HOLO_TEST.TAPE.player() return tostring(p and p:mute(true))");
