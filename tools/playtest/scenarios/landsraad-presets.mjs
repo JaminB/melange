@@ -1,21 +1,24 @@
 #!/usr/bin/env node
 // landsraad-presets (gt-ld-2): the Landsraad presets round trip, the replay, the peer UX and the owner change.
 //
-//   node landsraad-presets.mjs --phase local|net|all [--ev <dir>] [--run <tag>]
+//   node landsraad-presets.mjs --phase local|net|all [--ev <dir>] [--run <tag>] [--net-wsr <LocalNet recording>]
 //
-// Local (instance W, two leases because a relaunch needs a new lease):
+// "all" runs the LocalNet phase first, so the local phase can try to replay the LocalNet recording.
+// Local (instance W, one lease; the game is killed and relaunched inside it):
 //   L1  draft + "use these rules" -> Quick Game (the rules freeze and apply) -> save the presets va-<runId> and a keep
 //       preset -> paste invalid text (the path errors are listed, nothing is saved) -> Your settings change -> two
-//       turns recorded (Record=1, isolated replays dir) -> release (the game is killed).
-//   L2  relaunch -> load the preset -> its canonical JSON equals the saved one byte for byte -> Your settings persisted
-//       -> replay the recording (rules applied from the recording, compared == matched, no divergence) -> delete only
-//       the test preset -> release.
-// LocalNet (pool P2, C hosts and D joins): see netPhase().
+//       turns recorded (Record=1, isolated replays dir) -> the game is killed.
+//   L2  relaunch -> the draft is changed to other rules -> load the preset -> its canonical JSON equals the saved one
+//       byte for byte -> Your settings persisted -> try to replay the LocalNet recording (Melange 0.18.0 refuses it: the
+//       check fails with the core's reason) -> replay the local recording (rules applied from the recording, compared ==
+//       matched, no divergence) -> delete only the test preset -> release.
+// LocalNet (pool P2, C hosts and D joins): see landsraad-presets-net.mjs.
 //
-// Everything goes through `pt`. Test-only: the plugin is deployed from a COPY of its folder with one appended line that
+// Everything goes through `pt`. Test-only: the plugin is deployed from a COPY of its folder with an appendix that
 // exposes the panel's own namespaces as the global LANDSRAAD_DBG (the panel's functions are the unit under test, and
-// the mouse cannot reach it on the test box); the plugin worktree itself is never changed. Needs `pt` from the
-// playtest worktree, a build with the private test modules, and the plugin worktree.
+// the mouse cannot reach it on the test box) and a watcher that records every change of the lobby state and the pill
+// (LANDSRAAD_WATCH, for the owner change); the plugin worktree itself is never changed. Needs `pt` from the playtest
+// worktree, a build with the private test modules, and the plugin worktree.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -79,7 +82,23 @@ function makeDbgCopy() {
   fs.rmSync(dst, { recursive: true, force: true });
   fs.cpSync(PLUGIN, dst, { recursive: true });
   fs.appendFileSync(path.join(dst, "client", "init.lua"),
-    "\nLANDSRAAD_DBG = {U=U, CFG=CFG, SKIN=SKIN, W=W, ST=ST, LOBBY=LOBBY, SHELL=SHELL, WPN=WPN, MAIN=MAIN, AI=AI}\n");
+    "\nLANDSRAAD_DBG = {U=U, CFG=CFG, SKIN=SKIN, W=W, ST=ST, LOBBY=LOBBY, SHELL=SHELL, WPN=WPN, MAIN=MAIN, AI=AI}\n" +
+    // The owner-change watcher: every 50 ms, the core's lobby state and the pill the plugin would draw for it (its own
+    // poll first, so the pill reflects that state, not one up to 250 ms old). A row is kept when it differs from the
+    // last one: "<ms>|<inLobby>|<owner>|<hash16>|<doc>|<pill>". Reset it by assigning a new table to LANDSRAAD_WATCH.
+    "LANDSRAAD_WATCH = {}\n" +
+    "do local last, lastT = nil, nil\n" +
+    "  wum.timers.every(0.05, function()\n" +
+    "    local W = LANDSRAAD_WATCH\n" +
+    "    if W ~= lastT then lastT, last = W, nil end\n" +
+    "    local okl, l = pcall(wum.rules.lobby)\n" +
+    "    if not okl or type(l) ~= 'table' then return end\n" +
+    "    pcall(LOBBY.poll)\n" +
+    "    local okp, pill = pcall(LOBBY.pillText)\n" +
+    "    local row = tostring(l.inLobby) .. '|' .. tostring(l.owner) .. '|' .. tostring(l.hash16) .. '|' .. tostring(l.doc ~= nil) .. '|' .. tostring(okp and pill or 'none')\n" +
+    "    if row ~= last and #W < 400 then last = row; W[#W + 1] = string.format('%.0f', U.now()) .. '|' .. row end\n" +
+    "  end)\n" +
+    "end\n");
   return dst;
 }
 
@@ -125,11 +144,12 @@ async function finishLease(L, name, myChecks) {
 
 function userState() {
   const list = (d) => { try { return fs.readdirSync(d).sort().map((n) => `${n} ${fs.statSync(path.join(d, n)).size}`).join("\n"); } catch { return ""; } };
-  return { save: fs.existsSync(SAVE) ? sha(SAVE) : "absent", replays: list(`${DOCS}/replays`), logs: list(`${DOCS}/logs`) };
+  const url = `${DOCS}/oasis_url.txt`;
+  return { save: fs.existsSync(SAVE) ? sha(SAVE) : "absent", url: fs.existsSync(url) ? sha(url) : "absent", replays: list(`${DOCS}/replays`), logs: list(`${DOCS}/logs`) };
 }
 
 // ------------------------------------------------------------------ local phase
-async function localPhase(dbg) {
+async function localPhase(dbg, netWsr) {
   const name = `va-${TAG}`;
   const keepName = `va-${TAG}-keep`;
   const slugOf = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
@@ -270,10 +290,15 @@ return "hash=" .. tostring(h) .. "\\nsource=" .. tostring(src) .. "\\nmode=" .. 
     const bo = await pt(["flow", "boot", "--lease", L.id, "--inst", "W", "--run-id", `${TAG}-l2`], { timeoutSec: 300 });
     if (!bo.ok) throw new Error("boot: " + JSON.stringify(bo.failed));
     const slug = slugOf(name);
+    // The draft persists across the relaunch (it holds the same document): change it first, so only loading the preset
+    // can bring the saved document back (r3 passed the canonical check with a failed load).
     const a = await lua(L.id, "W", `local D = LANDSRAAD_DBG
 local o = {}
 local n0 = #wum.rules.presets.list()
 o[#o + 1] = "listed=" .. n0
+D.ST.commit({format="melange-rules-1", mode="vanilla/FETXT.Scheme.QuickGame", scheme={TurnTime=60000}}, "other")
+local r0, h0 = wum.rules.resolve(wum.rules.draft())
+o[#o + 1] = "otherhash=" .. tostring(h0)
 local ok, why = D.ST.PRESETS.load("${slug}")
 o[#o + 1] = "load=" .. tostring(ok) .. "," .. tostring(why)
 local r, h, canon = wum.rules.resolve(D.ST.view())
@@ -290,10 +315,26 @@ return table.concat(o, "\\n")`);
     const k2 = kv(a.text);
     const canon2 = after(a.text, "CANON");
     save("canon-l1.json", out.canon1 || ""); save("canon-l2.json", canon2);
-    ck2("local.reload-load-ok", a.ok && /^load=true/m.test(a.text), a.text.split("\n").slice(0, 3).join(" | "));
-    ck2("local.reload-canonical-identical", !!out.canon1 && canon2 === out.canon1 && k2.hash === out.hash && k2.drafthash === out.hash, `hash ${k2.hash} vs ${out.hash}; ${canon2.length} bytes`);
+    ck2("local.reload-load-ok", a.ok && /^load=true/m.test(a.text), a.text.split("\n").slice(0, 4).join(" | "));
+    ck2("local.reload-canonical-identical", /^load=true/m.test(a.text) && /^[0-9a-f]{16}$/.test(k2.otherhash || "") && k2.otherhash !== out.hash &&
+      !!out.canon1 && canon2 === out.canon1 && k2.hash === out.hash && k2.drafthash === out.hash,
+      `draft changed to ${k2.otherhash} before the load; loaded ${k2.hash} vs saved ${out.hash}; ${canon2.length} bytes`);
     ck2("local.reload-file-byte-identical", fs.existsSync(presetFile(name)) && sha(presetFile(name)) === out.testSha, out.testSha.slice(0, 16));
     ck2("local.your-settings-persist", k2.scale === "115" && k2.confirm === "false", `uiScale ${k2.scale}, confirmDelete ${k2.confirm}${sameLease ? "" : " (new lease: its end restored the ini)"}`);
+
+    // ---- the LocalNet recording: a replay must apply its rules with no divergence. Melange 0.18.0 refuses to arm one
+    // (ArmRefusal: the agreed online sim fixes, or "online matches cannot be replayed yet"), so this check fails with the
+    // core's own reason until the core can replay LocalNet recordings. Tried first: a refused arm changes nothing.
+    if (netWsr) {
+      const an = await pt(["verb", "--lease", L.id, "--inst", "W", `wormsign.replay arm ${netWsr}`], { timeoutSec: 60 });
+      save("replay-arm-localnet.json", an);
+      const lines = (an.lines || []).join("\n");
+      const refused = (lines.match(/replay arm refused: ([^\n]*)/) || [])[1];
+      const armed = /replay armed:/.test(lines);
+      ck2("net.replay-localnet-recording", false, refused ? `core refuses to arm the LocalNet recording: ${refused}` :
+        armed ? "armed, but the Quick Game route cannot start a LocalNet match's setup: not replayed" : `no answer: ${lines.slice(0, 150)}`);
+      if (armed) await pt(["verb", "--lease", L.id, "--inst", "W", "wormsign.replay disarm"], { timeoutSec: 60 });
+    } else ck2("net.replay-localnet-recording", false, "no LocalNet recording from this run (run --phase all, or pass --net-wsr)");
 
     // ---- replay: arm, Quick Game, rules from the recording
     const ar = await pt(["verb", "--lease", L.id, "--inst", "W", `wormsign.replay arm ${out.wsr}`], { timeoutSec: 60 });
@@ -332,8 +373,9 @@ async function netPhase(dbg) {
 const before = userState();
 save("user-state-before.json", before);
 const dbg = makeDbgCopy();
-if (PHASE === "local" || PHASE === "all") await localPhase(dbg);
-if (PHASE === "net" || PHASE === "all") await netPhase(dbg);
+let net = null;
+if (PHASE === "net" || PHASE === "all") net = await netPhase(dbg);
+if (PHASE === "local" || PHASE === "all") await localPhase(dbg, opt("net-wsr", net && net.wsr ? net.wsr[0] : null));
 const afterState = userState();
 save("user-state-after.json", afterState);
 check("user-state-unchanged", JSON.stringify(before) === JSON.stringify(afterState), `save ${afterState.save.slice(0, 12)}, replays ${afterState.replays.split("\n").length} files`);
