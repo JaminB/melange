@@ -137,6 +137,23 @@ test("a slow background process scan does not delay the guards", async () => {
   assert.equal(t.game.dead, true, "the teardown still kills the game");
 });
 
+test("a timed-out process scan (empty list) never marks a live game exited", async () => {
+  // gt-ch-1 2026-11-27: a 20 s GPU hang stalled WMI, the scan came back empty, and 60 s later the lease ended as
+  // game-exited and killed the game that was still running
+  const t = setup({ matchStarted: true }, { exitGraceSec: 1 });
+  let scans = 0;
+  t.sys.listGamesAsync = () => { scans++; return Promise.resolve(scans === 1 ? t.sys.listGames() : []); };
+  const wd = t.run();
+  // tracked by the first scan; the next one (10 s later) is empty; then well over the 1 s grace
+  for (let i = 0; i < 150 && scans < 2; i++) await settle(100);
+  assert.ok(scans >= 2, "a second (empty) scan ran");
+  await settle(2000);
+  assert.equal(t.game.dead, false, "the game is still alive");
+  assert.equal(L.readJson(L.leaseFile(t.cfg, t.id))?.state, "running", "the lease still runs");
+  t.game.dead = true; // now it really exits
+  assert.deepEqual(await wd, { ended: "game-exited" });
+});
+
 test("guard water: allowWater=N lets the water rise for N seconds", async () => {
   const t = setup({ allowWater: 2, freezeSec: 60, matchStarted: true }); // matchStarted: the demo guard (3 s) would race the 2 s allowance under load
   const wd = t.run();

@@ -196,7 +196,7 @@ async function leaveDemo() {
 // One function into panel 1 (split 1): typed with keys, or CHOAM.exec. Waits for data or a settled message.
 async function runFn([fn, cmd, typed], { scene, allowTyped = true, waitSec = 20, ap = 1 } = {}) {
   await leaveDemo();
-  let route = "exec", typedOk = null, execText = null;
+  let route = "exec", typedOk = null, execText = null, typedLine = null;
   if (typed && allowTyped) {
     route = "keys";
     const st0 = await state();
@@ -208,7 +208,8 @@ async function runFn([fn, cmd, typed], { scene, allowTyped = true, waitSec = 20,
     await sleep(900);
     const st = await state();
     const p = st?.panels?.[(st.active || 1) - 1];
-    typedOk = !!(a.ok && b.ok && p && p.fn === fn && (mid?.panels?.[(mid.active || 1) - 1]?.line || "").toUpperCase().includes(cmd.toUpperCase()));
+    typedLine = mid?.panels?.[(mid.active || 1) - 1]?.line ?? null;
+    typedOk = !!(a.ok && b.ok && p && p.fn === fn && (typedLine || "").toUpperCase().includes(cmd.toUpperCase()));
     log(`  typed ${cmd}: posted=${a.ok}/${b.ok} line=[${mid?.panels?.[ap - 1]?.line}] -> fn=${p?.fn} ok=${typedOk}`);
     if (!typedOk) { route = "exec(after typing failed)"; execText = await lua(`return tostring(CHOAM.exec(${JSON.stringify(cmd)}, ${ap}))`); }
   } else execText = await lua(`return tostring(CHOAM.exec(${JSON.stringify(cmd)}, ${ap}))`);
@@ -229,7 +230,7 @@ async function runFn([fn, cmd, typed], { scene, allowTyped = true, waitSec = 20,
   const p = st?.panels?.[ap - 1];
   const shot = await grab(`${scene}-${fn}`);
   log(`  ${scene} ${fn.padEnd(6)} via=${route} kind=${j.kind} nums=${j.nums} msgs=${JSON.stringify(j.msgs)} fn=${p?.fn} err=${p?.err ?? ""} t=${((Date.now() - t0) / 1000).toFixed(0)}s`);
-  return { fn, cmd, scene, route, typedOk, execText, panelFn: p?.fn, err: p?.err ?? null, ...j, shot: shot ? path.basename(shot) : null };
+  return { fn, cmd, scene, route, typedOk, typedLine, execText, panelFn: p?.fn, err: p?.err ?? null, ...j, shot: shot ? path.basename(shot) : null };
 }
 
 async function runAll(scene, { typedMax = 99 } = {}) {
@@ -358,6 +359,11 @@ async function phaseOnline() {
     checks.push({ name: "every-function", pass: !!out.lobby && bad.length === 0, detail: bad.length ? bad.map((r) => `${r.scene}:${r.fn}=${r.kind}${r.err ? "(" + r.err + ")" : ""}`).join(",") : `${all.length} runs: data ${all.filter((r) => r.kind === "data").length}, message ${all.filter((r) => r.kind === "message").length}` });
     const typed = (out.menu?.typed || 0) + (out.lobby?.typed || 0);
     checks.push({ name: "typed-with-keys", pass: typed >= 10, detail: `menu ${out.menu?.typed}, lobby ${out.lobby?.typed} (posted WM_KEYDOWN/WM_KEYUP, keyin.exe)` });
+    // the attract demo's own control keys must not pile up in the command line (fx-ch 386559d, 1ca5fbc): every typed
+    // line holds exactly what was typed
+    const typedRuns = all.filter((r) => r.route !== "exec");
+    const stray = typedRuns.filter((r) => String(r.typedLine ?? "").trim().toUpperCase() !== r.cmd.toUpperCase());
+    checks.push({ name: "no-demo-keys-in-line", pass: typedRuns.length > 0 && stray.length === 0, detail: stray.length ? stray.map((r) => `${r.scene}:${r.fn}=[${r.typedLine}]`).join(", ") : `${typedRuns.length} typed lines held only the typed text` });
     const fz = [out.menu?.faults?.faults, out.reload?.faults?.faults, out.lobby?.faults?.faults, out.perf?.end?.faults];
     checks.push({ name: "lua-faults", pass: fz.every((x) => x === 0), detail: `menu/reload/lobby/perf faults ${fz.join("/")}` });
     if (out.perf) for (const c of out.perf.checks) checks.push(c);
