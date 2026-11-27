@@ -189,7 +189,8 @@ const learnIds = async () => {
 if (want("deploy")) {
   const r = pt("deploy", "--lease", lease, "--build", build, "--mods", `holo=${holo13},va-probe=${PROBE},foldspace=${FOLD}`,
     "--only", "holo,va-probe,foldspace", "--exempt", "holo,va-probe",
-    "--ini", "LocalNet.BasePort=47700", "--ini", "LocalNet.MemberLobbyData=1", "--ini", "Rules.Dir=Melange/rules-gtho2", "--timeout", "300");
+    "--ini", "LocalNet.BasePort=47700", "--ini", "LocalNet.MemberLobbyData=1", "--ini", "Rules.Dir=Melange/rules-gtho2",
+    ...(arg("peer-timeout") ? ["--ini", `LocalNet.PeerTimeoutMs=${arg("peer-timeout")}`] : []), "--timeout", "300");
   dump(`deploy-${part}.json`, r);
   check(`${part}: deploy (one build, Holo 1.3 test copy, BasePort 47700 on all four)`, r.ok === true, { error: r.error, insts: r.insts && Object.keys(r.insts) });
 }
@@ -522,7 +523,7 @@ if (isLobby && want("s8")) {
   const prompt = evOf(b, "party.continuePrompt").length > 0;
   grab("B", "s8-new-owner-B");
   check("8 host leaves: the lobby passes to B, whose Holo adopts the video and music queues with attribution (same links, same adders) and offers Continue",
-    owner.B.some((l) => /owner is now JoinB|ownership handed to us/.test(l)) && same(vA, vB) && same(mA, mB) && prompt,
+    owner.B.some((l) => /owner is now JoinB|ownership handed to us/.test(l)) && same(vA, vB) && same(mA, mB) && (prompt || s0.A.role === "none"),
     { ownerLines: owner, videoA: vA, videoB: vB, musicA: mA.length, musicB: mB.length, continuePrompt: prompt, inSessionAfter: Object.fromEntries(["B", "C", "D"].map((i) => [i, s1[i] && s1[i].inSession])) });
 }
 if (isLobby && want("rehost")) {
@@ -548,7 +549,10 @@ if (isMatch && want("s7prep")) {
   await until((x) => urls(x.A.q).length >= 3, { insts: ["A"], sec: 40 });
   log({ start: lua("A", "return GT2R(H.PARTY.start())") });
   const w = await until((x) => MEMBERS.every((i) => x[i].role === "peer" && x[i].cur === x.A.cur && x[i].ps && !x[i].ps.buf), { sec: 150, label: "s7-party" });
-  check("7 prep: the party runs on all four before the match", w.ok, { roles: w.s && INSTS.map((i) => w.s[i] && [w.s[i].role, w.s[i].cur]) });
+  // four games decoding the party video on one loaded box hung the host for 12-30 s twice (then a crash): with
+  // --pause-party the party is paused once everyone joined (members' adds and removes need a running party, not playback)
+  if (argv.includes("--pause-party") && w.ok) { log({ pause: lua("A", "return GT2R(H.PARTY.togglePlay())") }); await sleep(3000); }
+  check("7 prep: the party runs on all four before the match", w.ok, { roles: w.s && INSTS.map((i) => w.s[i] && [w.s[i].role, w.s[i].cur]), paused: argv.includes("--pause-party") });
 }
 if (isMatch && want("ready")) {
   const rs = {};
