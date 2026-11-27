@@ -49,19 +49,44 @@ async function panelIsOpen(lease, inst) {
   try { return String(await lua(lease, inst, "local u = wum.game.ui() return u and tostring(u.weaponPanel) or 'nil'", { mod: null })) === "true"; } catch { return null; }
 }
 
+// TURN_BOUND (va-27 fix, measured on the gate's loaded box 2026-11-27): every pt call took 5-6 s there, so the old
+// sequence (mark, open, panelIsOpen, docshot, keys: five calls) ran past the end of a 20 s turn. In the failed run the
+// panel opened 9 s into turn 2 and the keys ran in turn 3, where no panel was open: no WeaponSelected at all, not even
+// the control's, and the try proved nothing. Now the key sequence itself reads the turn and the panel at its first and
+// its last step (the automation `lua.eval` verb, in the game's own frame). A try whose keys did not all run inside the
+// turn it was opened in, with the panel up, is LATE: it counts for nothing, and the caller tries again on a later turn.
+// The marks and the open run together, and the separate panelIsOpen call is gone (the sequence reads the panel).
+// No ';' in this code: pt keys --seq splits on it.
+const SEQ_STATE = "lua.eval local t = wum.game.turn() or {} local u = wum.game.ui() or {} return wum.json.encode({turn = t.index, phase = t.phase, panel = u.weaponPanel == true})";
+function seqStates(lines) {
+  const out = [];
+  for (const l of lines || []) {
+    const m = /\[sandbox\] lua\.eval (ok|error): ?(.*)$/.exec(l);
+    if (!m) continue;
+    let v = null;
+    if (m[1] === "ok") { try { v = JSON.parse(m[2]); if (typeof v === "string") v = JSON.parse(v); } catch { v = null; } }
+    out.push(v);
+  }
+  return out;
+}
+
 /**
  * One try of the real panel on the machine whose turn it is: open it, walk to the weapon's cell, RETURN.
- * Returns {weapon, selected (bool), names: [WeaponSelected names on `inst` since the try], peerNames, panelOpen, shot}.
- * `peers` lists other instances whose Net log must not name it either (online: the pick travels to every peer).
+ * Returns {weapon, selected (bool), names: [WeaponSelected names on `inst` since the try], peerNames, panelOpen, shot,
+ * late, at: {start, end}}. `peers` lists other instances whose Net log must not name it either (online: the pick
+ * travels to every peer). `turn`: the turn the try belongs to; `late` is true when the keys did not all run inside one
+ * turn in play (that turn, when given) with the panel open (see TURN_BOUND), and then the try proves nothing.
  */
-export async function panelTry(lease, inst, weapon, { online = false, peers = [], shotLabel = null, settleMs = 1500, control = null, from = null } = {}) {
+export async function panelTry(lease, inst, weapon, { online = false, peers = [], shotLabel = null, settleMs = 1500, control = null, from = null, turn = null } = {}) {
   const [cell, name] = CELL[weapon];
   const marks = {};
-  for (const i of [inst, ...peers]) marks[i] = await mark(lease, i);
-  // one console post opens it (the panel is closed at a turn's start: every try ends with a pick or the turn's end)
-  await lua(lease, inst, "SendMessage('Input.OpenPanelPressed')", { target: "match" }).catch(() => null);
-  await sleep(500);
-  const panelOpen = await panelIsOpen(lease, inst);
+  // the marks (before any key) and the open together: the open selects nothing, so it may land before a mark
+  await Promise.all([
+    ...[inst, ...peers].map(async (i) => { marks[i] = await mark(lease, i); }),
+    // one console post opens it (the panel is closed at a turn's start: every try ends with a pick or the turn's end)
+    lua(lease, inst, "SendMessage('Input.OpenPanelPressed')", { target: "match" }).catch(() => null),
+  ]);
+  await sleep(300);
   let shot = null;
   if (shotLabel) shot = await grab(lease, inst, shotLabel, "docshot");
   // The try and, in the same panel session and the same key sequence (turns can be 20 s), the control: a weapon the
@@ -70,15 +95,43 @@ export async function panelTry(lease, inst, weapon, { online = false, peers = []
   const [ccell, cname] = control ? CELL[control] : [null, null];
   // the control's keys walk from the tried cell (a refused RETURN leaves the panel's cursor there): a few arrows, so
   // the try and its control fit in one 20 s turn. `from`: the cell the cursor is known to be on (see PANEL_CURSOR).
-  await keys(lease, inst, (from === null ? panelSeq(cell) : stepSeq(from, cell)) + (control ? ";" + stepSeq(cell, ccell) : ""));
+  // The sequence starts and ends with the turn/panel read (TURN_BOUND); the end read follows the last RETURN's wait.
+  const k = await keys(lease, inst, [SEQ_STATE, (from === null ? panelSeq(cell) : stepSeq(from, cell)) + (control ? ";" + stepSeq(cell, ccell) : ""), SEQ_STATE].join(";"));
+  const st = seqStates(k?.lines);
+  const at = { start: st[0] ?? null, end: st.length > 1 ? st[st.length - 1] : null };
+  const panelOpen = at.start ? at.start.panel === true : null;
+  const inTurn = (s) => !!s && s.phase === "play" && (turn === null || s.turn === turn);
+  const late = !(k?.ok && inTurn(at.start) && inTurn(at.end) && at.start.turn === at.end.turn && panelOpen === true);
   await sleep(settleMs);
   const names = (await logs(lease, inst, { since: marks[inst], src: "net", grep: "WeaponSelected" })).lines.map((l) => SELECTED.exec(l)?.[1]).filter(Boolean);
   const peerNames = {};
   for (const p of peers) peerNames[p] = (await logs(lease, p, { since: marks[p], src: "net", grep: "WeaponSelected" })).lines.map((l) => SELECTED.exec(l)?.[1]).filter(Boolean);
   const selected = names.includes(name) || Object.values(peerNames).some((n) => n.includes(name));
   const controlSelected = control ? names.includes(cname) : null;
-  log(`panel try ${weapon} on ${inst}: open=${panelOpen} selected=${selected} names=${names.join(",") || "-"}${control ? ` control ${control}=${controlSelected}` : ""}`);
-  return { weapon, name, selected, names, peerNames, panelOpen, shot, control, controlSelected };
+  log(`panel try ${weapon} on ${inst}: open=${panelOpen} selected=${selected} names=${names.join(",") || "-"}${control ? ` control ${control}=${controlSelected}` : ""} keys ${JSON.stringify(at.start)} -> ${JSON.stringify(at.end)}${late ? " LATE" : ""}`);
+  return { weapon, name, selected, names, peerNames, panelOpen, shot, control, controlSelected, late, at };
+}
+
+/**
+ * A local try bound to its turn (TURN_BOUND): on a LATE try, wait for a turn after the one the keys ended in and try
+ * again, while turns up to `lastTurn` remain. A selection of the tried weapon in ANY try, late or not, is kept in
+ * `selected` (a refused weapon picked even once fails its check). Returns {t, r}.
+ */
+async function boundTry(lease, inst, t, weapon, opt, lastTurn, triesLog) {
+  let r, anySelected = false;
+  for (;;) {
+    r = await panelTry(lease, inst, weapon, { ...opt, turn: t.turn, shotLabel: opt.shotLabel ? `${opt.shotLabel}${t.turn}` : null });
+    anySelected ||= r.selected;
+    triesLog.push({ weapon, turn: t.turn, late: r.late, selected: r.selected, controlSelected: r.controlSelected, names: r.names, at: r.at });
+    if (!r.late) break;
+    const ended = Math.max(t.turn, r.at.end?.turn ?? 0, r.at.start?.turn ?? 0);
+    if (ended + 1 > lastTurn) break;
+    log(`${weapon} try on turn ${t.turn} was LATE (keys ${JSON.stringify(r.at.start)} -> ${JSON.stringify(r.at.end)}): again on a turn after ${ended}`);
+    const n = await waitTurn(lease, ended, 120, inst);
+    if (!n.ok || n.turn > lastTurn) break;
+    t = n;
+  }
+  return { t, r: { ...r, selected: anySelected } };
 }
 
 /**
@@ -89,24 +142,33 @@ export async function weaponsLocalTurns(lease, inst, c, { prefix = "w", after = 
   // `after`: start on the turn after it (the caller skipped a first turn that ran no clock); round 1 lasts to turn 4
   let t = await waitTurn(lease, after, 120, inst);
   if (!c.add(`${prefix}.turn1`, t.ok, t.ok ? `turn ${t.turn} team ${t.team}` : t.why)) return 0;
-  // turn 1: the panel as the player sees it, then the delayed Bazooka by keys, then the control in the same panel
-  const b1 = await panelTry(lease, inst, "bazooka", { shotLabel: `${prefix}-panel-turn1`, control: "grenade" });
-  c.add(`${prefix}.panel-shot-turn1`, !!b1.shot && b1.panelOpen !== false, b1.shot || "no docshot");
-  c.add(`${prefix}.bazooka-refused-round1`, b1.panelOpen !== false && !b1.selected && b1.controlSelected === true,
-    `turn ${t.turn}: WeaponSelected names [${b1.names.join(",")}], then the control Grenade selected=${b1.controlSelected}`);
-  // turn 2: the disabled Sheep's cell (the panel leaves it empty), then the control (Shotgun) in the same panel
-  t = await waitTurn(lease, t.turn, 120, inst);
-  if (!t.ok) { c.add(`${prefix}.turn2`, false, t.why); return 1; }
-  const s2 = await panelTry(lease, inst, "sheep", { shotLabel: `${prefix}-panel-turn${t.turn}`, control: "shotgun" });
-  c.add(`${prefix}.sheep-refused`, s2.panelOpen !== false && !s2.selected && s2.controlSelected === true,
-    `turn ${t.turn}: names [${s2.names.join(",")}], then the control Shotgun selected=${s2.controlSelected}`);
+  const tries = [];
+  // round 1 (turns 1-4): the panel as the player sees it, then the delayed Bazooka by keys, then the control in the
+  // same panel. A LATE try (TURN_BOUND) is tried again on a later round-1 turn, leaving one for the Sheep.
+  const B = await boundTry(lease, inst, t, "bazooka", { shotLabel: `${prefix}-panel-turn`, control: "grenade" }, 3, tries);
+  t = B.t;
+  const b1 = B.r;
+  c.add(`${prefix}.panel-shot-turn1`, !!b1.shot && b1.panelOpen === true, b1.shot || "no docshot");
+  c.add(`${prefix}.bazooka-refused-round1`, !b1.late && b1.panelOpen === true && !b1.selected && b1.controlSelected === true,
+    `turn ${t.turn}: WeaponSelected names [${b1.names.join(",")}], then the control Grenade selected=${b1.controlSelected}${b1.late ? "; every try was LATE (keys outside the turn)" : ""}`);
+  // a later round-1 turn: the disabled Sheep's cell (the panel leaves it empty), then the control (Shotgun) in the same panel
+  t = await waitTurn(lease, Math.max(t.turn, b1.at?.end?.turn ?? 0), 120, inst);
+  if (!t.ok) { c.add(`${prefix}.turn2`, false, t.why); c.fact(`${prefix}.panelTries`, tries); return 1; }
+  const S = await boundTry(lease, inst, t, "sheep", { shotLabel: `${prefix}-panel-turn`, control: "shotgun" }, 4, tries);
+  t = S.t;
+  const s2 = S.r;
+  c.add(`${prefix}.sheep-refused`, !s2.late && s2.panelOpen === true && !s2.selected && s2.controlSelected === true,
+    `turn ${t.turn}: names [${s2.names.join(",")}], then the control Shotgun selected=${s2.controlSelected}${s2.late ? "; every try was LATE (keys outside the turn)" : ""}`);
   // round 2 (turn 5 of 4 teams): Bazooka delay 1 is over
-  let last = t.turn;
+  let last = Math.max(t.turn, s2.at?.end?.turn ?? 0);
   while (last < 4) { const n = await waitTurn(lease, last, 120, inst); if (!n.ok) break; last = n.turn; }
   t = await waitTurn(lease, last, 150, inst);
-  if (!t.ok) { c.add(`${prefix}.turn5`, false, t.why); return last; }
-  const b5 = await panelTry(lease, inst, "bazooka", { shotLabel: `${prefix}-panel-turn${t.turn}` });
-  c.add(`${prefix}.bazooka-allowed-round2`, b5.selected, `turn ${t.turn}: names [${b5.names.join(",")}]`);
+  if (!t.ok) { c.add(`${prefix}.turn5`, false, t.why); c.fact(`${prefix}.panelTries`, tries); return last; }
+  const R = await boundTry(lease, inst, t, "bazooka", { shotLabel: `${prefix}-panel-turn` }, 8, tries);
+  t = R.t;
+  const b5 = R.r;
+  c.add(`${prefix}.bazooka-allowed-round2`, !b5.late && b5.selected, `turn ${t.turn}: names [${b5.names.join(",")}]${b5.late ? "; every try was LATE (keys outside the turn)" : ""}`);
+  c.fact(`${prefix}.panelTries`, tries);
   return t.turn;
 }
 
