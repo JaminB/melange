@@ -403,6 +403,7 @@ async function perf(scene, { seconds = 300, every = 20 } = {}) {
     await sleep(Math.max(1000, left));
   }
   const n1 = await luaJ("return wum.net.stats()");
+  const tN = Date.now(); // the request count covers t0..tN only (the closed baseline after it fetches nothing)
   P.choamPerf = await lua("return tostring(CHOAM.debugPerf())");
   await lua("return tostring(CHOAM.debugPerf(false))");
   P.netEnd = n1;
@@ -414,7 +415,7 @@ async function perf(scene, { seconds = 300, every = 20 } = {}) {
   P.end = await faults();
   P.state = await state();
   const med = (a) => { const s = a.filter((x) => typeof x === "number").sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
-  const mins = (Date.now() - t0) / 60000;
+  const mins = (tN - t0) / 60000;
   P.summary = {
     luaMsClosed: med([...P.closed, ...P.closedAfter].map((r) => r.ms)), luaMsOpen: med(P.open.map((r) => r.ms)),
     gpuFrameClosed: med([...P.closed, ...P.closedAfter].map((r) => r.gpu?.frame)), gpuFrameOpen: med(P.open.map((r) => r.gpu?.frame)),
