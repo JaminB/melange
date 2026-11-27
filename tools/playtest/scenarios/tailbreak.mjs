@@ -856,8 +856,16 @@ async function runNet() {
     if (!lh.ok || !lj.ok) throw new Error("launch failed");
     gh = gameOf(L, H); gj = gameOf(L, J);
     // the host's rules: the Sandworms mode, switched on before the lobby exists
-    // the registry is built during the launch, before gh started reading: look from the size before the launch
-    if (!(await gh.waitFrom(preLaunch, /\[rules\] registry:/, 90000))) throw new Error("no rules registry on the host");
+    // the registry is built during the launch, before gh started reading: look from the size before the launch.
+    // Melange starts a new Melange.log at each launch ("Melange x starting (pid N)" on its first line): when the
+    // file holds this launch's pid from its start, read it from 0, else an old log longer than the new one hides it.
+    const regOff = (() => {
+      try {
+        const head = fs.readFileSync(G.melangeLog(cfg, H), "utf8").slice(0, 400);
+        return lh.pid && new RegExp(`starting \\(pid ${lh.pid}\\)`).test(head) ? 0 : preLaunch;
+      } catch { return preLaunch; }
+    })();
+    if (!(await gh.waitFrom(regOff, /\[rules\] registry:/, 90000))) throw new Error("no rules registry on the host");
     await sleep(1500);
     const rs = await gh.seq([`rules.set ${JSON.stringify(doc)}`, "rules.local on", "rules.draft"], 30);
     res.rulesSet = (rs.lines || []).filter((l) => /\[rules\]/.test(l)).map(G.logMsg).slice(-6);
