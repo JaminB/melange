@@ -23,8 +23,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 const NODE = "C:/Users/Jamin/Desktop/WUMFix/tools/node/node.exe";
-const PT = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/pt.mjs";
-const PLUGINS = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/lib/plugins.mjs";
+const PT_HOME = decodeURIComponent(new URL("..", import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, "$1"); // tools/playtest/ of this worktree
+const PT = process.env.PT_MJS || PT_HOME + "pt.mjs";
+const PLUGINS = PT_HOME + "lib/plugins.mjs";
 const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 ? argv[i + 1] : d; };
 const lease = arg("lease"), part = arg("part", "lobby"), outDir = arg("out");

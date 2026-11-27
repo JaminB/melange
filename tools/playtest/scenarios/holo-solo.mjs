@@ -21,7 +21,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 const NODE = "C:/Users/Jamin/Desktop/WUMFix/tools/node/node.exe";
-const PT = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/pt.mjs";
+const PT_HOME = decodeURIComponent(new URL("..", import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, "$1"); // tools/playtest/ of this worktree
+const PT = process.env.PT_MJS || PT_HOME + "pt.mjs";
 const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 ? argv[i + 1] : d; };
 const lease = arg("lease"), inst = arg("inst", "W"), phase = arg("phase", "B"), outDir = arg("out");
@@ -128,7 +129,7 @@ const kidsTotal = (m) => (m && m.kids ? [].concat(m.kids).reduce((a, x) => a + x
 
 
 // WASAPI process loopback of the helper (holo-media.exe) only: the attract demo and the game's own sounds do not count
-const PROCAUDIO = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/bin/procaudio.exe";
+const PROCAUDIO = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/bin/procaudio.exe" /* built once in the shared worktree (gitignored) */;
 const helperPid = () => { const m = privBytes(); const k = m && m.kids ? [].concat(m.kids).find((x) => /holo-media/i.test(x.name)) : null; return k ? k.pid : null; };
 const hAudio = (label, seconds) => {
   const hp = helperPid();

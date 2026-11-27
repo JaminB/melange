@@ -43,16 +43,18 @@ const HERE = path.posix.dirname(fileURLToPath(import.meta.url).replace(/\\/g, "/
 const PT = `${path.posix.dirname(HERE)}/pt.mjs`;
 const NODE = process.execPath;
 const DESKTOP = "C:/Users/Jamin/Desktop";
+// TB_PLUGINS: the melange-plugins worktree that holds sandtide and kindjal (va-27 runs the final sandtide-1.1 head).
+const PLUGINS_WT = process.env.TB_PLUGINS || `${DESKTOP}/melange-plugins-scratch-gtst2`;
 const DEFAULTS = {
   build: `${DESKTOP}/melange-wt-018/dist-va-smoke`,
-  sandtide: `${DESKTOP}/melange-plugins-scratch-gtst2/plugins/sandtide/mod`,
-  kindjal: `${DESKTOP}/melange-plugins-scratch-gtst2/plugins/kindjal/mod`,
+  sandtide: `${PLUGINS_WT}/plugins/sandtide/mod`,
+  kindjal: `${PLUGINS_WT}/plugins/kindjal/mod`,
   bloodsand: `${DESKTOP}/melange-plugins-bs17/plugins/bloodsand/mod`,
-  syncTuning: `${DESKTOP}/melange-plugins-scratch-gtst2/plugins/sandtide/tools/sync_tuning.py`,
+  syncTuning: `${PLUGINS_WT}/plugins/sandtide/tools/sync_tuning.py`,
   probe: `${DESKTOP}/melange-private/testmods/va-probe`,
   kit: `${DESKTOP}/melange-private/testmods/va-kit`,
   foldspace: "C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace",
-  worktrees: [`${DESKTOP}/melange-wt-018`, `${DESKTOP}/melange-plugins-scratch-gtst2`, `${DESKTOP}/melange-plugins-bs17`, `${DESKTOP}/melange-wt-playtest-gt-st-2`],
+  worktrees: [`${DESKTOP}/melange-wt-018`, PLUGINS_WT, `${DESKTOP}/melange-plugins-bs17`, `${DESKTOP}/melange-wt-playtest-gt-st-2`],
 };
 
 // ---------------------------------------------------------------- args, pt, notes
@@ -813,9 +815,12 @@ async function runNet() {
     p1: ["--inst", "A,B", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2: held idle so no other game runs during the LocalNet break-out run"],
     p3: ["--inst", "W", "--allow-six", "--max-minutes", "45", "--purpose", "gt-st-2: held idle so no other game runs during the LocalNet break-out run"],
   };
+  // --no-hold (va-27's parallel waves): take only the pair; the other pools run their own wave scenarios meanwhile.
+  if (A["no-hold"]) { delete want.p1; delete want.p3; want.pair = want.pair.filter((x) => x !== "--allow-six"); }
+  const nWant = Object.keys(want).length;
   const held = {}, backoff = {};
   const holdEnd = Date.now() + Number(A.wait || 1800) * 1000;
-  while (Object.keys(held).length < 3 && Date.now() < holdEnd) {
+  while (Object.keys(held).length < nWant && Date.now() < holdEnd) {
     for (const k of Object.keys(want)) {
       if (held[k] || (backoff[k] && Date.now() < backoff[k])) continue;
       const r = pt(["lease", ...want[k], "--agent", "gt-st-2", "--wait", "15"], { timeoutSec: 60 });
@@ -825,15 +830,15 @@ async function runNet() {
     for (const k of Object.keys(held)) if (Date.parse(held[k].deadline) - Date.now() < 13 * 60000) { note("giving back", k, held[k].id); pt(["release", "--id", held[k].id]); delete held[k]; backoff[k] = Date.now() + 180000; }
     // another agent holding pools idle for its own exclusive run is waiting for ours: after 15 min without the rest, give
     // everything back for 3 min so one of the two runs can go first
-    if (Object.keys(held).length && Object.keys(held).length < 3 && Object.values(held).every((l) => Date.now() - Date.parse(l.acquired) > 15 * 60000)) {
+    if (Object.keys(held).length && Object.keys(held).length < nWant && Object.values(held).every((l) => Date.now() - Date.parse(l.acquired) > 15 * 60000)) {
       note("15 min without every pool: giving all back for 3 min");
       for (const k of Object.keys(held)) { pt(["release", "--id", held[k].id]); delete held[k]; backoff[k] = Date.now() + 180000; }
     }
   }
   const releaseHeld = () => { for (const k of Object.keys(held)) if (k !== "pair") note("release", k, pt(["release", "--id", held[k].id])); };
-  if (Object.keys(held).length < 3) { note("could not hold every pool", Object.keys(held)); for (const k of Object.keys(held)) pt(["release", "--id", held[k].id]); return 2; }
+  if (Object.keys(held).length < nWant) { note("could not hold every pool", Object.keys(held)); for (const k of Object.keys(held)) pt(["release", "--id", held[k].id]); return 2; }
   const pair = held.pair, L = pair.id;
-  const block = { id: `${held.p1.id},${held.p3.id}` };
+  const block = { id: [held.p1, held.p3].filter(Boolean).map((l) => l.id).join(",") };
   note("pair lease", L, "blockers", block.id);
   const runId = L, run = E.runDir(cfg, runId), shotsDir = `${run}/shots`, videoDir = `${run}/video`;
   const checks = [];

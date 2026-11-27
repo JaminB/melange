@@ -5,8 +5,9 @@
 //
 //   node lease-quad.mjs --agent <task> --purpose "<text>" [--guards on] [--max-minutes 45] [--sec 520]
 import { fileURLToPath } from "node:url";
-const PT = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/pt.mjs";
-const LIB = "C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/lib";
+const PT_HOME = decodeURIComponent(new URL("..", import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, "$1"); // tools/playtest/ of this worktree
+const PT = process.env.PT_MJS || PT_HOME + "pt.mjs";
+const LIB = PT_HOME + "lib";
 const L = await import("file:///" + LIB + "/lease.mjs");
 const cfg = (await import("file:///" + LIB + "/config.mjs")).default;
 const argv = process.argv.slice(2);
