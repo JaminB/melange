@@ -565,36 +565,71 @@ async function phaseMatch() {
           await lua("return tostring(CHOAM.open())");
           await sleep(600);
           const s0 = await state();
-          // a control window first (the CPU's own turn moves worms: its walk, shots, knockback), then the same
-          // window while real keys are typed; a leak shows as a worm of this machine's team (team 0) leaving rest
-          const w0 = await worms();
-          await sleep(1500);
-          const w1 = await worms();
-          let k = keyin("real", "text", "wasd W");
-          for (let i = 0; i < 3 && !k.ok; i++) { await sleep(300); k = keyin("real", "text", "wasd W"); } // other games steal the foreground
-          await sleep(1500);
-          const s1 = await state();
-          const w2 = await worms();
-          rec.positionsKnown = (w0 || []).length > 0 && (w0 || []).every((w) => typeof w.x === "number");
-          const movedIn = (a0, b0) => (a0 || []).map((a) => { const b = (b0 || []).find((x) => x.slot === a.slot); return { slot: a.slot, team: a.team, d: b ? Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) : 0, hp: b ? (b.health ?? 0) - (a.health ?? 0) : 0 }; }).filter((m) => m.slot !== t.worm && m.d > 0.5);
-          const control = movedIn(w0, w1), typing = movedIn(w1, w2);
-          const atRest = (w1 || []).filter((w) => w.team === 0 && !control.find((m) => m.slot === w.slot)).map((w) => w.slot);
-          // A worm that lost health in the window was hit, and one that went further than a walk can in 1.5 s
-          // (over 60 units; a held key walks it about 10-35) was flung by a blast; neither is a key reaching the game.
-          // Health often drops only at the turn's end, so the distance rule carries most of the weight.
-          const leak = typing.filter((m) => m.team === 0 && atRest.includes(m.slot) && m.hp === 0 && m.d <= 60);
-          const line = s1?.panels?.[(s1.active || 1) - 1]?.line || "";
-          keyin("post", "key", "ESCAPE"); // clears the line (does not close: the line is not empty)
+          rec.windows = [];
+          let k = null, line = "";
+          // BLAST_WINDOW (va-27 fix): the CPU often fires within seconds of its turn's start, and a blast in the typing
+          // window flings worms of every team (gate r1: one team-0 worm 13 units; r3: a team-0 worm 40 units and a team-1
+          // worm 109 units, with explosion and damage events inside the window, health only at the turn's end). Such a
+          // window cannot tell a key from a blast: it is DISTURBED, counted for nothing, and measured again once, in the
+          // same turn, after the blasts. Only undisturbed windows judge, and the check needs at least MIN_CLEAN of them.
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            const m0 = (await ptI("logs", ["--mark"], 30)).mark;
+            // a control window first (the CPU's own turn moves worms: its walk, shots, knockback), then the same
+            // window while real keys are typed; a leak shows as a worm of this machine's team (team 0) leaving rest
+            const w0 = await worms();
+            await sleep(1500);
+            const tW1 = Date.now();
+            const w1 = await worms();
+            k = keyin("real", "text", "wasd W");
+            for (let i = 0; i < 3 && !k.ok; i++) { await sleep(300); k = keyin("real", "text", "wasd W"); } // other games steal the foreground
+            await sleep(1500);
+            const s1 = await state();
+            const w2 = await worms();
+            const tW2 = Date.now();
+            const positionsKnown = (w0 || []).length > 0 && (w0 || []).every((w) => typeof w.x === "number");
+            const movedIn = (a0, b0) => (a0 || []).map((a) => { const b = (b0 || []).find((x) => x.slot === a.slot); return { slot: a.slot, team: a.team, d: b ? Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) : 0, hp: b ? (b.health ?? 0) - (a.health ?? 0) : 0 }; }).filter((m) => m.slot !== t.worm && m.d > 0.5);
+            const control = movedIn(w0, w1), typing = movedIn(w1, w2);
+            const atRest = (w1 || []).filter((w) => w.team === 0 && !control.find((m) => m.slot === w.slot)).map((w) => w.slot);
+            // A worm that lost health in the window was hit, and one that went further than a walk can in 1.5 s
+            // (over 60 units; a held key walks it about 10-35) was flung by a blast; neither is a key reaching the game.
+            // Health often drops only at the turn's end, so the distance rule carries most of the weight.
+            const leak = typing.filter((m) => m.team === 0 && atRest.includes(m.slot) && m.hp === 0 && m.d <= 60);
+            // the blasts of the game's own event log from just before the window's first read to its last read
+            const ev = await ptI("logs", ["--src", "events", "--cat", "game", "--since", m0, "--grep", "\"msg\":\"(explosion|damage)\"", "--limit", "200"], 30);
+            const blasts = (ev.records || []).filter((r) => { const w = Date.parse(r.wall); return w >= tW1 - 500 && w <= tW2; }).map((r) => `${r.msg}@${String(r.wall).slice(11, 23)}`);
+            line = s1?.panels?.[(s1.active || 1) - 1]?.line || "";
+            const win = { attempt, positionsKnown, control, typing, leak, moved: leak.map((m) => m.slot), blasts, disturbed: blasts.length > 0, eventsRead: ev.ok !== false };
+            rec.windows.push(win);
+            log(`turn ${t.index} team ${t.team} (other) window ${attempt}: typed=${k.ok} line=[${line}] control=${JSON.stringify(control.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1)))} typing=${JSON.stringify(typing.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1) + (m.hp ? " hp" + m.hp : "")))} leak=${JSON.stringify(win.moved)} blasts=${JSON.stringify(blasts)}${win.disturbed ? " DISTURBED" : ""}`);
+            keyin("post", "key", "ESCAPE"); // clears the line (does not close: the line is not empty)
+            if (!win.disturbed || attempt === 2) break;
+            // again in the same turn once the blasts are over (2 s without one), if the turn is still someone else's
+            let quiet = false;
+            for (let i = 0; i < 8 && !quiet; i++) {
+              await sleep(1500);
+              const tt = await turn();
+              if (!tt || tt.index !== t.index || tt.mine) break;
+              const ev2 = await ptI("logs", ["--src", "events", "--cat", "game", "--since", m0, "--grep", "\"msg\":\"(explosion|damage)\"", "--limit", "200"], 30);
+              const lastBlast = Math.max(0, ...(ev2.records || []).map((r) => Date.parse(r.wall)));
+              quiet = Date.now() - lastBlast > 2000;
+            }
+            if (!quiet) break;
+            await lua("return tostring(CHOAM.open())");
+            await sleep(300);
+          }
+          // the turn's verdict: its last undisturbed window (null when every window was disturbed)
+          const clean = rec.windows.filter((w) => !w.disturbed && w.eventsRead).pop() || null;
           await lua(`return tostring(CHOAM.exec("HOUSE", 2))`);
-          rec.open = { positionsKnown: rec.positionsKnown, view: s0?.view, focus: s0?.focus, keyin: k, lineAfter: line, control, typing, leak, moved: leak.map((m) => m.slot), shot: path.basename((await grab(`match-other-${t.index}`)) || "") };
+          rec.open = { positionsKnown: clean ? clean.positionsKnown : rec.windows.every((w) => w.positionsKnown), view: s0?.view, focus: s0?.focus, keyin: k, lineAfter: line, windows: rec.windows, conclusive: !!clean, leak: clean ? clean.leak : [], moved: clean ? clean.moved : [], disturbedMoved: rec.windows.filter((w) => w.disturbed).map((w) => w.moved), shot: path.basename((await grab(`match-other-${t.index}`)) || "") };
           others.push(rec.open);
-          log(`turn ${t.index} team ${t.team} (other): view=${s0?.view} focus=${s0?.focus} typed=${k.ok} line=[${line}] control=${JSON.stringify(control.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1)))} typing=${JSON.stringify(typing.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1) + (m.hp ? " hp" + m.hp : "")))} leak=${JSON.stringify(rec.open.moved)}`);
+          log(`turn ${t.index} team ${t.team} (other): view=${s0?.view} focus=${s0?.focus} typed=${k?.ok} line=[${line}] conclusive=${!!clean} leak=${JSON.stringify(rec.open.moved)}${clean ? "" : ` (disturbed windows moved ${JSON.stringify(rec.open.disturbedMoved)})`}`);
         } else {
           // my turn: the terminal collapses at once; WASD walks; then a real bazooka hit for HOUSE
           await sleep(500);
           const s = await state();
           rec.collapsed = { view: s?.view, focus: s?.focus, pointer: s?.pointer };
-          if (!walked && (house || fireTries >= 2)) {
+          // the walk comes after the HOUSE hit (or two fire tries), or now when no time is left for another fire
+          if (!walked && (house || fireTries >= 2 || left() <= 60000)) {
             const a = (await worms()).find((w) => w.slot === t.worm);
             await keys("down D;wait 900;up D;wait 400;down A;wait 900;up A;wait 300", 30);
             await sleep(800);
@@ -642,7 +677,9 @@ async function phaseMatch() {
     out.elapsedSec = Math.round((Date.now() - T0) / 1000);
     const mineRecs = out.turns.filter((r) => r.mine);
     checks.push({ name: "open-on-others", pass: others.length > 0 && others.every((o) => o.view === "open" && o.focus === true && o.keyin?.ok && /wasd/i.test(o.lineAfter)), detail: `${others.length} other turns: ${others.map((o) => `${o.view}/${o.focus}/[${o.lineAfter}]`).join(", ")}` });
-    checks.push({ name: "no-input-leak", pass: others.length > 0 && others.every((o) => o.positionsKnown && o.moved.length === 0), detail: `moved worms per other turn: ${others.map((o) => JSON.stringify(o.moved)).join(" ")}` });
+    const conclusive = others.filter((o) => o.conclusive);
+    const MIN_CLEAN = Number(opt("min-clean", 3));
+    checks.push({ name: "no-input-leak", pass: conclusive.length >= MIN_CLEAN && conclusive.every((o) => o.positionsKnown && o.moved.length === 0), detail: `${conclusive.length} of ${others.length} other turns had a window without a blast (need ${MIN_CLEAN}); moved worms per undisturbed window: ${conclusive.map((o) => JSON.stringify(o.moved)).join(" ")}; turns with only disturbed windows: ${others.filter((o) => !o.conclusive).length}` });
     checks.push({ name: "collapsed-on-mine", pass: mineRecs.length > 0 && mineRecs.every((r) => r.collapsed && r.collapsed.view !== "open" && r.collapsed.focus === false), detail: mineRecs.map((r) => `${r.collapsed?.view}/${r.collapsed?.focus}`).join(", ") });
     checks.push({ name: "wasd-own-turn", pass: !!walked && walked.dist > 2, detail: `active worm moved ${walked?.dist}` });
     const hit = house?.rows?.filter((r) => r.lost > 0) || [];
