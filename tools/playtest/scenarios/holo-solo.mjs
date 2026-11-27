@@ -28,6 +28,7 @@ const lease = arg("lease"), inst = arg("inst", "W"), phase = arg("phase", "B"), 
 const only = arg("only", "") ? arg("only").split(",") : null;
 const gamePid = arg("pid");
 const mediaDir = arg("media", "C:/Users/Jamin/Documents/Melange/media");
+const keepWav = argv.includes("--keepwav");
 if (!lease || !outDir) { console.error("usage: holo-solo.mjs --lease <id> --out <dir> [--inst W] [--phase A|B] [--pid n] [--only a,b]"); process.exit(1); }
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -251,6 +252,11 @@ if (want("pack")) {
     dump("pack-folders.json", info2);
     check("Phase B: pack update finished, proto 2 and the features on", p && p.state === "ready" && p.proto === 2 && p.features && p.features.audio && p.features.sources && p.features.radio, { pack: p, downloadedBytesMax: maxBytes, offeredMB: p0.downloadMB });
     check("Phase B: the update download is about 8 MB (libmpv and deno reused)", p0.downloadMB != null && p0.downloadMB <= 12, { downloadMBOffered: p0.downloadMB, bytesMax: maxBytes, folders: info2 });
+    // The size above is only the real one when the dev pack carries a full-size helper (the libtorrent build, about
+    // 9.9 MB like pack 1's): a 0.7 MB helper without torrents made a 0.3 MB upgrade in gt-ho-1.
+    const newHelper = Object.entries(info2).filter(([d]) => d !== "1").map(([, fl]) => (fl.find(([n]) => n === "holo-media.exe") || [])[1]).find((x) => x);
+    check("Phase B: the upgrade carries a full-size helper (5 MB or more), and the offered download is 2 to 12 MB",
+      newHelper >= 5e6 && p0.downloadMB >= 2 && p0.downloadMB <= 12, { helperBytes: newHelper || null, downloadMBOffered: p0.downloadMB });
     grab("gtho1-B-pack-after");
   }
   log({ helperTreeBytesBeforePlay: before });
@@ -497,10 +503,14 @@ const windowPow = (w, fromMs, toMs) => {
 const powDb = (p) => (p > 0 ? Math.round(10 * Math.log10(p) * 10) / 10 : -120);
 async function interleavedGameMusic(label) {
   if (!gamePid) return { ok: false, error: "the interleaved gameMusic measurement needs --pid <game pid>" };
-  const seq = ["keep", "duck", "keep", "mute", "keep", "duck", "keep", "mute", "keep", "duck", "keep", "mute", "keep"];
-  const SEG = 4000, GUARD = 700, LEAD = 2500;
+  const seq = ["keep", "duck", "keep", "mute", "keep", "duck", "keep"];
+  // 7 windows of 2.4 s (about 29 s in all): the menu restarted its CPU demo match 31 to 35 s after the demo was left
+  // (gt-ho-1 fix runs G1-G3), so a longer capture measures the demo's loading silence and explosions.
+  // GUARD: the first 1.2 s after a switch is not used. Holo applies the mode on its next tick and fades 0.4 s; with
+  // 0.7 s the windows still began with 50 ms at the old level (-25 dB in a -41 dB mute window), which doubled their power.
+  const SEG = 2400, GUARD = 1200, LEAD = 2500;
   const wav = path.join(outDir, `${label}.wav`);
-  const seconds = Math.ceil((LEAD + seq.length * (SEG + 2500)) / 1000) + 5;
+  const seconds = Math.ceil((LEAD + seq.length * (SEG + 2000)) / 1000) + 5;
   const child = spawn(PROCAUDIO, [String(gamePid), String(seconds), wav], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let t0 = 0, buf = "", res = null;
   child.stdout.on("data", (d) => {
@@ -512,58 +522,100 @@ async function interleavedGameMusic(label) {
     }
   });
   const closed = new Promise((r) => { child.on("close", r); child.on("error", r); });
+  // The loopback of the game includes its children, Holo's helper among them: the helper is captured alone at the same
+  // time, and a window where it was not silent (a muted song ended and the next one opened unmuted) is not used.
+  const hp = helperPid();
+  const hwav = path.join(outDir, `${label}-helper.wav`);
+  let h0 = 0;
+  const hchild = hp ? spawn(PROCAUDIO, [String(hp), String(seconds), hwav], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }) : null;
+  if (hchild) hchild.stdout.on("data", (d) => { if (!h0 && String(d).includes('"started"')) h0 = Date.now(); });
+  const hclosed = hchild ? new Promise((r) => { hchild.on("close", r); hchild.on("error", r); }) : Promise.resolve();
   const w0 = Date.now();
-  while (!t0 && Date.now() - w0 < 20000) await sleep(50);
-  if (!t0) { child.kill(); return { ok: false, error: "procaudio did not start" }; }
+  while ((!t0 || (hchild && !h0)) && Date.now() - w0 < 20000) await sleep(50);
+  if (!t0) { child.kill(); if (hchild) hchild.kill(); return { ok: false, error: "procaudio did not start" }; }
   await sleep(LEAD);
+  // One Lua call per switch: it reads the state of the window that just ended (suppressed, in a match), then sets the
+  // next mode.
+  const READ = "local a, b = wum.audio.music.suppressed() local s = tostring(a) .. ' ' .. tostring(b) .. ' ' .. tostring(wum.game.inMatch())";
   const segs = [];
-  for (const mode of seq) {
-    const setAt = Date.now() - t0;
-    lua(`wum.config.set('gameMusic', '${mode}') HOLO_TEST.CFG.poll() return 'ok'`);
+  for (let k = 0; k <= seq.length; k++) {
+    const mode = seq[k];
+    const r = val(lua(mode ? `${READ} wum.config.set('gameMusic', '${mode}') HOLO_TEST.CFG.poll() return s` : `${READ} return s`));
+    if (k > 0) {
+      const g = segs[k - 1];
+      g.to = Math.min(g.to, Date.now() - t0);
+      const parts = typeof r === "string" ? r.split(" ") : [];
+      g.suppressed = parts.slice(0, 2).join(" ");
+      g.inMatch = parts[2] === "true";
+    }
+    if (!mode) break;
     const from = Date.now() - t0 + GUARD;
+    const end = Date.now() + SEG;
     await sleep(SEG);
-    const to = Date.now() - t0;
-    const sup = val(lua("local a, b = wum.audio.music.suppressed() return tostring(a) .. ' ' .. tostring(b)"));
-    segs.push({ mode, setAt, from, to, suppressed: sup });
+    segs.push({ mode, from, to: end - t0 });
   }
   await closed;
+  await hclosed;
   const w = fs.existsSync(wav) ? readWav(wav) : null;
-  try { fs.unlinkSync(wav); } catch { /* keep nothing big */ }
+  const hw = hchild && h0 && fs.existsSync(hwav) ? readWav(hwav) : null;
+  if (!keepWav) { for (const f of [wav, hwav]) { try { fs.unlinkSync(f); } catch { /* keep nothing big */ } } }
   if (!w) return { ok: false, error: "no capture", res };
-  for (const g of segs) { g.pow = windowPow(w, g.from, g.to); g.db = powDb(g.pow); }
+  for (const g of segs) {
+    g.pow = windowPow(w, g.from, g.to); g.db = powDb(g.pow);
+    g.helperDb = hw ? powDb(windowPow(hw, g.from + (t0 - h0), g.to + (t0 - h0))) : null;
+  }
+  const helperLeak = !hw || segs.some((g) => g.helperDb == null || g.helperDb > -70);
+  // Each duck or mute window against the mean power of the keep windows on either side (the pass line). The theme is
+  // not the only sound (the mute windows hold the game's other sounds), so a duck depth of the theme alone, with the
+  // floor of the nearest mute windows taken out of both sides, is recorded beside it: it is noisy while the ducked
+  // theme is only a few dB above that floor.
   const pairs = { duck: [], mute: [] };
+  const floorAt = (i) => { const m = [segs[i - 2], segs[i + 2]].filter((x) => x && x.mode === "mute"); return m.length ? m.reduce((a, x) => a + x.pow, 0) / m.length : null; };
+  const d10 = (a, b) => (a > 0 && b > 0 ? Math.round(10 * Math.log10(a / b) * 10) / 10 : null);
   segs.forEach((g, i) => {
     if (g.mode === "keep" || i === 0 || i === segs.length - 1) return;
     const kp = (segs[i - 1].pow + segs[i + 1].pow) / 2;
-    pairs[g.mode].push({ at: i, keepDb: powDb(kp), db: g.db, deltaDb: kp > 0 && g.pow > 0 ? Math.round(10 * Math.log10(kp / g.pow) * 10) / 10 : null });
+    const row = { at: i, keepDb: powDb(kp), db: g.db, deltaDb: d10(kp, g.pow) };
+    if (g.mode === "duck") {
+      const f = floorAt(i);
+      row.floorDb = f != null ? powDb(f) : null;
+      // valid only where the ducked theme stands 1 dB or more above the floor; otherwise its depth cannot be read
+      row.themeDeltaDb = f != null && g.pow > f * 1.26 && kp > g.pow ? d10(kp - f, g.pow - f) : null;
+    }
+    pairs[g.mode].push(row);
   });
-  const med = (a) => median(a.filter((x) => x.deltaDb != null).map((x) => x.deltaDb));
+  const med = (a, k = "deltaDb") => median(a.filter((x) => x[k] != null).map((x) => x[k]));
   const sups = (m) => [...new Set(segs.filter((g) => g.mode === m).map((g) => g.suppressed))].join(",");
-  // For the record only (not the pass line): the duck depth of the theme alone, with the mute windows' power (the
-  // game's other sounds) taken out of both sides.
-  const pm = median(segs.filter((g) => g.mode === "mute").map((g) => g.pow)), pk = median(segs.filter((g) => g.mode === "keep").map((g) => g.pow)),
-    pd = median(segs.filter((g) => g.mode === "duck").map((g) => g.pow));
-  const themeOnlyDuckDb = pk > pm && pd > pm ? Math.round(10 * Math.log10((pk - pm) / (pd - pm)) * 10) / 10 : null;
-  return { ok: true, duckDeltaDb: med(pairs.duck), muteDeltaDb: med(pairs.mute), pairs, themeOnlyDuckDb,
+  return { ok: true, duckDeltaDb: med(pairs.duck), duckPairs: pairs.duck.filter((x) => x.deltaDb != null).length, themeDuckDb: med(pairs.duck, "themeDeltaDb"),
+    muteDeltaDb: med(pairs.mute), pairs, inMatch: segs.some((g) => g.inMatch), helperLeak, helperPid: hp,
     suppressed: { keep: sups("keep"), duck: sups("duck"), mute: sups("mute") },
-    segs: segs.map(({ pow, ...g }) => g), capture: res && { rmsDb: res.rmsDb, seconds: res.seconds } };
+    segs: segs.map(({ pow, ...g }) => g), capture: res && { rmsDb: res.rmsDb, seconds: res.seconds, frames: res.frames, packetFrames: res.packetFrames, perSecondDb: (res.perSecond || []).map((x) => Math.round(x.db * 10) / 10) }, wav: keepWav ? wav : undefined };
 }
 
 if (want("gamemusic")) {
   poke(); leaveDemo();
+  // a long song (Big Buck Bunny, about 10 min) so the muted song cannot end and the next one open unmuted mid-capture
+  if (!items().some((x) => x.k === "yt")) await addAndCheck("yt", BBB, { maxSec: 80 });
   const tgt = items().find((x) => x.k === "yt") || items()[0];
   log({ play: val(lua(`return tostring(HOLO_TEST.MUSIC.playItem(${tgt.id}, 90000))`)) });
   await waitFor((s) => s.p && s.p.paused === false && s.audible, { maxSec: 80 });
   lua("local p = HOLO_TEST.TAPE.player() return tostring(p and p:mute(true))");
-  poke(); leaveDemo();
+  // The idle menu starts its CPU demo match about a minute after its last real input, and neither the automation's
+  // mouse moves nor key presses at the menu restart that clock (the demo began 20 to 35 s into captures that followed
+  // them). Leaving the demo does: wait for it to start, leave it, and capture at once, inside the fresh idle minute
+  // (the capture records inMatch per window and fails the check if the demo came back).
+  const dw = Date.now();
+  while (!inMatch() && Date.now() - dw < 90000) await sleep(2500);
+  for (let i = 0; i < 4 && inMatch(); i++) { keys("key ESCAPE;wait 3000"); log({ demo: "left", try: i, waitedSec: Math.round((Date.now() - dw) / 1000) }); }
   const res = await interleavedGameMusic("gtho1-gm-interleaved");
   dump("gamemusic-menu.json", res);
-  log({ gm: "interleaved", duckDeltaDb: res.duckDeltaDb, muteDeltaDb: res.muteDeltaDb, themeOnlyDuckDb: res.themeOnlyDuckDb, suppressed: res.suppressed, error: res.error });
+  log({ gm: "interleaved", helperLeak: res.helperLeak, themeDuckDb: res.themeDuckDb, duckDeltaDb: res.duckDeltaDb, muteDeltaDb: res.muteDeltaDb, inMatch: res.inMatch, suppressed: res.suppressed, error: res.error });
   const fm = pt("logs", "--lease", lease, "--inst", inst, "--grep", "FMOD music category");
-  const dDuck = res.duckDeltaDb, dMute = res.muteDeltaDb;
-  check("Phase B: gameMusic keep leaves the theme, duck lowers it 9-15 dB, mute is quieter still (menu; interleaved keep/duck/keep/mute windows of one capture, median of 3 pairs; the mute floor is the game's other sounds)",
-    res.ok && dDuck != null && dMute != null && dDuck >= 9 && dDuck <= 15 && dMute > dDuck + 3 && /^false/.test(res.suppressed.keep) && /^true/.test(res.suppressed.duck) && /^true/.test(res.suppressed.mute) && !res.suppressed.duck.includes(",") && !res.suppressed.mute.includes(","),
-    { duckDeltaDb: dDuck, muteDeltaDb: dMute, pairs: res.pairs, themeOnlyDuckDb: res.themeOnlyDuckDb, suppressed: res.suppressed, error: res.error, fmodReadback: fm && (fm.lines || fm.text || fm) });
+  const dTheme = res.themeDuckDb, dDuck = res.duckDeltaDb, dMute = res.muteDeltaDb;
+  check("Phase B: gameMusic keep leaves the theme, duck lowers it 9-15 dB, mute is quieter still (menu; interleaved keep/duck/keep/mute windows of one capture, median of the pairs, no demo match, Holo's helper silent; the mute floor is the game's other sounds)",
+    res.ok && !res.inMatch && !res.helperLeak && res.duckPairs >= 2 && dDuck != null && dMute != null && dDuck >= 9 && dDuck <= 15 && dMute > dDuck + 3 &&
+      /^false/.test(res.suppressed.keep) && /^true/.test(res.suppressed.duck) && /^true/.test(res.suppressed.mute) && !res.suppressed.duck.includes(",") && !res.suppressed.mute.includes(","),
+    { duckDeltaDb: dDuck, duckPairs: res.duckPairs, themeOnlyDuckDb: dTheme, helperLeak: res.helperLeak, muteDeltaDb: dMute, pairs: res.pairs, inMatch: res.inMatch, suppressed: res.suppressed, error: res.error, fmodReadback: fm && (fm.lines || fm.text || fm) });
   lua("wum.config.set('gameMusic', 'mute') HOLO_TEST.CFG.poll() return 'ok'");
   lua("local p = HOLO_TEST.TAPE.player() return tostring(p and p:mute(false))");
 }
