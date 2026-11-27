@@ -293,10 +293,11 @@ export function gamesOf(cfg, lease, sys = realSys) {
   return filterGames(cfg, lease, sys.listGames());
 }
 
-function restoreAll(cfg, lease, sys) {
+function restoreAll(cfg, lease, sys, touch = () => {}) {
   const out = { files: [], save: null, hooks: [], plugins: [] };
   const r = lease.restore || {};
   for (const i of lease.insts || []) { // plugin sets from `pt deploy`: put back once the game is closed
+    touch();
     try { const x = plugins.restore(`${instDir(cfg, i)}/Mods`, plugins.backupDirOf(r.run || `${dirs(cfg).runs}/${lease.id}`, i)); if (x.restored) out.plugins.push({ inst: i, ...x }); }
     catch (e) { out.plugins.push({ inst: i, error: String(e.message || e) }); }
   }
@@ -367,27 +368,49 @@ function guardVerdict(cfg, lease, restored, sys) {
   return v;
 }
 
+/**
+ * Is a teardown claim (ending-<id>.json) abandoned? Only when the process that wrote it is gone (PID plus start time, so a
+ * reused PID never counts), or the claim has not been refreshed for markStaleSec (default 15 min: a hung teardown).
+ * A live teardown refreshes its claim at every step. It used to be judged by age alone (120 s): on 2026-11-26 a slow
+ * teardown of gt-st-2's W lease (kill 23:09:20, end 23:13:30) was taken over by gt-ld-2's acquire at 23:12:29. The new
+ * lease deployed and launched while the old teardown was still restoring, which put back W's old Melange.ini (Rules.Dir,
+ * the Your-settings keys), removed the new lease's va-probe and half-copied the earlier kindjal folder into Mods. The game
+ * then loaded Kindjal's clones with missing meshes and crashed (c0000005 at WormsMayhem.exe+0x2b6b69) at its first turn.
+ */
+export function markStale(cfg, mark, sys = realSys, now = Date.now()) {
+  let st;
+  try { st = fs.statSync(mark); } catch { return false; } // gone: nothing to take over
+  const m = readJson(mark);
+  if (now - st.mtimeMs > (cfg.markStaleSec ?? 900) * 1000) return true;
+  if (!m || m === "bad") return now - st.mtimeMs > 5000; // mid-write, or truncated by a crash
+  if (!m.pid) return false;
+  return m.start ? !sys.procAlive(m.pid, m.start) : !sys.pidExists(m.pid);
+}
+
 /** Idempotent teardown: kill the games, restore, record endReason, free every file. Safe to call from anywhere. */
 export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {}) {
   const D = dirs(cfg);
   const mark = `${D.leases}/ending-${id}.json`;
-  if (!claimFile(mark, { pid: process.pid, at: Date.now() })) {
-    const m = readJson(mark);
-    let stale = false;
-    try { stale = Date.now() - fs.statSync(mark).mtimeMs > 120000 || (m && m !== "bad" && m.pid && !sys.pidExists(m.pid)); } catch { /* */ }
-    if (!stale) return { ok: true, already: true };
-    unlink(mark); if (!claimFile(mark, { pid: process.pid, at: Date.now() })) return { ok: true, already: true };
+  const me = self(sys);
+  const claim = () => claimFile(mark, { pid: me.pid, start: me.start, at: Date.now() });
+  if (!claim()) {
+    if (!markStale(cfg, mark, sys)) return { ok: true, already: true };
+    unlink(mark); if (!claim()) return { ok: true, already: true };
   }
+  const touch = () => { try { const t = new Date(); fs.utimesSync(mark, t, t); } catch { /* gone */ } };
   try {
     let lease = readJson(leaseFile(cfg, id));
     if ((!lease || lease === "bad") && fallback && !fs.existsSync(`${D.ended}/${id}.json`)) lease = fallback; // record deleted under a live game
     if (!lease || lease === "bad") { sweepLease(cfg, id); return { ok: true, orphan: true }; }
     const games = gamesOf(cfg, lease, sys);
     for (const g of games) sys.killTree(g.pid);
+    touch();
     const killedAt = lease.killedAt || (games.length ? new Date().toISOString() : null); // the watchdog's fast guard kill sets lease.killedAt
-    for (let i = 0; i < 30 && gamesOf(cfg, lease, sys).length; i++) sleepSync(500);
+    for (let i = 0; i < 30 && gamesOf(cfg, lease, sys).length; i++) { touch(); sleepSync(500); }
     const left = gamesOf(cfg, lease, sys);
-    const restored = restoreAll(cfg, lease, sys);
+    touch();
+    const restored = restoreAll(cfg, lease, sys, touch);
+    touch();
     const verdict = guardVerdict(cfg, lease, restored, sys);
     const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...games.map((g) => g.pid)])], killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);

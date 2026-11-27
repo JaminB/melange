@@ -206,3 +206,42 @@ test("--allow-six: two pairs fill the 4 slots, a solo gets slot 5 only with allo
   assert.deepEqual(six.lease.slots, [5]);
   for (const r of [p1, p2, six]) L.endLease(c, r.lease.id, "released");
 });
+
+test("a slow teardown of a stale lease is never taken over while its process lives (gt-ld-2 r3 race)", async () => {
+  const { env } = mkenv();
+  process.env.PT_CONFIG = env.PT_CONFIG;
+  const L = await import("../lib/lease.mjs");
+  const { loadConfig } = await import("../lib/config.mjs");
+  const c = loadConfig();
+  const r1 = L.tryAcquire(c, { mode: "inst", insts: ["W"] });
+  assert.ok(r1.ok);
+  // the old lease is stale (its harness and watchdog are gone) and another live process is tearing it down slowly
+  const lf = L.leaseFile(c, r1.lease.id);
+  const o = L.readJson(lf); o.harnessPid = 2147483000; o.harnessStart = "x"; L.writeJson(lf, o);
+  const mark = `${c.state}/leases/ending-${r1.lease.id}.json`;
+  const me = L.self();
+  fs.writeFileSync(mark, JSON.stringify({ pid: me.pid, start: me.start, at: Date.now() - 600000 }));
+  const old = new Date(Date.now() - 600000); // 10 min old: the 120 s age rule took such a teardown over
+  fs.utimesSync(mark, old, old);
+  assert.equal(L.markStale(c, mark), false, "a live teardown is not stale by age alone");
+  const r2 = L.tryAcquire(c, { mode: "inst", insts: ["W"] });
+  assert.equal(r2.ok, false, "W must stay busy until the teardown finishes");
+  assert.equal(r2.error, "busy");
+  assert.ok(fs.existsSync(mark), "the live teardown's claim is kept");
+  assert.equal(L.readJson(`${c.state}/ended/${r1.lease.id}.json`), null, "nobody else ended it");
+
+  // a claim whose writer is gone (or reused its pid) is taken over at once; a hung one after markStaleSec
+  fs.writeFileSync(mark, JSON.stringify({ pid: me.pid, start: "1999-01-01T00:00:00.0000000Z", at: Date.now() }));
+  assert.equal(L.markStale(c, mark), true, "a reused pid does not keep a claim");
+  fs.writeFileSync(mark, JSON.stringify({ pid: me.pid, start: me.start, at: Date.now() }));
+  const hung = new Date(Date.now() - 16 * 60000);
+  fs.utimesSync(mark, hung, hung);
+  assert.equal(L.markStale(c, mark), true, "a claim not refreshed for 15 min is abandoned");
+  fs.writeFileSync(mark, JSON.stringify({ pid: 2147483000, start: "x", at: Date.now() }));
+  const r3 = L.tryAcquire(c, { mode: "inst", insts: ["W"] });
+  assert.ok(r3.ok, "a dead teardown is taken over and the lease reclaimed: " + JSON.stringify(r3));
+  assert.equal(L.readJson(`${c.state}/ended/${r1.lease.id}.json`).endReason, "stale");
+  assert.equal(fs.existsSync(mark), false);
+  L.endLease(c, r3.lease.id, "released");
+  assert.equal(resourceFiles(c).length, 0);
+});
