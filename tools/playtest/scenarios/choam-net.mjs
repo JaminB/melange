@@ -316,10 +316,12 @@ async function main() {
       walked[X] = { turn: T, tries: (walked[X]?.tries || 0) + 1, dist: a && b ? Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) : null };
       rec.walked = walked[X];
     }
-    if (longTurn && !fired[X] && left() > 60000) {
+    // a shot that missed its turn (gate round 2: on a slow box the turn ended before the press, "C is not the active
+    // machine") is tried again on that machine's next long turn, at most twice in all
+    if (longTurn && !fired[X]?.fire && (fired[X]?.tries || 0) < 2 && left() > 60000) {
       const sel = await ptI(X, "turn", ["select", "--weapon", "bazooka", "--via", "kit"], 60);
       const f = await ptI(X, "turn", ["fire", "--via", "press", "--aim", "down:1200", "--power", "400", "--max-shots", "1"], 90);
-      fired[X] = { turn: T, select: sel.ok, fire: f.ok, why: f.why || sel.why || null };
+      fired[X] = { turn: T, tries: (fired[X]?.tries || 0) + 1, select: sel.ok, fire: f.ok, why: f.why || sel.why || null };
       rec.fired = fired[X];
       log(`turn ${T}: ${X} select=${sel.ok} fire=${f.ok} ${f.why || sel.why || ""}`);
     }
