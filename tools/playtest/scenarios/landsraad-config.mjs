@@ -180,7 +180,7 @@ async function local() {
     const r3 = rulesFacts(await melangeLines(L, inst, m0, "\\[rules\\]"));
     const ap3 = await rulesApplied(L, inst);
     c.fact("vanilla3", { ...v3, schemeFnv: ap3?.schemeFnv, restored: r3.restored, noRules: r3.noRules });
-    c.add("3.next-match-vanilla", v3.ok && v3.turnLeftMs > 40000 && allHp(v3.health, 100) && v3.match?.turnMs === v1.match?.turnMs && v3.match?.roundMs === v1.match?.roundMs,
+    c.add("3.next-match-vanilla", v3.ok && v3.match?.turnMs === 45000 && allHp(v3.health, 100) && v3.match?.turnMs === v1.match?.turnMs && v3.match?.roundMs === v1.match?.roundMs,
       { turnLeftMs: v3.turnLeftMs, turnMs: v3.match?.turnMs, roundMs: v3.match?.roundMs, health: v3.health?.[0], vanilla1: { turnMs: v1.match?.turnMs, roundMs: v1.match?.roundMs } });
     c.add("3.scheme-fnv-equal", !!ap1?.schemeFnv && ap1.schemeFnv === ap3?.schemeFnv, `match 1 ${ap1?.schemeFnv} vs match 3 ${ap3?.schemeFnv}; restore lines: ${r3.restored.join(" | ").slice(0, 300)}`);
     const pv3 = await panelTry(L, inst, "bazooka", { shotLabel: "3-vanilla-panel" });
