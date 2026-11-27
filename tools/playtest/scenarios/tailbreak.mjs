@@ -6,19 +6,25 @@
 //     teamClockMs=20000 (lineHeight 500, so a placed worm is below the line). Turns:
 //       1 a0 walks a measured route at full speed (baseline), every worm is put below the line, team 0's glass runs out
 //       2 team 1's glass runs out (both teams cursed)
-//       3 a1: JUMP then BACKFLIP (the window closes, why=backflip); a shotgun shot, then JUMP (refused, why=fired)
+//       3 a1: JUMP then BACKFLIP (the window closes, why=backflip); the shotgun's first shot, then JUMP (refused,
+//         why=fired: the fire press counts, fx-gt-st-2), its second shot (Weapon.Fired), then JUMP (refused, why=fired)
 //       4 b1 rend, 5 a0 heave, 6 b0 gnaw, 7 a1 shard: each by the aim pitch (JUMP, aim, JUMP), video armed on the sim's
 //         's' line, mt.grab at the client's strain, tear and reveal beats
 //       8 b1 (freed at turn 4): the stumps of b1 and a0 still on, b1 walks the same route (speed ratio and trail), then the
 //         Grave Spade (Kindjal) executes a0, a freed and stumped worm
 //     --blood on deploys Bloodsand 1.7 (red at the tear); --blood off leaves it out (no red pixel in the tear shots).
 //
-//   node tailbreak.mjs net --tag n1 [--wait 1800]
+//   node tailbreak.mjs net --tag n1 [--wait 1800] [--offturn] [--fire]
 //     P2 (C hosts, D joins) on LocalNet with every other pool held idle (no other game runs), the Rules core's
 //     sandtide/sandworms mode (teamClockMs 30000, lineHeight 500), the va-kit ending the glass turns, a break-out on the
 //     host's team's turn (C presses) and one on the joiner's (D presses) through the TestInput module's va.press, which
 //     travels like a key. Checks: identical s/t/e and hold lines on both peers, the next turn starts on both, the
 //     spectator's tick moves on within 10 s of the release, pt desync PASS, videos on both peers.
+//     --offturn (fx-gt-st-2): before the joiner's break-out, the host (the spectator then) presses a REAL Jump key
+//       (automation `key SPACE`, which reaches the game through DirectInput like the keyboard) while the joiner's cursed
+//       worm is active: n4 desynced when va.press sent such an off-turn press. Expect no break line on either machine.
+//     --fire (fx-gt-st-2): after both break-outs, a cursed worm's owner fires (va.press Input.Fire) and then presses
+//       JUMP: the fire press ("break fired") and the refusal (why=fired) must come at the same tick on both machines.
 //
 // Every in-match action is offline-only where it says so (level.test.*, input.drive). Nothing here quits a match: the
 // release kills it. Paths of the build and the plugin sources are flags (see DEFAULTS).
@@ -166,6 +172,82 @@ function redPixels(file) {
   return { n, of, pct: +(100 * n / Math.max(1, of)).toFixed(3) };
 }
 
+/** The red pixels of the tear that Sandtide drew (fx-gt-st-2): the frame `file` (the tear, the director's camera held)
+ * against `bare`, the same held camera with nothing of Sandtide drawn (SANDTIDE_PROBE "hide", test copy only). A red pixel
+ * of `file` counts unless `bare` has a red pixel within 2 px of it, so a red scene prop, hat or mouth (r6n: a red book at
+ * the frame's edge) is not taken for the effect, while anything red that Sandtide draws (blood, a raw cap) still counts.
+ * `changed`: pixels that differ by more than 24 levels (proof that the bare frame really lacks Sandtide's drawing). */
+function redAttributed(file, bare) {
+  const a = decode(fs.readFileSync(file)), b = decode(fs.readFileSync(bare));
+  if (a.w !== b.w || a.h !== b.h) return { error: `size ${a.w}x${a.h} vs ${b.w}x${b.h}` };
+  const isRed = (img, x, y) => {
+    const o = (y * img.w + x) * 4;
+    const r = img.data[o] / 255, g = img.data[o + 1] / 255, bl = img.data[o + 2] / 255;
+    const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl), d = mx - mn;
+    if (mx !== r || d <= 0 || mx < 0.2 || mx > 0.9 || d / mx < 0.6) return false;
+    const hue = ((60 * (g - bl)) / d + 360) % 360;
+    return hue <= 10 || hue >= 350;
+  };
+  let n = 0, scene = 0, of = 0, changed = 0;
+  const y0 = Math.floor(a.h * 0.1), y1 = Math.floor(a.h * 0.9);
+  for (let y = y0; y < y1; y++) {
+    const inBanner = Math.abs(y - 0.33 * a.h) < 0.085 * a.h;
+    for (let x = 0; x < a.w; x++) {
+      if (inBanner && Math.abs(x - a.w / 2) < 0.25 * a.w) continue;
+      of++;
+      const o = (y * a.w + x) * 4;
+      if (Math.abs(a.data[o] - b.data[o]) + Math.abs(a.data[o + 1] - b.data[o + 1]) + Math.abs(a.data[o + 2] - b.data[o + 2]) > 24) changed++;
+      if (!isRed(a, x, y)) continue;
+      let inBare = false;
+      for (let dy = -2; dy <= 2 && !inBare; dy++) for (let dx = -2; dx <= 2 && !inBare; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < a.w && yy < a.h && isRed(b, xx, yy)) inBare = true;
+      }
+      if (inBare) scene++; else n++;
+    }
+  }
+  return { n, scene, of, changed, pct: +(100 * n / Math.max(1, of)).toFixed(3) };
+}
+
+// A test-only appendix for the deployed COPY of Sandtide's client (never in the plugin): SANDTIDE_PROBE("freeze") holds
+// the break-out camera where it is (no shake), "hide" also draws nothing of Sandtide (its world, worldLate and hud
+// stages), and SANDTIDE_PROBE() lets go. The tear beat grabs the held frame, then the same camera bare (redAttributed).
+const PROBE_APPENDIX = `
+-- >>> tailbreak.mjs test appendix (fx-gt-st-2): not part of Sandtide
+do
+    local P = {}
+    local apply0 = BRK.apply
+    BRK.apply = function(pose)
+        if P.mode then
+            if not P.pose then P.pose = { px = pose.px, py = pose.py, pz = pose.pz, tx = pose.tx, ty = pose.ty, tz = pose.tz, fov = pose.fov } end
+            local sk = BRK.shake
+            BRK.shake = 0
+            local r = apply0(P.pose)
+            BRK.shake = sk
+            return r
+        end
+        return apply0(pose)
+    end
+    -- the show's clock held too, so the worm's pose (and its hat) stays where it was between the two grabs
+    local time0 = BRK.time
+    BRK.time = function(b)
+        if P.mode then
+            if not P.T then P.T = time0(b) end
+            return P.T
+        end
+        return time0(b)
+    end
+    local function hidden(f) return function(...) if P.mode == "hide" then return end return f(...) end end
+    BRK.drawWorld, BRK.drawHud, CU.drawWorld, LN.drawWorld = hidden(BRK.drawWorld), hidden(BRK.drawHud), hidden(CU.drawWorld), hidden(LN.drawWorld)
+    PT.draw, BAN.draw, HG.draw = hidden(PT.draw), hidden(BAN.draw), hidden(HG.draw)
+    function SANDTIDE_PROBE(mode)
+        if mode ~= "freeze" and mode ~= "hide" then P.mode, P.pose, P.T = nil, nil, nil return "off" end
+        P.mode = mode
+        return mode .. (P.pose and " held" or " (held from the next frame)")
+    end
+end
+`;
+
 // ---------------------------------------------------------------- mods
 function prepSandtide(dir, tuning) {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -182,6 +264,7 @@ function prepSandtide(dir, tuning) {
     const r = spawnSync("python", [DEFAULTS.syncTuning, "--mod", dir, "--tuning", tf], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`sync_tuning: ${r.stdout}${r.stderr}`);
   }
+  if (tuning) fs.appendFileSync(`${dir}/client/init.lua`, PROBE_APPENDIX);
   return dir;
 }
 
@@ -210,7 +293,7 @@ async function aimTo(g, slot, tech, press, bands = BAND) {
 }
 
 /** Client beat lines (events.jsonl) -> grabs at the strain, tear and reveal beats. Resolves with the shots it took. */
-function beatGrabber(g, lease, runId, label, shotsDir, untilMs) {
+function beatGrabber(g, lease, runId, label, shotsDir, untilMs, probeTear = false) {
   const mark = g.mark();
   const shots = {};
   let stop = false;
@@ -226,11 +309,24 @@ function beatGrabber(g, lease, runId, label, shotsDir, untilMs) {
         if (msgs.some((m) => re.test(m))) {
           want.splice(k, 1); k--;
           await sleep(delay);
+          // the tear: the camera held (SANDTIDE_PROBE, local test copies), grabbed as it is, then bare (nothing of Sandtide)
+          const probe = name === "tear" && probeTear;
+          if (probe) { shots.probe = [await g.luaMod("sandtide", `return SANDTIDE_PROBE("freeze")`)]; await sleep(200); }
           try {
             const r = await E.grab(cfg, { inst: g.inst, info: g.info, runId, label: `${label}-${name}`, via: "mtgrab", shotsDir, lease });
             shots[name] = r.ok ? r.file : `ERR ${r.error}`;
             note("grab", label, name, r.ok ? path.basename(r.file) : r.error);
           } catch (e) { shots[name] = `ERR ${e.message}`; }
+          if (probe) {
+            shots.probe.push(await g.luaMod("sandtide", `return SANDTIDE_PROBE("hide")`));
+            await sleep(150);
+            try {
+              const r = await E.grab(cfg, { inst: g.inst, info: g.info, runId, label: `${label}-tear-bare`, via: "mtgrab", shotsDir, lease });
+              shots.tearBare = r.ok ? r.file : `ERR ${r.error}`;
+            } catch (e) { shots.tearBare = `ERR ${e.message}`; }
+            shots.probe.push(await g.luaMod("sandtide", `return SANDTIDE_PROBE()`));
+            note("probe", label, shots.probe, path.basename(String(shots.tearBare)));
+          }
         }
       }
       await sleep(120);
@@ -241,18 +337,18 @@ function beatGrabber(g, lease, runId, label, shotsDir, untilMs) {
 
 /** One break-out on the active worm `slot` of machine g (the presser), with videos armed on the 's' line of every
  * machine in `watch`. press(input, ms) is the machine's input route (input.drive offline, va.press online). */
-async function breakOut(g, watch, { lease, runId, slot, tech, label, press: rawPress, shotsDir, videoDir, specProbe = null, guard = null, bands = BAND }) {
+async function breakOut(g, watch, { lease, runId, slot, tech, label, press: rawPress, shotsDir, videoDir, specProbe = null, guard = null, bands = BAND, probeTear = false }) {
   // guard (online): no press may leave the presser once its turn is over. A press sent from the machine that is not the
   // current player's is applied on that machine only (Melange logs "replicated msg send ... while the current player is
   // not local: applied here"), and the anchor then folds it into melange.wormanchor on one peer: DESYNC (n4, tick 8905).
   const press = async (input, ms) => { if (guard && !(await guard())) throw new Error("turn over: press withheld"); return rawPress(input, ms); };
-  try { return await breakOutInner(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir, specProbe, bands }); }
+  try { return await breakOutInner(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir, specProbe, bands, probeTear }); }
   catch (e) { if (/turn over/.test(String(e.message))) return { ok: false, why: e.message }; throw e; }
 }
-async function breakOutInner(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir, specProbe, bands }) {
+async function breakOutInner(g, watch, { lease, runId, slot, tech, label, press, shotsDir, videoDir, specProbe, bands, probeTear }) {
   const sRe = new RegExp(`sandtide: break s tick=\\d+ slot=${slot} `);
   const vids = watch.map((w) => E.video(cfg, { inst: w.inst, info: w.info, runId, label: `${label}-${w.inst}`, seconds: 17, startOn: sRe, startOnTimeoutSec: 40, outDir: videoDir }));
-  const beats = beatGrabber(g, lease, runId, label, shotsDir, 40000);
+  const beats = beatGrabber(g, lease, runId, label, shotsDir, 40000, probeTear);
   const aim = await aimTo(g, slot, tech, press, bands);
   note("aim", label, aim);
   // JUMP opens the window ('a'); a second JUMP 25+ ticks later confirms ('s'). On a loaded box a press can land late:
@@ -321,7 +417,7 @@ async function runLocal() {
     const modList = [`va-probe=${DEFAULTS.probe}`, `sandtide=${st}`, `kindjal=${A.kindjal || DEFAULTS.kindjal}`];
     if (blood) modList.push(`bloodsand=${A.bloodsand || DEFAULTS.bloodsand}`);
     const only = ["va-probe", "sandtide", "kindjal", ...(blood ? ["bloodsand"] : [])].join(",");
-    const dep = pt(["deploy", "--lease", L, "--build", A.build || DEFAULTS.build, "--profile", "solo", "--mods", modList.join(","), "--only", only, "--ini", "Rules.Dir=Melange/rules-gtst2"]);
+    const dep = pt(["deploy", "--lease", L, "--build", A.build || DEFAULTS.build, "--profile", "solo", "--mods", modList.join(","), "--only", only, "--ini", "Rules.Dir=Melange/rules-gtst2", "--ini", "WormAnchor.LogInputs=1"]);
     note("deploy", { ok: dep.ok, error: dep.error });
     if (!dep.ok) throw new Error(`deploy: ${JSON.stringify(dep).slice(0, 400)}`);
     const la = pt(["launch", "--lease", L, "--inst", I]);
@@ -428,11 +524,21 @@ async function runLocal() {
       let dist = 0;
       for (let i = 1; i < st2.length; i++) dist += Math.hypot(st2[i].x - st2[i - 1].x, st2[i].z - st2[i - 1].z);
       const dt = st2.length > 1 ? (st2.at(-1).tick - st2[0].tick) / 50 : 0;
-      const v = dt > 0 ? dist / dt : 0;
+      const mean = dt > 0 ? dist / dt : 0;
+      // the walk speed is the median of the sample-to-sample speeds: the "flat" route can hold a step or a kerb where
+      // the worm stalls for a sample or two (fx1n's baseline: 61.2 u/s throughout but 5.1 and 27.4 at a 7-unit step,
+      // which pulled the mean to 52.6 and the ratio to 0.408), and that is the ground, not the worm's speed
+      const seg = [];
+      for (let i = 1; i < st2.length; i++) {
+        const ti = (st2[i].tick - st2[i - 1].tick) / 50;
+        if (ti > 0) seg.push(Math.hypot(st2[i].x - st2[i - 1].x, st2[i].z - st2[i - 1].z) / ti);
+      }
+      seg.sort((a, b) => a - b);
+      const v = seg.length ? (seg.length % 2 ? seg[(seg.length - 1) / 2] : (seg[seg.length / 2 - 1] + seg[seg.length / 2]) / 2) : 0;
       const dy = st2.length > 1 ? Math.abs(st2.at(-1).y - st2[0].y) : 0;
-      note("walk", label, { slot, yaw: y0, v: +v.toFixed(2), dist: +dist.toFixed(1), dt, dy: +dy.toFixed(1), n: st2.length });
+      note("walk", label, { slot, yaw: y0, v: +v.toFixed(2), mean: +mean.toFixed(2), dist: +dist.toFixed(1), dt, dy: +dy.toFixed(1), n: st2.length, segs: seg.length });
       fs.writeFileSync(`${scratch}/walk-${label}.json`, JSON.stringify(samples));
-      return { v, dist, dt, dy, n: st2.length };
+      return { v, mean, dist, dt, dy, n: st2.length };
     };
 
     const plans = {};
@@ -466,8 +572,9 @@ async function runLocal() {
         await turnTo(a1, Math.atan2(me0.x - ox, me0.z - oz));
       } catch (e) { note("turn away failed", e.message); }
       // The shotgun (Kindjal's slug gun) fires twice a turn, and the engine posts Weapon.Fired only once the weapon is done
-      // (r1b: at the turn end), so after the FIRST shot the turn clock still runs. Recorded, not judged here: JUMP after
-      // shot 1, and JUMPBACK if a window opened. Then shot 2, and the judged press comes after the engine's Weapon.Fired.
+      // (r1b: at the turn end), so after the FIRST shot the turn clock still runs. Both presses are judged: JUMP after
+      // shot 1 (Sandtide counts the fire press itself: Melange's sim.anchorInput "fire"), with JUMPBACK if a window opened
+      // anyway, then shot 2 and a JUMP after the engine's Weapon.Fired.
       await select(9); await sleep(900);
       BAND.steep = [1.0, 1.25];
       note("aim steep", await aimTo(g, a1, "steep", drive));
@@ -503,7 +610,7 @@ async function runLocal() {
     };
     const brkTurn = (slot, tech) => async () => {
       await sleep(900);
-      const r = await breakOut(g, [g], { lease: L, runId, slot, tech, label: `${TAG}-${tech}`, press: drive, shotsDir, videoDir });
+      const r = await breakOut(g, [g], { lease: L, runId, slot, tech, label: `${TAG}-${tech}`, press: drive, shotsDir, videoDir, probeTear: true });
       res.brk[tech] = { slot, ...r };
       note("break-out", tech, { ok: r.ok, s: r.s?.replace(/^.*sandtide: /, ""), e: r.e?.replace(/^.*sandtide: /, ""), shots: r.shots, videos: r.videos });
     };
@@ -609,13 +716,23 @@ async function runLocal() {
     res.brk[tech].hold = hold || null;
     check(`shots-${tech}`, b.shots && ["strain", "tear", "reveal"].every((k) => b.shots[k] && !String(b.shots[k]).startsWith("ERR")), JSON.stringify(Object.fromEntries(Object.entries(b.shots || {}).map(([k, v]) => [k, path.basename(String(v))]))));
     check(`video-${tech}`, b.videos?.[0]?.file && b.videos[0].frames > 300, JSON.stringify(b.videos?.[0] || {}).slice(0, 200));
-    const tear = b.shots?.tear && !String(b.shots.tear).startsWith("ERR") ? redPixels(b.shots.tear) : null;
-    const strain = b.shots?.strain && !String(b.shots.strain).startsWith("ERR") ? redPixels(b.shots.strain) : null;
-    res.brk[tech].red = { tear, strain };
-    if (res.blood) check(`red-at-tear-${tech}`, tear && tear.n >= 150, `tear shot ${JSON.stringify(tear)} (strain ${JSON.stringify(strain)})`);
-    else check(`no-red-${tech}`, tear && tear.n === 0, `tear shot ${JSON.stringify(tear)} (strain ${JSON.stringify(strain)})`);
+    const okShot = (f) => f && !String(f).startsWith("ERR");
+    const tear = okShot(b.shots?.tear) ? redPixels(b.shots.tear) : null;
+    const strain = okShot(b.shots?.strain) ? redPixels(b.shots.strain) : null;
+    // the tear's own red: the held tear frame against the same camera with nothing of Sandtide drawn (redAttributed); the
+    // bare frame must really differ (Sandtide's dust and chips gone), or the attribution proves nothing and the check fails
+    const fx = okShot(b.shots?.tear) && okShot(b.shots?.tearBare) ? redAttributed(b.shots.tear, b.shots.tearBare) : null;
+    const held = /^freeze/.test(String(b.shots?.probe?.[0] || "")) && /^hide held$/.test(String(b.shots?.probe?.[1] || ""));
+    const fxOk = fx && !fx.error && held && fx.changed >= 2000;
+    res.brk[tech].red = { tear, strain, fx, probe: b.shots?.probe || null };
+    const detail = `tear shot ${JSON.stringify(tear)}; drawn by Sandtide ${JSON.stringify(fx)} (probe ${JSON.stringify(b.shots?.probe || null)}); strain ${JSON.stringify(strain)}`;
+    if (res.blood) check(`red-at-tear-${tech}`, fxOk && fx.n >= 150, detail);
+    else check(`no-red-${tech}`, fxOk && fx.n === 0, detail);
   }
   check("backflip-cancels", res.backflip?.a && res.backflip?.c, `${res.backflip?.a?.replace(/^.*sandtide: /, "")} | ${res.backflip?.c?.replace(/^.*sandtide: /, "")}`);
+  const f1 = res.shotgunFirstShot || {};
+  check("press-after-first-shot-ignored", f1.shot1 && /refused .*why=fired/.test(f1.first || "") && !f1.firstCancel && res.fired?.s === 0,
+    `shot 1: ${f1.shot1 ? "seen" : "NOT SEEN"}; JUMP after it: ${(f1.first || "no line").replace(/^.*sandtide: /, "")}; s lines that turn: ${res.fired?.s}`);
   check("press-after-fire-ignored", res.fired && res.fired.fired && /refused .*why=fired/.test(res.fired.ref || "") && res.fired.s === 0, `${(res.fired?.ref || "no refused line").replace(/^.*sandtide: /, "")}; s lines that turn: ${res.fired?.s}`);
   // stumps: every freed slot reads "<slot>:ok" in SANDTIDE_BRK for 3 turns after its tear
   const freedAt = {}; for (const tech of ["rend", "heave", "gnaw", "shard"]) { const b = res.brk[tech]; if (b?.ok) freedAt[b.slot] = Object.keys(res.turns).map(Number).find((i) => res.turns[i].worm !== undefined && res.turns[i].tick > +(/ tick=(\d+)/.exec(b.s || "")?.[1] ?? 1e9)); }
@@ -730,7 +847,7 @@ async function runNet() {
     const owners = { [H]: null, [J]: null };
     let after = 0;
     const hardAt = Date.now() + 11 * 60000;
-    while (Date.now() < hardAt && !(owners[H] && owners[J])) {
+    while (Date.now() < hardAt && !(owners[H] && owners[J] && (!A.fire || res.fire))) {
       const w = await T.waitTurn(drvs, { after, sec: 100 });
       if (!w.ok) { note("turn wait", w.why); break; }
       after = w.turn;
@@ -740,7 +857,38 @@ async function runNet() {
       const curses = g.grep(/sandtide: curse team=\d+ seq=\d+ slots=([\d,]*)/).flatMap((l) => (/slots=([\d,]*)/.exec(l)[1] || "").split(",").filter(Boolean).map(Number));
       const freed = res.brk.map((b) => b.slot);
       note("turn", w.turn, "team", w.team, "local", w.local, "slot", slot, "cursed", curses, "freed", freed);
+      if (owners[H] && owners[J]) {
+        // --fire: a cursed worm in play fires, then presses JUMP; both lines must match on the two machines
+        if (!A.fire || res.fire || slot < 0 || !curses.includes(slot) || freed.includes(slot)) continue;
+        await sleep(1500);
+        const myDrv = drvs.find((d) => d.inst === w.local);
+        const inPlay = () => { const p = T.brief(myDrv.probe()); return !!(p && p.localTurn && p.turn === w.turn && p.phase === "play"); };
+        if (!inPlay()) { note("fire: the turn is not in play", T.brief(myDrv.probe())); continue; }
+        const offs = { [H]: gh.off(), [J]: gj.off() };
+        await vpress(g)("Fire", 300);
+        const reF = new RegExp(`sandtide: break fired tick=\\d+ slot=${slot}\\b`), reR = new RegExp(`sandtide: break (refused tick=\\d+ slot=${slot} why=\\w+|a tick=\\d+ slot=${slot} )`);
+        const fa = await g.waitFrom(offs[g.inst], reF, 15000);
+        await sleep(900);
+        const p2 = T.brief(myDrv.probe());
+        if (p2 && p2.localTurn && p2.turn === w.turn) await vpress(g)("Jump", 90); else note("fire: the turn ended before the JUMP", p2);
+        const ra = await g.waitFrom(offs[g.inst], reR, 10000);
+        const fb = await spec.waitFrom(offs[spec.inst], reF, 30000), rb = await spec.waitFrom(offs[spec.inst], reR, 20000);
+        const strip = (l) => (l ? G.logMsg(l).replace(/^.*sandtide: /, "") : null);
+        res.fire = { owner: w.local, slot, turn: w.turn, presser: { fired: strip(fa), jump: strip(ra) }, spectator: { fired: strip(fb), jump: strip(rb) } };
+        note("fire", res.fire);
+        continue;
+      }
       if (owners[w.local] || slot < 0 || !curses.includes(slot) || freed.includes(slot)) continue;   // the kit ends it at 12 s
+      if (A.offturn && w.local === J && !res.offturn) {
+        // --offturn: a real Jump key on the spectator (the host) while the joiner's cursed worm is active
+        await sleep(1500);
+        const offS = spec.off(), offG = g.off();
+        const k = await spec.seq(["key SPACE 90"], 15);
+        await sleep(3500);
+        const pick = (gg, off) => gg.grepFrom(off, /sandtide: break |replicated .* send of Input\.|\[worms\] slot \d+: input/).map(G.logMsg);
+        res.offturn = { spectator: spec.inst, slot, turn: w.turn, keyRun: !!k.found, spec: pick(spec, offS), active: pick(g, offG) };
+        note("off-turn real key", res.offturn);
+      }
       await sleep(1200);
       const tech = owners[H] || owners[J] ? "heave" : "rend";   // the first break-out rends, the second heaves
       const specDrv = drvs.find((d) => d.inst === spec.inst);
@@ -775,6 +923,25 @@ async function runNet() {
       res[`lines${g.inst}`] = g.grep(/sandtide: (break|curse|empty|turn (start|end))|\[sim\] turn hold|kit: (turn|Turn\.Ended|hotseat)/).map(G.logMsg);
       res[`faults${g.inst}`] = g.grep(/\bfault(s|ed)?\b|Lua error|stack traceback|attempt to (index|call|perform|compare|concatenate)/i).filter((l) => !/lua\.stats/.test(l)).map(G.logMsg).slice(-20);
     }
+    if (A.bundle) {
+      // --bundle (fx-gt-st-2), after every other check's data is in: a DELIBERATE desync (the spectator's own va.press
+      // walk, applied there only), to see where the desync bundles land: the instance's TestIso folder, never Documents.
+      const listZ = (d) => { try { return fs.readdirSync(d).filter((n) => /^desync-.*\.zip$/i.test(n)); } catch { return []; } };
+      const docsDir = `${cfg.documents}/replays`, own = (i) => `${G.dataDir(cfg, i)}/replays-va`;
+      const before = { docs: listZ(docsDir), [H]: listZ(own(H)), [J]: listZ(own(J)) };
+      const w = await T.waitTurn(drvs, { after, sec: 60 });
+      const spec = w.ok ? (w.local === H ? gj : gh) : gj;
+      const offs = { [H]: gh.off(), [J]: gj.off() };
+      await spec.seq(["va.press Input.MoveForward 1500"], 15);
+      const saved = await Promise.all([gh, gj].map((g) => g.waitFrom(offs[g.inst], /\[wormsign\] desync bundle saved: /, 60000)));
+      await sleep(2000);
+      const after2 = { docs: listZ(docsDir), [H]: listZ(own(H)), [J]: listZ(own(J)) };
+      const added = Object.fromEntries(Object.keys(after2).map((k) => [k, after2[k].filter((n) => !before[k].includes(n))]));
+      res.bundle = { presser: spec.inst, saved: saved.map((l) => (l ? G.logMsg(l) : null)), added };
+      note("bundle", res.bundle);
+      // our own bundles never stay in the user's folder (moved out, as before this fix)
+      for (const n of added.docs) { try { fs.renameSync(`${docsDir}/${n}`, `${scratch}/${n}`); } catch (e) { note("could not move", n, e.message); } }
+    }
   } catch (e) {
     note("ERROR", String(e.stack || e).slice(0, 600));
     res.error = String(e.message || e);
@@ -797,6 +964,18 @@ async function runNet() {
     check(`next-turn-both-${role}`, b.next?.both, JSON.stringify(b.next && b.next.byInst ? Object.fromEntries(Object.entries(b.next.byInst).map(([k, v]) => [k, v?.turn])) : b.next).slice(0, 200));
     check(`spectator-moves-${role}`, b.specMs !== null && b.specMs <= 10000, `spectator ${b.spectator} probe tick ${b.specTick} > release tick ${b.eTick} after ${b.specMs} ms`);
     check(`videos-${role}`, (b.videos || []).filter((v) => v.file && v.frames > 300).length === 2, JSON.stringify(b.videos).slice(0, 300));
+  }
+  if (A.offturn) check("offturn-real-key-ignored", res.offturn?.keyRun && !res.offturn.spec.length && !res.offturn.active.length,
+    res.offturn ? `key SPACE on ${res.offturn.spectator} in turn ${res.offturn.turn} (slot ${res.offturn.slot} active): spectator lines ${JSON.stringify(res.offturn.spec).slice(0, 160)}; active lines ${JSON.stringify(res.offturn.active).slice(0, 120)}` : "not run");
+  if (A.fire) {
+    const f = res.fire;
+    const same = f && f.presser.fired && f.presser.fired === f.spectator.fired && f.presser.jump && f.presser.jump === f.spectator.jump;
+    check("fire-press-online", same && /why=fired/.test(f.presser.jump), f ? JSON.stringify(f).slice(0, 380) : "no cursed worm's turn to fire in");
+  }
+  if (A.bundle) {
+    const b = res.bundle;
+    check("desync-bundles-in-instance-folder", b && b.saved.some(Boolean) && !b.added.docs.length && (b.added[H].length + b.added[J].length) > 0,
+      b ? JSON.stringify(b).slice(0, 380) : "not run");
   }
   check("pt-desync", desync?.pass === true || desync?.verdict === "PASS", JSON.stringify({ verdict: desync?.verdict, why: desync?.why || desync?.failures, peers: desync?.peers }).slice(0, 380));
   const faults = [H, J].flatMap((i) => (res[`luaStats${i}`] || []).filter((l) => /faults=/.test(l)).map((l) => +/faults=(\d+)/.exec(l)[1]));
