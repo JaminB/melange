@@ -144,8 +144,18 @@ async function finishLease(L, name, myChecks) {
 
 function userState() {
   const list = (d) => { try { return fs.readdirSync(d).sort().map((n) => `${n} ${fs.statSync(path.join(d, n)).size}`).join("\n"); } catch { return ""; } };
-  const url = `${DOCS}/oasis_url.txt`;
-  return { save: fs.existsSync(SAVE) ? sha(SAVE) : "absent", url: fs.existsSync(url) ? sha(url) : "absent", replays: list(`${DOCS}/replays`), logs: list(`${DOCS}/logs`) };
+  // Documents oasis_url.txt: the user's file (any port outside the harness instances' Oasis ports 8811-8830) must not
+  // change. A file of a harness instance's game (another agent's run without TestIso) is not the user's: `pt launch`
+  // and lease ends delete those, so it counts as absent here.
+  const urlState = () => {
+    const f = `${DOCS}/oasis_url.txt`;
+    if (!fs.existsSync(f)) return "absent";
+    const txt = rd(f).trim();
+    let port = 0;
+    try { port = Number(new URL(txt).port); } catch { /* not a URL */ }
+    return port >= 8811 && port <= 8830 ? "absent" : sha(f);
+  };
+  return { save: fs.existsSync(SAVE) ? sha(SAVE) : "absent", url: urlState(), replays: list(`${DOCS}/replays`), logs: list(`${DOCS}/logs`) };
 }
 
 // ------------------------------------------------------------------ local phase
