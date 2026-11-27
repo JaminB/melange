@@ -282,6 +282,12 @@ prints one JSON object (the summary) on stdout and its progress on stderr, and a
   plays that style). Pass `--build <dist> --plugins <melange-plugins worktree>`. Team 0 idles, team 1 fires at once; it
   checks the clock lines against the probe's turn clock, the curse, the water and, online, `pt desync` plus identical
   clock, curse and hold lines. About 6 minutes scaled, 11 real time, 6 LocalNet, plus the wait for a lease.
+  Flag fall: `--run flagfall` (offline, a tuning copy `teamClockMs=20000 flagFall=true`; `--inst W,A,B` takes the first
+  free one) and `--run net --flagfall` (the rules add `flagFall: true`) check that team 0's idle turn stops the moment
+  its glass empties (`[sim] end turn: sandtide ...` at the empty tick, no "play" after it, the turn clock frozen), that
+  its worms are cursed at that turn end and that the game plays on after the tour; online the end-turn line is compared
+  on both peers too. The engine still settles such a turn before `Turn.Ended` (120 to 365 ticks measured), as after its
+  own turn timer. About 4 minutes offline, 5 LocalNet.
 
 ## Reference runs
 
