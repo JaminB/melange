@@ -284,6 +284,29 @@ The old-peer build for 0.17 tests (`va-017`: v0.17.0 plus the private modules, `
 worktree, whose source is v0.17.0 plus `tools/playtest`) is deployed to D and reports `Melange 0.17.0 starting`.
 Deploy it to D for any "0.17 peer joins a 0.18 host" test.
 
+## Four peers (A, B, C, D on one LocalNet)
+
+`scenarios/holo-queue.mjs` (gt-ho-2) runs a 4-peer LocalNet lobby and match. What it needed beyond a pair:
+
+- **The lease.** `pt lease --inst A,B,C,D` is all or nothing over both pair pools, and on a busy box the pools are
+  re-leased within seconds of a release, so it almost never succeeds. `scenarios/lease-quad.mjs` holds each pair as it
+  frees (idle, no game), then frees both holds' files and takes the 4-instance lease in the same process.
+- **The ini.** Deploy with `--ini LocalNet.BasePort=47700` (C and D otherwise use P2's 47800) and
+  `--ini LocalNet.MemberLobbyData=1` (3-4 player lobbies need members' lobby data). `--ini LocalNet.PeerTimeoutMs=30000`
+  keeps a peer that stalls for 10-30 s on the loaded box in the lobby instead of being dropped (see below).
+- **The host route.** `pt flow net-host` creates a Max Players 2 match (the pair route); a 4-player lobby is Create Match
+  with Max Players left at 4 (the screen opens at 4): DOWN x3, RETURN, UP x4, DOWN x4, RETURN. The scenario's `host4`
+  checks `LocalNet: created lobby ... max 4`. Joiners use `pt flow net-join` in order (the first joiner inherits the
+  lobby when the owner leaves).
+- **Judging the match.** `pt desync` compares two peers; `--peers A,X` picks a pair inside a larger lease (run it for
+  A-B, A-C and A-D), and `--exempt holo` leaves a plugin whose versions differ on purpose out of the mods check.
+- **Traps seen.** Twice the host (A) hung 12-30 s inside Melange's present path while four games decoded a Holo video
+  party, then crashed at `WormsMayhem.exe+0x238a6a` (a null read in a Steam lobby callback) after the members' 5 s
+  LocalNet timeout made D claim the lobby; dumps are in `testenv\A\Melange\dumps`. A failed `net-boot` team step can
+  leave a joiner in Local Game > Quick Game (ESC twice, then `net-boot` again). When the owner of a 4-player lobby
+  leaves, the members stay in the lobby under the first joiner (with two players, the joiner's session ends instead);
+  a RETURN sent to "dismiss" a dialog that is not there can start a match among the rest.
+
 ## Traps
 
 - The main menu, left alone for about a minute, starts a CPU demo match by itself. Act within a minute of boot, or keep
