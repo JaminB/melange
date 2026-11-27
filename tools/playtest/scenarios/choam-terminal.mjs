@@ -586,6 +586,12 @@ async function phaseMatch() {
             const s1 = await state();
             const w2 = await worms();
             const tW2 = Date.now();
+            // LATE (va-27 round 2): a window that ran past its turn proves nothing. Gate r2 (L-20261127-203747-1cfc):
+            // turn 7's re-measure began in its end phase, the keys landed 5 s into turn 8, a turn of mine, and walked
+            // my own worm (Input.MoveForwardPressed, slot 1 moved 37.5) while CHOAM was collapsed (line []). A window
+            // whose turn is no longer this other turn when it ends counts for nothing.
+            const tEnd = await turn();
+            const late = !tEnd || !!tEnd.error || tEnd.index !== t.index || !!tEnd.mine;
             const positionsKnown = (w0 || []).length > 0 && (w0 || []).every((w) => typeof w.x === "number");
             const movedIn = (a0, b0) => (a0 || []).map((a) => { const b = (b0 || []).find((x) => x.slot === a.slot); return { slot: a.slot, team: a.team, d: b ? Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) : 0, hp: b ? (b.health ?? 0) - (a.health ?? 0) : 0 }; }).filter((m) => m.slot !== t.worm && m.d > 0.5);
             const control = movedIn(w0, w1), typing = movedIn(w1, w2);
@@ -597,12 +603,13 @@ async function phaseMatch() {
             // the blasts of the game's own event log from just before the window's first read to its last read
             const ev = await ptI("logs", ["--src", "events", "--cat", "game", "--since", m0, "--grep", "\"msg\":\"(explosion|damage)\"", "--limit", "200"], 30);
             const blasts = (ev.records || []).filter((r) => { const w = Date.parse(r.wall); return w >= tW1 - 500 && w <= tW2; }).map((r) => `${r.msg}@${String(r.wall).slice(11, 23)}`);
-            line = s1?.panels?.[(s1.active || 1) - 1]?.line || "";
-            const win = { attempt, positionsKnown, control, typing, leak, moved: leak.map((m) => m.slot), blasts, disturbed: blasts.length > 0, eventsRead: ev.ok !== false };
+            const winLine = s1?.panels?.[(s1.active || 1) - 1]?.line || "";
+            if (!late || attempt === 1) line = winLine; // a late window's line (the terminal collapsed) does not replace an in-turn one
+            const win = { attempt, positionsKnown, control, typing, leak, moved: leak.map((m) => m.slot), blasts, disturbed: blasts.length > 0, late, endTurn: tEnd ? { index: tEnd.index, mine: tEnd.mine, phase: tEnd.phase } : null, eventsRead: ev.ok !== false };
             rec.windows.push(win);
-            log(`turn ${t.index} team ${t.team} (other) window ${attempt}: typed=${k.ok} line=[${line}] control=${JSON.stringify(control.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1)))} typing=${JSON.stringify(typing.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1) + (m.hp ? " hp" + m.hp : "")))} leak=${JSON.stringify(win.moved)} blasts=${JSON.stringify(blasts)}${win.disturbed ? " DISTURBED" : ""}`);
+            log(`turn ${t.index} team ${t.team} (other) window ${attempt}: typed=${k.ok} line=[${winLine}] control=${JSON.stringify(control.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1)))} typing=${JSON.stringify(typing.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1) + (m.hp ? " hp" + m.hp : "")))} leak=${JSON.stringify(win.moved)} blasts=${JSON.stringify(blasts)}${win.disturbed ? " DISTURBED" : ""}${late ? ` LATE (ended in turn ${tEnd?.index}${tEnd?.mine ? ", mine" : ""})` : ""}`);
             keyin("post", "key", "ESCAPE"); // clears the line (does not close: the line is not empty)
-            if (!win.disturbed || attempt === 2) break;
+            if (!win.disturbed || late || attempt === 2) break;
             // again in the same turn once the blasts are over (2 s without one), if the turn is still someone else's;
             // at most about 12 s of waiting and never into the match's last 30 s (the hard kill stays the hard kill)
             let quiet = false;
@@ -620,7 +627,7 @@ async function phaseMatch() {
             await sleep(300);
           }
           // the turn's verdict: its last undisturbed window (null when every window was disturbed)
-          const clean = rec.windows.filter((w) => !w.disturbed && w.eventsRead).pop() || null;
+          const clean = rec.windows.filter((w) => !w.disturbed && !w.late && w.eventsRead).pop() || null;
           await lua(`return tostring(CHOAM.exec("HOUSE", 2))`);
           rec.open = { positionsKnown: clean ? clean.positionsKnown : rec.windows.every((w) => w.positionsKnown), view: s0?.view, focus: s0?.focus, keyin: k, lineAfter: line, windows: rec.windows, conclusive: !!clean, leak: clean ? clean.leak : [], moved: clean ? clean.moved : [], disturbedMoved: rec.windows.filter((w) => w.disturbed).map((w) => w.moved), shot: path.basename((await grab(`match-other-${t.index}`)) || "") };
           others.push(rec.open);
