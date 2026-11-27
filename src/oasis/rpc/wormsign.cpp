@@ -23,6 +23,7 @@
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
 #include "wormsign/detail.h"
+#include "wormsign/library.h"
 
 namespace melange::oasis::providers {
 namespace {
@@ -32,6 +33,8 @@ using rpc::Fail;
 ChannelId g_chTick = 0, g_chDivergence = 0, g_chPlay = 0, g_chLibrary = 0;
 
 std::wstring ReplaysDir() {
+    const std::wstring lib = ws::library::ReplaysDir();  // the library's folder (a test instance's own one, if set)
+    if (!lib.empty()) return lib;
     PWSTR p = nullptr;
     std::wstring docs = L".";
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p)) && p) docs = p;
