@@ -41,6 +41,11 @@ test("redactText masks Oasis keys, bearer tokens, assignments, provider keys and
   assert.ok(r.text.includes("diverged=0") && r.text.includes("?k=***&x=1"));
   assert.ok(r.hits.length >= 4);
   assert.equal(E.redactText("nothing here").hits.length, 0);
+  // pt's own masks are not secrets (a --secret deploy writes "AI.ApiKey=<redacted>" into deploy-manifest.json)
+  assert.equal(E.redactText('"AI.ApiKey=<redacted>", "api_key: ***"').hits.length, 0);
+  // DPAPI-protected ini values ([Thumper] GrantSalt, [AI] ApiKey) leave no "dpapi:" text
+  const d = E.redactText("GrantSalt=dpapi:AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAA==\nApiKey = dpapi:AQAAANCMnd8BFdER");
+  assert.ok(!/dpapi:/.test(d.text) && d.text.includes("GrantSalt=<dpapi-protected>"), d.text);
 });
 
 test("redactIni keeps the profile, masks sensitive keys, drops comments and empty keys", () => {
