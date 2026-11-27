@@ -603,10 +603,12 @@ async function phaseMatch() {
             log(`turn ${t.index} team ${t.team} (other) window ${attempt}: typed=${k.ok} line=[${line}] control=${JSON.stringify(control.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1)))} typing=${JSON.stringify(typing.map((m) => m.slot + "/t" + m.team + ":" + m.d.toFixed(1) + (m.hp ? " hp" + m.hp : "")))} leak=${JSON.stringify(win.moved)} blasts=${JSON.stringify(blasts)}${win.disturbed ? " DISTURBED" : ""}`);
             keyin("post", "key", "ESCAPE"); // clears the line (does not close: the line is not empty)
             if (!win.disturbed || attempt === 2) break;
-            // again in the same turn once the blasts are over (2 s without one), if the turn is still someone else's
+            // again in the same turn once the blasts are over (2 s without one), if the turn is still someone else's;
+            // at most about 12 s of waiting and never into the match's last 30 s (the hard kill stays the hard kill)
             let quiet = false;
-            for (let i = 0; i < 8 && !quiet; i++) {
-              await sleep(1500);
+            const waitUntil = Date.now() + 12000;
+            while (!quiet && Date.now() < waitUntil && left() > 30000) {
+              await sleep(1000);
               const tt = await turn();
               if (!tt || tt.index !== t.index || tt.mine) break;
               const ev2 = await ptI("logs", ["--src", "events", "--cat", "game", "--since", m0, "--grep", "\"msg\":\"(explosion|damage)\"", "--limit", "200"], 30);
