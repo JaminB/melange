@@ -227,7 +227,8 @@ void OwnerTick() {
         g_pending = false;
         return;
     }
-    if (wantHash != g_wantHash) {
+    const bool unseen = wantHash != g_wantHash;   // the previous poll did not know this edit yet
+    if (unseen) {
         g_wantHash = wantHash;
         g_wantSince = NowMs();
     }
@@ -235,7 +236,9 @@ void OwnerTick() {
     // Publish 500 ms after the last edit, at once for the first document, and at once when the start was attempted
     // while the edit waited (the hold's "being published" line held it).
     if (attempt || g_pubHash.empty() || NowMs() - g_wantSince >= kDebounceMs) {
-        if (attempt) LOG_INFO("[rules] lobby: the start was attempted with an unpublished edit; publishing %s now", wantHash.c_str());
+        // unseen: the start came between the edit and this poll, and only the per-frame check (HoldReason) held it
+        if (attempt) LOG_INFO("[rules] lobby: the start was attempted with an unpublished edit%s; publishing %s now",
+                              unseen ? " (made since the last lobby poll: held by the per-frame check)" : "", wantHash.c_str());
         Publish(*want);
         g_pending = false;
     }
