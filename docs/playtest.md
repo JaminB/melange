@@ -323,6 +323,34 @@ How the scenario works:
   committed. The scenario wraps `SKIN.text` to record the text of a panel, then removes the wrapper before it measures.
 - **Granting network consent**: run `pt verb "netfeed.consent choam allow"` right after launch. While the consent modal
   is open, every automation key is swallowed and the idle menu starts the CPU demo.
+Scripts that run a whole test through `pt` live in `tools/playtest/scenarios/`. Run one from anywhere with node
+(`--phase`, `--ev <dir>` for its evidence, `--run <tag>`); each prints one JSON line and exits 1 when a check failed.
+
+- `landsraad-presets.mjs` (gt-ld-2): the Landsraad presets round trip, the replay, the peer UX and the owner change.
+  `--phase all` runs the LocalNet half first, so the local half can try to replay its recording. `--phase net` takes
+  P2 by name (`landsraad-presets-net.mjs`: equal lobby digests after a preset load, the joiner's write refused, the
+  real-key keyboard check, a real Ctrl+V of an invalid preset, the owner hand-over window when the host leaves, a clean
+  new lobby with the pill drawn, equal applied digests, `pt desync`, and both recordings carrying the same rules with
+  equal ticks). `--phase local` plays on W (save a preset, kill, relaunch inside the same lease, change the draft, then a
+  byte-identical reload, delete only the test preset, paste errors, Your settings persist, rules replay with
+  `compared == matched`, and an attempt to replay the LocalNet recording). The plugin is deployed from a copy of its
+  folder with an appendix that exposes the panel's namespaces as `LANDSRAAD_DBG` (the mouse cannot reach the panel on
+  the test box) and a 50 ms watcher of the lobby state and pill (`LANDSRAAD_WATCH`); the plugin worktree is not
+  changed. Real key presses come from `native/inp.cs` (compiled with the .NET csc into the evidence folder; set `INP` to
+  use a built copy). The Ctrl+V step uses the clipboard only when it holds text (or nothing) and puts it back at once.
+
+Traps these runs found:
+- The lease end restores the instance ini, and a mod's player settings live in the ini (`[Mod.<id>]`), so a test of
+  "settings persist across a relaunch" must kill and relaunch inside one lease (a solo lease survives a kill and a
+  launch within its 60 s `game-exited` window).
+- When the host leaves a LocalNet lobby, LocalNet hands the Steam lobby to the first member and the core logs "this
+  machine owns the lobby", but WUM's own session ends for every joiner about 1.5 s later ("connection to host lost").
+  A hand-over that keeps the lobby alive does not happen, so the scenario checks that window with the watcher.
+- Melange 0.18.0 cannot replay a LocalNet recording: ArmRefusal refuses the agreed online sim fixes (`drum`) and
+  online matches, and the replay player needs a Quick Game with the recorded setup. The scenario's
+  `net.replay-localnet-recording` check fails with the core's reason until the core supports it.
+- Before a7288f3 an acquire took over another process's teardown claim after 120 s, so a slow teardown could restore
+  its old ini and plugins under the next lease (seen as a half-copied kindjal and a crash at the first turn).
 
 ## Reference runs
 
