@@ -265,6 +265,48 @@ test("guard demo: a match the harness started (a key executed just before, or ma
   await wd2;
 });
 
+test("guard freeze: a game the scenario killed is not frozen; its relaunch is guarded afresh", async () => {
+  const t = setup({ freezeSec: 0.4, matchStarted: true });
+  const wd = t.run();
+  t.match({ tick: 5 }); await settle(150);
+  t.game.dead = true; // killed by the scenario (taskkill) to test a relaunch: its last probe line says match, tick 5
+  await settle(900);
+  const rec = L.readJson(L.leaseFile(t.cfg, t.id));
+  assert.ok(rec && rec !== "bad" && !rec.guardFired, `no guard on a dead game: ${JSON.stringify(rec && rec.guardFired)}`);
+  // the relaunch: a new pid and session; its own frozen tick still fires
+  const g2 = t.sys.spawnGame(instDir(t.cfg, "W"));
+  const sd2 = `${t.cfg.testenv}/W/Melange/logs/2026-11-26_00-01-00_pid${g2.pid}`;
+  fs.mkdirSync(sd2, { recursive: true });
+  const ev2 = `${sd2}/events.jsonl`;
+  fs.writeFileSync(ev2, JSON.stringify({ v: 1, seq: 1, wall: new Date().toISOString(), cat: "mod", msg: JSON.stringify({ v: 1, seq: 1, scene: "match", online: false, match: { tick: 9, phase: "play", water: 0 }, alive: [4, 4] }), data: { mod: "va-probe" } }) + "\n");
+  L.writeJson(G.infoFile(t.cfg, t.id, "W"), { inst: "W", leaseId: t.id, pid: g2.pid, sessionDir: sd2, ready: true });
+  assert.deepEqual(await wd, { ended: "guard-freeze" });
+  assert.equal(g2.dead, true);
+  assert.equal(ended(t.cfg, t.id).guardFired.tick, 9);
+});
+
+test("teardown: a game launched while the lease is ending is killed too, and launch refuses an ending lease", async () => {
+  const t = setup({ freezeSec: 60, matchStarted: true });
+  let late = null;
+  const kill = t.sys.killTree;
+  t.sys.killTree = (pid) => { kill(pid); if (!late) late = t.sys.spawnGame(instDir(t.cfg, "W")); }; // a relaunch racing the kill
+  const r = L.endLease(t.cfg, t.id, "released", t.sys);
+  assert.equal(r.ok, true);
+  assert.equal(t.game.dead, true);
+  assert.ok(late && late.dead, "the game that came up during the teardown is killed");
+  assert.deepEqual(r.ended.killed, [t.game.pid, late.pid]);
+  assert.deepEqual(r.ended.survivors, []);
+
+  const u = setup({ freezeSec: 60, matchStarted: true });
+  fs.writeFileSync(`${u.cfg.state}/leases/ending-${u.id}.json`, JSON.stringify({ pid: process.pid, start: realSys.procStart(process.pid), at: Date.now() }));
+  await assert.rejects(G.launch(u.cfg, { lease: u.id, inst: "W", sys: u.sys }), /is ending \(its teardown is running\)/);
+  fs.unlinkSync(`${u.cfg.state}/leases/ending-${u.id}.json`);
+  const rec = L.readJson(L.leaseFile(u.cfg, u.id));
+  L.writeJson(L.leaseFile(u.cfg, u.id), { ...rec, guardFired: { guard: "water" } });
+  await assert.rejects(G.launch(u.cfg, { lease: u.id, inst: "W", sys: u.sys }), /is ending \(guard water fired\)/);
+  L.endLease(u.cfg, u.id, "released", u.sys);
+});
+
 test("guard desync: recorded without stopOnDesync, a kill with it", async () => {
   const t = setup({ freezeSec: 60 });
   const wd = t.run();

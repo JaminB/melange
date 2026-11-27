@@ -309,8 +309,12 @@ Deploy it to D for any "0.17 peer joins a 0.18 host" test.
 - Killing one game of a pair, or pressing ESC at the main menu to "recover" a failed `net-boot`, ends the whole lease.
   Rerun `pt flow net-boot` instead.
 - `pt deploy --ini` cannot remove a key, only set it.
-- A 0.17 build that desyncs on LocalNet writes `desync-*.zip` into `Documents\Melange\replays` despite TestIso. Move
-  your own pid-named bundles out.
+- A build that desyncs on LocalNet writes `desync-*.zip` into `Documents\Melange\replays` despite TestIso (0.17, and
+  0.18.0 before fix-rules-owner caf3034), which fails the Documents guard of every lease running then. Move your own
+  pid-named bundles out. From caf3034 the bundles go to the instance's `Melange\replays-va`.
+- A scenario that kills its game (taskkill) to test a relaunch: the guards skip a dead pid, and `pt launch` refuses a
+  lease whose teardown has begun or whose guard fired ("is ending"): take a new lease then. A game that still comes up
+  during a teardown is killed by it (its pid is in `killed`), never left running as a survivor.
 - A build that has a dev media manifest makes the game delete other media pack versions from
   `Documents\Melange\media`. Back up the whole folder before any pack test.
 - Instance windows open at their configured position on the second monitor, but some open at (0,0). Proof comes

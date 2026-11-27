@@ -17,6 +17,15 @@ export const melangeLog = (cfg, inst) => `${dataDir(cfg, inst)}/Melange.log`;
 export const infoFile = (cfg, id, inst) => `${dirs(cfg).runs}/${id}/${inst}/game.json`;
 export const readInfo = (cfg, id, inst) => { const j = readJson(infoFile(cfg, id, inst)); return j && j !== "bad" ? j : null; };
 
+/** Why the lease is past its use ("" while it is live): a teardown claim, an ended record, or a guard that fired. */
+export function endingOf(cfg, lease) {
+  const D = dirs(cfg);
+  if (fs.existsSync(`${D.leases}/ending-${lease.id}.json`)) return "its teardown is running";
+  if (lease.state === "ended" || fs.existsSync(`${D.ended}/${lease.id}.json`)) return "it has ended";
+  if (lease.guardFired) return `guard ${lease.guardFired.guard} fired`;
+  return "";
+}
+
 /** The lease and instance a command targets: --lease/--id and/or --inst; --inst alone finds its lease. */
 export function resolveTarget(cfg, { lease: id, inst }, sys = realSys) {
   inst = inst ? String(inst).toUpperCase() : undefined;
@@ -320,6 +329,10 @@ export const logMsg = (l) => l.replace(/^\S+ \[[^\]]*\] \[\s*\d+\] \w+\s+/, "");
 export async function launch(cfg, { lease: id, inst, size = "1280x720", ptMjs, readySec = 120, noIni = false, docsUrl = false, sys = realSys } = {}) {
   const t = resolveTarget(cfg, { lease: id, inst }, sys);
   const { lease } = t; inst = t.inst;
+  // Never start a game in a lease whose teardown has begun (a guard or the deadline ended it): the teardown would miss
+  // it, and its restore would run under the new game. gt-ld-2 f4, 2026-11-27.
+  const ending = endingOf(cfg, lease);
+  if (ending) throw new Error(`lease ${lease.id} is ending (${ending}): take a new lease`);
   const dir = instDir(cfg, inst);
   const exe = `${dir}/WormsMayhem.exe`;
   if (!fs.existsSync(exe)) throw new Error(`${exe} does not exist`);
