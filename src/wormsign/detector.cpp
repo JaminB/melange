@@ -95,14 +95,6 @@ std::string FallbackDetail(uint32_t tick) {
     return o.End();
 }
 
-std::wstring DocumentsMelange() {
-    PWSTR path = nullptr;
-    std::wstring out;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &path)) && path) out = std::wstring(path) + L"\\Melange";
-    if (path) CoTaskMemFree(path);
-    return out;
-}
-
 std::string ProfileName() {
     PWSTR path = nullptr;
     std::string out;
@@ -592,12 +584,11 @@ std::wstring LastBundle() {
     return g_lastBundle;
 }
 
+// The library's folder, so a desync bundle lands next to the recordings, a test instance's [TestIso] ReplaysDir
+// (library::SetReplaysDirForTests) included. Bundles went to Documents\Melange\replays regardless, so a harness game's
+// desync wrote into the user's replays folder (gt-ch-2's instance C, 2026-11-27).
 std::wstring ReplaysDir() {
-    // The replay library's folder, so a bundle lands beside the recordings (a test instance's own folder under
-    // SetReplaysDirForTests; Documents otherwise).
-    const std::wstring lib = library::ReplaysDir();
-    if (!lib.empty()) return lib;
-    const std::wstring d = DocumentsMelange();
-    return (d.empty() ? game::DataDir() : d) + L"\\replays";
+    const std::wstring d = library::ReplaysDir();
+    return d.empty() ? game::DataDir() + L"\\replays" : d;
 }
 }  // namespace melange::wormsign::detector

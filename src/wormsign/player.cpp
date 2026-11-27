@@ -552,15 +552,8 @@ PlayStatus Status() {
 }
 
 namespace player {
-std::wstring ReplaysDir() {
-    const std::wstring lib = library::ReplaysDir();  // the library's folder (a test instance's own one, if set)
-    if (!lib.empty()) return lib;
-    std::wstring out;
-    PWSTR p = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p)) && p) out = p;
-    CoTaskMemFree(p);
-    return out + L"\\Melange\\replays";
-}
+// Where the recorder writes ([TestIso] ReplaysDir too), so `arm <name>` finds this instance's recordings.
+std::wstring ReplaysDir() { return library::ReplaysDir(); }
 
 Info GetInfo() {
     Lock lk(g_mu);

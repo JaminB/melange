@@ -443,6 +443,54 @@ void Setup() {
     Expect(!setup::Compare(rec, setup::ToJson(e), &why) && why.find("scheme settings") != std::string::npos,
            "missing live field");
     Expect(setup::Compare(setup::ToJson(e), rec, &why), "a field the recording lacks is not compared");
+
+    // The SchemeData padding byte (+0x173) is uninitialized game memory: read as 0, and an older recording that hashed
+    // it still matches when its raw settings agree everywhere else.
+    {
+        uint8_t s1[setup::kSchemeSize] = {}, s2[setup::kSchemeSize] = {};
+        for (uint32_t i = 0; i < setup::kSchemeSize; ++i) s1[i] = s2[i] = static_cast<uint8_t>(i * 7);
+        s2[setup::kSchemePad] = 0x72;
+        std::string raw1, raw2;
+        const uint64_t h1 = setup::SchemeTailHash(s1, 99, &raw1), h2 = setup::SchemeTailHash(s2, 99, &raw2);
+        Expect(h1 == h2 && raw1 == raw2 && raw1.size() == 2 * (setup::kSchemeSize - setup::kSchemeSettings) &&
+                   raw1.substr(raw1.size() - 2) == "00",
+               "the scheme padding byte is neither hashed nor shown");
+        s2[setup::kSchemePad - 1] ^= 1;  // MineFactoryOn
+        Expect(setup::SchemeTailHash(s2, 99) != h1, "the last real scheme byte is hashed");
+        Expect(setup::SchemeTailHash(s1, 98) != h1, "the hash continues the name hash");
+
+        // A recording made before the mask: the old hash ran over the raw bytes, padding 0x72 included.
+        const uint64_t head = 0x0123456789abcdefull;
+        uint8_t old[setup::kSchemeSize];
+        memcpy(old, s1, sizeof old);
+        old[setup::kSchemePad] = 0x72;
+        setup::Data o = d, n = d;
+        o.scheme = Fnv(old + setup::kSchemeSettings, setup::kSchemeSize - setup::kSchemeSettings, head);
+        o.schemeRaw = raw1;
+        o.schemeRaw.replace(o.schemeRaw.size() - 2, 2, "72");
+        n.schemeHead = head;
+        n.scheme = setup::SchemeTailHash(s1, head, &n.schemeRaw);
+        Expect(n.scheme != o.scheme, "the masked hash differs from the old one");
+        Expect(setup::Compare(setup::ToJson(o), setup::ToJson(n), &why) && why.empty(),
+               "an old recording whose scheme differs only in the padding byte matches");
+        setup::Data w = n;  // same raw settings, other head fields (WindMaxStrength or the name pointer's text)
+        w.schemeHead = head ^ 1;
+        Expect(!setup::Compare(setup::ToJson(o), setup::ToJson(w), &why) && why.find("scheme settings") != std::string::npos,
+               "a head-field difference is still refused");
+        w = n;
+        w.schemeRaw[0] = w.schemeRaw[0] == '0' ? '1' : '0';
+        Expect(!setup::Compare(setup::ToJson(o), setup::ToJson(w), &why), "a real settings difference is still refused");
+        w = n;
+        w.schemeRaw = raw1.substr(2);
+        Expect(!setup::Compare(setup::ToJson(o), setup::ToJson(w), &why), "raw settings of another length do not excuse a hash");
+        setup::Data o2 = o;
+        o2.schemeRaw.clear();
+        Expect(!setup::Compare(setup::ToJson(o2), setup::ToJson(n), &why), "without the recorded raw settings the hash decides");
+        o2 = o;
+        o2.scheme ^= 1;
+        Expect(!setup::Compare(setup::ToJson(o2), setup::ToJson(n), &why), "a recorded hash its own raw settings do not give is refused");
+        Expect(setup::Compare(setup::ToJson(n), setup::ToJson(n), &why), "a new recording matches by hash");
+    }
     Expect(setup::Compare(R"({"v":2,"landFile":"x"})", rec, &why) && why.find("newer") != std::string::npos,
            "newer fingerprint not compared");
     Expect(!setup::Compare("{", rec, &why), "unreadable recording");

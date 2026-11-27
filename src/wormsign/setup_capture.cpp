@@ -94,19 +94,16 @@ bool Capture(Data* out) {
     out->lastScheme = VarString("FE.LastSchemeUserSelected");
     out->levelSim = simbridge::LevelSimDigest();
 
-    uint8_t scheme[0x174];
+    uint8_t scheme[kSchemeSize];
     if (const uintptr_t p = VarObject("GM.SchemeData"); p && gamestate::Peek(p, scheme, sizeof scheme)) {
         uint32_t name;
         memcpy(&name, scheme + 0x14, 4);
         CString(name, &out->schemeName);
         uint64_t h = HashFields(scheme, 0x14, 0x20, {}, kFnvBasis);
-        // 0x108 is the AssistedShotSettings reference (a heap pointer); the 26 integer settings follow it.
-        out->scheme = Fnv(scheme + 0x10c, sizeof scheme - 0x10c, h);
-        static const char kHex[] = "0123456789abcdef";
-        for (size_t i = 0x10c; i < sizeof scheme; ++i) {
-            out->schemeRaw.push_back(kHex[scheme[i] >> 4]);
-            out->schemeRaw.push_back(kHex[scheme[i] & 15]);
-        }
+        // 0x108 is the AssistedShotSettings reference (a heap pointer); the 26 integer settings follow it, then three
+        // bools and a padding byte (left out: setup.h).
+        out->schemeHead = h;
+        out->scheme = SchemeTailHash(scheme, h, &out->schemeRaw);
         out->haveScheme = true;
     }
 

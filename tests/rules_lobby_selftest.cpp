@@ -177,6 +177,24 @@ void TestHold() {
     all = {mem("Host", true, true, "0.18.0", "1;" + h + ";err:deps"), mem("Bob", false, true, "0.18.0", ok)};
     v = EvaluateHold(h, false, all);
     Check(v.hold && v.why.find("this machine can't use") == 0, "the owner's own error holds: " + v.why);
+
+    // HoldNow: the per-frame view between two polls (gt-ld-1: an edit 46 ms before Start left on the old document)
+    all = {mem("Host", true, true, "0.18.0", ok), mem("Bob", false, true, "0.18.0", ok)};
+    const HoldVerdict agreed = EvaluateHold(h, false, all);
+    const std::string h2 = "1111111111111111";
+    Check(!HoldNow(h, h, agreed).hold, "HoldNow: the wanted document is published and agreed: no hold");
+    v = HoldNow(h2, h, agreed);
+    Check(v.hold && v.lines.size() == 1 && v.why == "the latest rules edit is being published", "HoldNow: an edit since the poll holds: " + v.why);
+    Check(HoldNow(h2, "", EvaluateHold("", false, all)).hold, "HoldNow: a first document not published yet holds");
+    Check(HoldNow("", h, agreed).hold, "HoldNow: the switch went off since the poll (published rules not wanted any more) holds");
+    Check(!HoldNow("", "", EvaluateHold("", false, all)).hold, "HoldNow: no rules wanted, none published: no hold");
+    all[1].ack = "";
+    const HoldVerdict waiting = EvaluateHold(h, true, all);
+    v = HoldNow(h2, h, waiting);
+    Check(v.hold && v.lines.size() == waiting.lines.size() && v.why == waiting.why, "HoldNow: the publishing line is not repeated: " + v.why);
+    v = HoldNow(h2, h, EvaluateHold(h, false, all));
+    Check(v.hold && v.lines.size() == 2 && v.lines[0].find("being published") != std::string::npos && v.lines[1].find("Bob") == 0,
+          "HoldNow: the poll's lines are kept after the publishing line: " + v.why);
 }
 
 void TestChanges() {
