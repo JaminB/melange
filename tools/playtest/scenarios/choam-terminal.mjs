@@ -137,6 +137,7 @@ const LOADING = /loading|fetching|waiting|connecting|requesting/i;
 const NUM = /[-+]?\d[\d,]*\.\d+%?|\b\d{1,3}(?:,\d{3})+\b/g;
 const FOOTER = /^Information only\. Delayed public data\. Not investment advice\.$/;
 function judge(fn, texts0) {
+  if (!Array.isArray(texts0)) texts0 = texts0 && typeof texts0 === "object" ? Object.values(texts0) : [];
   const texts = texts0.filter((t) => !FOOTER.test(t.trim())); // the footer every panel draws is not a source message
   const all = texts.join(" | ");
   const nums = (all.match(NUM) || []).length;
