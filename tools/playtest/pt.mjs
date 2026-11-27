@@ -104,8 +104,8 @@ async function main() {
     if (a.normalise) { res.normalised = D.normalise(cfg); Object.assign(res, { after: D.census(cfg).instances }); }
     out(res); return 0;
   }
-  if (cmd === "desync") { // pt desync --lease <pair> [--min-ticks 1500] [--turns n] [--lines re,re]: run it BEFORE the kill (it asks both games)
-    const r = await desyncCheck(cfg, { lease: a.lease || a.id, inst: a.inst, minTicks: a["min-ticks"] ? Number(a["min-ticks"]) : undefined, minTurns: a.turns ? Number(a.turns) : undefined, lines: a.lines ? a.lines.split(",").filter(Boolean) : [], waitSec: Math.min(Number(a["wait-sec"] ?? 30), timeout - 10) });
+  if (cmd === "desync") { // pt desync --lease <pair> [--peers X,Y] [--exempt id,id] [--min-ticks 1500] [--turns n] [--lines re,re]: run it BEFORE the kill (it asks both games)
+    const r = await desyncCheck(cfg, { lease: a.lease || a.id, inst: a.inst, minTicks: a["min-ticks"] ? Number(a["min-ticks"]) : undefined, minTurns: a.turns ? Number(a.turns) : undefined, lines: a.lines ? a.lines.split(",").filter(Boolean) : [], waitSec: Math.min(Number(a["wait-sec"] ?? 30), timeout - 10), peers: a.peers || null, exempt: a.exempt || null });
     out({ done: true, ...r }); return r.ok && r.pass ? 0 : 1;
   }
   if (cmd === "flow") return await flowCommand(a, cfg, timeout);

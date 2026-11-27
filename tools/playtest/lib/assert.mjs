@@ -219,11 +219,14 @@ function jsonlOf(info) {
  * pt desync --lease <pair>: gather and judge. Runs `wormsign.peers` on both live games first (a killed game cannot answer: its
  * last logged block is used then and `peersFrom` says so).
  */
-export async function desyncCheck(cfg, { lease: id, inst, minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lines: extra = [], waitSec = 30, write = true } = {}, sys = realSys) {
+export async function desyncCheck(cfg, { lease: id, inst, minTicks = DEFAULT_MIN_TICKS, minTurns = 1, lines: extra = [], waitSec = 30, write = true, peers = null, exempt = null } = {}, sys = realSys) {
   const lease = findLease(cfg, { id, inst: inst ? String(inst).split(",")[0].toUpperCase() : undefined }, sys);
   if (!lease) return { ok: false, error: id ? `no such lease ${id} (a killed pair's evidence is gone with its lease: run the check before the release)` : "no lease: pass --lease <pair lease>" };
-  const insts = lease.insts;
-  if (insts.length !== 2) return { ok: false, error: `lease ${lease.id} holds ${insts.join("+") || "nothing"}: pt desync compares exactly two peers` };
+  // peers: two instances of a larger lease (a 3- or 4-peer LocalNet match is judged pair by pair: --peers A,B then A,C ...)
+  const pick = peers ? String(peers).toUpperCase().split(",").map((s) => s.trim()).filter(Boolean) : null;
+  if (pick && (pick.length !== 2 || pick[0] === pick[1] || !pick.every((i) => lease.insts.includes(i)))) return { ok: false, error: `--peers ${peers}: name two different instances of lease ${lease.id} (${lease.insts.join("+")})` };
+  const insts = pick || lease.insts;
+  if (insts.length !== 2) return { ok: false, error: `lease ${lease.id} holds ${insts.join("+") || "nothing"}: pt desync compares exactly two peers (pass --peers X,Y for a larger lease)` };
   const gather = async (i) => {
     const info = G.readInfo(cfg, lease.id, i);
     if (!info) throw new Error(`${i} has not been launched under ${lease.id}`);
@@ -238,9 +241,9 @@ export async function desyncCheck(cfg, { lease: id, inst, minTicks = DEFAULT_MIN
   let ga, gb;
   try { [ga, gb] = await Promise.all(insts.map(gather)); } catch (e) { return { ok: false, error: String(e.message || e), lease: lease.id }; }
   let modDiffs = [];
-  try { modDiffs = modDiffsOf(cfg, insts[0], insts[1]); } catch (e) { modDiffs = [`cannot read the Mods folders: ${e.message}`]; }
+  try { modDiffs = modDiffsOf(exempt ? { ...cfg, exemptPlugins: [...(cfg.exemptPlugins || []), ...String(exempt).split(",").filter(Boolean)] } : cfg, insts[0], insts[1]); } catch (e) { modDiffs = [`cannot read the Mods folders: ${e.message}`]; }
   const v = evaluate(ga, gb, { minTicks, minTurns, lines: extra, modDiffs });
   const res = { ok: true, ...v, lease: lease.id, insts, peersFrom: { [ga.name]: ga.peersFrom, [gb.name]: gb.peersFrom }, minTicks, minTurns };
-  if (write) { try { writeJson(`${dirs(cfg).runs}/${lease.id}/desync.json`, { at: new Date().toISOString(), ...res }); } catch { /* the verdict is on stdout anyway */ } }
+  if (write) { try { writeJson(`${dirs(cfg).runs}/${lease.id}/desync${pick ? "-" + insts.join("") : ""}.json`, { at: new Date().toISOString(), ...res }); } catch { /* the verdict is on stdout anyway */ } }
   return res;
 }
