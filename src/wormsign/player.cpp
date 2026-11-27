@@ -28,6 +28,7 @@
 #include "wormsign/contrib.h"
 #include "wormsign/detector.h"
 #include "wormsign/format.h"
+#include "wormsign/library.h"
 #include "wormsign/recording.h"
 #include "wormsign/rngtap.h"
 #include "wormsign/session.h"
@@ -551,13 +552,8 @@ PlayStatus Status() {
 }
 
 namespace player {
-std::wstring ReplaysDir() {
-    std::wstring out;
-    PWSTR p = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p)) && p) out = p;
-    CoTaskMemFree(p);
-    return out + L"\\Melange\\replays";
-}
+// Where the recorder writes ([TestIso] ReplaysDir too), so `arm <name>` finds this instance's recordings.
+std::wstring ReplaysDir() { return library::ReplaysDir(); }
 
 Info GetInfo() {
     Lock lk(g_mu);
