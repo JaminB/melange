@@ -307,6 +307,11 @@ async function partMcp(inst) {
   const missing = want.filter((n) => !names.includes(n)), extra = names.filter((n) => !want.includes(n));
   check("mcp.initialize", init.result?.serverInfo?.name === "melange" && !!init.result?.capabilities?.tools, JSON.stringify(init.result?.serverInfo));
   check("mcp.tools-list-matches", missing.length === 0 && extra.length === 0, `${names.length} tools; missing ${missing.join(",") || "none"}; extra ${extra.join(",") || "none"}`);
+  // Landsraad keeps its proposal in the instance's mod storage (Melange/mods/landsraad/storage.json), which no lease
+  // restores: va-27 round 2 found one left on A by another agent's session (mode sandtide/sandworms, a plugin this run
+  // does not deploy), so the patch below was refused as invalid. Start from no proposal and record what was there.
+  const d0 = await m.call("tools/call", { name: "landsraad_proposal_discard", arguments: {} });
+  save("mcp1-stale-proposal-discard.json", toolJson(d0));
   // a proposal round trip: read, patch, read back through the MCP server and through the mod itself
   const g1 = await m.call("tools/call", { name: "landsraad_get_rules", arguments: { which: "proposal" } });
   const p1 = toolJson(g1);
