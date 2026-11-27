@@ -1032,17 +1032,19 @@ with the match. The `WormAnchor` module (`[WormAnchor] LogInputs=1` logs each sw
 without it, or on another game build, `worm(slot)` answers `nil, "unavailable"` and `anchor` fails the same way.
 
 **Swallowed presses: `sim.anchorInput`** (Melange 0.18). When the anchor swallows a walk, jump or backflip press of a
-pinned worm, the sim mods get the event `sim.anchorInput`, `fn(name, slot, input, tick)`, through `wum.events.on`:
+pinned worm, or lets one of its fire presses through, the sim mods get the event `sim.anchorInput`,
+`fn(name, slot, input, tick)`, through `wum.events.on`:
 
 | Argument | Meaning |
 |---|---|
 | `slot` | The worm (0 to 15). It is always the active worm: the engine sends the worm's inputs only to the worm whose turn it is |
-| `input` | `"jump"` (`Input.JumpPressed`), `"backflip"` (`Input.JumpBackPressed`), `"forward"` (`Input.MoveForwardPressed`) or `"back"` (`Input.MoveBackwardPressed`). The Joypad presses `Joypad.Input.JumpPressed`, `MoveForwardPressed` and `MoveBackwardPressed` count too; build #1077 has no Joypad backflip |
-| `tick` | The sim tick the press was swallowed at. The handler runs in the anchor's sim tick hook, after the engine's Update, so `wum.sim.tick()` inside it is normally `tick + 1` |
+| `input` | `"jump"` (`Input.JumpPressed`), `"backflip"` (`Input.JumpBackPressed`), `"forward"` (`Input.MoveForwardPressed`) or `"back"` (`Input.MoveBackwardPressed`). The Joypad presses `Joypad.Input.JumpPressed`, `MoveForwardPressed` and `MoveBackwardPressed` count too; build #1077 has no Joypad backflip. `"fire"` is a fire press (`Input.FirePressed`, `Input.FireUtilPressed`, `Joypad.Input.FirePressed`, `Joypad.Input.Fire.SecondPressed`) that the anchor passes on to the engine: the worm attacks. It comes at the press, while the engine's `Weapon.Fired` comes only once the weapon is done (after both shots of the Shotgun, for example), so a mod that must know the worm has attacked in this turn listens for it. A fire press of a movement utility is swallowed and raises nothing |
+| `tick` | The sim tick the press was swallowed (or passed) at. The handler runs in the anchor's sim tick hook, after the engine's Update, so `wum.sim.tick()` inside it is normally `tick + 1` |
 
 The event is raised only for presses: holding a key does not repeat it. It is not raised for a free worm, nor for a
 worm whose pin was released (dying or drowning), nor for the other inputs the anchor swallows (`Input.MoveY`, the
-jetpack inputs and the fire of the movement utilities). The press reaches the worm through the replicated input stream
+jetpack inputs and the fire of the movement utilities). A `"fire"` comes for every fire press the engine gets, also
+one that fires nothing (in the "Ready?" intro, say): check the turn's phase if that matters. The press reaches the worm through the replicated input stream
 on every machine at the same tick, live, online and in a replay, so a handler can change the match (start a
 `holdTurn`, `anchor(false)`, ...) the same way everywhere. Presses are raised in the order the engine delivered them,
 at most 16 between two tick hooks (the rest are dropped with a warning). Once a match has queued one, the presses (the

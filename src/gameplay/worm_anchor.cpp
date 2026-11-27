@@ -19,6 +19,13 @@
 //   Inputs arrive on every machine through the same path (live or NetStored replay), so swallowing them here keeps
 //   the machines in step. The walk, jump and backflip presses it swallows are queued (0.18) and raised as the sim
 //   event sim.anchorInput from the anchor's sim tick hook, after the engine's Update.
+// - Fire presses (0.18): the engine's Weapon.Fired comes only once a weapon is done (after both Shotgun shots, with the
+//   turn clock running again between them), so a sim mod that must know a pinned worm has attacked this turn hears the
+//   press itself as sim.anchorInput "fire". It is taken where the press is posted (a bus Post observer on
+//   Input.FirePressed and its fellows: the replicated input's own post, at the same sim step on every machine), for
+//   the active worm (0x95fb98) when it is pinned. Queued from the input hook instead, a Shotgun shot of an anchored
+//   worm raised nothing in game (gt-st-2 fix run fx1n). A movement utility's fire, which the input hook swallows,
+//   raises nothing.
 // Scripted kills (0.16, worm:kill): the engine's script-only Worm.KillNow (an IntMessage carrying the slot; every worm
 // subscribes, 0x5a5c3c) is posted from here. Its handler in 0x5adcf0 sets "waiting to die" (0x5a70e0) and calls
 // TimeToDie 0x5adbf0, which enters DeathThroes (state 7) with a 3000 ms timer at entity +0x128; the throes tick
@@ -98,6 +105,7 @@ constexpr uint32_t kEntitySlot = 0x30;  // WXWormLogicEntity +0x30: the worm ind
 constexpr int kDataVector = 3;
 constexpr uint32_t kWalkSpeedRef = 0xd4;  // WXWormLogicEntity +0xd4: the Worm.Walk.Speed data descriptor
 constexpr uintptr_t kJumpSpeeds = 0x95fb7c;
+constexpr uintptr_t kActiveWormEntity = 0x95fb98;  // the active worm's logic entity (0x5ac6e0 compares `this` with it)
 constexpr int kJumpSpeedN = 7;
 
 SafetyHookInline g_hUpdate, g_hInput, g_hChangeState, g_hTimeToDie, g_hDeathExpl, g_hGrave;
@@ -450,6 +458,10 @@ int __fastcall HkInput(uintptr_t e, void*, uintptr_t msg) {
                          queued ? sw::AnchorInputName(input) : "");
             return 1;
         }
+        if (g_logInputs) {
+            for (melange::bus::MsgId f : g_fire)
+                if (f == id) LOG_INFO("[worms] slot %d: input %s reached the input hook, tick %u", slot, melange::bus::NameOf(id), melange::sim::Tick());
+        }
     }
     return g_hInput.thiscall<int>(e, msg);
 }
@@ -500,6 +512,23 @@ void SetHooks(bool on) {
     Enable(g_hUpdate, on, "worm Update");
     Enable(g_hInput, on, "worm input");
     Enable(g_hChangeState, on, "ChangeState");
+}
+
+// A fire press posted (bus Post observer, main thread, before the engine handles it): for the pinned active worm it is
+// queued as sim.anchorInput "fire" unless it is a movement utility's (the input hook swallows that one).
+melange::bus::SubId g_fireSubs[kFireN] = {};
+void OnFirePost(const melange::bus::MessageView& m, void*) {
+    if (!g_hooksOn || !melange::sim::InMatch()) return;
+    const uintptr_t e = Rd<uintptr_t>(kActiveWormEntity);
+    const int slot = e ? SlotOfEntity(e) : -1;
+    if (slot < 0 || !sw::Pinned(slot)) return;
+    ResolveIds();
+    sw::AnchorInput none;
+    if (Blocked(m.id, slot, &none)) return;
+    const bool queued = sw::QueueAnchorInput(slot, sw::AnchorInput::Fire);
+    if (g_logInputs)
+        LOG_INFO("[worms] slot %d: %s posted (anchored, passed on), tick %u%s", slot, m.name, melange::sim::Tick(),
+                 queued ? ", sim.anchorInput fire" : "");
 }
 
 // After the engine's Update: re-pin, then raise the anchor inputs the input hook queued since the last tick.
@@ -700,6 +729,8 @@ public:
         g_context = melange::lua50::OnContext(&OnContext, nullptr);
         g_contrib = melange::wormsign::AddContributor("melange.wormanchor", &Contrib, nullptr);
         g_killContrib = melange::wormsign::AddContributor("melange.wormkill", &KillContrib, nullptr);
+        for (size_t i = 0; i < kFireN; ++i)
+            g_fireSubs[i] = melange::bus::SubscribeName(kFireBlocked[i], melange::bus::Path::Post, &OnFirePost);
         g_damageContrib = melange::wormsign::AddContributor("melange.wormdamage", &DamageContrib, nullptr);
         g_moveContrib = melange::wormsign::AddContributor("melange.wormmove", &MoveContrib, nullptr);
         g_installed = true;
@@ -726,6 +757,10 @@ public:
         sw::SetAnchorObserver(nullptr, nullptr);
         if (g_context) melange::lua50::RemoveOnContext(g_context);
         if (g_tickHook) melange::sim::RemoveTickHook(g_tickHook);
+        for (melange::bus::SubId& s : g_fireSubs) {
+            if (s) melange::bus::Unsubscribe(s);
+            s = 0;
+        }
         if (g_contrib) melange::wormsign::RemoveContributor(g_contrib);
         g_context = g_tickHook = g_contrib = 0;
         g_hUpdate = {};

@@ -40,5 +40,5 @@ using detect::PeerStateName;
 using detect::PeerStatus;
 int Peers(PeerStatus* out, int max);  // main thread
 std::wstring LastBundle();            // "" before the first
-std::wstring ReplaysDir();            // Documents\Melange\replays
+std::wstring ReplaysDir();            // library::ReplaysDir(): Documents\Melange\replays, or a test instance's folder
 }  // namespace melange::wormsign::detector

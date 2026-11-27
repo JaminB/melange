@@ -28,6 +28,7 @@
 #include "wormsign/contrib.h"
 #include "wormsign/detector.h"
 #include "wormsign/format.h"
+#include "wormsign/library.h"
 #include "wormsign/recording.h"
 #include "wormsign/rngtap.h"
 #include "wormsign/session.h"
@@ -552,6 +553,8 @@ PlayStatus Status() {
 
 namespace player {
 std::wstring ReplaysDir() {
+    const std::wstring lib = library::ReplaysDir();  // the library's folder (a test instance's own one, if set)
+    if (!lib.empty()) return lib;
     std::wstring out;
     PWSTR p = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p)) && p) out = p;

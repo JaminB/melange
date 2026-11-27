@@ -77,13 +77,13 @@ void ResetMatch();                                       // forgets every anchor
 int AnchoredCount();
 
 // ---------------------------------------------------------------- anchor inputs (0.18)
-// sim.anchorInput(slot, input, tick): a walk, jump or backflip press the anchor swallowed for a pinned worm. The
-// engine reaches WormAnchor's input hook only for the active worm, on every machine at the same tick (the replicated
-// input stream), so the hook queues the press here and the anchor's sim tick hook raises the event after the engine's
-// Update. `tick` is the sim tick the press was swallowed at (the [worms] log line's tick); the handler runs at the
-// next tick hook.
-enum class AnchorInput : uint8_t { None = 0, Jump = 1, Backflip = 2, Forward = 3, Back = 4 };
-const char* AnchorInputName(AnchorInput in);             // "jump", "backflip", "forward", "back"; nullptr for None
+// sim.anchorInput(slot, input, tick): a walk, jump or backflip press the anchor swallowed for a pinned worm, or a fire
+// press of a pinned worm that the anchor let through (Fire: the worm attacks; it is not swallowed). The engine reaches
+// WormAnchor's input hook only for the active worm, on every machine at the same tick (the replicated input stream), so
+// the hook queues the press here and the anchor's sim tick hook raises the event after the engine's Update. `tick` is
+// the sim tick the press reached the hook at (the [worms] log line's tick); the handler runs at the next tick hook.
+enum class AnchorInput : uint8_t { None = 0, Jump = 1, Backflip = 2, Forward = 3, Back = 4, Fire = 5 };
+const char* AnchorInputName(AnchorInput in);             // "jump", "backflip", "forward", "back", "fire"; nullptr for None
 // Queues the press at the current sim tick. false: None, the slot is not pinned, or the queue is full (kAnchorInputCap
 // presses between two tick hooks; the rest are dropped).
 bool QueueAnchorInput(int slot, AnchorInput in);

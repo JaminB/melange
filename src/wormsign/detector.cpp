@@ -593,6 +593,10 @@ std::wstring LastBundle() {
 }
 
 std::wstring ReplaysDir() {
+    // The replay library's folder, so a bundle lands beside the recordings (a test instance's own folder under
+    // SetReplaysDirForTests; Documents otherwise).
+    const std::wstring lib = library::ReplaysDir();
+    if (!lib.empty()) return lib;
     const std::wstring d = DocumentsMelange();
     return (d.empty() ? game::DataDir() : d) + L"\\replays";
 }
