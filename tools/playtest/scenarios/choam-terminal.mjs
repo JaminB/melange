@@ -198,20 +198,30 @@ async function leaveDemo() {
 async function runFn([fn, cmd, typed], { scene, allowTyped = true, waitSec = 20, ap = 1 } = {}) {
   await leaveDemo();
   let route = "exec", typedOk = null, execText = null, typedLine = null;
+  const typedLines = [];
   if (typed && allowTyped) {
     route = "keys";
-    const st0 = await state();
-    if (st0?.view !== "open" || !st0?.focus) await lua("return tostring(CHOAM.open())");
-    const a = keyin("post", "text", cmd);
-    await sleep(300);
-    const mid = await state();
-    const b = keyin("post", "key", "RETURN");
-    await sleep(900);
-    const st = await state();
-    const p = st?.panels?.[(st.active || 1) - 1];
-    typedLine = mid?.panels?.[(mid.active || 1) - 1]?.line ?? null;
-    typedOk = !!(a.ok && b.ok && p && p.fn === fn && (typedLine || "").toUpperCase().includes(cmd.toUpperCase()));
-    log(`  typed ${cmd}: posted=${a.ok}/${b.ok} line=[${mid?.panels?.[ap - 1]?.line}] -> fn=${p?.fn} ok=${typedOk}`);
+    // The menu's attract demo restarts about every 35 s; keys typed while its scene loads are lost (the line comes out
+    // empty or short), so a failed attempt is retried once after leaving the demo. Every attempt's line is kept for the
+    // demo-key check.
+    for (let attempt = 1; attempt <= 2 && !typedOk; attempt++) {
+      if (attempt > 1) { await sleep(2500); await leaveDemo(); await lua("return tostring(CHOAM.open())"); await sleep(500); }
+      const st0 = await state();
+      if (st0?.view !== "open" || !st0?.focus) await lua("return tostring(CHOAM.open())");
+      const pre = st0?.panels?.[(st0.active || 1) - 1]?.line ?? "";
+      if (attempt > 1 && pre) { typedLines.push(pre); keyin("post", "key", "ESCAPE"); await sleep(300); }   // a lost attempt's line
+      const a = keyin("post", "text", cmd);
+      await sleep(300);
+      const mid = await state();
+      const b = keyin("post", "key", "RETURN");
+      await sleep(900);
+      const st = await state();
+      const p = st?.panels?.[(st.active || 1) - 1];
+      typedLine = mid?.panels?.[(mid.active || 1) - 1]?.line ?? null;
+      typedLines.push(typedLine);
+      typedOk = !!(a.ok && b.ok && p && p.fn === fn && (typedLine || "").toUpperCase().includes(cmd.toUpperCase()));
+      log(`  typed ${cmd}${attempt > 1 ? " (retry)" : ""}: posted=${a.ok}/${b.ok} line=[${mid?.panels?.[ap - 1]?.line}] -> fn=${p?.fn} ok=${typedOk}`);
+    }
     if (!typedOk) { route = "exec(after typing failed)"; execText = await lua(`return tostring(CHOAM.exec(${JSON.stringify(cmd)}, ${ap}))`); }
   } else execText = await lua(`return tostring(CHOAM.exec(${JSON.stringify(cmd)}, ${ap}))`);
   const t0 = Date.now();
@@ -231,8 +241,10 @@ async function runFn([fn, cmd, typed], { scene, allowTyped = true, waitSec = 20,
   const p = st?.panels?.[ap - 1];
   const shot = await grab(`${scene}-${fn}`);
   log(`  ${scene} ${fn.padEnd(6)} via=${route} kind=${j.kind} nums=${j.nums} msgs=${JSON.stringify(j.msgs)} fn=${p?.fn} err=${p?.err ?? ""} t=${((Date.now() - t0) / 1000).toFixed(0)}s`);
-  return { fn, cmd, scene, route, typedOk, typedLine, execText, panelFn: p?.fn, err: p?.err ?? null, ...j, shot: shot ? path.basename(shot) : null };
+  return { fn, cmd, scene, route, typedOk, typedLine, typedLines, execText, panelFn: p?.fn, err: p?.err ?? null, ...j, shot: shot ? path.basename(shot) : null };
 }
+
+const SLOW_FNS = new Set(["N", "CN"]);
 
 async function runAll(scene, { typedMax = 99 } = {}) {
   await lua(REC_INSTALL);
@@ -244,7 +256,8 @@ async function runAll(scene, { typedMax = 99 } = {}) {
   let typed = 0;
   for (const f of FUNCS) {
     const allowTyped = f[2] && typed < typedMax;
-    const r = await runFn(f, { scene, allowTyped, ap });
+    // GDELT answers this box in about 21 s (a timed-out fetch, then the stale cache): the news functions get longer
+    const r = await runFn(f, { scene, allowTyped, ap, waitSec: SLOW_FNS.has(f[0]) ? 45 : 20 });
     if (r.typedOk) typed++;
     res.push(r);
   }
@@ -362,9 +375,14 @@ async function phaseOnline() {
     checks.push({ name: "typed-with-keys", pass: typed >= 10, detail: `menu ${out.menu?.typed}, lobby ${out.lobby?.typed} (posted WM_KEYDOWN/WM_KEYUP, keyin.exe)` });
     // the attract demo's own control keys must not pile up in the command line (fx-ch 386559d, 1ca5fbc): every typed
     // line holds exactly what was typed
+    // line holds only what was typed. A line that is empty or short (keys lost while the demo's scene loaded, then
+    // retried) holds no stray key and is listed apart; any character the command does not have, or a line longer than
+    // it, is a leak.
     const typedRuns = all.filter((r) => r.route !== "exec");
-    const stray = typedRuns.filter((r) => String(r.typedLine ?? "").trim().toUpperCase() !== r.cmd.toUpperCase());
-    checks.push({ name: "no-demo-keys-in-line", pass: typedRuns.length > 0 && stray.length === 0, detail: stray.length ? stray.map((r) => `${r.scene}:${r.fn}=[${r.typedLine}]`).join(", ") : `${typedRuns.length} typed lines held only the typed text` });
+    const lines = typedRuns.flatMap((r) => (r.typedLines && r.typedLines.length ? r.typedLines : [r.typedLine]).map((l) => ({ r, l: String(l ?? "").trim() })));
+    const leaks = lines.filter(({ r, l }) => l.length > r.cmd.length || [...l.toUpperCase()].some((ch) => !r.cmd.toUpperCase().includes(ch)));
+    const lost = lines.filter(({ r, l }) => !leaks.some((x) => x.l === l && x.r === r) && l.toUpperCase() !== r.cmd.toUpperCase());
+    checks.push({ name: "no-demo-keys-in-line", pass: typedRuns.length > 0 && leaks.length === 0, detail: (leaks.length ? "leaked: " + leaks.map(({ r, l }) => `${r.scene}:${r.fn}=[${l}]`).join(", ") : `${lines.length} typed lines held no stray key`) + (lost.length ? `; keys lost (retried): ${lost.map(({ r, l }) => `${r.scene}:${r.fn}=[${l}]`).join(", ")}` : "") });
     const fz = [out.menu?.faults?.faults, out.reload?.faults?.faults, out.lobby?.faults?.faults, out.perf?.end?.faults];
     checks.push({ name: "lua-faults", pass: fz.every((x) => x === 0), detail: `menu/reload/lobby/perf faults ${fz.join("/")}` });
     if (out.perf) for (const c of out.perf.checks) checks.push(c);
