@@ -726,7 +726,9 @@ async function runLocal() {
     const fxOk = fx && !fx.error && held && fx.changed >= 2000;
     res.brk[tech].red = { tear, strain, fx, probe: b.shots?.probe || null };
     const detail = `tear shot ${JSON.stringify(tear)}; drawn by Sandtide ${JSON.stringify(fx)} (probe ${JSON.stringify(b.shots?.probe || null)}); strain ${JSON.stringify(strain)}`;
-    if (res.blood) check(`red-at-tear-${tech}`, fxOk && fx.n >= 150, detail);
+    // Bloodsand on: the red is Bloodsand's (its spray, splats and pool, which the bare frame still has), so the whole frame
+    // counts, as before; the attribution is for the Bloodsand-off check
+    if (res.blood) check(`red-at-tear-${tech}`, tear && tear.n >= 150, detail);
     else check(`no-red-${tech}`, fxOk && fx.n === 0, detail);
   }
   check("backflip-cancels", res.backflip?.a && res.backflip?.c, `${res.backflip?.a?.replace(/^.*sandtide: /, "")} | ${res.backflip?.c?.replace(/^.*sandtide: /, "")}`);
