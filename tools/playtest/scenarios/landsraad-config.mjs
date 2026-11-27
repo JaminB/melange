@@ -56,8 +56,8 @@ const melangeLines = async (L, inst, since, grep) => (await logs(L, inst, { sinc
 const gameInfo = (L, inst) => JSON.parse(fs.readFileSync(`${cfg.state}/runs/${L}/${inst}/game.json`, "utf8"));
 
 /** Match facts on the turn-1 start: turn time left, health, the scheme. */
-async function turnOneFacts(L, inst) {
-  const t = await waitTurn(L, 0, 120, inst);
+async function turnOneFacts(L, inst, after = 0) {
+  const t = await waitTurn(L, after, 120, inst);
   let p = t.ok ? t.byInst?.[inst] : await probe(L, inst);
   // the probe's line can come from the frame the turn clock is set (0 left): read it again a moment later
   for (let k = 0; k < 3 && p && !(p.turnLeftMs > 0); k++) { await sleep(1200); p = (await probe(L, inst)) || p; }
@@ -65,6 +65,23 @@ async function turnOneFacts(L, inst) {
   let match = null;
   try { match = typeof m.value === "string" ? JSON.parse(m.value) : m.value; } catch { /* nil */ }
   return { ok: t.ok, turn: t.turn, turnLeftMs: p?.turnLeftMs ?? null, health: p?.health ?? null, match, why: t.why };
+}
+/**
+ * turnOneFacts on the match's first turn whose clock runs. A quick match's first turn sometimes runs no turn clock (the
+ * probe reads 0 left the whole turn; seen in gt-st-1 and in fx-ld's rerun of this scenario, 2026-11-27) and that turn
+ * takes no panel input either (the panel opens but no arrow or RETURN lands): its values and panel tries prove nothing.
+ * Such turns are skipped (at most 2) and recorded as a fact; every check is then judged on the clocked turn.
+ */
+async function clockedTurnFacts(L, inst, c, label) {
+  let v = await turnOneFacts(L, inst);
+  const skipped = [];
+  for (let k = 0; k < 2 && v.ok && !(v.turnLeftMs > 0); k++) {
+    skipped.push(v.turn);
+    log(`turn ${v.turn} runs no turn clock: judging the next turn`);
+    v = await turnOneFacts(L, inst, v.turn);
+  }
+  if (skipped.length) c.fact(`${label}.noClockTurns`, skipped);
+  return v;
 }
 /** A quick match from the main menu: first leaves the attract demo if it started meanwhile (about 60 s idle). */
 async function quickFromMenu(L, inst) {
@@ -115,7 +132,7 @@ async function local() {
     let m0 = await mark(L, inst);
     let q = await quickFromMenu(L, inst);
     if (!c.add("1.quick-match", q.ok, q.failed?.why || "ok")) throw new Error("quick 1");
-    const v1 = await turnOneFacts(L, inst);
+    const v1 = await clockedTurnFacts(L, inst, c, "1");
     const r1 = rulesFacts(await melangeLines(L, inst, m0, "\\[rules\\]"));
     const ap1 = await rulesApplied(L, inst);
     c.fact("vanilla1", { ...v1, schemeFnv: ap1?.schemeFnv });
@@ -146,13 +163,13 @@ async function local() {
     m0 = await mark(L, inst);
     q = await quickFromMenu(L, inst);
     if (!c.add("2.quick-match", q.ok, q.failed?.why || "ok")) throw new Error("quick 2");
-    const v2 = await turnOneFacts(L, inst);
+    const v2 = await clockedTurnFacts(L, inst, c, "2");
     const r2 = rulesFacts(await melangeLines(L, inst, m0, "\\[rules\\]"));
     c.fact("rules2", { ...v2, applied: r2.applied, frozen: r2.frozen });
     c.add("2.applied", r2.applied.length > 0 && r2.applied[0].mode === "vanilla/FE.Scheme.Standard", r2.applied[0] || "no applied line");
     c.add("2.turn-20s", v2.ok && v2.turnLeftMs > 15000 && v2.turnLeftMs <= 20000 && v2.match?.turnMs === 20000, { turnLeftMs: v2.turnLeftMs, turnMs: v2.match?.turnMs });
     c.add("2.health-150", allHp(v2.health, 150), v2.health);
-    await weaponsLocalTurns(L, inst, c, { prefix: "2.w" });
+    await weaponsLocalTurns(L, inst, c, { prefix: "2.w", after: (v2.turn || 1) - 1 });
 
     // ---- 3. no bank leak: the same document on the attract demo, leave it, then a vanilla quick match (one session)
     la = await killSolo(L, inst, pid);
@@ -176,7 +193,7 @@ async function local() {
     await sleep(10000);   // the front end settles after the demo (keys sent earlier walked the wrong menus)
     q = await quickFromMenu(L, inst);
     if (!c.add("3.quick-match", q.ok, q.failed?.why || "ok")) throw new Error("quick 3");
-    const v3 = await turnOneFacts(L, inst);
+    const v3 = await clockedTurnFacts(L, inst, c, "3");
     const r3 = rulesFacts(await melangeLines(L, inst, m0, "\\[rules\\]"));
     const ap3 = await rulesApplied(L, inst);
     c.fact("vanilla3", { ...v3, schemeFnv: ap3?.schemeFnv, restored: r3.restored, noRules: r3.noRules });
@@ -336,9 +353,10 @@ async function net() {
     // the last edit (Turn time 45 s -> 50 s) and the host's Start right behind it, before the joiner can re-ack
     // (the panel holds the keyboard while it is open, so the same Lua call closes it right after the edit)
     await lua(L, host, LS.step("TurnTime", 1, 1).replace(/return wum\.json\.encode\(seen\)$/, "LANDSRAAD_DBG.SHELL.setOpen(false) return wum.json.encode(seen)"));
-    // Start GAP ms after the edit (default 300: inside the 500 ms publish debounce, after the host's 6-frame lobby poll
-    // saw the edit). At 0 ms (run 4, 46 ms) the match started at once on the previous document: see the gt-ld-1 report.
-    await sleep(Number(a["gap-ms"] ?? 300));
+    // Start GAP ms after the edit (default 0: the Start lands about 50 ms after the edit, inside the host's 6-frame lobby
+    // poll). Before fix-rules (lobby.cpp HoldReason reads the draft every frame) a Start that early left the lobby on the
+    // previous document with no hold (gt-ld-1 run 4: 46 ms, the edit was dropped). --gap-ms 300 is the old variant.
+    await sleep(Number(a["gap-ms"] ?? 0));
     await H.keys(["key RETURN"], { waitSec: 20 });
     let held = null, maxHeld = 0;
     for (let i = 0; i < 10; i++) {

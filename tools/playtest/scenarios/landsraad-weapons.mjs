@@ -22,6 +22,11 @@ import { pt, lua, verb, keys, mark, logs, grab, sleep, log, Checks, finish, make
 export const CELL = { bazooka: [0, "kWeaponBazooka"], grenade: [6, "kWeaponGrenade"], sheep: [20, "kWeaponSheep"], hhg: [9, "kWeaponHolyHandGrenade"], shotgun: [2, "kWeaponShotgun"] };
 const SELECTED = /WeaponSelected : (\w+)/;
 
+// PANEL_CURSOR (gt-ld-1 fix, measured on the LocalNet runs of 2026-11-27): the panel is 7 rows of 6 cells and its cursor
+// WRAPS at the edges, so the "home" walk below (UP x7, LEFT x6) is one full lap and leaves the cursor where it was. It
+// only homes because a turn's first panel session opens on cell 0. A second session in the same turn opens on the
+// weapon picked in the first one: the "home" walk then picked that weapon again (the Bazooka tries of rounds 2-3 picked
+// the Shotgun, the previous control). A second session must walk from the known cell (panelTry's `from`).
 function panelSeq(cell, gap = 250) {
   const k = [];
   const press = (key, n) => { for (let i = 0; i < n; i++) k.push(`key ${key}`, `wait ${gap}`); };
@@ -49,7 +54,7 @@ async function panelIsOpen(lease, inst) {
  * Returns {weapon, selected (bool), names: [WeaponSelected names on `inst` since the try], peerNames, panelOpen, shot}.
  * `peers` lists other instances whose Net log must not name it either (online: the pick travels to every peer).
  */
-export async function panelTry(lease, inst, weapon, { online = false, peers = [], shotLabel = null, settleMs = 1500, control = null } = {}) {
+export async function panelTry(lease, inst, weapon, { online = false, peers = [], shotLabel = null, settleMs = 1500, control = null, from = null } = {}) {
   const [cell, name] = CELL[weapon];
   const marks = {};
   for (const i of [inst, ...peers]) marks[i] = await mark(lease, i);
@@ -64,8 +69,8 @@ export async function panelTry(lease, inst, weapon, { online = false, peers = []
   // (a refused RETURN leaves the panel open). No ESCAPE ever: in a match it opens the pause menu, which freezes the sim.
   const [ccell, cname] = control ? CELL[control] : [null, null];
   // the control's keys walk from the tried cell (a refused RETURN leaves the panel's cursor there): a few arrows, so
-  // the try and its control fit in one 20 s turn
-  await keys(lease, inst, panelSeq(cell) + (control ? ";" + stepSeq(cell, ccell) : ""));
+  // the try and its control fit in one 20 s turn. `from`: the cell the cursor is known to be on (see PANEL_CURSOR).
+  await keys(lease, inst, (from === null ? panelSeq(cell) : stepSeq(from, cell)) + (control ? ";" + stepSeq(cell, ccell) : ""));
   await sleep(settleMs);
   const names = (await logs(lease, inst, { since: marks[inst], src: "net", grep: "WeaponSelected" })).lines.map((l) => SELECTED.exec(l)?.[1]).filter(Boolean);
   const peerNames = {};
@@ -80,8 +85,9 @@ export async function panelTry(lease, inst, weapon, { online = false, peers = []
  * The local weapon turns of a quick match with Bazooka delay 1 and Sheep ammo 0 (4 hot-seat teams, so turns 1-4 are
  * round 1 and turn 5 starts round 2). Adds checks to `c`. Returns the last turn played.
  */
-export async function weaponsLocalTurns(lease, inst, c, { prefix = "w" } = {}) {
-  let t = await waitTurn(lease, 0, 120, inst);
+export async function weaponsLocalTurns(lease, inst, c, { prefix = "w", after = 0 } = {}) {
+  // `after`: start on the turn after it (the caller skipped a first turn that ran no clock); round 1 lasts to turn 4
+  let t = await waitTurn(lease, after, 120, inst);
   if (!c.add(`${prefix}.turn1`, t.ok, t.ok ? `turn ${t.turn} team ${t.team}` : t.why)) return 0;
   // turn 1: the panel as the player sees it, then the delayed Bazooka by keys, then the control in the same panel
   const b1 = await panelTry(lease, inst, "bazooka", { shotLabel: `${prefix}-panel-turn1`, control: "grenade" });
@@ -139,10 +145,27 @@ export async function weaponsNetTurns(lease, host, join, c, { turns = 6, prefix 
       picked ||= s.controlSelected;
       }
       if (round >= 2) {
-        const b = await panelTry(lease, me, "bazooka", { online: true, peers: [peer] });
+        // a second panel session in this turn: it opens on the Shotgun the Sheep try's control picked (PANEL_CURSOR)
+        const b = await panelTry(lease, me, "bazooka", { online: true, peers: [peer], from: s?.controlSelected ? CELL.shotgun[0] : null });
         c.add(`${prefix}.joiner-bazooka-allowed-t${t.turn}`, b.selected, `round ${round}: names ${me} [${b.names}] ${peer} [${b.peerNames[peer]}]`);
         picked ||= b.selected;
       }
+    }
+    if (me === host && round === 2 && !c.facts.panelCursor) {
+      // PANEL_CURSOR, measured: the host's turn opens the panel on cell 0; one LEFT then RETURN picks the Sniper Rifle
+      // (cell 5) if the cursor wraps, the Bazooka (cell 0) if it stops at the edge. Both are allowed here.
+      const m0 = await mark(lease, me);
+      await lua(lease, me, "SendMessage('Input.OpenPanelPressed')", { target: "match" }).catch(() => null);
+      await sleep(500);
+      const open = await panelIsOpen(lease, me);
+      await keys(lease, me, "key LEFT;wait 250;key RETURN;wait 900");
+      await sleep(1500);
+      const names = (await logs(lease, me, { since: m0, src: "net", grep: "WeaponSelected" })).lines.map((l) => SELECTED.exec(l)?.[1]).filter(Boolean);
+      const wraps = names.includes("kWeaponSniperRifle") ? true : names.includes("kWeaponBazooka") ? false : null;
+      c.fact("panelCursor", { turn: t.turn, open, names, wraps });
+      log(`panel cursor probe on ${me}: open=${open} names=${names.join(",") || "-"} wraps=${wraps}`);
+      picked = names.length > 0;
+      if (!picked) { log("panel cursor probe picked nothing: no control try (the panel may still be open); fire as is"); picked = true; }
     }
     if (!picked) {
       const g = await panelTry(lease, me, "grenade", { online: true, peers: [peer] });
