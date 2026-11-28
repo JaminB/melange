@@ -26,5 +26,5 @@ struct DivergenceDetail {
 bool LastDivergence(DivergenceDetail* out);  // any thread; false before the first divergence of this replay
 // Re-arms the same recording (now, or when the current match ends) and fast-forwards to `runTo` once it plays.
 bool Restart(uint32_t runTo, char* err, size_t errLen);
-std::wstring ReplaysDir();       // Documents\Melange\replays
+std::wstring ReplaysDir();       // library::ReplaysDir(): Documents\Melange\replays, or a test instance's folder
 }  // namespace melange::wormsign::player

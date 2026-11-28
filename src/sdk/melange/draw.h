@@ -1,7 +1,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 #include "melange/render.h"
 namespace melange::draw {
 using Rgba = uint32_t;  // 0xAABBGGRR, as ImGui's IM_COL32
@@ -64,6 +66,17 @@ void HudRect(float x0, float y0, float x1, float y1, Rgba c, bool filled, float 
 void HudText(float x, float y, const char* utf8, Rgba c, float sizePx = 16.f, int frames = 1);
 void HudImage(float x0, float y0, float x1, float y1, unsigned texture, Rgba tint = 0xffffffff, int frames = 1);
 
+// ---- Melange 0.18 batched HUD geometry: a triangle list (3 vertices per triangle, window pixels, per-vertex colour)
+// drawn untextured with one glDrawArrays, in call order with the other HUD primitives, at the same stage and inside the
+// same clip stack as them. The vertex count is cut down to a multiple of 3. wum.draw.hudPolyline, hudSegments, hudRects
+// and hudTris expand their shapes into this.
+struct BatchVertex {
+    float x, y;
+    Rgba c;
+};
+// The list is shared, not copied: a caller that draws the same geometry every frame keeps it and passes it again.
+void HudBatch(std::shared_ptr<const std::vector<BatchVertex>> tris, int frames = 1);
+
 // ---- Melange 0.12 HUD additions (same stages and queueing as the HUD calls above).
 // Only the texture rectangle (u0, v0)-(u1, v1) of `texture`.
 void HudImageUV(float x0, float y0, float x1, float y1, unsigned texture, float u0, float v0, float u1, float v1,
@@ -117,6 +130,8 @@ void HudVideo(float x0, float y0, float x1, float y1, unsigned texture, float u0
 // A PNG loaded into a GL texture (RGBA8, trilinear with a full mip chain, clamp). 0 on failure. Mips average in
 // premultiplied space, unless every pixel already has r, g, b <= a (a premultiplied PNG), which averages as stored.
 unsigned LoadTexture(const wchar_t* pngPath);
+// The same from RGBA8 pixels in memory (top row first), w*h*4 bytes (Melange 0.18). 0 on failure.
+unsigned CreateTexture(const uint8_t* rgba, int w, int h);
 void FreeTexture(unsigned texture);
 
 // A PNG for shaders (shaders::SetOwnTexture): mips average every channel as stored, since alpha is data here.

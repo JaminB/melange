@@ -517,6 +517,165 @@ void Install() {
     DeleteFileW(zip.c_str());
 }
 
+// ---------------------------------------------------------------- media-v2: upgrade reuse
+void UpgradeRules() {
+    namespace mf = melange::media::manifest;
+    CHECK(pl::DownloadMB(0) == 1 && pl::DownloadMB(1) == 1 && pl::DownloadMB(8u << 20) == 8 && pl::DownloadMB((8u << 20) + 1) == 9,
+          "the consent size rounds up, at least 1 MB");
+    Fixture fx = StandardFixture();
+    fx.version = "8";
+    const std::string pj = fx.PackJson(fx.version);
+    pl::Manifest m = ManifestFor(fx, pj, g_tmp + L"\\none.zip");
+    m.zipSize = 99999;
+    m.zipSha256 = std::string(64, 'c');
+    std::string why;
+    CHECK(pl::CheckManifest(m, &why), "a manifest without upgrade info is valid: " + why);
+    m.reuseFrom = "7";
+    m.reuse = {"libmpv-2.dll", "deno.exe"};
+    m.helperZipUrl = "file:///C:/h.zip";
+    m.helperZipSize = 1234;
+    m.helperZipSha256 = std::string(64, 'a');
+    CHECK(pl::CheckManifest(m, &why) && m.CanReuse(), "an upgrade manifest is valid: " + why);
+    const pl::Manifest h = m.HelperOnly();
+    CHECK(h.files.size() == m.files.size() - 2 && !h.Find("libmpv-2.dll") && !h.Find("deno.exe") && h.Find("pack.json") && h.zipSize == 1234 &&
+              h.zipSha256 == m.helperZipSha256 && !h.CanReuse(),
+          "HelperOnly drops the reused files and swaps the zip");
+    CHECK(m.ReusedBytes() == m.Find("libmpv-2.dll")->size + m.Find("deno.exe")->size, "reused bytes");
+    auto refused = [&](const char* what, auto edit) {
+        pl::Manifest x = m;
+        edit(x);
+        CHECK(!pl::CheckManifest(x, &why), std::string("refused: ") + what);
+    };
+    refused("reuse from itself", [](pl::Manifest& x) { x.reuseFrom = x.version; });
+    refused("bad reuse version", [](pl::Manifest& x) { x.reuseFrom = "a/b"; });
+    refused("a reused file not in the pack", [](pl::Manifest& x) { x.reuse.push_back("nope.dll"); });
+    refused("reusing pack.json", [](pl::Manifest& x) { x.reuse = {"pack.json"}; });
+    refused("a reused sub path", [](pl::Manifest& x) { x.reuse = {"LICENSES/mpv.txt"}; });
+    refused("a duplicate reuse", [](pl::Manifest& x) { x.reuse = {"deno.exe", "DENO.exe"}; });
+    refused("no helper zip size", [](pl::Manifest& x) { x.helperZipSize = 0; });
+    refused("a bad helper hash", [](pl::Manifest& x) { x.helperZipSha256 = "zz"; });
+    refused("no helper url", [](pl::Manifest& x) { x.helperZipUrl.clear(); });
+    refused("reuse without a source", [](pl::Manifest& x) { x.reuseFrom.clear(); });
+
+    // The compiled tables. media-v1 is frozen and must equal the generated top-level table of a stock build; the v2
+    // placeholders are inert until published, and a published v2 must be a complete, valid manifest.
+    pl::Manifest v1;
+    v1.version = mf::v1::kVersion;
+    v1.zipSize = 87577506;
+    v1.zipSha256 = std::string(64, 'b');
+    for (const mf::PackFile& f : mf::v1::kFiles) v1.files.push_back({f.path, f.size, f.sha256});
+    CHECK(pl::CheckManifest(v1, &why), "the frozen media-v1 table is a valid manifest: " + why);
+    if (!mf::kDev && std::string(mf::kPackVersion) == "1") {
+        bool same = sizeof mf::kFiles / sizeof mf::kFiles[0] == v1.files.size();
+        for (const mf::File& f : mf::kFiles) {
+            const pl::File* g = v1.Find(f.path);
+            same = same && g && g->size == f.size && g->sha256 == f.sha256;
+        }
+        CHECK(same, "the frozen media-v1 table equals the generated one");
+    }
+    const pl::File* mpv = v1.Find("libmpv-2.dll");
+    const pl::File* deno = v1.Find("deno.exe");
+    for (const mf::PackFile& f : mf::v2::kFiles) {
+        if (!std::string(f.path).compare("libmpv-2.dll")) CHECK(mpv && f.size == mpv->size && f.sha256 == mpv->sha256, "v2 libmpv is v1's");
+        if (!std::string(f.path).compare("deno.exe")) CHECK(deno && f.size == deno->size && f.sha256 == deno->sha256, "v2 deno is v1's");
+    }
+    if (mf::v2::kPublished) {
+        pl::Manifest v2;
+        v2.version = mf::v2::kVersion;
+        v2.zipSize = mf::v2::kZipSize;
+        v2.zipSha256 = mf::v2::kZipSha256;
+        v2.reuseFrom = mf::v2::kReuseFrom;
+        v2.reuse = {"libmpv-2.dll", "deno.exe"};
+        v2.helperZipUrl = mf::v2::kHelperZipUrl;
+        v2.helperZipSize = mf::v2::kHelperZipSize;
+        v2.helperZipSha256 = mf::v2::kHelperZipSha256;
+        for (const mf::PackFile& f : mf::v2::kFiles) v2.files.push_back({f.path, f.size, f.sha256});
+        CHECK(pl::CheckManifest(v2, &why), "the published media-v2 manifest is valid: " + why);
+        for (const pl::File& f : v2.files) CHECK(f.sha256 != std::string(64, '0') && f.size > 0, "no placeholder left in v2: " + f.path);
+        CHECK(pl::AllowedUrl(v2.zipUrl, kPrefix, false) && pl::AllowedUrl(v2.helperZipUrl, kPrefix, false), "v2 urls are allowed");
+    }
+}
+
+void Upgrade() {
+    Fixture fx = StandardFixture();
+    fx.version = "8";
+    const std::string libmpv = fx.files[1].data, deno = fx.files[2].data;
+    fx.files[0].data = Noise(3u << 20, 9);  // the new helper
+    const std::string pj = fx.PackJson(fx.version);
+    const std::wstring fullZip = g_tmp + L"\\up-full.zip", helperZip = g_tmp + L"\\up-helper.zip";
+    CHECK(WriteZip(fullZip, ZipEntries(fx, pj)), "full zip written");
+    std::vector<Entry> he = {{"LICENSES/", "", 0}};
+    for (const Entry& e : fx.files)
+        if (e.name != "libmpv-2.dll" && e.name != "deno.exe") he.push_back(e);
+    he.push_back({"pack.json", pj, 6});
+    CHECK(WriteZip(helperZip, he), "helper zip written");
+    pl::Manifest m = ManifestFor(fx, pj, fullZip);
+    m.reuseFrom = "7";
+    m.reuse = {"libmpv-2.dll", "deno.exe"};
+    const std::string hz = ReadBytes(helperZip);
+    m.helperZipUrl = FileUrl(helperZip);
+    m.helperZipSize = hz.size();
+    m.helperZipSha256 = Sha256Hex(hz.data(), hz.size());
+    std::string why, err, detail;
+    CHECK(pl::CheckManifest(m, &why), "upgrade manifest: " + why);
+    CHECK(m.helperZipSize * 2 < m.zipSize, "the helper zip is far smaller than the full one");
+    fx = Fixture{};
+
+    auto oldPack = [&](pc::Layout& l, const std::string& mpvBytes) {
+        pc::MakeDirs(l.PackDir("7"));
+        WriteBytes(l.PackDir("7") + L"\\libmpv-2.dll", mpvBytes);
+        WriteBytes(l.PackDir("7") + L"\\deno.exe", deno);
+        WriteBytes(l.PackDir("7") + L"\\pack.json", "{}");
+    };
+    pc::Layout l = NewLayout(L"upgrade");
+    oldPack(l, libmpv);
+    CHECK(pc::ReuseAvailable(l, m, false, &detail) && pc::ReuseAvailable(l, m, true, &detail), "an intact old pack can be reused: " + detail);
+
+    pc::Heap().Reset();
+    g_newPeak = g_newCur.load();
+    const int64_t newBase = g_newCur.load();
+    uint64_t lastTotal = 0;
+    pc::Hooks h;
+    h.progress = [&](uint64_t, uint64_t total) { lastTotal = total; };
+    const bool ok = pc::InstallPack(l, m, m.helperZipUrl, h, &err, &detail, true);
+    const int64_t peak = pc::Heap().peak.load() + (g_newPeak.load() - newBase);
+    CHECK(ok, "upgrade install: " + err + " " + detail);
+    CHECK(peak > 0 && peak <= static_cast<int64_t>(pc::kMaxHeapBytes), "upgrade heap high-water <= 4 MiB");
+    CHECK(pc::PackPresent(l, m) && pc::VerifyPackFiles(l, m, &detail), "the upgraded pack verifies: " + detail);
+    CHECK(ReadBytes(l.PackDir("8") + L"\\libmpv-2.dll") == libmpv && ReadBytes(l.PackDir("8") + L"\\deno.exe") == deno, "libmpv and deno were copied intact");
+    CHECK(!Exists(l.PackDir("7")), "the old pack was removed");
+    CHECK(!Exists(l.Dl() + L"\\pack-8-" + pc::Widen(m.zipSha256.substr(0, 8)) + L".zip.part") &&
+              !Exists(l.Dl() + L"\\pack-8-" + pc::Widen(m.helperZipSha256.substr(0, 8)) + L".zip.part"),
+          "no part left");
+    (void)lastTotal;
+
+    // A tampered libmpv (same size, one byte flipped): the size check still passes, the hash check does not.
+    pc::DeleteTree(l.PackDir("8"));
+    std::string bad = libmpv;
+    bad[bad.size() / 2] ^= 1;
+    oldPack(l, bad);
+    CHECK(pc::ReuseAvailable(l, m, false, &detail), "a same-size tamper passes the cheap check");
+    CHECK(!pc::ReuseAvailable(l, m, true, &detail), "a tampered libmpv fails the hash check");
+    CHECK(!pc::InstallPack(l, m, m.helperZipUrl, pc::Hooks{}, &err, &detail, true) && err == "reuse", "a tampered libmpv fails the upgrade: " + err);
+    CHECK(!Exists(l.PackDir("8")) && !Exists(l.PackDir("8") + L".tmp") && Exists(l.PackDir("7")), "nothing installed, the old pack kept");
+    // ... and the caller's fallback, the whole pack, installs.
+    CHECK(pc::InstallPack(l, m, m.zipUrl, pc::Hooks{}, &err, &detail, false) && pc::VerifyPackFiles(l, m, &detail), "the full download installs: " + detail);
+    CHECK(ReadBytes(l.PackDir("8") + L"\\libmpv-2.dll") == libmpv, "the full pack has the real libmpv");
+
+    // A missing source file, and a helper zip that smuggles a reused file.
+    pc::DeleteTree(l.PackDir("8"));
+    oldPack(l, libmpv);
+    DeleteFileW((l.PackDir("7") + L"\\deno.exe").c_str());
+    CHECK(!pc::ReuseAvailable(l, m, false, &detail), "a missing source file fails the cheap check");
+    CHECK(!pc::InstallPack(l, m, m.helperZipUrl, pc::Hooks{}, &err, &detail, true) && err == "reuse" && !Exists(l.PackDir("8")), "a missing source fails the upgrade");
+    pl::Manifest x = m;
+    CHECK(!pc::InstallPack(l, x, x.zipUrl, pc::Hooks{}, &err, &detail, true), "the full zip is not the helper zip (hash mismatch)");
+    CHECK(!Exists(l.PackDir("8")), "the refused zip left nothing");
+    pc::DeleteTree(l.root);
+    DeleteFileW(fullZip.c_str());
+    DeleteFileW(helperZip.c_str());
+}
+
 // Hostile and broken zips: each must fail with nothing left in the pack folder.
 void Hostile() {
     Fixture fx;
@@ -693,6 +852,8 @@ inline void Run() {
     Rules();
     Downloads();
     Install();
+    UpgradeRules();
+    Upgrade();
     Hostile();
     Lane();
     Compiled();

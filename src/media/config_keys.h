@@ -22,6 +22,10 @@ struct Media {
     std::wstring cacheDir;          // CacheDir: "" = %USERPROFILE%\AppData\LocalLow\Melange\media-cache
     bool allowCustomLibmpv = false; // AllowCustomLibmpv (LGPL relink right)
     std::wstring customLibmpv;      // CustomLibmpvPath: the user's libmpv-2.dll when AllowCustomLibmpv=1
+    bool allowHttpRadio = true;     // AllowHttpRadio (0.18): plain-http radio streams (many Icecast stations have no https)
+    bool allowSearch = true;        // AllowSearch (0.18): wum.media.search; 0 answers "disabled"
+    std::string jamendoClientId;    // JamendoClientId (0.18): 8 hex digits; "" = no Jamendo search ("no-key")
+    int searchTimeoutMs = 15000;    // SearchTimeoutMs (0.18): 1000..60000, per search
 };
 
 // [Media]: defaults written, values range-checked and clamped (an out-of-range value logs once and uses the clamp).

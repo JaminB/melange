@@ -24,9 +24,13 @@ of the match setup. A replay plays the match again with those inputs and compare
 
 Arming is refused while you are in a lobby or online, during a match, for a recording of an online match (or one
 that ran an agreed online sim fix such as `FixDrumFuse`, which its `HEAD` lists under `fixes`: a replay runs offline,
-without them), for a recording made with another game build, and for one made with different mod content (unless
+without them), for a recording made with match rules on a build that cannot apply them (the Rules module is off or the exe is not build 1077: the reason names the rules hash), for a recording made with another game build, and for one made with different mod content (unless
 `[Wormsign] ReplayAnyContent=1`). A recording whose hash version differs from this build's plays without being
 compared.
+
+**Known limitation (Melange 0.18).** A LocalNet recording that ran an agreed online sim fix (`FixDrumFuse`) cannot be
+replayed: arming it is refused with the fixes named, and replaying it offline is not planned for this
+release. To check a LocalNet match, compare the two peers' recordings with `python tools/wsr/wsr.py diff a.wsr b.wsr`.
 
 The `wormsign.replay` test command does the same from scripts: `arm <file>`, `disarm`, `pause`, `resume`,
 `speed <x>`, `runto <tick>`, `restart [tick]` and `status`.
@@ -55,7 +59,21 @@ These are the payloads of the record chunks, little-endian and packed:
 | `PDRW` | `n × {u8 rng, u32 ret, u32 stateAfter, u32 bits}`: the random draws made before the match, in order; `bits` is the result (an integer or float bits) |
 | `INPT` | `n × {u8 type, u16 id, u32 a, u32 b, u32 time, u32 callT, u32 caller, u8 strLen, strLen bytes}`: `type` 0-5 is message, int, two ints, float, two floats, string; `a` and `b` are the values (float bits for floats); `time` is when the input takes effect and `callT` the logic time of the call |
 | `TICK` | `u32 firstTick`, then records: `0` followed by `{u64 engine, u64 mods, u64 c[6], u32 rngLogic, u32 rng2, u16 fpucw, u16 inputs}` for one tick (the next tick number follows), or `1` followed by `u32 n` for `n` missing ticks |
-| `SETP` | JSON: `v`, `level`, `landFile`, `landTheme`, `dataBank`, `timeOfDay`, `levelDetails`, `lastScheme`, `schemeName`, `scheme` and `init` (16-digit hex hashes of the scheme and team setup), `teams: [{name, worms}]` |
+| `SETP` | JSON: `v`, `level`, `landFile`, `landTheme`, `dataBank`, `timeOfDay`, `levelDetails`, `lastScheme`, `schemeName`, `scheme` and `init` (16-digit hex hashes of the scheme and team setup), `teams: [{name, worms}]`, and from 0.18 `rulesHash` (the SHA-256 of the match's rules document, empty for none), `rules` (that resolved document as canonical JSON text, only when there were rules) and `rulesFnv` (the dereferencing scheme fnv, below) |
+
+**Match rules (0.18).** A match with rules (docs/rules.md) records the applied document in `SETP`. Arming such a recording
+validates the document against this build's rules registry (its SHA-256 must equal `rulesHash`) and freezes it with
+source `replay`: the replay's match VM gets it, before the level reads its style, whatever a local rules switch or
+`rules.test` would do, and it is dropped when the replay ends or is disarmed. The player logs `[wormsign] replay: rules
+applied <hash16> (scheme fnv ...)` at tick 1 and compares `rulesHash` and `rulesFnv` with the live match: a match with other
+rules, or with rules where the recording had none, stops with "setup differs: match rules: ...". Recordings from before
+0.18 have no such fields and are not compared. The fnv is the pointer-free hash over `GM.SchemeData` and its 58 weapon
+objects (`SchemeFnv`, docs/rules.md "Applying the rules"), which the older `scheme` field cannot cover (it skips the weapon
+references).
+
+The contributor `melange.rules` (version 1) folds the applied document's SHA-256 and that fnv into the mods hash. The fnv is
+read at tick 1 and again after each turn start, not every tick; a match without rules hashes one constant byte. It exists
+whenever the Rules module applies rules, so recordings made before 0.18 compare the engine hash only.
 
 The `HEAD` chunk's `contributors` (an array of `{name, version}`) decides whether a replay also compares the `mods`
 hash: only when the recording and the running game have the same set.

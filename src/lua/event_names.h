@@ -12,6 +12,11 @@ inline constexpr const char kMedia[] = "melange.media";
 // app (0.14) "user" | "ini" | "builtin" when a Client ID is in use.
 inline constexpr const char kSpotify[] = "melange.spotify";
 
+// wum.ai (owner only, Melange 0.18; the mod that asked). Payload {type=...}: "started" {job, backend, model} | "step" {job,
+// kind, tool?, summary} | "done" {job, text, usage = {inputTokens, outputTokens, cacheRead, costUSD}, turns} | "error" {job,
+// reason, message} | "register" {ok, message}
+inline constexpr const char kAi[] = "melange.ai";
+
 // wum.lobby (every listener)
 inline constexpr const char kLobbyEnter[] = "melange.lobby.enter";      // {isHost}
 inline constexpr const char kLobbyLeave[] = "melange.lobby.leave";      // {}

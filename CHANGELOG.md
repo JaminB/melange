@@ -1,5 +1,148 @@
 # Changelog
 
+## 0.18.0
+
+Match rules agreed in the lobby (game modes and match settings from mods), an MCP server and an in-game AI prompt,
+public data feeds for client mods, audio-only media and music search, and the sim tools for Sandtide 1.1.
+
+### Sandtide sim APIs
+
+- Sim event `sim.anchorInput` (`fn(name, slot, input, tick)`): an anchored worm's swallowed jump, backflip or walk
+  press (`"jump"`, `"backflip"`, `"forward"`, `"back"`), and its fire press (`"fire"`, passed on to the engine: the
+  worm attacks), raised at the next sim tick on every machine alike. The presses join the `melange.wormanchor` hash
+  once a match has one.
+- `wum.sim.endTurn()`: a sim script ends the turn in play now, the way its timer running out does (`Timer.EndTurn`
+  then `Timer.TurnTimedOut`, in the current tick on every machine). Refused with `nil, "no turn"` during the intro,
+  between turns, after the shot or a second time in a turn, and with `"in hit"` inside a melee hit. A `holdTurn`
+  armed in the same tick holds the next turn start as usual. New Wormsign contributor `melange.endturn`.
+- `worm:damage(points[, {show = true}])` in sim scripts: takes health from a worm at once, never below 1, with the game's own label, team-bar refresh and (with `show`) floating number. It never ends the turn. Refused for drowning and dying worms and inside a melee hit. Hashed as `melange.wormdamage`.
+- `worm:moveScale([walk[, jump]])`: one worm walks slower (`walk` 0.1 to 1 times the walk speed) and jumps lower and
+  shorter (`jump` 0.1 to 1 times the height and length of jumps and flips) until the match ends. Hashed as
+  `melange.wormmove`.
+- `wum.render.wormStump(slot, {tail = true, cut, frames})`: a worm drawn without its tail, closed by a flat cap at the cut. It is its own channel (one mod per slot and part), applied after any `wormPose`, so it stays on a worm another mod poses. `wum.render.wormBones(slot).tailCut` is the cap's centre and `wum.render.wormPoseCaps().stump` says whether it works.
+
+### Rules
+
+- The rules document `melange-rules-1` (docs/rules.md): validation with a path and a code for every problem, resolution
+  against the chosen mode's game style, canonical JSON, a SHA-256 `rulesHash` and its 16-digit `hash16`, and a 24 KB cap.
+- spice.json `modes` and `matchSettings` (docs/spice.md): a mod declares game modes (base style, locked fields, featured
+  fields, presets, an optional card) and host-decided match settings (int, bool or enum; integers within 2^24). Melange
+  0.17 and older ignore both. Built-in styles are listed as `vanilla/<style>`, mod styles as `scheme/<style>`, and
+  Melange.log lists every mode when the mods change.
+- `permissions.rules` (`none` or `edit`) and `permissions.modSettings`, shown on the Mods page.
+- `[Rules] Dir`: where the host's rules draft is kept across launches (default `Documents\Melange\rules`).
+- Rules are applied at every match VM creation, before the level reads its style. `Name`, every scheme field and the
+  58 weapons' ammo, crate weight and delay are written into `GM.SchemeData`, on private copies of the weapon objects,
+  and put back after the match (docs/rules.md, "Applying the rules"). Offline, the document freezes at the local start.
+  Melange.log and the session log (`rules.applied`) record the hash, the changes and a pointer-free scheme fnv.
+  `[Rules] Enabled=0` turns the Rules module off.
+- Online lobbies agree on the rules (docs/rules.md, "The lobby agreement"): the lobby owner publishes its rules as lobby
+  data, every member checks the hash, validates them and acks, and the owner's start is held until every member acked
+  the current document (a member without Melange 0.18, with `[Rules] Enabled=0` or with an error is named in the lobby
+  banner). Every machine freezes the agreed document as the match leaves the lobby, reports what it applied, and the host
+  compares: a mismatch is logged and bundled by Wormsign. A new owner key, `mlg.rules.status`, says whether the host is
+  drafting rules or has a proposal.
+- `wum.rules` for client mods (docs/lua-api.md): the registry of modes, match settings and game style fields; the
+  host's draft with a revision (`setDraft` with `baseRev` reports a `conflict` instead of overwriting); `validate`,
+  `resolve`, `diff` and a deterministic plain-text `explain`; the lobby's agreement and start hold; the frozen
+  `match()` and the calling mod's `setting(key)`; `setStatus`; presets (`<[Rules] Dir>\presets`, at most 200,
+  slugged names, an invalid file is listed with its errors); the JSON Schema; and the event `melange.rules`. Writing
+  needs `permissions.rules = "edit"` and, in a lobby, being the owner (`not-host` otherwise).
+- `wum.config.getFor` and `setFor` read and write another mod's player settings (`permissions.modSettings`), with the
+  same checks as the Mods page. Sim scripts read the host's match settings with `wum.sim.setting(key)` and
+  `wum.sim.settings()` (the frozen document, else the declared defaults), and `wum.sim.mode()` and
+  `wum.sim.rulesHash()` say which rules are active.
+- Wormsign records the applied rules in `SETP` (`rules`, `rulesHash`, `rulesFnv`) and the replay player applies them at
+  its match VM creation; a build that cannot apply rules refuses such a recording and says why. The new contributor
+  `melange.rules` hashes the document and the dereferencing scheme fnv (tick 1, each turn start) (docs/wormsign.md).
+- `wum.rules.weapons()`: the 58 weapon entries with the name the game shows now (weaponText renames included), help,
+  tags, panel cell, clones and a style's ammo, crate and delay; `wum.draw.weaponIcon` draws a weapon's panel icon (mod
+  replacements and clone icons included, initials while loading or when there is none) in the frontend, lobby and
+  match; `wum.rules.cardTexture(modeId)` loads a mode's card for the calling mod.
+- `wum.json.encode`, `wum.json.decode`, `wum.json.null`, `wum.json.array` and `wum.json.object`: JSON for client mods, with exact integers, UTF-8 checks, nesting at most 64 and text at most 4 MB.
+- Oasis RPC `rules.schema`, `rules.get`, `rules.validate`, `rules.set` and `rules.presets.list/get/save/delete`, and the
+  `rules` channel (docs/oasis.md): the harness and the MCP read and set the host's draft, and mods see the change as
+  `melange.rules` `{type = "external", source}`.
+
+### AI/MCP
+
+- An MCP tool registry. A client mod declares tools in `spice.json` (`"mcp": {"tools": "mcp/tools.json", "instructions": "mcp/instructions.md"}`) and binds them with `wum.web.tool(name, fn)`; core modules add tools with `melange::mcp::AddTool`. A bad `tools.json` is an error on the Mods page and turns that mod's tools off, the mod still loads.
+- Oasis `mcp.tools` (tools with schemas, annotations and `available`/`why` by phase) and `mcp.call`, with the `mcp` channel (`{rev}` on every change). Mutating tools are refused with `[Oasis] ReadOnly=1`. Melange.exe answers both as unavailable.
+- `Melange.exe --mcp [--url|--url-file|--game <dir>] [--list-tools]`: an MCP server on stdio for Claude Code and other MCP clients. It finds the running game by its Oasis URL file (the per-game `Melange\oasis_url.txt` first), lists and calls the tools of the mods in `[AI] ToolMods`, reconnects after a game restart and sends `tools/list_changed`; it forwards nothing but `mcp.tools` and `mcp.call`. See docs/mcp.md. erg-mcp now prefers `<MELANGE_GAME_DIR>\Melange\oasis_url.txt` over the shared Documents copy.
+- `[AI] ToolMods` (default `landsraad`) lists the mods whose tools MCP clients and AI jobs may see. `[Testing] Enabled` (default `0`) gates the core `test_*` tools.
+- `wum.ai.requestKey()`: a modal drawn by Melange (never Lua) for an Anthropic API key, stored encrypted as `[AI] ApiKey`, with the event `melange.ai {type = "key"}`; and Melange.exe Settings > AI (Claude Code found and its version, key set or not with Save, Test and Clear, the model). The launcher methods are `ai.status`, `ai.setKey`, `ai.clearKey` and `ai.testKey` (a free `GET /v1/models`); the key is written with the game closed only.
+- `wum.ai` (`status`, `ask`, `cancel`, `connectInfo`, `registerClaude`) and the `melange.ai` event, for mods in `[AI] ToolMods`: the in-game prompt. A job runs the player's own Claude Code (`claude -p`, found in `%USERPROFILE%\.local\bin`, then `PATH`, then `[AI] ClaudePath`) without a window in a Windows job object, in an empty folder, with built-in tools off and `Melange.exe --mcp --job <id>` as its only MCP server; cancel, the timeout and the game exiting end claude and its child. `ask` needs a click, is refused in a match and for a lobby's non-host, and one job runs per PC. Events (`started`, a `step` per tool call, `done` with the text and the cost, `error` with a reason) go to the asking mod only. `[AI]` keys: `Backend`, `Model` (`claude-opus-5-5`), `Effort` (`medium`), `ClaudePath`, `MaxTurns`, `MaxBudgetUSD`, `TimeoutSec`.
+- The Messages API backend for `wum.ai`: with no Claude Code (or `[AI] Backend=api`), a job runs on the player's own Anthropic API key (`[AI] ApiKey`), with Melange driving the tool loop over HTTPS to `api.anthropic.com` (`anthropic-version: 2026-10-21`, refusal fallbacks on, prompt caching, effort from `[AI] Effort`, strict tool schemas where they qualify). Tools run in the game directly. The key goes only into the request header. The job stops at `[AI] MaxBudgetUSD` (usage at the model's price) or `[AI] MaxTurns`; a 429 waits for its `retry-after` once, a 5xx or 529 is retried once, a cut-off answer is retried once asking for a shorter one, and a refusal ends the job with its category. `wum.ai.status().backend` can be `"api"`; `ask` can return `"no-key"`.
+- Core test tools for MCP clients, only with `[Testing] Enabled=1`: `test_state` (match state, whose turn it is, a per-turn digest to compare peers), `test_select_weapon`, `test_fire`, `test_skip_turn`, `test_shot` (the game's view as an image) and `test_quit_now` (ends the process without writing the save). In a network match they act only on the machine whose turn it is, through the panel's and the keys' own messages (docs/mcp.md).
+
+### Net feeds and HUD batch
+
+- spice.json `network.sources`: a `client-only` mod lists the public data sources it fetches from, by id from Melange's reviewed source registry (`src/netfeed/sources.json`, 22 sources a mod may declare plus 3 internal ones). A mod never names a host; an unknown id is dropped with a warning, an internal id or a `content` mod with `network` does not load.
+- Network consent: enabling such a mod opens a consent modal that lists every source and its host and says the hosts see the player's IP address. Allow or Keep offline is kept per mod and asked again when the authors or the source list change. High-risk sources are separate checkboxes, off by default (`[NetFeeds] Allow.<id>`). The overlay's Thumper/Network panel shows the answers.
+- `wum.net.available()`, the `[NetFeeds]` ini section, and the `melange.net` consent event.
+- `wum.net.sources()`, `fetch()`, `cancel()` and `stats()`: Melange fetches for the mod on two worker threads (one request in flight per host, a rate per source shared by every mod, 16 waiting requests per mod, no redirects, gzip, 20 s limit) and hands the answer to the mod's callback decoded (`json`, `csv`, or `rss` for RSS and Atom feeds) within `[NetFeeds] ConvertMsPerFrame` per frame. Answers are cached in memory and under `%LOCALAPPDATA%\Melange\netcache` (`CacheMB`); a copy younger than 24 h stands in when the source fails; 429/503 honour Retry-After and 403/451 rest the source 10 minutes (`melange.net` source events). In a match, `MatchKBps` paces requests and low-priority ones wait out this machine's turns. One `Melange.log` line per answer, never with a key.
+- `wum.net.pasteKey(source)`, `clearKey(source)`, `setContact("sec")` and `openLink(linkId)`: each needs a click on one of the mod's regions. pasteKey takes the first key of the source's shape from the clipboard and stores it encrypted (`[NetKeys] <source>=dpapi:...`, masked in `ini.get`, never in a log or an export); the mod gets only a hint (the last four characters) and core adds the key when it sends the request. setContact opens a Melange entry window for the SEC contact (`[NetFeeds] SecContact`, encrypted, sent only to sec.gov; without it the SEC sources say needs-contact). openLink opens an https link that Melange itself handed out this session in the default browser.
+- `netfeed::FetchInternal` for Melange's own callers of the internal sources (Holo's search).
+- The Store: an index entry's `versions[].network` shows "Fetches public data from: ..." in the install confirm and a `[network]` badge in the list and the version list; the Mods page shows `[network]` for a mod that declares sources. `docs/net-sources.json` publishes the sources a mod may declare (generated by `scripts/gen_net_sources.py`, `--check` in CI).
+- `wum.draw.hudPolyline`, `wum.draw.hudSegments`, `wum.draw.hudRects` and `wum.draw.hudTris`: batched HUD shapes for charts and grids. Each call is one HUD primitive drawn with one `glDrawArrays`, at the `hud` and `screen` stages and inside `hudClip`. Polylines get round, miter (limit 4) or bevel joins, round or butt caps, a 1 px anti-aliasing feather, `closed` and an outline drawn under the stroke. Rects take a colour per rect and an inner outline, and tris take an `0xRRGGBBAA` per vertex or one colour. A mod may expand 262144 vertices per frame (a call past that returns false). Bad arguments raise and non-finite points are skipped. Unchanged geometry is reused from earlier frames.
+- `wum.render.timing().gpuMs.screen` (and `gltrace.gpu` and the trace panel): the GPU time of what the `screen` draw
+  stage's callbacks queued. The swap-to-swap `frame` region also counts the GPU waiting while those callbacks run, so
+  a mod's Lua time showed up there as GPU time.
+
+### Media
+
+- `wum.media.classify(text, {audio = true})` also accepts SoundCloud, Bandcamp, archive.org and Jamendo links and `radio:<uuid>` station ids, with their canonical forms. Without the option it answers exactly as in 0.17.
+- The media helper protocol is 2. Melange still uses a protocol 1 helper (media pack v1).
+- `wum.media.open{audioOnly = true}`: a player with no picture (no frame section or texture), which can also play one
+  SoundCloud, Bandcamp, Jamendo or archive.org track or a `radio:<uuid>` station; `p:state()` adds `audioOnly`, `kind`
+  and `icyTitle` (the station's now-playing line). With media pack v1 it answers `"pack-update"`.
+- `wum.media.resolve` also lists SoundCloud sets, Bandcamp and Jamendo albums and archive.org items (up to 50 tracks),
+  and its items may carry `artist` and `live`.
+  An archive.org track is the most streamable of its formats (VBR MP3, then Ogg or Opus, M4A, FLAC): a FLAC original
+  started mid-track took 12 to 30 s to play from archive.org.
+- Media helper protocol 2: per-site yt-dlp extractors for every item, radio streams with a protocol whitelist and a
+  15 s network timeout, the `icy-title` property and a YouTube search for `wum.media.search`. New `[Media]
+  AllowHttpRadio` (default 1).
+- A mod may hold two `wum.media` players, at most one of them with a picture (a video and music at once). Each
+  player's events carry `player` (its `p:id()`).
+- `p:video(on)` switches a player's picture on or off at its current time (`"busy"` while the other player has it).
+- `p:follow(st)` without a host id (or with the caller's own SteamID) follows this machine's own clock.
+- `wum.media.pack()` adds `proto` (the helper's protocol) and `features` (`audio`, `sources`, `search`, `radio`).
+- Media pack upgrade (media-v2, protocol 2): while only media-v1 is installed it keeps running and `wum.media.pack()`
+  reports `updateAvailable = true` (`updateError` after a failed upgrade); `wum.media.install()` then copies the
+  unchanged `libmpv-2.dll` and `deno.exe` from the old folder (re-hashed) and downloads only the small helper zip
+  (`media-v2-helper.zip`, about 4 MB instead of 84 MB), falling back to the whole pack if they differ. The release
+  workflow builds both zips and never marks either one latest.
+- `wum.media.search(opts, fn)`: music search over YouTube (through the media helper), the Radio Browser directory, archive.org and Jamendo. At most 30 items, cached for 10 minutes, 2 in flight and one per second per source per mod; every item's `url` is one `classify{audio = true}` accepts. Radio, archive and Jamendo run on the netfeed internal sources (no media pack needed). New `[Media]` keys `AllowSearch` (default 1), `JamendoClientId` and `SearchTimeoutMs` (default 15000).
+- `radio:<uuid>` players find their stream from the Radio Browser directory (the core resolves it, checks it and counts one click per station per session); `wum.media.pack().features.radio` is true.
+- netfeed accepts a repeated list key such as archive.org's `fl[]` (with different values).
+- `wum.audio.music.suppress(on, {level = 0..1})` ducks the game music (its FMOD category and the MusicSystem) to a fraction of the player's volume instead of muting it; the lowest level any mod asks wins and 0 silences. The saved music volume is never written.
+
+### Secrets
+
+- Secret `Melange.ini` values (the Deep Desert grant salt now, and the API keys and contact addresses that later features add) are kept as `dpapi:<base64>`, encrypted for your Windows user. A plain value is still read. The Oasis Settings page shows `********` for them, and the settings editor can set or clear one but never shows it back.
+- Anything that looks like an Anthropic key (`sk-ant-...`) or a `dpapi:` value is masked as `********` in `Melange.log`, in the session log and in every log export, from the game and from Melange.exe.
+- A secure-entry box in the overlay (title, label, a check of what you type, Save, Clear and Cancel) for entering a key. What you type goes straight to the encrypted setting and never to a mod. `secrets.debug` opens it as a test.
+
+### Changed
+
+- `[Oasis] MaxClients` now defaults to 6.
+- The game also writes the Oasis launch URL to `Melange\oasis_url.txt` beside `melange.asi` (the Documents copy is shared by every game on the machine), and removes it when the game exits.
+
+### Fixed
+
+- Wormsign refused to replay some recordings with "setup differs: scheme settings": the setup fingerprint hashed a
+  padding byte of the game style that the game never initializes. The fingerprint now reads it as 0, and a recording
+  made before still matches.
+- Desync bundles, the replay player's `arm <name>` and the Oasis wormsign RPCs now use the replay library's folder,
+  so a test instance with its own replays folder no longer writes into `Documents\Melange\replays`.
+
+### Known limitations
+
+- A LocalNet recording (or any recording that ran an agreed online sim fix such as `FixDrumFuse`, listed under
+  `fixes` in its `HEAD`) cannot be replayed: replays run offline, without the fix, and arming one is refused with the
+  fixes named. Compare the two peers' recordings of the match with `tools/wsr` instead.
+
 ## 0.17.0
 
 The game's own team voices for client mods: play, cut and remix a team's speech lines, read from the player's install

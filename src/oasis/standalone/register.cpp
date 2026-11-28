@@ -9,6 +9,7 @@
 #include <cwctype>
 #include <mutex>
 
+#include "core/secrets.h"
 #include "melange/oasis.h"
 #include "oasis/core/http.h"
 #include "oasis/core/router.h"
@@ -285,10 +286,11 @@ void IniGetMethod(const oa::Call&, oa::Result& r, void*) {
     const std::wstring path = game + L"\\Melange.ini";
     std::string text;
     ReadWhole(path, &text);
-    auto secret = [](const auto& e) { return _stricmp(e.section.c_str(), "Thumper") == 0 && _stricmp(e.key.c_str(), "GrantSalt") == 0; };
+    // The same registry as the game's ini.get: the grant salt, API keys and contact addresses show as "********".
+    auto secret = [](const auto& e) { return melange::secrets::IsSecret(e.section, e.key); };
     const auto entries = melange::oasis::ini::Parse(text);
     for (const auto& e : entries)
-        if (secret(e)) text = melange::oasis::ini::Set(text, e.section, e.key, "********");
+        if (secret(e) && !e.value.empty()) text = melange::oasis::ini::Set(text, e.section, e.key, "********");
     // The game isn't running, so there is no module schema: the shipped Melange.ini supplies the keys and defaults.
     std::string defText;
     const std::wstring defPath = g_host.defaultsIni ? g_host.defaultsIni() : std::wstring();
@@ -302,7 +304,7 @@ void IniGetMethod(const oa::Call&, oa::Result& r, void*) {
         if (d) o.Str("def", secret(*d) ? "" : d->value);
         else o.Raw("def", "null");
         o.Bool("live", false).Bool("declared", d != nullptr);
-        if (e) o.Str("current", secret(*e) ? "********" : e->value).Int("line", e->line);
+        if (e) o.Str("current", secret(*e) && !e->value.empty() ? "********" : e->value).Int("line", e->line);
         else o.Raw("current", "null");
         keys.Raw(o.End());
     };
@@ -322,15 +324,29 @@ void IniSetMethod(const oa::Call& c, oa::Result& r, void*) {
     const melange::json::Value *section = p.Get("section"), *key = p.Get("key"), *value = p.Get("value");
     if (!section || !section->IsString() || !key || !key->IsString() || !value || !value->IsString())
         return Refuse(r, -32602, "expected {section, key, value}");
-    if (std::string why; !melange::oasis::ini::ValidName(section->string, &why) || !melange::oasis::ini::ValidName(key->string, &why) ||
-                          !melange::oasis::ini::ValidValue(value->string, &why))
+    // A secret is stored as "dpapi:<base64>" (so ';' and spaces in it are fine) and is never echoed back.
+    const bool secret = melange::secrets::IsSecret(section->string, key->string);
+    if (secret) {
+        if (std::string why; !melange::oasis::ini::ValidName(section->string, &why) || !melange::oasis::ini::ValidName(key->string, &why))
+            return Refuse(r, -32602, why);
+        if (value->string.size() > 400 || value->string.find_first_of("\r\n") != std::string::npos)
+            return Refuse(r, -32602, "a secret must be one line of at most 400 characters");
+        if (value->string == "********") {  // the mask ini.get shows: not a new value
+            r.json = jsonmini::Obj().Bool("live", false).Bool("restart", false).End();
+            return;
+        }
+    } else if (std::string why; !melange::oasis::ini::ValidName(section->string, &why) || !melange::oasis::ini::ValidName(key->string, &why) ||
+                                !melange::oasis::ini::ValidValue(value->string, &why)) {
         return Refuse(r, -32602, why);
+    }
     if (std::string why; melange::oasis::ini::Protected(section->string, key->string, value->string, &why)) return Refuse(r, -32000, why);
+    std::string stored = value->string;
+    if (secret && !stored.empty() && !melange::secrets::Protect(value->string, &stored)) return Refuse(r, -32000, "Windows could not protect the value");
     const std::wstring path = game + L"\\Melange.ini";
     std::string text;
     ReadWhole(path, &text);
     std::string out;
-    if (!ini::Set(text, section->string, key->string, value->string, &out)) return Refuse(r, -32602, "value cannot contain a line break or ';'");
+    if (!ini::Set(text, section->string, key->string, stored, &out)) return Refuse(r, -32602, "value cannot contain a line break or ';'");
     FILE* f = _wfopen((path + L".tmp").c_str(), L"wb");
     bool ok = f != nullptr;
     if (f) {
@@ -369,9 +385,19 @@ std::wstring LogsDir(const std::wstring& gameDir) {
     return out;
 }
 
+// mcp.tools / mcp.call: the tools of mods and core modules live in the running game; Melange.exe says so instead of
+// answering "unknown method", so an MCP client can tell the user to start the game.
+constexpr char kNoMcp[] = "MCP tools are served by the running game (Melange.exe has none of its own).";
+void McpTools(const oa::Call&, oa::Result& r, void*) {
+    r.json = jsonmini::Obj().Bool("available", false).Str("why", kNoMcp).UInt("rev", 0).Str("phase", "none").Raw("tools", "[]").Str("instructions", "").End();
+}
+void McpCall(const oa::Call&, oa::Result& r, void*) { Refuse(r, -32001, kNoMcp); }
+
 void RegisterStandalone(const StandaloneHost& host) {
     g_host = host;
     melange::oasis::providers::InstallWebPanels();
+    MustAddMethod("mcp.tools", &McpTools, oa::kRpcServerThread);
+    MustAddMethod("mcp.call", &McpCall, oa::kRpcServerThread);
     MustAddMethod("log.sessions", &LogSessions, oa::kRpcServerThread);
     oc::AddRoute("/logs/", &RouteLogs, nullptr);
     MustAddMethod("capture.list", &CaptureList, oa::kRpcServerThread);

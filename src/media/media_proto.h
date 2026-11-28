@@ -1,12 +1,16 @@
 #pragma once
 // The media helper protocol (melange.asi <-> holo-media.exe): message names, versions, caps and timings.
-// Shared by the x86 core and the x64 helper, so it is plain C++ with no Windows headers. Frozen for Melange 0.12.0:
-// a change needs both sides and a new kProto (docs/media-helper.md).
+// Shared by the x86 core and the x64 helper, so it is plain C++ with no Windows headers. A change needs both sides and
+// a new kProto (docs/media-helper.md). Protocol 1 was frozen for Melange 0.12.0; protocol 2 (Melange 0.18.0) adds the
+// audio kinds of url_logic.h and the stream-URL rule, audio-only players (open.audio: no frame section), radio streams
+// (open.stream), the icy-title property and resolve.search. A core still talks to a protocol 1 helper (the media pack
+// v1), which simply has none of the protocol 2 features: the core never sends it one (wum.media answers "pack-update").
 #include <cstddef>
 #include <cstdint>
 
 namespace melange::media::proto {
-inline constexpr int kProto = 1;
+inline constexpr int kProto = 2;    // this build's protocol (core and helper)
+inline constexpr int kProtoV1 = 1;  // media pack v1's helper (Melange 0.12 to 0.17): the oldest one the core accepts
 
 // ---- pipe (newline-delimited JSON, one object per line, "t" names the message)
 inline constexpr size_t kMaxLine = 64 * 1024;  // bytes per line without the '\n'; longer lines are dropped whole
@@ -16,6 +20,7 @@ inline constexpr size_t kMaxEventQueue = 256;  // helper->core messages queued f
 
 // ---- strings (bytes, UTF-8)
 inline constexpr size_t kMaxUrlBytes = 4096;     // wum.media.classify input, canonical YouTube URLs are far shorter
+inline constexpr size_t kMaxStreamUrlBytes = 1024;  // a radio station's resolved stream URL (url::ValidStreamUrl)
 inline constexpr size_t kMaxMagnetBytes = 1024;  // a canonical magnet (fits the peer bus string cap)
 inline constexpr size_t kMaxNameBytes = 200;     // magnet dn
 inline constexpr size_t kMaxTrackers = 8;        // magnet tr
@@ -24,15 +29,22 @@ inline constexpr size_t kMaxTitleBytes = 512;    // media-title, resolve titles,
 inline constexpr size_t kMaxMessageBytes = 512;  // error messages
 inline constexpr size_t kMaxPathBytes = 1024;    // torrent file paths
 inline constexpr size_t kMaxShortBytes = 64;     // property and event names, codes, versions, language codes
+inline constexpr size_t kMaxIcyTitleBytes = 512;  // icy-title (a radio station's now-playing line), protocol 2
+inline constexpr size_t kMaxArtistBytes = 200;    // resolved.items[].artist, protocol 2
+inline constexpr size_t kMaxSearchBytes = 100;    // resolve.search.q after control characters are stripped
+inline constexpr int kMaxSearchResults = 30;      // resolve.search.n
 
 // ---- per-mod limits (wum.media)
-inline constexpr int kMaxPlayersPerMod = 1;
+inline constexpr int kMaxPlayersPerMod = 2;       // Melange 0.18.0 (1 before): e.g. a party video and music
+inline constexpr int kMaxVideoPlayersPerMod = 1;  // of them with a picture (a frame section); player_rules.h
 inline constexpr int kMaxTorrentsPerMod = 4;
 inline constexpr int kMaxResolvesPerMod = 4;
 inline constexpr size_t kMaxResolveItems = 200;
 inline constexpr size_t kMaxTracks = 64;          // per kind in track-list
 inline constexpr size_t kMaxTorrentFiles = 1000;  // bt.files entries
 inline constexpr uint32_t kResolveTimeoutMs = 30000;
+inline constexpr int kRadioNetworkTimeoutS = 15;  // mpv network-timeout for a radio stream (other items: kNetworkTimeoutS)
+inline constexpr int kNetworkTimeoutS = 60;       // mpv's own default, set back for every other item
 
 // ---- frames (see shm_logic.h)
 inline constexpr uint32_t kFrameMaxW = 1280;
@@ -87,6 +99,7 @@ inline constexpr const char kEofReached[] = "eof-reached";    // bool
 inline constexpr const char kVideoParams[] = "video-params";  // video {w, h, aspect}
 inline constexpr const char kMediaTitle[] = "media-title";    // string
 inline constexpr const char kSpeed[] = "speed";               // number
+inline constexpr const char kIcyTitle[] = "icy-title";        // string (mpv metadata/by-key/icy-title), protocol 2
 }  // namespace prop
 
 // ---- properties core may set (set.prop)
@@ -129,6 +142,6 @@ inline constexpr const wchar_t kYtdlp[] = L"--ytdlp";    // full path of the lan
 inline constexpr const wchar_t kDeno[] = L"--deno";      // full path of the pack's deno.exe
 inline constexpr const wchar_t kLibmpv[] = L"--libmpv";  // full path of libmpv-2.dll (the pack's, or AllowCustomLibmpv)
 inline constexpr const wchar_t kSweep[] = L"--sweep";    // first launch in this game process: sweep dead instances
-inline constexpr const wchar_t kSelftest[] = L"--selftest";  // CI only: play av://lavfi:testsrc into a private section
+inline constexpr const wchar_t kSelftest[] = L"--selftest";  // CI only: lavfi testsrc into a section, a sine audio-only
 }  // namespace arg
 }  // namespace melange::media::proto

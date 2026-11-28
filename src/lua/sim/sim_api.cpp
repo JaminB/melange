@@ -373,6 +373,62 @@ int __cdecl LSetData(l5::State* L) {
     return 1;
 }
 
+// ---- the Rules (Melange 0.18): wum.sim.setting / settings / mode / rulesHash. The values come from the frozen document the
+// match VM was given (or the declared defaults), through the provider the Rules module installs. Statics, not locals,
+// so no C++ destructor is live when a trampoline raises.
+const simbridge::RulesProvider* g_rules = nullptr;
+simbridge::RulesValue g_rv;
+std::vector<std::pair<std::string, simbridge::RulesValue>> g_rvs;
+std::string g_rs;
+
+void PushRulesValue(l5::State* L, const simbridge::RulesValue& v) {
+    const auto& a = l5::A();
+    switch (v.kind) {
+    case simbridge::RulesValue::Number: a.pushnumber(L, static_cast<float>(v.number)); break;
+    case simbridge::RulesValue::Bool: a.pushboolean(L, v.boolean ? 1 : 0); break;
+    case simbridge::RulesValue::String: a.pushstring(L, v.text.c_str()); break;
+    default: a.pushnil(L); break;
+    }
+}
+
+int __cdecl LSetting(l5::State* L) {
+    const auto& a = l5::A();
+    if (a.gettop(L) < 1 || !IsType(L, 1, l5::kTString)) return Fail(L, "wum.sim.setting: expected (key)");
+    const char* mod = simbridge::ModIdAt(ModOf(L));
+    if (!g_rules || !g_rules->setting || !mod || !g_rules->setting(mod, a.tostring(L, 1), &g_rv)) return NilReason(L, "undeclared");
+    PushRulesValue(L, g_rv);
+    return 1;
+}
+
+int __cdecl LSettings(l5::State* L) {
+    const auto& a = l5::A();
+    const char* mod = simbridge::ModIdAt(ModOf(L));
+    g_rvs.clear();
+    if (g_rules && g_rules->settings && mod) g_rules->settings(mod, &g_rvs);
+    a.newtable(L);
+    const int t = a.gettop(L);
+    for (const auto& kv : g_rvs) {
+        a.pushstring(L, kv.first.c_str());
+        PushRulesValue(L, kv.second);
+        a.rawset(L, t);
+    }
+    return 1;
+}
+
+int __cdecl LRulesMode(l5::State* L) {
+    const auto& a = l5::A();
+    if (!g_rules || !g_rules->mode || !g_rules->mode(&g_rs)) a.pushnil(L);
+    else a.pushstring(L, g_rs.c_str());
+    return 1;
+}
+
+int __cdecl LRulesHash(l5::State* L) {
+    const auto& a = l5::A();
+    if (!g_rules || !g_rules->hash || !g_rules->hash(&g_rs)) a.pushnil(L);
+    else a.pushstring(L, g_rs.c_str());
+    return 1;
+}
+
 void SetFn(l5::State* L, int t, const char* name, l5::CFunction fn, int mod, int up2 = -2) {
     const auto& a = l5::A();
     a.pushstring(L, name);
@@ -524,6 +580,10 @@ void PushWum(int mod) {
     SetFn(L, sim, "setData", &LSetData, mod);
     SetFn(L, sim, "scheme", &LScheme, mod);
     SetFn(L, sim, "hash", &LHash, mod);
+    SetFn(L, sim, "setting", &LSetting, mod);
+    SetFn(L, sim, "settings", &LSettings, mod);
+    SetFn(L, sim, "mode", &LRulesMode, mod);
+    SetFn(L, sim, "rulesHash", &LRulesHash, mod);
     a.pushstring(L, "storage");
     a.newtable(L);
     a.rawset(L, sim);
@@ -615,6 +675,8 @@ SendResult SendString(const char* name, const char* v) {
 }  // namespace melange::sim
 
 namespace melange::simbridge {
+void SetRulesProvider(const RulesProvider* p) { simcore::g_rules = p; }
+
 bool AddSimFunction(const char* name, lua50::CFunction fn) {
     using namespace simcore;
     if (!name || !fn || std::strlen(name) >= sizeof g_extra[0].name || g_extraCount >= 16) return false;

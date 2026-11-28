@@ -297,28 +297,170 @@ bool ExtractPack(const std::wstring& zipPath, const logic::Manifest& m, const st
     return ok;
 }
 
+namespace {
+// Copies `src` to `dst` (created, never replaced) through a counted 1 MiB buffer, hashing as it goes. The source must be
+// a plain file inside `srcFolder` of exactly `size` bytes with the SHA-256 `sha256`, or the copy is deleted: "reuse" when
+// the source is wrong, "disk" and "cancelled" otherwise.
+bool CopyVerified(const std::wstring& src, const std::wstring& srcFolder, const std::wstring& dst, uint64_t size,
+                  const std::string& sha256, const Hooks& h, uint64_t* done, uint64_t total, std::string* error,
+                  std::string* detail) {
+    HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return Fail(error, detail, "reuse", Narrow(src) + ": cannot open it");
+    BY_HANDLE_FILE_INFORMATION bi{};
+    const bool info = GetFileInformationByHandle(in, &bi) != 0;
+    const uint64_t got = info ? ((static_cast<uint64_t>(bi.nFileSizeHigh) << 32) | bi.nFileSizeLow) : UINT64_MAX;
+    if (!info || got != size || (bi.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        !Inside(FinalPath(in), FinalPathOf(srcFolder))) {
+        CloseHandle(in);
+        return Fail(error, detail, "reuse", Narrow(src) + ": not the expected plain file");
+    }
+    HANDLE out = CreateFileW(dst.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) {
+        CloseHandle(in);
+        return Fail(error, detail, "disk", "cannot create " + Narrow(dst));
+    }
+    char* buf = static_cast<char*>(CountedAlloc(kIoBufferBytes));
+    hashutil::Sha256 sha;
+    bool ok = buf != nullptr;
+    const char* err = ok ? "" : "disk";
+    std::string why;
+    uint64_t copied = 0;
+    ULONGLONG last = 0;
+    while (ok) {
+        if (h.cancel && h.cancel->load()) {
+            ok = false;
+            err = "cancelled";
+            break;
+        }
+        DWORD rd = 0;
+        if (!ReadFile(in, buf, static_cast<DWORD>(kIoBufferBytes), &rd, nullptr)) {
+            ok = false;
+            err = "reuse";
+            why = Narrow(src) + ": read failed";
+            break;
+        }
+        if (!rd) break;
+        DWORD wr = 0;
+        if (!sha.Update(buf, rd) || !WriteFile(out, buf, rd, &wr, nullptr) || wr != rd) {
+            ok = false;
+            err = "disk";
+            why = "write failed (disk full?)";
+            break;
+        }
+        copied += rd;
+        *done += rd;
+        const ULONGLONG now = GetTickCount64();
+        if (h.progress && now - last >= 100) {
+            last = now;
+            h.progress(*done, total);
+        }
+    }
+    if (buf) CountedFree(buf);
+    CloseHandle(in);
+    CloseHandle(out);
+    if (ok) {
+        const std::string hex = sha.FinishHex();
+        if (copied != size || hex != sha256) {
+            ok = false;
+            err = "reuse";
+            why = Narrow(src) + ": sha256 " + hex + ", expected " + sha256;
+        }
+    }
+    if (!ok) {
+        DeleteFileW(dst.c_str());
+        return Fail(error, detail, err, why.empty() ? err : why);
+    }
+    return true;
+}
+}  // namespace
+
+bool ReuseAvailable(const Layout& l, const logic::Manifest& m, bool hash, std::string* detail) {
+    if (!m.CanReuse()) {
+        *detail = "this manifest has no upgrade reuse";
+        return false;
+    }
+    const std::wstring dir = l.PackDir(m.reuseFrom);
+    for (const std::string& path : m.reuse) {
+        const logic::File* f = m.Find(path);
+        if (!f) {
+            *detail = path + ": not in the manifest";
+            return false;
+        }
+        const std::wstring full = dir + L"\\" + Native(path);
+        if (hash) {
+            HANDLE held = INVALID_HANDLE_VALUE;
+            const bool ok = OpenHashed(full, dir, f->size, f->sha256, &held, detail);
+            if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+            if (!ok) return false;
+        } else if (SizeOf(full) != f->size) {
+            *detail = Narrow(full) + ": missing or another size";
+            return false;
+        }
+    }
+    return true;
+}
+
+int RemoveOtherPacks(const Layout& l, const std::string& keep, const std::string& keep2) {
+    WIN32_FIND_DATAW fd;
+    HANDLE fh = FindFirstFileExW((l.root + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchLimitToDirectories, nullptr, 0);
+    if (fh == INVALID_HANDLE_VALUE) return 0;
+    std::vector<std::wstring> old;
+    do {
+        const std::string name = Narrow(fd.cFileName);
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+            logic::ValidVersion(name) && name != keep && name != keep2 && !logic::IsTmpFolder(name) &&
+            GetFileAttributesW((l.root + L"\\" + fd.cFileName + L"\\pack.json").c_str()) != INVALID_FILE_ATTRIBUTES)
+            old.push_back(l.root + L"\\" + fd.cFileName);
+    } while (FindNextFileW(fh, &fd));
+    FindClose(fh);
+    int removed = 0;
+    for (const std::wstring& d : old)
+        if (MoveAsideAndDelete(d)) {
+            LOG_INFO("[media] removed the old media pack %s", Narrow(d).c_str());
+            ++removed;
+        }
+    return removed;
+}
+
 bool InstallPack(const Layout& l, const logic::Manifest& m, const std::string& url, const Hooks& h, std::string* error,
-                 std::string* detail) {
+                 std::string* detail, bool reuse) {
     std::string why;
     if (!logic::CheckManifest(m, &why)) return Fail(error, detail, "manifest", why);
+    if (reuse && !m.CanReuse()) return Fail(error, detail, "manifest", "this manifest has no upgrade reuse");
+    // What the zip holds: the whole pack, or (an upgrade) only the files that are not copied from the old folder.
+    const logic::Manifest dl = reuse ? m.HelperOnly() : m;
     if (!MakeDirs(l.root) || !MakeDirs(l.Dl())) return Fail(error, detail, "disk", "cannot create " + Narrow(l.root));
-    const std::wstring part = l.Dl() + L"\\pack-" + Widen(m.version) + L"-" + Widen(m.zipSha256.substr(0, 8)) + L".zip.part";
+    const std::wstring part = l.Dl() + L"\\pack-" + Widen(m.version) + L"-" + Widen(dl.zipSha256.substr(0, 8)) + L".zip.part";
     const uint64_t have = SizeOf(part) == UINT64_MAX ? 0 : SizeOf(part);
+    const uint64_t need = logic::NeedFreeBytes(dl) + (reuse ? m.ReusedBytes() : 0);
     ULARGE_INTEGER freeBytes{};
-    if (GetDiskFreeSpaceExW(l.root.c_str(), &freeBytes, nullptr, nullptr) &&
-        freeBytes.QuadPart + have < logic::NeedFreeBytes(m))
-        return Fail(error, detail, "disk-space",
-                    "needs " + std::to_string((logic::NeedFreeBytes(m) >> 20) + 1) + " MiB free on the Documents drive");
+    if (GetDiskFreeSpaceExW(l.root.c_str(), &freeBytes, nullptr, nullptr) && freeBytes.QuadPart + have < need)
+        return Fail(error, detail, "disk-space", "needs " + std::to_string((need >> 20) + 1) + " MiB free on the Documents drive");
     if (h.phase) h.phase("downloading");
-    if (!FetchResumable(url, part, m.zipSize, m.zipSha256, h, error, detail)) return false;
+    if (!FetchResumable(url, part, dl.zipSize, dl.zipSha256, h, error, detail)) return false;
     if (h.phase) h.phase("installing");
 
     const std::wstring tmp = l.PackDir(m.version) + L".tmp";
     if (IsDir(tmp) && !DeleteTree(tmp)) return Fail(error, detail, "disk", "cannot clear " + Narrow(tmp));
-    if (!ExtractPack(part, m, tmp, h, error, detail)) {
+    if (!ExtractPack(part, dl, tmp, h, error, detail)) {
         // A zip that matched its hash but fails extraction will fail again: drop it.
         if (*error != "cancelled" && *error != "disk") DeleteFileW(part.c_str());
         return false;
+    }
+    if (reuse) {
+        const std::wstring from = l.PackDir(m.reuseFrom);
+        uint64_t done = 0;
+        const uint64_t total = m.ReusedBytes();
+        for (const std::string& path : m.reuse) {
+            const logic::File* f = m.Find(path);
+            if (!CopyVerified(from + L"\\" + Native(path), from, tmp + L"\\" + Native(path), f->size, f->sha256, h, &done, total,
+                              error, detail)) {
+                DeleteTree(tmp);
+                return false;
+            }
+            LOG_INFO("[media] reused %s from the media pack %s (verified)", path.c_str(), m.reuseFrom.c_str());
+        }
+        if (h.progress) h.progress(done, total);
     }
     std::string text;
     {
@@ -346,21 +488,7 @@ bool InstallPack(const Layout& l, const logic::Manifest& m, const std::string& u
     if (!RecordInstalled(l, m)) LOG_WARN("[media] could not write installed.json; the next launch re-verifies the pack");
     DeleteFileW(part.c_str());
     // Older pack versions: folders with a pack.json and a version name, other than this one.
-    WIN32_FIND_DATAW fd;
-    HANDLE fh = FindFirstFileExW((l.root + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchLimitToDirectories, nullptr, 0);
-    if (fh != INVALID_HANDLE_VALUE) {
-        std::vector<std::wstring> old;
-        do {
-            const std::string name = Narrow(fd.cFileName);
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-                logic::ValidVersion(name) && name != m.version && !logic::IsTmpFolder(name) &&
-                GetFileAttributesW((l.root + L"\\" + fd.cFileName + L"\\pack.json").c_str()) != INVALID_FILE_ATTRIBUTES)
-                old.push_back(l.root + L"\\" + fd.cFileName);
-        } while (FindNextFileW(fh, &fd));
-        FindClose(fh);
-        for (const std::wstring& d : old)
-            if (MoveAsideAndDelete(d)) LOG_INFO("[media] removed the old media pack %s", Narrow(d).c_str());
-    }
+    RemoveOtherPacks(l, m.version, "");
     return true;
 }
 

@@ -36,6 +36,19 @@ h = wum.audio.load("m.wav")
     Expect(Eval("musa", "return ask(true, 5)").rfind("ERR:", 0) == 0, "opts must be a table");
     Expect(Eval("musa", "return ask(true, {fade = 'x'})").rfind("ERR:", 0) == 0, "fade must be a number");
 
+    // Melange 0.18: opts.level ducks (0..1, default 0 = silent), clamped, and a non-number is an error.
+    ExpectEq(Eval("musa", "return ask(true)"), "true:nil", "no level");
+    Expect(fakemusic::g_musicLevel == 0.0f, "no level option means silence (0)");
+    ExpectEq(Eval("musa", "return ask(true, {level = 0.25})"), "true:nil", "a duck level is accepted");
+    Expect(fakemusic::g_musicLevel == 0.25f, "level = 0.25 reaches the audio module");
+    ExpectEq(Eval("musa", "return ask(true, {level = 7})"), "true:nil", "a level above 1 is accepted");
+    Expect(fakemusic::g_musicLevel == 1.0f, "the level is clamped to 1");
+    ExpectEq(Eval("musa", "return ask(true, {level = -1})"), "true:nil", "a negative level is accepted");
+    Expect(fakemusic::g_musicLevel == 0.0f, "the level is clamped to 0");
+    Expect(Eval("musa", "return ask(true, {level = 'x'})").rfind("ERR:", 0) == 0, "level must be a number");
+    Expect(Eval("musa", "return ask(true, {level = 0/0})").rfind("ERR:", 0) == 0, "a NaN level is an error");
+    ExpectEq(Eval("musa", "return ask(false)"), "true:nil", "release after the duck requests");
+
     fakemusic::g_musicAllow = false;
     ExpectEq(Eval("musa", "return ask(true)"), "nil:disabled", "[Audio] AllowMusicSuppress=0");
     fakemusic::g_musicAllow = true;

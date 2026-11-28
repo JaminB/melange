@@ -23,6 +23,7 @@
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
 #include "wormsign/detail.h"
+#include "wormsign/library.h"
 
 namespace melange::oasis::providers {
 namespace {
@@ -31,12 +32,10 @@ using rpc::Fail;
 
 ChannelId g_chTick = 0, g_chDivergence = 0, g_chPlay = 0, g_chLibrary = 0;
 
+// The recorder's folder ([TestIso] ReplaysDir too), so the files served are the ones the library lists.
 std::wstring ReplaysDir() {
-    PWSTR p = nullptr;
-    std::wstring docs = L".";
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p)) && p) docs = p;
-    if (p) CoTaskMemFree(p);
-    return docs + L"\\Melange\\replays";
+    const std::wstring d = ws::library::ReplaysDir();
+    return d.empty() ? L".\\Melange\\replays" : d;
 }
 
 // "<name>.wsr" (a recording) or "<name>.zip" (a desync bundle); flat, no traversal.

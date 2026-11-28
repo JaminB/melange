@@ -82,7 +82,8 @@ void Draw(void*) {
         ImGui::EndTable();
     }
     if (ImGui::CollapsingHeader("GPU timers", ImGuiTreeNodeFlags_DefaultOpen)) {
-        static const char* kNames[] = {"Swap-to-swap", "World", "WorldLate", "PostWorld", "Hud", "Final"};
+        static const char* kNames[] = {"Swap-to-swap", "World", "WorldLate", "PostWorld", "Hud", "Final", "Screen"};
+        static_assert(sizeof kNames / sizeof kNames[0] == static_cast<size_t>(gltrace::GpuRegion::Count));
         constexpr int kN = static_cast<int>(gltrace::GpuRegion::Count);
         if (!gltrace::GpuTimerSupported()) {
             ImGui::TextDisabled("not supported by this context (needs GL_ARB_timer_query or GL 3.3+)");

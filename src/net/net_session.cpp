@@ -738,6 +738,7 @@ void DecideSimFixes() {
     g_simFixesDecided = true;
     g_drumFuseAgreed = g_fix.alignDrumFuse && simfix::Agreed(simfix::kDrumFuse);
     simfix::SetActive(g_drumFuseAgreed ? std::vector<std::string>{simfix::kDrumFuse} : std::vector<std::string>{});
+    simfix::Decided();   // the other lobby agreements read their values here too (the Rules lobby freeze)
     std::string why;
     if (g_drumFuseAgreed)
         LOG_INFO("[fix] FixDrumFuse: on for match %d (every player in the lobby runs it)", g_matchNumber);

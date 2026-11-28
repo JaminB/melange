@@ -125,7 +125,7 @@ class Oasis final : public Module {
     bool Install() override {
         g_cfg.port = Int("Port", 8765);
         g_cfg.portRange = (std::max)(1, Int("PortRange", 10));
-        g_cfg.maxClients = (std::max)(1, Int("MaxClients", 4));
+        g_cfg.maxClients = (std::max)(1, Int("MaxClients", 6));
         g_cfg.readOnly = Bool("ReadOnly", false);
         g_autoStart = Bool("AutoStart", false);
         Bool("AutoOpen", false);
@@ -152,7 +152,9 @@ class Oasis final : public Module {
         providers::InstallEntities();
         providers::InstallLua();
         providers::InstallMods();
+        providers::InstallRules();
         providers::InstallIni();
+        providers::InstallMcp();
         providers::InstallLevels();
         providers::InstallErgAssetRoute(game::GameDir(), config::GetInt("Erg", "PreviewCacheMB", 512));
         providers::InstallErgChannel();
@@ -160,6 +162,7 @@ class Oasis final : public Module {
         providers::InstallRenderShot();
         providers::InstallLevelTestOps();
         providers::InstallInputDrive();
+        providers::InstallTestTools();
         providers::InstallCapture();
         providers::InstallWebPanels();
         providers::InstallWormsign();

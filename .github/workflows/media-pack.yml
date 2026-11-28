@@ -6,8 +6,12 @@ name: media-pack
 #         REPACKAGES zhongfly's pinned LGPL libmpv-2.dll and the pinned deno.exe (media/media.lock.json, every download
 #         checked against its pinned SHA-256; nothing is built from source but the helper), mirrors the LGPL source on a
 #         best-effort basis, runs the tests and holo-media.exe --selftest on the exact bytes of the pack, and publishes
-#         `media-v<version>` (zip + source mirror). Started by hand or by pushing a media-v* tag. A published pack is never
-#         overwritten: its hash is compiled into melange.asi.
+#         `media-v<version>` (the full zip, plus the upgrade zip media-v<version>-helper.zip for every version after 1, plus
+#         the source mirror). Started by hand or by pushing a media-v* tag. A published pack is never overwritten: its hash
+#         is compiled into melange.asi. Neither zip, and never the release, is marked "latest" (Melange.exe's updater reads
+#         /releases/latest). Upgrade reuse: a player who has media-v1 downloads only the helper zip (about 4 MB); libmpv and
+#         deno are copied from the old folder after Melange re-hashes them (src/media/pack.cpp), so the workflow refuses a
+#         pack whose libmpv or deno differs from media-v1's.
 #   lane  Every few hours: takes the newest yt-dlp release, checks SHA2-256SUMS against the maintainers' GPG signature
 #         (key committed in media/), and publishes the UNSIGNED hash manifest media-ytdlp.json on the rolling release
 #         `media-ytdlp`. No approval gate: core verifies the SHA-256 over HTTPS and refuses a lower serial.
@@ -198,9 +202,17 @@ jobs:
           # A hashtable: Windows PowerShell 5.1 passes the strings of an array splat to a script positionally, not as names.
           $packArgs = @{ Version = $env:VERSION; Helper = "helper\holo-media\build\x64-release\holo-media.exe"; Out = "out\media"; Cache = "$env:RUNNER_TEMP\media-dl" }
           if (Test-Path "out\media\$src") { $packArgs.SourceArchive = $src; "SRC=out\media\$src" >> $env:GITHUB_ENV }
+          # Every pack after media-v1 is an upgrade of it: also build the small zip (the helper, pack.json, notices) that
+          # reuses media-v1's libmpv and deno. media-pack.ps1 fails if those two differ from media-v1's.
+          $upgrade = $env:VERSION -ne "1"
+          if ($upgrade) { $packArgs.ReuseFrom = "1"; $packArgs.Reuse = "libmpv-2.dll,deno.exe" }
           .\scripts\media-pack.ps1 @packArgs
           if ($LASTEXITCODE) { throw "pack assembly failed" }
           "ZIP=out\media\melange-media-$env:VERSION.zip" >> $env:GITHUB_ENV
+          if ($upgrade) {
+            if (-not (Test-Path "out\media\media-v$env:VERSION-helper.zip")) { throw "the helper zip was not built" }
+            "HELPER_ZIP=out\media\media-v$env:VERSION-helper.zip" >> $env:GITHUB_ENV
+          }
 
       - name: Fetch yt-dlp for the selftest (GPG-checked, same script as the lane)
         run: |
@@ -221,8 +233,16 @@ jobs:
           $ErrorActionPreference = "Stop"
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/melange-media-$env:VERSION.zip"
           if (-not (Test-Path scripts\gen-media-manifest.py)) { Write-Host "scripts\gen-media-manifest.py is not in this checkout; skipped"; exit 0 }
+          # An array of strings is fine for a native command. With the helper zip the generator also cross-checks it against
+          # the full zip (the same files, byte for byte; the same pack.json) and writes the "namespace v2" values that the
+          # follow-up commit pins into src/media/pack_manifest.h.
+          $gen = @("scripts\gen-media-manifest.py", "--zip", $env:ZIP, "--url", $url, "--out", "out\media\pack_manifest.h")
+          if ($env:HELPER_ZIP) {
+            $hurl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/media-v$env:VERSION-helper.zip"
+            $gen += @("--helper-zip", $env:HELPER_ZIP, "--helper-url", $hurl, "--reuse-from", "1", "--reuse", "libmpv-2.dll,deno.exe", "--v2-out", "out\media\pack_v2_values.txt")
+          }
           $py = Get-Command py -ErrorAction SilentlyContinue
-          if ($py) { py -3 scripts\gen-media-manifest.py --zip $env:ZIP --url $url --out out\media\pack_manifest.h } else { python scripts\gen-media-manifest.py --zip $env:ZIP --url $url --out out\media\pack_manifest.h }
+          if ($py) { py -3 @gen } else { python @gen }
           if ($LASTEXITCODE) { throw "the pack does not pass the manifest generator" }
 
       - name: Upload artifacts
@@ -232,8 +252,10 @@ jobs:
           name: media-pack-${{ env.VERSION }}
           path: |
             out/media/melange-media-*.zip
+            out/media/media-v*-helper.zip
             out/media/melange-media-src-*.tar.gz
             out/media/pack_manifest.h
+            out/media/pack_v2_values.txt
           if-no-files-found: error
 
       - name: Publish the release
@@ -244,20 +266,33 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $hash = (Get-FileHash -Algorithm SHA256 $env:ZIP).Hash.ToLowerInvariant()
+          $helperNote = ""
+          if ($env:HELPER_ZIP) {
+            $hh = (Get-FileHash -Algorithm SHA256 $env:HELPER_ZIP).Hash.ToLowerInvariant()
+            $helperNote = "SHA-256 of $(Split-Path $env:HELPER_ZIP -Leaf), the upgrade from media-v1 (libmpv and deno are reused from the old folder): ``$hh```n"
+          }
           $notes = @"
           Melange media pack ${env:VERSION}: holo-media.exe (Authenticode-signed), the unmodified zhongfly LGPL libmpv-2.dll and deno.exe. Melange downloads it on first use; each file is checked against the manifest compiled into melange.asi.
 
           SHA-256 of $(Split-Path $env:ZIP -Leaf): ``$hash``
-          Built from commit $env:GITHUB_SHA. The LGPL source mirror, when present, is the melange-media-src asset.
+          ${helperNote}Built from commit $env:GITHUB_SHA. The LGPL source mirror, when present, is the melange-media-src asset.
           "@
+          # Both zips go up in this one release, so the manifest never names a file that is not there yet.
           $files = @($env:ZIP)
+          if ($env:HELPER_ZIP) { $files += $env:HELPER_ZIP }
           if ($env:SRC -and (Test-Path $env:SRC)) { $files += $env:SRC }
           if (Test-Path out\media\pack_manifest.h) { $files += "out\media\pack_manifest.h" }
+          if (Test-Path out\media\pack_v2_values.txt) { $files += "out\media\pack_v2_values.txt" }
           # Always an array: splatting a lone string passes it one character per argument.
           $where = @(if ($env:GITHUB_REF_TYPE -eq "tag") { "--verify-tag" } else { "--target", $env:GITHUB_SHA })
           # Never "latest": Melange.exe's updater reads /releases/latest and refuses a tag that is not v<version>.
           gh release create $env:TAG @files @where --title "Melange media pack $env:VERSION" --notes $notes --latest=false
           if ($LASTEXITCODE) { throw "release failed" }
+          # --latest=false is the rule; this checks it held (the Melange release must stay the latest one).
+          $ErrorActionPreference = "Continue"
+          $latest = gh api "repos/$env:GH_REPO/releases/latest" --jq ".tag_name" 2> $null
+          $ErrorActionPreference = "Stop"
+          if ($latest -eq $env:TAG) { throw "$env:TAG became the latest release: re-mark the Melange release as latest" }
 
   lane:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'lane')

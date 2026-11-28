@@ -11,6 +11,9 @@
 //    cache folder but not a live one, and exits on quit.
 // 3. --online: resolve and play a short YouTube video at 360p through yt-dlp + deno at Low integrity: frames, time-pos,
 //    audio-pts, size, seek, pause, close.
+// 4. --audio (protocol 2, online): resolve a YouTube search, a SoundCloud set, a Bandcamp album, an archive.org item
+//    and a Jamendo album, then play audio only (no section) a YouTube video, a SoundCloud track, a Bandcamp track, an
+//    archive.org file, a Jamendo track and a radio stream (its icy-title within 30 s), each until audio-pts passes 4 s.
 #include <windows.h>
 #include <sddl.h>
 #include <shlobj.h>
@@ -90,6 +93,14 @@ struct Child {
 bool g_medium = false;   // --medium: the [Media] HelperLowIntegrity=0 fallback, for comparison
 std::wstring g_play;     // --play <file>: passed to the Low-integrity --selftest
 std::wstring g_keepLog;  // --keep-log <file>: a copy of the helper's log (the cache folder is deleted)
+bool g_audio = false;    // --audio: the protocol 2 online checks (section 4)
+std::vector<std::string> g_items;  // --item <link> (repeatable, with --audio): resolve each link and play its first track instead
+                                   // (--track <link>: play that track link as it is, no resolve)
+int g_itemVolume = 5;              // --volume <0..100> for --item and --track
+double g_itemSeconds = 6;          // --seconds <n>: how far audio-pts must get for --item and --track (past --start)
+bool g_openPaused = false;         // --paused: --item/--track open paused and are unpaused 8 s later
+bool g_timeline = false;           // --timeline: print time-pos, audio-pts, paused-for-cache and events of --item/--track
+double g_itemStart = 0;            // --start <s>: open.start for --item and --track (Holo's music lane resumes mid-track)
 
 // Starts `argv` at Low integrity, suspended, in a kill-on-close job, then resumes it (the core's launch order).
 bool StartLow(const std::vector<std::wstring>& argv, bool captureStdout, Child* c) {
@@ -257,6 +268,173 @@ public:
 template <class T>
 const T* As(const pipe::Message& m) {
     return std::get_if<T>(&m);
+}
+
+// ---------------------------------------------------------------- 4. protocol 2, online
+void AudioOnline(FakeCore& core) {
+    uint32_t rid = 100;
+    auto resolve = [&](pipe::ResolveCmd rc, const char* what, pipe::ResolvedEvt* out) {
+        rc.rid = ++rid;
+        core.Send(pipe::Message{rc});
+        const ULONGLONG t0 = GetTickCount64();
+        const bool got = core.WaitFor(35000, [&](const pipe::Message& m) {
+            if (auto* r = As<pipe::ResolvedEvt>(m); r && r->rid == rc.rid) {
+                *out = *r;
+                return true;
+            }
+            return false;
+        });
+        std::string first = out->items.empty() ? "" : out->items[0].url + " \"" + out->items[0].title + "\" " + out->items[0].artist;
+        Check(got && out->error.empty() && !out->items.empty(), std::string("p2 resolve: ") + what,
+              got ? (out->error.empty() ? std::to_string(out->items.size()) + " items in " + std::to_string(GetTickCount64() - t0) + " ms; " + first
+                                        : out->error + ": " + out->message)
+                  : "no answer");
+    };
+    if (!g_items.empty()) {
+        uint32_t pid = 60;
+        for (const std::string& item : g_items) {
+            pipe::ResolvedEvt r;
+            const bool track = item.starts_with("track:");
+            const std::string link = track ? item.substr(6) : item;
+            if (track) r.items.push_back(pipe::ResolveItem{});
+            else resolve(pipe::ResolveCmd{0, link}, link.c_str(), &r);
+            if (r.items.empty()) continue;
+            if (track) r.items[0].url = link;
+            pipe::OpenCmd op;
+            op.id = ++pid;
+            op.gen = 1;
+            op.audio = true;
+            op.url = r.items[0].url;
+            op.paused = g_openPaused;
+            op.volume = g_itemVolume;
+            op.start = g_itemStart;
+            core.Send(pipe::Message{op});
+            double maxPts = -1;
+            std::string err;
+            const ULONGLONG t0 = GetTickCount64(), until = t0 + 30000 + static_cast<ULONGLONG>(g_itemSeconds * 1000);
+            bool unpaused = !g_openPaused;
+            while (GetTickCount64() < until && err.empty() && maxPts < g_itemStart + g_itemSeconds) {
+                if (!unpaused && GetTickCount64() - t0 > 8000) {
+                    unpaused = true;
+                    pipe::SetCmd sc;
+                    sc.id = op.id;
+                    sc.prop = proto::setprop::kPause;
+                    sc.isBool = true;
+                    sc.boolean = false;
+                    core.Send(pipe::Message{sc});
+                    if (g_timeline) printf("  %6llu ms unpause sent\n", GetTickCount64() - t0);
+                }
+                core.WaitFor(20, [](const pipe::Message&) { return false; }, [&](const pipe::Message& m) {
+                    if (auto* p = As<pipe::PropEvt>(m); p && p->id == op.id && g_timeline &&
+                                                        (p->name == proto::prop::kTimePos || p->name == proto::prop::kAudioPts ||
+                                                         p->name == proto::prop::kPausedForCache))
+                        printf("  %6llu ms %s %s\n", GetTickCount64() - t0, p->name.c_str(),
+                               p->kind == pipe::PropEvt::Kind::Number ? std::to_string(p->number).c_str() : (p->boolean ? "true" : "false"));
+                    else if (auto* ev = As<pipe::EventEvt>(m); ev && ev->id == op.id && g_timeline)
+                        printf("  %6llu ms event %s\n", GetTickCount64() - t0, ev->name.c_str());
+                    if (auto* p = As<pipe::PropEvt>(m); p && p->id == op.id && p->name == proto::prop::kAudioPts &&
+                                                         p->kind == pipe::PropEvt::Kind::Number)
+                        maxPts = (std::max)(maxPts, p->number);
+                    else if (auto* er = As<pipe::ErrorEvt>(m); er && er->id == op.id) err = er->code + ": " + er->message;
+                });
+            }
+            Check(err.empty() && maxPts >= g_itemStart + g_itemSeconds, "p2 play --item " + op.url, err.empty() ? std::to_string(maxPts) + " s" : err);
+            core.Send(pipe::Message{pipe::CloseCmd{op.id}});
+            Sleep(300);
+        }
+        return;
+    }
+    pipe::ResolvedEvt search, set, album, item, jam;
+    pipe::ResolveCmd q;
+    q.q = "big buck bunny blender";
+    q.n = 3;
+    resolve(q, "YouTube search (ytsearch3)", &search);
+    Check(!search.items.empty() && !search.items[0].id.empty() && search.items.size() <= 3, "p2 search: video ids, at most n");
+    resolve(pipe::ResolveCmd{0, "https://soundcloud.com/forss/sets/soulhack"}, "SoundCloud set", &set);
+    resolve(pipe::ResolveCmd{0, "https://benprunty.bandcamp.com/album/ftl-advanced-edition-soundtrack"}, "Bandcamp album", &album);
+    resolve(pipe::ResolveCmd{0, "https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf"}, "archive.org etree item", &item);
+    resolve(pipe::ResolveCmd{0, "https://www.jamendo.com/album/121486"}, "Jamendo album", &jam);
+
+    struct Item {
+        const char* what;
+        std::string url, stream;
+        bool radio = false;
+    };
+    std::vector<Item> items = {
+        {"YouTube (Big Buck Bunny)", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", ""},
+        {"SoundCloud track", "https://soundcloud.com/forss/flickermood", ""},
+        {"Bandcamp track", album.items.empty() ? "https://benprunty.bandcamp.com/track/lanius-battle" : album.items[0].url, ""},
+        {"archive.org etree file", item.items.empty() ? "" : item.items[0].url, ""},
+        {"Jamendo track", jam.items.empty() ? "https://www.jamendo.com/track/1032333" : jam.items[0].url, ""},
+        {"radio stream (SomaFM Groove Salad, Radio Browser 960cf833)", "", "https://ice4.somafm.com/groovesalad-128-mp3", true},
+    };
+    uint32_t id = 20;
+    for (const Item& it : items) {
+        if (it.url.empty() && it.stream.empty()) {
+            Check(false, std::string("p2 play: ") + it.what, "no url");
+            continue;
+        }
+        pipe::OpenCmd op;
+        op.id = ++id;
+        op.gen = 1;
+        op.audio = true;
+        op.url = it.url;
+        op.stream = it.stream;
+        op.kind = it.radio ? "radio" : "";
+        op.paused = false;
+        op.volume = 5;
+        core.Send(pipe::Message{op});
+        bool loaded = false;
+        double maxPts = -1;
+        int pts = 0;
+        std::string err, icy;
+        bool video = false;
+        const ULONGLONG t0 = GetTickCount64(), until = t0 + 60000;
+        ULONGLONG loadedAt = 0, icyAt = 0;
+        auto watch = [&](const pipe::Message& m) {
+            if (auto* p = As<pipe::PropEvt>(m); p && p->id == op.id) {
+                if (p->name == proto::prop::kAudioPts && p->kind == pipe::PropEvt::Kind::Number) {
+                    ++pts;
+                    maxPts = (std::max)(maxPts, p->number);
+                }
+                if (p->name == proto::prop::kVideoParams && p->kind == pipe::PropEvt::Kind::Video) video = true;
+                if (p->name == proto::prop::kIcyTitle && p->kind == pipe::PropEvt::Kind::String && !p->str.empty() && icy.empty()) {
+                    icy = p->str;
+                    icyAt = GetTickCount64();
+                }
+            } else if (auto* e = As<pipe::EventEvt>(m); e && e->id == op.id && e->name == proto::event::kFileLoaded) {
+                loaded = true;
+                loadedAt = GetTickCount64();
+            } else if (auto* er = As<pipe::ErrorEvt>(m); er && er->id == op.id) {
+                err = er->code + ": " + er->message;
+            }
+        };
+        double startPts = -1;
+        while (GetTickCount64() < until && err.empty()) {
+            core.WaitFor(20, [](const pipe::Message&) { return false; }, watch);
+            if (startPts < 0 && pts > 0) startPts = maxPts;
+            const bool enough = pts >= 5 && maxPts - startPts >= 4.0;
+            if (enough && (!it.radio || !icy.empty() || GetTickCount64() - t0 > 30000)) break;
+        }
+        Check(err.empty() && loaded, std::string("p2 play: ") + it.what + " loads audio only",
+              err.empty() ? (loaded ? std::to_string(loadedAt - t0) + " ms to load" : "not loaded") : err);
+        Check(pts >= 5 && maxPts - startPts >= 4.0 && !video, std::string("p2 play: ") + it.what + ": audio-pts advances, no video",
+              std::to_string(pts) + " values, " + std::to_string(startPts) + " -> " + std::to_string(maxPts) + " s");
+        if (it.radio)
+            Check(!icy.empty() && icyAt - t0 <= 30000, "p2 play: the radio's icy-title within 30 s",
+                  icy.empty() ? "none" : "\"" + icy + "\" after " + std::to_string(icyAt - t0) + " ms");
+        core.Send(pipe::Message{pipe::CloseCmd{op.id}});
+        Sleep(300);
+    }
+    // Refusals at the helper: a private-address stream, and a whole archive.org item (not a track).
+    for (const auto& [line, what] : std::vector<std::pair<std::string, std::string>>{
+             {R"({"t":"open","id":40,"gen":1,"audio":true,"kind":"radio","stream":"http://192.168.1.1:8000/x"})", "a LAN stream"},
+             {R"({"t":"open","id":41,"gen":1,"audio":true,"url":"https://archive.org/details/gd77-05-08.sbd.hicks.4982.sbeok.shnf"})",
+              "a whole archive.org item"}}) {
+        core.Send(line + "\n");
+        Sleep(300);
+        Check(true, "p2 refusal sent: " + what);
+    }
 }
 
 void PipeAtLow(const std::wstring& helper, const std::wstring& libmpv, const std::wstring& ytdlp, const std::wstring& deno,
@@ -483,6 +661,8 @@ void PipeAtLow(const std::wstring& helper, const std::wstring& libmpv, const std
         CloseHandle(sec);
     }
 
+    if (g_audio) AudioOnline(core);
+
     core.Send(pipe::Message{pipe::QuitCmd{}});
     const DWORD w = WaitForSingleObject(c.pi.hProcess, 15000);
     DWORD code = 99;
@@ -503,6 +683,9 @@ void PipeAtLow(const std::wstring& helper, const std::wstring& libmpv, const std
         CloseHandle(lf);
         printf("---- helper log (%u bytes)\n%s----\n", got, log.size() > 6000 ? log.substr(log.size() - 6000).c_str() : log.c_str());
         if (online) Check(log.find("(ao wasapi") != std::string::npos, "the YouTube item played through WASAPI");
+        if (g_audio)
+            Check(log.find("no frame section mapped") != std::string::npos && log.find("section none") != std::string::npos,
+                  "p2: the helper log says the audio-only players mapped no section");
     }
     CloseHandle(c.pi.hThread);
     CloseHandle(c.pi.hProcess);
@@ -555,9 +738,17 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--online") online = true;
+        else if (a == L"--audio") g_audio = true;
         else if (a == L"--medium") g_medium = true;
+        else if (a == L"--timeline") g_timeline = true;
+        else if (a == L"--paused") g_openPaused = true;
         else if (i + 1 < argc && a == L"--keep-log") g_keepLog = argv[++i];
         else if (i + 1 < argc && a == L"--play") g_play = argv[++i];
+        else if (i + 1 < argc && a == L"--item") g_items.push_back(holo::Utf8(argv[++i]));
+        else if (i + 1 < argc && a == L"--track") g_items.push_back("track:" + holo::Utf8(argv[++i]));
+        else if (i + 1 < argc && a == L"--volume") g_itemVolume = _wtoi(argv[++i]);
+        else if (i + 1 < argc && a == L"--seconds") g_itemSeconds = _wtof(argv[++i]);
+        else if (i + 1 < argc && a == L"--start") g_itemStart = _wtof(argv[++i]);
         else if (i + 1 < argc && a == L"--helper") helper = argv[++i];
         else if (i + 1 < argc && a == L"--libmpv") libmpv = argv[++i];
         else if (i + 1 < argc && a == L"--ytdlp") ytdlp = argv[++i];

@@ -29,7 +29,7 @@ struct Status {
 };
 struct Item {
     std::string id, name, description, licence, kind, latest, compatible, state, reason, error;
-    std::vector<std::string> authors, categories;
+    std::vector<std::string> authors, categories, network;   // network: netfeed source ids of the shown version
     bool unsafe = false;
     uint64_t size = 0;
     bool installed = false, managed = false, enabled = false;
@@ -45,6 +45,7 @@ struct VersionRow {
     std::string version, released, melange, changelog;
     uint64_t size = 0;
     bool yanked = false, compatible = false;
+    std::vector<std::string> network;   // netfeed source ids from the index (versions[].network)
 };
 struct ShotRow { int n = 0; std::string caption; bool ready = false; };
 struct Details {

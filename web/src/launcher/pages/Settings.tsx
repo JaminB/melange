@@ -5,6 +5,7 @@ import { Ini } from "../../panels/ini";
 import type { Defaults, SetupStatus, Theme, UpdateStatus, VanillaResult } from "../api";
 import { defaultsOf, updateStatusOf, whenText } from "../api";
 import { DisplaySettings } from "../components/DisplaySettings";
+import { AiSettings } from "../components/AiSettings";
 import { LaaSettings } from "../components/LaaSettings";
 import { RestoreVanilla } from "../components/RestoreVanilla";
 import { busyNotice, updateCheckLine } from "../copy";
@@ -105,6 +106,11 @@ export function Settings({ client, status, update, theme, onTheme, onChangeFolde
           <LaaSettings client={client} running={!!status.running} />
         </section>
       ) : null}
+
+      <section class="ls-section" data-section="ai">
+        <h2>AI</h2>
+        <AiSettings client={client} running={!!status?.running} />
+      </section>
 
       <section class="ls-section" data-section="updates">
         <h2>Updates</h2>

@@ -13,6 +13,13 @@
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
 #endif
+#ifndef WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT
+#define WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT 7
+#endif
+#ifndef WINHTTP_OPTION_DECOMPRESSION
+#define WINHTTP_OPTION_DECOMPRESSION 118
+#define WINHTTP_DECOMPRESSION_FLAG_ALL 0x00000003
+#endif
 #ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
 #define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
 #endif
@@ -38,7 +45,7 @@ std::string WinErr(const char* what, DWORD e) {
     return std::string(what) + " failed (error " + std::to_string(e) + ")";
 }
 
-bool Cancelled(const Options& o) { return o.cancel && o.cancel->load(); }
+bool Cancelled(const Options& o) { return (o.cancel && o.cancel->load()) || (o.abort && o.abort->Fired()); }
 
 bool ReadFileUrl(const std::string& url, Sink& sink, const Options& o, std::string* err) {
     std::wstring path;
@@ -101,7 +108,16 @@ bool ReadFileUrl(const std::string& url, Sink& sink, const Options& o, std::stri
 
 struct Handles {
     HINTERNET session = nullptr, connect = nullptr, request = nullptr, own = nullptr;
+    Abort* abort = nullptr;  // own is also known to this Abort, which may have closed it already
     ~Handles() {
+        if (own && abort) {
+            std::lock_guard lk(g_mx);
+            if (abort->request_ == own) {
+                abort->request_ = nullptr;
+                WinHttpCloseHandle(own);
+            }  // else Abort::Fire closed it
+            own = nullptr;
+        }
         if (own) WinHttpCloseHandle(own);
         {
             std::lock_guard lk(g_mx);
@@ -115,9 +131,17 @@ struct Handles {
     }
 };
 
+bool IsLoopbackHost(const wchar_t* host) {
+    return _wcsicmp(host, L"127.0.0.1") == 0 || _wcsicmp(host, L"localhost") == 0 || _wcsicmp(host, L"[::1]") == 0 ||
+           _wcsicmp(host, L"::1") == 0;
+}
+
 // The session and the connection for an https:// URL, shared by Get and Send: the system proxy (WPAD, then the
-// default), TLS 1.2/1.3, the timeouts and the session's redirect policy. `object` gets the path and query.
-bool OpenHttps(const std::string& url, const Options& o, DWORD redirectPolicy, Handles* h, std::wstring* object, std::string* err) {
+// default), TLS 1.2/1.3, the timeouts and the session's redirect policy. `object` gets the path and query. With
+// `plain` (Send with Options::allowLoopbackHttp only), an http:// URL to a loopback host is accepted too, without a
+// proxy; *plain then says whether this URL is one.
+bool OpenHttps(const std::string& url, const Options& o, DWORD redirectPolicy, Handles* h, std::wstring* object, std::string* err,
+               bool* plain = nullptr) {
     const int wn = MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, nullptr, 0);
     std::wstring wurl(static_cast<size_t>(wn > 0 ? wn : 1), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, wurl.data(), wn);
@@ -131,7 +155,10 @@ bool OpenHttps(const std::string& url, const Options& o, DWORD redirectPolicy, H
     uc.lpszUrlPath = path;
     uc.dwUrlPathLength = 2048;
     uc.dwExtraInfoLength = 1;
-    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
+    const bool cracked = WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc) != 0;
+    const bool http = cracked && plain && uc.nScheme == INTERNET_SCHEME_HTTP && IsLoopbackHost(host);
+    if (plain) *plain = http;
+    if (!cracked || (uc.nScheme != INTERNET_SCHEME_HTTPS && !http)) {
         *err = "not an https:// URL";
         return false;
     }
@@ -139,8 +166,9 @@ bool OpenHttps(const std::string& url, const Options& o, DWORD redirectPolicy, H
     if (uc.lpszExtraInfo && uc.dwExtraInfoLength) object->append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
 
     std::wstring agent(o.userAgent.begin(), o.userAgent.end());
-    h->session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!h->session)
+    h->session = WinHttpOpen(agent.c_str(), http ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                             WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!h->session && !http)
         h->session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!h->session) {
         *err = WinErr("WinHttpOpen", GetLastError());
@@ -169,7 +197,16 @@ bool OpenHttps(const std::string& url, const Options& o, DWORD redirectPolicy, H
 }
 
 // The request handle: registered for CancelActive, or owned by `h` alone (Options::registerActive = false).
-void Own(const Options& o, Handles* h, HINTERNET req) {
+// With Options::abort (Send), the Abort knows the handle too; false when it already fired.
+bool Own(const Options& o, Handles* h, HINTERNET req) {
+    if (o.abort) {
+        std::lock_guard lk(g_mx);
+        h->own = req;
+        h->abort = o.abort;
+        if (o.abort->Fired()) return false;
+        o.abort->request_ = req;
+        return true;
+    }
     if (o.registerActive) {
         std::lock_guard lk(g_mx);
         g_active = req;
@@ -177,6 +214,7 @@ void Own(const Options& o, Handles* h, HINTERNET req) {
     } else {
         h->own = req;
     }
+    return true;
 }
 
 bool GetHttps(const std::string& url, Sink& sink, const Options& o, std::string* err) {
@@ -191,7 +229,7 @@ bool GetHttps(const std::string& url, Sink& sink, const Options& o, std::string*
         *err = WinErr("request", GetLastError());
         return false;
     }
-    Own(o, &h, req);
+    (void)Own(o, &h, req);  // no Abort for Get
     DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
     WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
@@ -346,17 +384,31 @@ bool SendHttps(const std::string& url, const HttpRequest& rq, HttpResponse* out,
     std::wstring object;
     // Redirects are never followed, so an Authorization header cannot leave the host it was meant for.
     DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    if (!OpenHttps(url, o, redirect, &h, &object, err)) return false;
+    bool plain = false;
+    if (!OpenHttps(url, o, redirect, &h, &object, err, o.allowLoopbackHttp ? &plain : nullptr)) return false;
     const wchar_t* accept[] = {L"*/*", nullptr};
-    HINTERNET req = WinHttpOpenRequest(h.connect, method.c_str(), object.c_str(), nullptr, WINHTTP_NO_REFERER, accept, WINHTTP_FLAG_SECURE);
+    HINTERNET req = WinHttpOpenRequest(h.connect, method.c_str(), object.c_str(), nullptr, WINHTTP_NO_REFERER, accept,
+                                       plain ? 0 : WINHTTP_FLAG_SECURE);
     if (!req) {
         *err = WinErr("request", GetLastError());
         return false;
     }
-    Own(o, &h, req);
+    if (!Own(o, &h, req)) {
+        *err = "cancelled";
+        return false;
+    }
     DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
     WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+    if (o.decompress) {
+        DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;  // Windows 8.1+; older systems just get the plain body
+        WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof(decompression));
+    }
+    if (o.headerMs) {
+        DWORD wait = o.headerMs;
+        WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &wait, sizeof(wait));
+        WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_TIMEOUT, &wait, sizeof(wait));
+    }
     if (Cancelled(o)) {
         *err = "cancelled";
         return false;
@@ -368,6 +420,10 @@ bool SendHttps(const std::string& url, const HttpRequest& rq, HttpResponse* out,
         !WinHttpReceiveResponse(req, nullptr)) {
         *err = Cancelled(o) ? "cancelled" : WinErr("request", GetLastError());
         return false;
+    }
+    if (o.headerMs) {  // the body: back to the stall limit
+        DWORD stall = o.stallMs;
+        WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_TIMEOUT, &stall, sizeof(stall));
     }
     DWORD status = 0, len = sizeof(status);
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len,
@@ -411,7 +467,7 @@ bool SendHttps(const std::string& url, const HttpRequest& rq, HttpResponse* out,
 }  // namespace
 
 bool Send(const std::string& url, const HttpRequest& req, HttpResponse* out, const Options& o, std::string* err) {
-    if (SchemeOf(url) != Scheme::Https) {
+    if (SchemeOf(url) != Scheme::Https && !(o.allowLoopbackHttp && _strnicmp(url.c_str(), "http://", 7) == 0)) {
         *err = "url scheme not allowed";
         return false;
     }
@@ -449,6 +505,15 @@ bool ParseContentRange(std::string_view v, uint64_t* first, uint64_t* last, uint
         return false;
     }
     return *first <= *last;
+}
+
+void Abort::Fire() {
+    std::lock_guard lk(g_mx);
+    fired_ = true;
+    if (request_) {
+        WinHttpCloseHandle(static_cast<HINTERNET>(request_));
+        request_ = nullptr;
+    }
 }
 
 void CancelActive() {

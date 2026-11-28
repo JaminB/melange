@@ -42,6 +42,32 @@ KillState g_kills[kMaxWorms];
 KillFn g_killObserver = nullptr;
 void* g_killUser = nullptr;
 
+// Anchor inputs swallowed since the last tick hook (sim.anchorInput), and this match's count and fold of them.
+struct QueuedInput {
+    uint8_t slot;
+    AnchorInput input;
+    uint32_t tick;
+};
+QueuedInput g_inputs[kAnchorInputCap];
+int g_inputCount = 0;
+uint32_t g_inputTotal = 0, g_inputFold = 2166136261u, g_inputDropped = 0;
+
+void FoldInput(const QueuedInput& q) {
+    const uint8_t b[6] = {q.slot, static_cast<uint8_t>(q.input), static_cast<uint8_t>(q.tick),
+                          static_cast<uint8_t>(q.tick >> 8), static_cast<uint8_t>(q.tick >> 16),
+                          static_cast<uint8_t>(q.tick >> 24)};
+    for (uint8_t c : b) g_inputFold = (g_inputFold ^ c) * 16777619u;
+}
+// Scripted damage per slot (worm:damage), cleared with the match.
+DamageLedger g_damage[kMaxWorms];
+// WormDataContainer +0xec bit 4: "waiting to die" (0x5a70e0, set with health 0 when damage or Worm.KillNow kills it).
+constexpr uint32_t kWaitingToDie = 0x4;
+// Move scales in permille (0.18): sim state, changed only by sim-script calls.
+struct MoveState {
+    uint16_t walk = kMoveMax, jump = kMoveMax;
+};
+MoveState g_moves[kMaxWorms];
+
 bool ValidSlot(int slot) { return slot >= 0 && slot < kMaxWorms; }
 
 int Raise(l5::State* L) {
@@ -257,6 +283,40 @@ int __cdecl LKill(l5::State* L) {
     return 1;
 }
 
+// worm:damage(points[, {show = bool}]) -> newHealth | nil, reason
+int __cdecl LDamage(l5::State* L) {
+    const int slot = SlotOf(L);
+    if (slot < 0) return BadSelf(L);
+    const auto& a = l5::A();
+    const float f = a.type(L, 2) == l5::kTNumber ? a.tonumber(L, 2) : -1.f;
+    if (!(std::floor(f) == f) || f < 0 || f > static_cast<float>(kMaxDamagePoints)) {
+        snprintf(g_err, sizeof g_err, "worm:damage(points[, opts]): points must be an integer 0..%u",
+                 static_cast<unsigned>(kMaxDamagePoints));
+        return Raise(L);
+    }
+    bool show = false;
+    const int t = a.type(L, 3);
+    if (t == l5::kTTable) {
+        a.pushstring(L, "show");
+        a.rawget(L, 3);
+        const int ts = a.type(L, -1);
+        if (ts == l5::kTBoolean) show = a.toboolean(L, -1) != 0;
+        a.settop(L, 3);
+        if (ts != l5::kTNil && ts != l5::kTBoolean) {
+            snprintf(g_err, sizeof g_err, "worm:damage(points, opts): opts.show must be a boolean");
+            return Raise(L);
+        }
+    } else if (t != l5::kTNone && t != l5::kTNil) {
+        snprintf(g_err, sizeof g_err, "worm:damage(points, opts): opts must be a table");
+        return Raise(L);
+    }
+    uint16_t hp = 0;
+    const char* why = nullptr;
+    if (!Damage(slot, static_cast<uint32_t>(f), show, &hp, &why)) return NilReason(L, why ? why : "failed");
+    a.pushnumber(L, static_cast<float>(hp));
+    return 1;
+}
+
 // worm:aim() -> pitch, yaw, dx, dy, dz
 int __cdecl LAim(l5::State* L) {
     const int slot = SlotOf(L);
@@ -269,6 +329,35 @@ int __cdecl LAim(l5::State* L) {
     a.pushnumber(L, w.pitch);
     a.pushnumber(L, w.yaw);
     return 2 + Push3(L, d);
+}
+
+// worm:moveScale([walk[, jump]]) -> walk, jump (no arguments: read; nil keeps that scale)
+int __cdecl LMoveScale(l5::State* L) {
+    const int slot = SlotOf(L);
+    if (slot < 0) return BadSelf(L);
+    const auto& a = l5::A();
+    uint16_t walk = kMoveMax, jump = kMoveMax;
+    MoveScaleOf(slot, &walk, &jump);
+    const int tw = a.type(L, 2), tj = a.type(L, 3);
+    const bool hasW = tw != l5::kTNone && tw != l5::kTNil, hasJ = tj != l5::kTNone && tj != l5::kTNil;
+    if (hasW || hasJ) {
+        const uint16_t nw = !hasW ? walk : tw == l5::kTNumber ? MovePermille(a.tonumber(L, 2)) : 0;
+        const uint16_t nj = !hasJ ? jump : tj == l5::kTNumber ? MovePermille(a.tonumber(L, 3)) : 0;
+        if (!nw || !nj) {
+            snprintf(g_err, sizeof g_err, "worm:moveScale(walk, jump): each scale is a number from 0.1 to 1 (or nil to keep it)");
+            return Raise(L);
+        }
+        const char* why = nullptr;
+        if (!SetMoveScale(slot, nw, nj, &why)) return NilReason(L, why ? why : "failed");
+        walk = nw;
+        jump = nj;
+    } else {
+        WormInfo w;
+        if (!ReadSlot(slot, &w)) return NilReason(L, g_backend ? "no worm" : "unavailable");
+    }
+    a.pushnumber(L, static_cast<float>(walk) / 1000.0f);
+    a.pushnumber(L, static_cast<float>(jump) / 1000.0f);
+    return 2;
 }
 
 // Pushes the shared method table (also the worm tables' metatable, __index = itself), building it on first use in
@@ -285,7 +374,8 @@ void PushMethods(l5::State* L) {
     } kMethods[] = {{"pos", &LPos},       {"vel", &LVel},       {"alive", &LAlive},   {"active", &LActive},
                     {"team", &LTeam},     {"health", &LHealth}, {"state", &LState},   {"yaw", &LYaw},
                     {"weapon", &LWeapon}, {"name", &LName},     {"anchor", &LAnchor}, {"anchored", &LAnchored},
-                    {"pin", &LPin},       {"kill", &LKill},     {"aim", &LAim}};
+                    {"pin", &LPin},       {"kill", &LKill},     {"aim", &LAim},       {"damage", &LDamage},
+                    {"moveScale", &LMoveScale}};
     a.newtable(L);
     const int t = a.gettop(L);
     for (const auto& m : kMethods) {
@@ -390,7 +480,56 @@ void RepinAll() {
 void ResetMatch() {
     for (auto& s : g_anchors) s = AnchorState{};
     for (auto& k : g_kills) k = KillState{};
+    g_inputCount = 0;
+    g_inputTotal = g_inputDropped = 0;
+    g_inputFold = 2166136261u;
+    for (auto& d : g_damage) d = DamageLedger{};
+    for (auto& m : g_moves) m = MoveState{};
 }
+
+const char* AnchorInputName(AnchorInput in) {
+    switch (in) {
+    case AnchorInput::Jump: return "jump";
+    case AnchorInput::Backflip: return "backflip";
+    case AnchorInput::Forward: return "forward";
+    case AnchorInput::Back: return "back";
+    case AnchorInput::Fire: return "fire";
+    default: return nullptr;
+    }
+}
+
+bool QueueAnchorInput(int slot, AnchorInput in) {
+    if (!AnchorInputName(in) || !Pinned(slot)) return false;
+    if (g_inputCount >= kAnchorInputCap) {
+        if (!g_inputDropped++)
+            LOG_WARN("[worms] more than %d anchor inputs in one tick: the rest are dropped (tick %u)", kAnchorInputCap,
+                     sim::Tick());
+        return false;
+    }
+    const QueuedInput q{static_cast<uint8_t>(slot), in, sim::Tick()};
+    g_inputs[g_inputCount++] = q;
+    ++g_inputTotal;
+    FoldInput(q);
+    return true;
+}
+
+int DispatchAnchorInputs() {
+    if (!g_inputCount) return 0;
+    QueuedInput local[kAnchorInputCap];
+    const int n = g_inputCount;
+    memcpy(local, g_inputs, sizeof(QueuedInput) * n);
+    g_inputCount = 0;
+    using simbridge::Arg;
+    for (int i = 0; i < n; ++i) {
+        const Arg args[3] = {{Arg::Num, static_cast<float>(local[i].slot), nullptr},
+                             {Arg::Str, 0, AnchorInputName(local[i].input)},
+                             {Arg::Num, static_cast<float>(local[i].tick), nullptr}};
+        simbridge::DispatchArgs("sim.anchorInput", args, 3);
+    }
+    return n;
+}
+
+uint32_t AnchorInputCount() { return g_inputTotal; }
 
 // sin and cos from IEEE basic operations only (+, -, *, floor), so the result does not depend on the C runtime's
 // transcendental code paths (CPU-dispatched in the UCRT): bit-identical on every peer that runs this build.
@@ -515,6 +654,97 @@ size_t KillHashBytes(uint8_t* out, size_t cap) {
     return n;
 }
 
+bool Damage(int slot, uint32_t points, bool show, uint16_t* newHealth, const char** why) {
+    if (!ValidSlot(slot)) return *why = "no worm", false;
+    if (!g_backend) return *why = "unavailable", false;
+    // Inside the engine's strike loop: the hit records it iterates would see the health change mid-loop. Next tick.
+    if (simmelee::InHit()) return *why = "in hit", false;
+    WormInfo w;
+    if (!g_backend->Read(slot, &w)) return *why = "no worm", false;
+    if (!w.active) return *why = "dead", false;
+    if (w.state == kDrownFloat) return *why = "drowning", false;
+    if (w.state == kDeathThroes || w.health == 0 || (w.flags & kWaitingToDie) || KillPending(slot, nullptr))
+        return *why = "dying", false;
+    // Never below 1: a worm at 0 health that the engine did not kill would stay alive (see worm:kill).
+    const uint32_t room = w.health - 1u;
+    const uint16_t amount = static_cast<uint16_t>(points < room ? points : room);
+    if (amount == 0) {
+        *newHealth = w.health;
+        return true;
+    }
+    if (!g_backend->Damage(slot, w.health, amount, show)) return *why = "unavailable", false;
+    DamageLedger& d = g_damage[slot];
+    d.points += amount;
+    ++d.calls;
+    d.lastTick = sim::Tick();
+    d.last = amount;
+    *newHealth = static_cast<uint16_t>(w.health - amount);
+    return true;
+}
+
+DamageLedger DamageOf(int slot) { return ValidSlot(slot) ? g_damage[slot] : DamageLedger{}; }
+
+size_t DamageHashBytes(uint8_t* out, size_t cap) {
+    if (cap < kDamageHashBytes) return 0;
+    size_t n = 0;
+    for (const auto& d : g_damage) {
+        memcpy(out + n, &d.points, 4);
+        memcpy(out + n + 4, &d.calls, 4);
+        memcpy(out + n + 8, &d.lastTick, 4);
+        memcpy(out + n + 12, &d.last, 2);
+        n += 14;
+    }
+    return n;
+}
+
+uint16_t MovePermille(float v) {
+    if (!(v == v)) return 0;  // NaN
+    const double p = std::floor(static_cast<double>(v) * 1000.0 + 0.5);
+    return p >= kMoveMin && p <= kMoveMax ? static_cast<uint16_t>(p) : 0;
+}
+
+bool SetMoveScale(int slot, uint16_t walk, uint16_t jump, const char** why) {
+    if (!ValidSlot(slot)) return *why = "no worm", false;
+    if (walk < kMoveMin || walk > kMoveMax || jump < kMoveMin || jump > kMoveMax) return *why = "bad scale", false;
+    if (!g_backend) return *why = "unavailable", false;
+    WormInfo w;
+    if (!g_backend->Read(slot, &w)) return *why = "no worm", false;
+    if (!g_backend->SetMove(slot, walk, jump)) return *why = "unavailable", false;
+    g_moves[slot].walk = walk;
+    g_moves[slot].jump = jump;
+    return true;
+}
+
+bool MoveScaleOf(int slot, uint16_t* walk, uint16_t* jump) {
+    const MoveState m = ValidSlot(slot) ? g_moves[slot] : MoveState{};
+    if (walk) *walk = m.walk;
+    if (jump) *jump = m.jump;
+    return m.walk != kMoveMax || m.jump != kMoveMax;
+}
+
+bool AnyMoveScaled() {
+    for (int i = 0; i < kMaxWorms; ++i)
+        if (MoveScaleOf(i, nullptr, nullptr)) return true;
+    return false;
+}
+
+float JumpSpeedFactor(uint16_t jump) {
+    // sqrt is correctly rounded (IEEE), so the factor is the same bits on every machine.
+    return static_cast<float>(std::sqrt(static_cast<double>(jump) / 1000.0));
+}
+
+size_t MoveHashBytes(uint8_t* out, size_t cap) {
+    if (cap < kMoveHashBytes) return 0;
+    size_t n = 0;
+    for (const auto& m : g_moves) {
+        out[n++] = static_cast<uint8_t>(m.walk & 0xff);
+        out[n++] = static_cast<uint8_t>(m.walk >> 8);
+        out[n++] = static_cast<uint8_t>(m.jump & 0xff);
+        out[n++] = static_cast<uint8_t>(m.jump >> 8);
+    }
+    return n;
+}
+
 int AnchoredCount() {
     int n = 0;
     for (const auto& s : g_anchors) n += s.anchored;
@@ -530,6 +760,14 @@ size_t HashBytes(uint8_t* out, size_t cap) {
         memcpy(out + n, s.pin, 12);
         n += 12;
     }
+    if (!g_inputTotal) return n;  // no anchor input yet: the 0.17 bytes
+    const uint16_t pending = static_cast<uint16_t>(g_inputCount);
+    memcpy(out + n, &pending, 2);
+    n += 2;
+    memcpy(out + n, &g_inputTotal, 4);
+    n += 4;
+    memcpy(out + n, &g_inputFold, 4);
+    n += 4;
     return n;
 }
 

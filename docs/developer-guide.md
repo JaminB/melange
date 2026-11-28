@@ -60,6 +60,10 @@ Every module has its own section in `Melange.ini`, and `Enabled=0` turns a modul
 | `Oasis` | on | The local web app on 127.0.0.1 ([oasis.md](oasis.md)); nothing listens until you open it |
 | `Wormsign` | on | The match's tick clock and a per-tick state hash (`wum.wormsign.tick()`); records a rolling library of recent matches to `Documents\Melange\replays` (last 20 / 200 MB by default, `wum.wormsign.library()`), match replays checked tick by tick (*Wormsign/Replay*); online, it compares the hashes with other Melange players and reports the first tick where they disagree ([wormsign.md](wormsign.md)); build #1077 only |
 | `Update` | on (`CheckInGame=1`) | At most once a day, about 10 s after the game starts and off the main thread, asks GitHub for the latest Melange release and shows a toast when it is newer ("it installs the next time you open Melange.exe"). Downloads nothing; the time of the last check is in `Documents\Melange\update-check.json`. `Melange.exe`'s *Settings › Updates › Check for updates automatically* writes `CheckInGame` ([Updates](#updates)) |
+| `Rules` | on | Melange 0.18: match rules agreed in the lobby and applied at every match start (game style fields, weapons, mods' match settings), the host's draft in `Dir` (default `Documents\Melange\rules`) ([rules.md](rules.md)) |
+| `NetFeeds` | on | Melange 0.18: public data fetched by core for `client-only` mods that declare `network.sources`, after the player's consent ([Network feeds](#network-feeds)) |
+| `AI` | on (`Backend=auto`) | Melange 0.18: the in-game AI prompt (`wum.ai`) on the player's own Claude Code or API key, for the mods in `ToolMods` (default `landsraad`); `Backend=off` turns it off ([mcp.md](mcp.md)) |
+| `Testing` | off (`Enabled=0`) | Melange 0.18: `Enabled=1` lists the core `test_*` MCP tools for test harnesses ([mcp.md](mcp.md#core-test-tools-testing-enabled1)) |
 
 ![The "Smooth 60" item in the overlay's Game menu (captured before 0.4, when it read "Smooth 60 (toggle)"; it now has a check mark while on)](images/overlay/smooth60-menu-item.png)
 
@@ -558,6 +562,10 @@ newly discovered mod without that flag starts enabled.
 | `HelperLowIntegrity` | 1 | run `holo-media.exe` at Low integrity (it can write only its cache folder) |
 | `CacheDir` | empty | empty = `%USERPROFILE%\AppData\LocalLow\Melange\media-cache`; must stay writable at Low integrity |
 | `AllowCustomLibmpv`, `CustomLibmpvPath` | 0, empty | 1 = load that library instead of the pack's `libmpv-2.dll`, unchecked (the LGPL's relinking right); logged |
+| `AllowHttpRadio` | 1 | 0 = refuse radio streams over plain `http` (many Icecast stations have no `https`); checked by the core and again by the helper (Melange 0.18) |
+| `AllowSearch` | 1 | 0 = `wum.media.search` answers `"disabled"` (Melange 0.18) |
+| `JamendoClientId` | empty | your Jamendo API client id (8 hex digits) for Jamendo search; empty = Jamendo search answers `"no-key"` (Melange 0.18) |
+| `SearchTimeoutMs` | 15000 | the longest one `wum.media.search` waits (1000 to 60000) (Melange 0.18) |
 
 - **Privacy.** Melange itself downloads nothing unless a mod calls `wum.media.install()` within two seconds of a click the
   user made on that mod's own button, which shows the size and the source. The pack and yt-dlp come only from this
@@ -570,6 +578,11 @@ newly discovered mod without that flag starts enabled.
 - **Uninstall.** Melange.exe's uninstall does not remove the media pack;
   `uninstall.ps1 -Purge` removes it (`Documents\Melange\media`) with the helper's cache
   (`AppData\LocalLow\Melange\media-cache`); you can also delete those folders by hand.
+- **Upgrading the pack (Melange 0.18).** When this build's own pack is not installed but media-v1 is, v1 keeps running
+  and `wum.media.pack()` reports `updateAvailable = true`; the install then copies libmpv and deno from the old folder
+  (hash-checked) and downloads only the 4 MB helper zip, falling back to the whole pack if they differ
+  ([media-helper.md](media-helper.md#upgrading-to-media-v2-helper-protocol-2)). A developer upgrade pack is
+  `scripts\make-dev-pack.ps1 -ReuseFrom 1`.
 - **Release builds** never contain a developer media manifest: `scripts\release.ps1` fails if
   `build\*\generated\media_dev_manifest.h` exists. `scripts\make-dev-pack.ps1 -Remove` deletes it.
 
@@ -641,6 +654,48 @@ library, and Holo shows what is playing.
   browser.
 - **Music keeps playing.** Melange never pauses Spotify by itself: closing a mod's panel, unloading it and signing out
   all leave the music on.
+
+## Network feeds
+
+`wum.net` (Melange 0.18) lets a client-only mod show live public data (prices, rates, filings, news headlines)
+without any network code of its own. Melange core does the fetching: the mod names sources by id in `spice.json`
+(`network.sources`, see [spice.md](spice.md#network-public-data-sources)), the player allows it once in a consent
+modal, and the mod calls `wum.net.fetch` ([lua-api.md](lua-api.md#wumnet)). The list of sources a mod may declare is
+published as [net-sources.json](net-sources.json), generated from `src/netfeed/sources.json` by
+`python scripts/gen_net_sources.py` (`--check` fails when the generated files are stale; `netfeed_selftest` checks
+the same for `sources_table.h`).
+
+### `[NetFeeds]`
+
+| Key | Default | |
+|---|---|---|
+| `Enabled` | 1 | 0 = `wum.net` is off: `available()` answers `false, "disabled"` and nothing is fetched |
+| `AllowInMatch` | 1 | 0 = requests wait until the match is over (cached answers still arrive) |
+| `MatchKBps` | 128 | download pace inside a match, 1..1048576; low-priority requests also wait out this machine's turn |
+| `CacheMB` | 64 | size of the disk cache under `%LOCALAPPDATA%\Melange\netcache`, 0..1024 (0 = memory only) |
+| `ConvertMsPerFrame` | 1.5 | main-thread time per frame spent decoding answers for mods, 0.1..50 |
+| `SecContact` | empty | the contact for the SEC's User-Agent rule; stored as `dpapi:...` and shown as `********`, set it with the mod's Set contact button, not by hand |
+| `Allow.<id>` | 1, or 0 for a high-risk source | 0 = turn the source off for every mod; 1 on a high-risk source (for example `yahoo-chart`) turns it on. The consent modal sets it |
+
+Every request goes to the source's one fixed `https` host. There are no redirects, cookies or bodies; the path and each
+query value must match the registry's patterns, and the User-Agent is
+`Melange/<version> (+https://github.com/JaminB/melange)`, plus the contact for `*.sec.gov` hosts only. Each source has
+one rate limit shared by every mod, 429 and 503 answers honour `Retry-After`, and a 403 or 451 rests the source for
+10 minutes. Each answer is one `Melange.log` line (never with a key).
+
+### `[NetKeys]`
+
+A few sources take a free API key (Twelve Data, FRED). The player never types it into the ini: the mod's Paste key
+button calls `wum.net.pasteKey(source)`, which needs a click on one of the mod's regions. Melange reads the clipboard,
+takes the first run of characters that has the shape of that source's key, and stores it as
+`[NetKeys] <source>=dpapi:...` (encrypted for the Windows user with DPAPI). `ini.get` and the Oasis settings show it as
+`********`, and it never appears in `Melange.log`, a session log or a log export. The mod gets only a hint (the last
+four characters); core appends the key to the request itself when it sends it, so no script can read it or send it
+anywhere. `wum.net.clearKey(source)` removes it. A key on a source that does not take one is ignored.
+
+The SEC contact works the same way: `wum.net.setContact("sec")` opens Melange's own entry window (the text never
+reaches Lua) and stores `[NetFeeds] SecContact` the same encrypted way. Without it `sec-data`, `sec-files` and
+`rss-sec` report `needs-contact`.
 
 ## Plugin store
 
@@ -840,10 +895,14 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.weapon(name):get(field)`, `:set(field, v)` | Read and change a weapon's data for this match; `set` works only while the script's top-level chunk runs at match start. Field types: f32, i32, u32, u16, u8, bool and string; a u16 takes 0 to 65535 and a u32 0 to 16777216 (2^24, the most a float32 holds exactly), and a u32 above that is refused (Lua already rounds a literal 16777217 to 16777216, which is accepted); `get` of a u32 above 2^24 returns the nearest float32. u32/u16 sets are unverified in game |
 | `wum.sim.weapons.list()`, `.on(event, name, fn)`/`.off(h)`, `.explode(dx, dy, dz)`, `.active()` | Weapon clones: subscribe to a clone's `fire`/`tick`/`impact`/`explosion` events and queue extra explosions. Full reference: [weapons.md](weapons.md) |
 | `wum.sim.hash(v, ...)` | Adds numbers, strings, booleans or `nil` to this tick's state hash, for state the mod keeps in locals |
+| `wum.sim.setting(key)` | Melange 0.18: the calling mod's **match setting** (declared in `modes[].settings` or `matchSettings` of its `spice.json`): a number, boolean or string by the declared type. It is read from the rules document the match VM was given (the host's agreed rules, identical on every machine), else the declared default, so a mode works unchanged with no rules; a key the mod does not declare returns `nil, "undeclared"`. Integers stay within 2^24. The sim never reads the Melange.ini or a client setting: only what the host decided can change a match |
+| `wum.sim.settings()` | Melange 0.18: a table of all the calling mod's match settings, resolved as `setting` does |
+| `wum.sim.mode()`, `wum.sim.rulesHash()` | Melange 0.18: the id of the rules mode (`sandtide/sandworms`) and the 16-digit hash of the rules document, or `nil` when no rules are active in this match. Pass `rulesHash()` to `wum.sim.hash` if a script keeps its own state keyed on it |
 | `wum.sim.worm(slot)` | A worm by slot (0 to 15), or `nil, "no worm"` when the slot has no container. See [Worms and the anchor](#worms-and-the-anchor) |
 | `wum.sim.worms()` | The slots that have a worm container, as a list, then their count |
 | `wum.sim.land()` | The land bounds `minX, minY, minZ, maxX, maxY, maxZ` (`Land.MinBounds` and `Land.MaxBounds`), or `nil, reason` |
 | `wum.sim.holdTurn(ticks)`, `releaseTurn()`, `turnHold()` | Delays the next turn start by `ticks` sim ticks (1 to 3000, that is 60 s) on every machine alike; see [The turn-start hold](#the-turn-start-hold) |
+| `wum.sim.endTurn()` | Ends the turn in play now, the way its timer running out does, on every machine alike (Melange 0.18); see [Ending the turn](#ending-the-turn) |
 | `wum.sim.carve(x, y, z, radius)`, `carveLine(x0, y0, z0, x1, y1, z1, radius[, step])` | Removes land without an explosion (Melange 0.16); see [Carving the land](#carving-the-land) |
 | `wum.sim.melee.claim/on/off/held/reach/mode/strike/result/list` | Takes over a vanilla melee weapon's fire input and hits (Melange 0.16); see [Melee weapons](#melee-weapons-wumsimmelee) |
 | `wum.sim.announce(text[, seconds])` | Shows `text` (at most 160 bytes of UTF-8) centred near the top of the screen for `seconds` (0.5 to 15, default 4), up to three at once (a fourth replaces the oldest); returns `true`. Every machine runs the sim, so every player sees it. It only draws ([SimAnnounce], after the engine's HUD): the match, Wormsign and replays are untouched, so it is safe in deterministic code. Melange 0.14; check `if wum.sim.announce then` |
@@ -894,6 +953,42 @@ the same tick, and nothing waits on the camera, an active object or any other pe
 
 With Wormsign on, every sim mod's state is part of the per-tick hash, so a mod that computes differently on two machines is caught at the tick it happens, with the mod named. Wormsign hashes the mod's globals and `wum.sim.storage` (three tables deep, in any key order; functions and userdata count by type only), and whatever the mod passes to `wum.sim.hash` in that tick. Locals and upvalues are not visible to it: a mod that keeps its state there can pass it to `wum.sim.hash`.
 
+### Ending the turn
+
+`wum.sim.endTurn()` (Melange 0.18; check `if wum.sim.endTurn then`) ends the turn in play now. In the current tick it
+sends `Timer.EndTurn`, which stops the turn clock as a fire press does, and then `Timer.TurnTimedOut`, the turn timer's
+own message. The match script then ends the turn exactly as when the timer runs out: the worm is deactivated, the
+post-activity settle runs (about 120 ticks, longer while things still move), then `GameLogic.Turn.Ended`, and the next
+team's turn starts. Every machine of an online match runs the same sim code, so every machine ends the turn at the
+same tick, and the online turn-end check (the active player's validation stamp against each spectator's own turn end)
+passes as it does for a timed-out turn.
+
+- Returns `true`, or `nil` and a reason:
+  - `"no turn"`: no turn is in play. That is outside a match; during a turn's "Ready?" intro (before
+    `Timer.HotSeatTimedOut`) and between turns, holds included; once anything has ended the play phase (`Weapon.Fired`,
+    `Timer.TurnTimedOut`, `Timer.RetreatTimedOut`, `Timer.PostActivityTimedOut`, `GameLogic.EndTurn.Immediate`,
+    `GameLogic.Turn.Ended`), so also a second call in the same turn; with `ActiveWormIndex` -1; while the turn clock
+    stands still after it ran in this turn (the fire press stops it before `Weapon.Fired`, so a shot is being charged
+    or launched); and when the clock reads 0 (its own `Timer.TurnTimedOut` is on the way).
+  - `"halted"`: the level script is halted.
+  - `"in hit"`: inside a `wum.sim.melee` `hit` handler; call it from the next tick.
+  - `"unavailable"`: the engine would refuse one of the two messages (nothing is sent then), or `ActiveWormIndex` is
+    unreadable.
+- Your own `Timer.TurnTimedOut` handlers run as for the timer (in the same tick), so a mod that counts time-outs sees
+  this one too. `wum.sim.turn()` does not change until the next turn starts.
+- The retreat after a shot is not a live turn: the turn ends by itself when the retreat runs out.
+- With a turn-start hold armed in the same tick (`wum.sim.holdTurn(n)` then `wum.sim.endTurn()`), the turn ends at once
+  and the next one starts `n` ticks after the turn end swallowed `StartTurn`: the pattern for a cinematic that takes
+  the rest of the turn. The turn clock stays stopped through the hold.
+- A turn clock that a mod pauses (`GameLogic.TurnTime.Pause`) after it ran reads as a stopped clock, so `endTurn`
+  answers `"no turn"` until it runs again. A turn time that never runs (no turn clock at all) is not a stopped clock.
+- The calls that ended a turn (their count, and the tick and turn of the last one) are the Wormsign contributor
+  `melange.endturn`, so a call that only one machine made is named at its tick. The JSONL log has an `end turn`
+  record (`mod`, `turn`, `tick`, `turnMsLeft`) per call, and `Melange.log` a line per call and per refusal (one per turn
+  and reason).
+- Melange tracks the play phase from the forwarded engine messages (the same on every machine) and reads
+  `TurnTimeRemaining` once a tick while a turn is in play.
+
 ### Worms and the anchor
 
 `wum.sim.worm(slot)` reads the worm's data container, the simulation's own state (the same bytes Wormsign hashes), so
@@ -915,6 +1010,8 @@ allocates one table. Call the methods with `:` (`w:pos()`); `w.pos()` raises:
 | `:anchored()` | `anchored, pinned`: the flag, and whether the pin is still applied (see below) |
 | `:pin()` | `x, y, z` of the pin, or `nil` when not anchored |
 | `:kill([opts])` | Kills the worm through the engine's own death (Melange 0.16); see [Scripted kills](#scripted-kills) |
+| `:damage(points[, opts])` | Takes health from the worm, never below 1, with the engine's own HUD (Melange 0.18); see [Scripted damage](#scripted-damage) |
+| `:moveScale([walk[, jump]])` | Slows the worm's walk and jumps for the rest of the match (Melange 0.18); returns `walk, jump`. See [Move scales](#move-scales) |
 | `:aim()` | `pitch, yaw, dx, dy, dz`: the aim pitch (radians, container `+0xd0`, the angle an aimed weapon fires at), the facing angle, and the direction `(sin yaw cos pitch, sin pitch, cos yaw cos pitch)`. The sine and cosine are Melange's own (basic float operations only, not the C runtime's), so the direction is bit-identical on every peer running the same Melange (Melange 0.16; the pitch sign is to be confirmed in game: up is expected to be positive) |
 
 An anchored worm keeps its turns and can turn (A and D rotate it in place), aim, change weapon and fire, but it
@@ -937,6 +1034,52 @@ engine's drowning check reads the pinned position, so once the water rises over 
 starts drowning the pin is **released** (`anchored()` returns `true, false`) and the engine sinks it. Anchors end
 with the match. The `WormAnchor` module (`[WormAnchor] LogInputs=1` logs each swallowed input) holds the hooks;
 without it, or on another game build, `worm(slot)` answers `nil, "unavailable"` and `anchor` fails the same way.
+
+**Swallowed presses: `sim.anchorInput`** (Melange 0.18). When the anchor swallows a walk, jump or backflip press of a
+pinned worm, or lets one of its fire presses through, the sim mods get the event `sim.anchorInput`,
+`fn(name, slot, input, tick)`, through `wum.events.on`:
+
+| Argument | Meaning |
+|---|---|
+| `slot` | The worm (0 to 15). It is always the active worm: the engine sends the worm's inputs only to the worm whose turn it is |
+| `input` | `"jump"` (`Input.JumpPressed`), `"backflip"` (`Input.JumpBackPressed`), `"forward"` (`Input.MoveForwardPressed`) or `"back"` (`Input.MoveBackwardPressed`). The Joypad presses `Joypad.Input.JumpPressed`, `MoveForwardPressed` and `MoveBackwardPressed` count too; build #1077 has no Joypad backflip. `"fire"` is a fire press (`Input.FirePressed`, `Input.FireUtilPressed`, `Joypad.Input.FirePressed`, `Joypad.Input.Fire.SecondPressed`) that the anchor passes on to the engine: the worm attacks. It comes at the press, while the engine's `Weapon.Fired` comes only once the weapon is done (after both shots of the Shotgun, for example), so a mod that must know the worm has attacked in this turn listens for it. A fire press of a movement utility is swallowed and raises nothing |
+| `tick` | The sim tick the press was swallowed (or passed) at. The handler runs in the anchor's sim tick hook, after the engine's Update, so `wum.sim.tick()` inside it is normally `tick + 1` |
+
+The event is raised only for presses: holding a key does not repeat it. It is not raised for a free worm, nor for a
+worm whose pin was released (dying or drowning), nor for the other inputs the anchor swallows (`Input.MoveY`, the
+jetpack inputs and the fire of the movement utilities). A `"fire"` comes for every fire press the engine gets, also
+one that fires nothing (in the "Ready?" intro, say): check the turn's phase if that matters. The press reaches the worm through the replicated input stream
+on every machine at the same tick, live, online and in a replay, so a handler can change the match (start a
+`holdTurn`, `anchor(false)`, ...) the same way everywhere. Presses are raised in the order the engine delivered them,
+at most 16 between two tick hooks (the rest are dropped with a warning). Once a match has queued one, the presses (the
+pending count, the count this match and a fold of every slot, input and tick) are part of the `melange.wormanchor`
+hash; before that the contributor hashes the same bytes as in Melange 0.17. An older Melange never raises the event,
+so a mod that relies on it asks for Melange 0.18 in its `spice.json` range. With `[WormAnchor] LogInputs=1` each
+swallowed input is logged with its tick, and a press that raises the event is marked `sim.anchorInput <input>`.
+
+### Move scales
+
+`w:moveScale(walk, jump)` makes one worm walk slower and jump lower and shorter, from now until the match ends
+(Melange 0.18; check `if wum.sim.worm(0) and wum.sim.worm(0).moveScale then`). Each scale is a number from `0.1` to
+`1`, kept as whole thousandths (`0.35` is 350/1000), and `1` is the vanilla worm. It returns the scales now in force:
+
+- `w:moveScale()` reads them (`1, 1` for a worm never scaled).
+- `w:moveScale(0.35)` sets the walk and keeps the jump; `w:moveScale(nil, 0.6)` sets the jump and keeps the walk.
+- `w:moveScale(1, 1)` puts the worm back to vanilla.
+- A scale outside `0.1..1`, or a value that is not a number, raises. `nil, "no worm"` when the slot has no worm;
+  `nil, "unavailable"` on another game build or without the `WormAnchor` module.
+
+`walk` multiplies the speed the worm walks at (the engine's `Worm.Walk.Speed`): at `0.35` it takes about 2.9 times as
+long to cross the same ground. `jump` multiplies the height and the length of every jump, forward flip, backflip and
+vertical jump: at `0.6` a jump reaches 60 % of the vanilla apex and lands 60 % as far (the launch speed is multiplied
+by the square root of `jump`). Nothing else changes: the engine still follows the ground, climbs slopes, steps off
+edges into a fall, slides and lands the worm itself, and falls, knockback, ropes, jetpacks and parachutes are not
+scaled.
+
+Behind the call, Melange puts the scaled walk speed and the scaled launch speeds into the engine's own values around
+that worm's own physics step, on every machine, and puts the originals back after it, so other worms never see them.
+The scales are simulation state set only by sim-script calls, the same tick everywhere, and they are the Wormsign
+contributor `melange.wormmove`. They are forgotten when the match ends.
 
 ### Carving the land
 
@@ -1012,6 +1155,36 @@ This section (N) must be explicitly loaded` that sometimes follows it is the eng
 deaths (explosions, no script) in the same test sessions, online and offline, for teams whose grave style's resource
 section was not loaded. It is not caused by `worm:kill`.
 
+### Scripted damage
+
+`w:damage(points[, opts])` takes `points` health from the worm at once (Melange 0.18; a worm
+table has the method `w.damage` only from 0.18 on). It never kills: the amount is cut to
+`health - 1`, so `damage(999)` leaves the worm on 1 health and alive, the way the game's own poison never kills. It
+returns the new health, the same value `w:health()` reads afterwards.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `show` | `false` | `true`: the game's floating damage number rises from the worm, as for poison or an explosion |
+
+What everyone sees is the game's own: the worm's label counts down to the new health, the team bars are recomputed at
+once (also between turns, inside a `holdTurn`), and with `show` the floating number appears. The call does not end the
+turn, even for the worm whose turn it is, plays no hurt animation and feeds no turn or match damage statistics.
+Damage the worm already took from explosions earlier in the turn is not touched: the game still applies it at the
+turn end, and that can kill the worm as usual. Client and sim mods that listen for `Worm.Damaged` hear the call (with
+the data `DamagedWorm.Id` set to the slot and `DamageTypeTaken` to 6, poison's type).
+
+Returns `nil, reason`: `"in hit"` (called from a `wum.sim.melee` `hit` handler: damage on the next tick instead),
+`"drowning"`, `"dying"` (in its death throes, at 0 health, waiting to die, or killed by `worm:kill`), `"dead"` (no
+longer in the match), `"no worm"`, `"unavailable"` (another game build, or the WormAnchor module off). `points` must
+be an integer from 0 to 2^24 and `opts` a table with a boolean `show`, or the call raises. `damage(0)`, and any
+damage to a worm already on 1 health, changes nothing and returns the health.
+
+The call runs inside the sim tick on every machine, so the health (part of the engine's own worm hash) changes at the
+same tick everywhere. Melange keeps a per-worm ledger of the health its scripts took (total, calls, the tick and size
+of the last call), cleared with the match: the Wormsign contributor `melange.wormdamage`. The game's own damage
+application is not called, because it would also apply the worm's pending explosion damage early; notes:
+`docs/sandtide-re-damage.md`.
+
 ### Melee weapons: `wum.sim.melee`
 
 `wum.sim.melee` puts one of the four vanilla melee weapons (`kWeaponBaseballBat`, `kWeaponFirePunch`, `kWeaponProd`,
@@ -1067,7 +1240,7 @@ direction for this hit only. Without a call the engine's own hit happens. The la
 A Bat strike can catch several worms: each gets its own `hit`.
 
 A `hit` handler runs inside the engine's strike loop, so everything that calls into the engine is refused there with
-`nil, "in hit"`: `strike()`, `wum.sim.carve`/`carveLine`, `worm:kill` and `wum.sim.holdTurn`. Record what you want in
+`nil, "in hit"`: `strike()`, `wum.sim.carve`/`carveLine`, `worm:kill`, `wum.sim.holdTurn` and `wum.sim.endTurn`. Record what you want in
 the handler and do it on the next tick. An instant execution is therefore `result{cancel = true}` in the handler, then
 `worm:kill{...}` (and the turn hold for the cinematic) from the next tick, not `result{kill = true}`, which waits for
 the turn-end death queue.
@@ -1086,6 +1259,8 @@ belongs to the active worm. Notes: `docs/gravespade-re-input.md`.
 
 The new Wormsign contributors (`melange.land`, `melange.wormkill`, `melange.melee`) are registered whenever their
 modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player needs the same Melange.
+Melange 0.18 adds `melange.wormdamage` the same way.
+Melange 0.18 adds `melange.wormmove` (the move scales) the same way, so a 0.17 and a 0.18 peer differ at tick 0 too.
 
 ## Building from source
 

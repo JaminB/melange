@@ -8,7 +8,10 @@ additions `wum.sim.worm(slot)` (worm state and the anchor), `wum.sim.worms()`, `
 `wum.sim.holdTurn(ticks)`, `wum.sim.releaseTurn()` and `wum.sim.turnHold()`, and the turn and round counters
 `wum.sim.turn()` and `wum.sim.round()` and the rising-water helper `wum.sim.waterSchedule{...}`, and the Melange 0.16
 additions `wum.sim.carve`/`carveLine` (removing land), `worm:kill{...}` and `worm:aim()`, and `wum.sim.melee` (melee
-weapons as tools, hit events and overrides). A client mod sees a hold through the events
+weapons as tools, hit events and overrides), and the Melange 0.18 sim event `sim.anchorInput` (a walk, jump,
+backflip or fire press of an anchored worm; see [Worms and the anchor](developer-guide.md#worms-and-the-anchor)), and `wum.sim.endTurn()` (ends the turn in play the
+way its timer does; see [Ending the turn](developer-guide.md#ending-the-turn)), and `worm:damage(points[, {show}])` and `worm:moveScale(walk, jump)` (Melange 0.18: health taken at once, and a
+slower walk and lower jumps for one worm). A client mod sees a hold through the events
 `melange.turnHold` and `melange.turnHoldEnd` below.
 
 ## The environment
@@ -106,6 +109,8 @@ Names:
     [`wum.media`](#wummedia) and [`wum.input`](#wuminput). (Melange 0.12)
   - `melange.spotify` `{type = "status", state, user, premium, linked, error, app}`: delivered only to the mods that use
     [`wum.spotify`](#wumspotify). (Melange 0.13; `app` from 0.14.1)
+  - `melange.ai` `{type, job, ...}`: delivered only to the mod that called [`wum.ai.ask`](#wumai) (or
+    `registerClaude`, `requestKey`). (Melange 0.18)
   - Events that C++ modules post with `melange::lua::PostEvent` (to every listener) or `melange::lua::PostEventTo`
     (to one mod's listeners, Melange 0.12).
 - **Mod events:** `mod.<id>.<name>` from `wum.events.emit`.
@@ -127,6 +132,8 @@ Settings declared in the `settings` array of `spice.json`. They are shown on the
 |---|---|
 | `wum.config.get(key)` | The value (boolean, integer, number or string, by the declared `type`), or the default. |
 | `wum.config.set(key, value)` | Checks the type, `min`/`max` and `options`, then stores it. Raises on an undeclared key or a bad value. |
+| `wum.config.getFor(mod, key)` | Melange 0.18, needs `permissions.modSettings`: another loaded mod's **player** setting, typed like `get`. `nil, "unknown-mod"` when that mod is not loaded, `nil, "undeclared"` when it declares no such setting. Match settings are the host's and are never reachable here (see `wum.rules.setting`). |
+| `wum.config.setFor(mod, key, value)` | Melange 0.18, needs `permissions.modSettings` (raises without it). The same checks as `set` against the target's declared type, range and options, but a refusal is a value: `true`, or `false, reason` (`"unknown-mod"`, `"undeclared"`, or the message `set` would raise, such as `wum.config: size is out of range`). |
 
 ## `wum.storage`
 
@@ -140,6 +147,21 @@ is unloaded or the game exits.
 | `wum.storage.set(key, value)` | Stores a copy; `nil` removes the key. Raises when the file would exceed 1 MB. |
 | `wum.storage.remove(key)` | Removes the key. |
 | `wum.storage.keys()` | The keys, sorted. |
+
+## `wum.json`
+
+JSON for mods (Melange 0.18). Strict RFC 8259, UTF-8 checked on input and output, at most 64 levels deep, at most 4 MB of
+text. Integers are exact: a JSON number without a fraction or exponent that fits 64 bits decodes to a Lua integer, and a Lua
+integer encodes as its digits (a larger integer decodes to a float). Lua has no `null` and cannot tell `[]` from `{}`, so
+there are three markers. Object keys encode in sorted order, so the same table always gives the same text.
+
+| Name | Description |
+|---|---|
+| `wum.json.encode(value)` | The JSON text, or `nil, message` (a function, a cycle, NaN or infinity, a non-string key, bad UTF-8, too deep or too large). `nil` encodes as `null`. A table that is a sequence `1..n` is an array; any other table is an object; an empty untagged table is `{}`. |
+| `wum.json.decode(text)` | The value, or `nil, message` (with line and column) for bad JSON, duplicate keys, bad UTF-8, a lone surrogate, nesting over 64 or text over 4 MB. Every JSON `null` becomes `wum.json.null`, so a key set to `null` is present and an absent key is `nil`. Every empty array is returned tagged with `wum.json.array`, so it encodes back as `[]`. |
+| `wum.json.null` | The value that stands for JSON `null`. It is a userdata that prints as `wum.json.null`. |
+| `wum.json.array(t)` | Tags `t` (a new table if omitted) as an array, so that an empty one encodes as `[]`. Returns `t`. Raises if `t` already has another metatable. |
+| `wum.json.object(t)` | Tags `t` as an object (keys must be strings), so an empty one is `{}`. Returns `t`. |
 
 ## `wum.game`
 
@@ -257,8 +279,49 @@ queued for the next frame; inside `wum.draw.on`, they are drawn at that stage.
 | `wum.draw.font(atlasPng, metricsJson)` | Loads a bitmap font from two files in the mod folder (format `holo-font-1`, see [Mod fonts](#mod-fonts)); returns a font id, or `nil, reason`. At most 4 per mod; freed on unload and reload. (Melange 0.12) |
 | `wum.draw.textSize(text, size[, opts])` | `w, h` in pixels of `text` drawn by `hudText` at `size`, with `opts.font` for a mod font. (Melange 0.12) |
 | `wum.draw.hudClip(x0, y0, x1, y1)` | Clips the following HUD primitives of this callback to the rectangle (nests 4 deep, intersecting); `wum.draw.hudClipEnd()` ends the innermost clip. Clips still open end with the callback. (Melange 0.12) |
+| `wum.draw.hudPolyline(pts, color[, width[, opts]])` | (Melange 0.18) One anti-aliased stroke through `pts = {x1, y1, x2, y2, ...}` (2 to 8192 points, window pixels), as one GL draw. `width` defaults to 1 (at most 512). `opts`: `join = "round"` (default), `"miter"` (limit 4, a sharper corner falls back to a bevel) or `"bevel"`; `cap = "round"` (default) or `"butt"`; `closed = true` joins the last point to the first; `outline` (a colour) with `outlineWidth` (default 2, extra pixels on each side) strokes a wider line under it first, the cartoon outline. Returns `true`, or `false` when the mod is over its vertex budget (nothing is drawn). See [Batched HUD primitives](#batched-hud-primitives). |
+| `wum.draw.hudSegments(segs, color[, width])` | (Melange 0.18) Independent segments `{x0, y0, x1, y1, ...}` (at most 16384) in one batch, anti-aliased, butt caps; for grid lines, wicks and ticks. Returns `true` or `false` as `hudPolyline`. |
+| `wum.draw.hudRects(rects, colors[, opts])` | (Melange 0.18) Filled rectangles `{x0, y0, x1, y1, ...}` (at most 16384), corners in either order. `colors` is one colour (a number or a string), or a table with one colour per rectangle (integers `0xRRGGBBAA` or `"#RRGGBB[AA]"` strings; a `{r, g, b}` table is read as that per-rect list, not as one colour). `opts.outline` (a colour) and `opts.outlineWidth` (default 1) draw a border inside each rectangle; a fill with alpha 0 is skipped, so an outline alone gives a hollow box. Not anti-aliased. Returns `true` or `false` as `hudPolyline`. |
+| `wum.draw.hudTris(verts[, opts])` | (Melange 0.18) A triangle list `{x, y, rgba, ...}` with an integer `0xRRGGBBAA` per vertex, at most 49152 vertices (a multiple of 3); colours blend across each triangle. `opts.format = "xy"` takes `{x, y, ...}` and draws all of it in `opts.color`. A triangle with a non-finite coordinate is skipped. Returns `true` or `false` as `hudPolyline`. |
 | `wum.draw.media(player, x0, y0, x1, y1[, opts])` | Draws a [`wum.media`](#wummedia) player's current frame into the rectangle and returns the picture rectangle `px0, py0, px1, py1`, or `nil` when there is no frame yet. `opts`: `fit = "contain"` (default, letterboxed) \| `"cover"` \| `"stretch"`, `alpha` 0..1. Only the mod that opened the player can draw it; drawing it is what keeps its frames uploading. (Melange 0.12) |
 | `wum.draw.off(handle)` | Removes a draw callback. |
+| `wum.draw.weaponIcon(name, x0, y0, x1, y1[, opts])` | Draws a weapon's weapons-panel icon into the rectangle: the game's own icon, or the replacement an enabled mod's `weaponIcons` gives it, or a clone's own `panelIcon` (a clone without one shows its base's). `name` is a catalog key (`"Bazooka"`), an engine name (`"kWeaponBazooka"`, `"kUtilityChangeWorm"`) or a clone name (`"kWeaponAcidSpitter"` or `"AcidSpitter"`). `opts`: `tint` (a colour), `state = "normal"` \| `"off"` (greyed, for an unavailable weapon), `fallback` (default `true`). Returns `true`; or `false, reason` (`"loading"`, `"no panel icon"`, `"unknown weapon"`, or why the icons could not be read) after drawing the name's initials on a dark tile instead, unless `fallback = false`. The icons are read once per launch from the game's `Data\Bundles\Bundl09.xom` (about a second, in the background, on the first call), so the first frames show the initials. Any mod may draw them; a HUD or `"screen"` stage. (Melange 0.18) |
+
+### Batched HUD primitives
+
+`hudPolyline`, `hudSegments`, `hudRects` and `hudTris` (Melange 0.18) draw many shapes as **one** HUD primitive and one
+GL draw, so a chart of thousands of points costs a few Lua calls instead of thousands. Each call is drawn in call order
+with the other HUD primitives, at `"hud"` or `"screen"` (inside a `wum.draw.on` callback, at that callback's stage), and
+inside the open `hudClip` rectangles, which cut the strokes cleanly.
+
+- **Budget.** A mod may expand 262144 vertices per frame across the four calls (a rectangle is 6, a segment 18, a
+  straight polyline segment 18 and an outlined polyline twice that; a sharp corner adds a wedge). A call that would pass
+  the budget draws nothing and returns `false`; the budget starts again every frame.
+- **Unchanged data is cheap.** A call whose arguments are the same as one of the last few frames reuses that frame's
+  geometry instead of expanding it again (it still reads the table, still counts against the budget and is drawn as before),
+  so a chart that redraws the same arrays every frame costs a fraction of one that changes. Reading a table is fastest
+  when it is a plain array built with `t[#t + 1] = v` or a constructor.
+- **Errors.** Bad arguments raise: a table that is not a flat array of numbers, the wrong count (segments and rectangles
+  come in fours, triangles in threes), a width of 0 or less, an unknown option or option value. A point or rectangle
+  with a non-finite coordinate (`nan`, `inf`) is skipped, not raised; repeated points collapse.
+- **Pixels.** Coordinates are window pixels with the pixel centre at `+ 0.5`. A 1 px line at an integer `y` straddles two
+  pixel rows at half strength; use `y + 0.5` for a crisp one.
+- **Strokes** have a 1 px feather (half a pixel of fade on each side of the width). A gentle bend (under about 20 degrees)
+  is stitched without extra geometry, so a smooth curve of 4000 points costs 18 vertices per segment; a sharper corner
+  ends both segments flat and adds the join. Translucent colours overlap slightly on the inside of a sharp corner;
+  use opaque colours for strokes with many sharp turns.
+
+```lua
+local t = {}
+for i = 0, 399 do t[#t + 1] = 40 + i * 2; t[#t + 1] = 200 + 60 * math.sin(i / 20) end
+wum.draw.on("screen", function()
+  wum.draw.hudRects({30, 120, 830, 340}, 0x101820d0, {outline = 0x3a506bff, outlineWidth = 2})
+  wum.draw.hudPolyline(t, "#ffd166", 2, {outline = 0x000000c0, outlineWidth = 1.5})
+end)
+```
+
+![The batched HUD primitives: a smooth outlined polyline, mitered, bevelled and round joins, rectangles with outlines, a
+vertex-coloured triangle fan and a gradient fill](images/draw/hud-batch.png)
 
 ### Mod fonts
 
@@ -421,10 +484,11 @@ end)
 | `wum.render.gameCamera()` | The same for the game's own camera, as it would be drawn without an override (to blend back into it), or `nil`. |
 | `wum.render.cameraOverride(spec)` | Draws the frame from a camera of the mod's choosing; `nil` clears it. See [Camera override](#camera-override). |
 | `wum.render.wormPose(slot, spec)`, `wum.render.wormCopy(slot, spec)`, `wum.render.wormBones(slot)`, `wum.render.wormPoseStatus()`, `wum.render.wormPoseCaps()` | Render-only worm poses (the body laid down or carried, held animation clips and pose sliders, hands, a neck stump), a severed-head copy and the posed bone positions (Melange 0.16). See [Worm poses](#worm-poses). |
+| `wum.render.wormStump(slot, spec)` | The worm drawn without its tail, closed by a flat cap; its own channel, so it combines with another mod's `wormPose` (Melange 0.18). See [Worm poses](#worm-poses). |
 | `wum.render.hideHud(frames)` | Leaves the engine's own HUD (worm names and energy, the team bars, the turn timer, the wind) out of the picture for this frame and the `frames - 1` after it (an integer, 1 to 600), for a cut-scene; call it every frame while it should last. Mods' `hud` draws and the Final post-FX still show. Several mods may hide it at once. `hideHud()`, `hideHud(nil)`, `hideHud(false)` or `hideHud(0)` ends this mod's hiding. Returns `true`, or `false, "unavailable"` without the `MirageNoHud` module. Render only: the game, online play and Wormsign see nothing of it. It ends when the mod unloads. (Melange 0.16) |
 | `wum.render.worldToScreen(pos)` | `x, y, depth` in window pixels, or `nil` behind the camera. |
 | `wum.render.windowSize()` | `width, height`. |
-| `wum.render.timing()` | `{busyMsP50, busyMsP95, frameMsP50, fps, frames, gpuMs}`. `gpuMs` (where the GPU timers are supported): the GPU time of the last timed frame, ms: `frame` (the whole swap-to-swap command stream), `world`, `worldLate`, `postWorld`, `hud`, `final` (each present once read). fps can be CPU-bound (testenv B: near 36 whatever is drawn), so compare `gpuMs.frame` for a graphics cost. |
+| `wum.render.timing()` | `{busyMsP50, busyMsP95, frameMsP50, fps, frames, gpuMs}`. `gpuMs` (where the GPU timers are supported): the GPU time of the last timed frame, ms: `frame` (the whole swap-to-swap command stream), `world`, `worldLate`, `postWorld`, `hud`, `final`, `screen` (each present once read). `screen` (0.18) is the GPU drawing of the `"screen"` stage's primitives alone; the swap-to-swap `frame` also counts the GPU waiting while draw callbacks run on the CPU. fps can be CPU-bound (testenv B: near 36 whatever is drawn), so compare `gpuMs.frame` for a graphics cost. |
 
 ### Camera override
 
@@ -547,11 +611,30 @@ as `wormPose`; `nil` clears it. The copy is drawn only while the engine draws th
 the end of its throes, the head copy goes with it (use `worm:kill{throes = ...}`, up to 10 s, to keep it, and a client
 mesh for gore that must stay longer).
 
+`wum.render.wormStump(slot, {tail = true[, cut = 0..1][, frames = n]})` draws the worm without its tail, for a worm
+that lost it (Melange 0.18; check `if wum.render.wormStump then`). The tail (the `tail`, `tail2` and `tail3` bones and
+the skin weighted to them) closes onto a flat cap. At the root of the tail (`cut = 0`, the default, up to about
+`0.27`) the cap is level across the upright body at the ground, so the worm stands on a flat bottom; it moves with the
+body as the worm walks, jumps, is laid down or dies. Further down (`cut` up to `1`, the tip, where nothing is removed)
+a stub of the lying tail stays, closed by a cap facing along it. `frames` is 1..600 (default 3): re-set it every frame
+for a stump that lasts the rest of the match.
+
+- It is a channel of its own, not a field of `wormPose`: one mod per slot and part (today the only part is `tail`),
+  applied after every `wormPose` edit. Another mod may pose the same worm at the same time (Kindjal laying it down or
+  executing it), and the stump stays on it.
+- Returns `true`; `false, "busy"` when another mod holds that slot's tail stump; `false, "unavailable"` outside a match
+  or without the palette layer (`wormPoseCaps().stump`). `{tail = false}` or `nil` clears the mod's own stump on the
+  slot (`true` if there was one). It also ends when the mod unloads or the match ends. A `tail` that is not a boolean,
+  a `cut` that is not a number from 0 to 1 and `frames` out of range raise.
+- Like a pose it changes only the drawing: the worm's position, collisions and everything Wormsign compares stay as
+  they were. The hands, the head and the attachments are left alone.
+
 `wum.render.wormBones(slot)` returns the world positions of the worm's 34 bone pivots as last drawn (posed), keyed by
 bone name (`main`, `tail`, `tail2`, `tail3`, `head`, the lip, mouth, eye and brow bones, `shoulder_left`,
 `wrist_left`, the left finger bones, `shoulder_right`, `wrist_right`, the right finger bones), plus `neck` (the point
-the stump is cut at) and `feet` (the drawn mesh origin, the pivot of a `body` turn), each `{x, y, z}`; `nil` when the
-worm was not drawn in the last two frames while posed, tracked or copied. For the unposed bones (hand targets for a
+the stump is cut at), `feet` (the drawn mesh origin, the pivot of a `body` turn) and `tailCut` (Melange 0.18: the
+centre of the tail stump's cap, or where the default cut would be on a worm without one), each `{x, y, z}`; `nil` when
+the worm was not drawn in the last two frames while posed, tracked, copied or stumped. For the unposed bones (hand targets for a
 dig), track the worm with an empty pose: `wum.render.wormPose(slot, {frames = 5})`, then read `wormBones` from the
 next frame. It reports the body and clips as drawn, so it is the way to find a lying worm's neck or chest.
 
@@ -561,7 +644,7 @@ but no posed one was identified yet, `"no skinned worm drawn yet"`, `"unsupporte
 or `"disabled"` (`[MiragePose] Enabled=0`). Set the pose first and check a few frames later.
 
 `wum.render.wormPoseCaps()` returns which layers work here, as booleans: `body`, `clips`, `palette` (the palette edits,
-the stump and `wormBones`), `copy` (`wormCopy`) and `hideAttachments`. A layer whose engine code did not match is
+the stump and `wormBones`), `copy` (`wormCopy`), `hideAttachments` and `stump` (`wormStump`, Melange 0.18). A layer whose engine code did not match is
 left out alone, and the fields for it are ignored. Pick the staging per layer: for example, with `palette` false draw
 the hands' tool in the fists, and with `body` false keep the worms upright.
 
@@ -682,6 +765,7 @@ Lets a client mod push its own data into [Oasis](oasis.md) and add a panel to it
 | `wum.web.channel(name)` | Registers `mod.<id>.<name>` and returns `ch`. `ch:publish(tbl)` sends one JSON value to every subscriber (a no-op when nobody is subscribed); `ch:subscribers()` is the current subscriber count. Removed automatically on hot reload or disable. |
 | `wum.web.method(name, fn)` | Registers `mod.<id>.<name>` as an RPC method. `fn(params)` gets the call's parameters as a table and must return a table (or raise, which the caller sees as an error); it runs on the main thread under the same instruction budget as any other callback, so a runaway `fn` is stopped and the call fails, it does not hang the page. |
 | `wum.web.panel{title=, entry="web/index.html"}` | Serves the folder containing `entry` (so its assets travel with it) in a sandboxed iframe at `/ext/<id>/`, listed in the page's tab bar. One panel per mod. Removed on hot reload or disable, which also closes its channels. |
+| `wum.web.tool(name, fn)` | Melange 0.18. Binds `fn(args, ctx)` to an MCP tool the mod declared in its `mcp/tools.json` (spice.json `"mcp": {"tools": "mcp/tools.json"}`, [docs/mcp.md](mcp.md)); returns a handle. A name the manifest does not declare raises (the error lists the declared ones). `args` is the arguments table, already checked against the tool's `inputSchema`; `ctx = {client = "mcp"|"ai", caller = "external"|"lobby-prompt", job = <id or nil>}`. Return a table (sent as `structuredContent` and as JSON text), a string (text), or `nil, message` / `error(message)` (an `isError` result the model sees). Runs on the main thread under the instruction budget, like `wum.web.method`; a Lua error is an answer, not a fault. Handlers are revoked on hot reload and disable. If the mod's `tools.json` is invalid the mod still loads, its tools stay off (the Mods page says why) and this call does nothing. |
 
 A panel page has no cookie and cannot reach `/ws` or `document` outside its own frame (`sandbox="allow-scripts"`, no
 `allow-same-origin`); it talks to the shell only through `/app/ext.js`, which exposes `OasisExt.call(method, params)`
@@ -789,8 +873,8 @@ silently (so nothing that waits on it changes), and the player's saved music vol
 | Name | Description |
 |---|---|
 | `wum.audio.music.available()` | `true` once the game's music category was found (a request made earlier is kept and applied then). |
-| `wum.audio.music.suppress(on[, opts])` | Asks for the game music to be silenced (`true`) or released (`false`). `opts.fade` = seconds (default 0.4, 0 = at once). Returns `true`, or `nil, "unavailable"` / `nil, "disabled"` (`[Audio] AllowMusicSuppress=0`). Each mod has one request; the music is silent while any mod asks. A mod's request is released when it unloads, reloads or is disabled. |
-| `wum.audio.music.suppressed()` | `effective, mine`: whether the music is silenced (by any mod), and whether this mod asks for it. |
+| `wum.audio.music.suppress(on[, opts])` | Asks for the game music to be silenced (`true`) or released (`false`). `opts.fade` = seconds (default 0.4, 0 = at once). `opts.level` (Melange 0.18, a number from 0 to 1, default 0) ducks instead of silencing: the music is ramped to that fraction of the player's own volume, never muted, and restored on release; 0 silences. A level outside 0..1 is clamped and a non-number is an error. Melange before 0.18 ignores `level` and silences. Returns `true`, or `nil, "unavailable"` / `nil, "disabled"` (`[Audio] AllowMusicSuppress=0`). Each mod has one request; the effective level is the lowest any mod asks (so one mod asking for 0 silences it whatever the others ask). A mod's request is released when it unloads, reloads or is disabled. |
+| `wum.audio.music.suppressed()` | `effective, mine`: whether the music is silenced or ducked (by any mod), and whether this mod asks for it. |
 
 `wum.audio.play` also takes `{kind = "music"}` in Melange 0.12: such a sound is silenced together with the game music.
 
@@ -834,13 +918,14 @@ use yt-dlp, which Melange keeps up to date from the same releases (at most one c
 | Name | Description |
 |---|---|
 | `wum.media.available()` | `true`, or `false, reason`: `"disabled"` (`[Media] Enabled=0`), `"unsupported-os"` (32-bit Windows), `"unavailable"` (the module did not start). `open`, `torrent`, `resolve` and `install` answer with the same reasons when it is `false`, except that `install` reports `"disabled"` where `available()` says `"unavailable"`. |
-| `wum.media.pack()` | The media pack: `{state, version, progress, bytes, total, downloadMB, diskMB, ytdlp, error}`. `state` is `"missing"`, `"downloading"`, `"verifying"`, `"installing"`, `"ready"`, `"updating"`, `"error"`, `"unsupported"` or `"disabled"`; `progress` 0..1 and `bytes`/`total` while downloading; `downloadMB`/`diskMB` for the consent text; `ytdlp` the installed yt-dlp version; `error` (state `"error"` only): `"hash"` (a file is not the pinned one, or the zip or its manifest was refused; the next `install()` reinstalls), `"disk-space"` (not enough free space), `"disk"` (the folder cannot be written), `"network"`, `"cancelled"` (`cancelInstall`), `"blocked"` (`[Media] AllowDownload=0`), `"url"` (`[Media] PackUrl` refused), `"in-use"` (the helper is running, so the pack cannot be replaced) or `"error"` (anything else; the log has the detail). |
-| `wum.media.install()` | Starts the pack download. It must be called within 2 seconds of a click Melange delivered to this mod (a `melange.input.mouse` press and release inside one of its regions; the region must cover at most a quarter of the window and have existed for half a second): that click is the user's consent, so show the size, the source and the folder next to the button. Returns `true`, or `nil, reason`: `"gesture"` (no click in the last 2 seconds), `"busy"` (a download or update is running), `"ready"` (the pack is installed), `"disabled"` (`[Media] Enabled=0`, or the module did not start), `"unsupported-os"`, `"blocked"` (`[Media] AllowDownload=0`) or `"unavailable"` (this build has no published media pack to download: a development build without `[Media] PackUrl`). Allowed in the menus, the lobby and matches; in a match the download is throttled (`[Media] MatchDownloadKBps`). |
+| `wum.media.pack()` | The media pack: `{state, version, progress, bytes, total, downloadMB, diskMB, ytdlp, error}`. `state` is `"missing"`, `"downloading"`, `"verifying"`, `"installing"`, `"ready"`, `"updating"`, `"error"`, `"unsupported"` or `"disabled"`; `progress` 0..1 and `bytes`/`total` while downloading; `downloadMB`/`diskMB` for the consent text; `ytdlp` the installed yt-dlp version; `updateAvailable` and `updateError` (**0.18.0**: an older pack, media-v1, runs with `state = "ready"` while a newer one can be installed with `install()`, which keeps `state = "updating"` and `downloadMB` at the small helper zip when libmpv and deno can be reused from the old folder; a failed upgrade returns to `"ready"` with `updateError` set, the same values as `error`); `error` (state `"error"` only): `"hash"` (a file is not the pinned one, or the zip or its manifest was refused; the next `install()` reinstalls), `"disk-space"` (not enough free space), `"disk"` (the folder cannot be written), `"network"`, `"cancelled"` (`cancelInstall`), `"blocked"` (`[Media] AllowDownload=0`), `"url"` (`[Media] PackUrl` refused), `"in-use"` (the helper is running, so the pack cannot be replaced) or `"error"` (anything else; the log has the detail). **Melange 0.18.0:** also `proto`, the media helper's protocol (the running helper's, else the installed pack's: `1` for media pack v1, `2` for later packs), and `features = {audio, sources, search, radio}`: `audio` (`open{audioOnly = true}` and `p:video(false)`), `sources` (SoundCloud, Bandcamp, Jamendo and archive.org) and `search` (YouTube search through the helper) are `true` with protocol 2; `radio` (`radio:<uuid>`) also needs this build's station lookup. Check `features` rather than the Melange version: a 0.18 Melange with media pack v1 has none of them until the pack is updated. |
+| `wum.media.install()` | Starts the pack download. It must be called within 2 seconds of a click Melange delivered to this mod (a `melange.input.mouse` press and release inside one of its regions; the region must cover at most a quarter of the window and have existed for half a second): that click is the user's consent, so show the size, the source and the folder next to the button. Returns `true`, or `nil, reason`: `"gesture"` (no click in the last 2 seconds), `"busy"` (a download or update is running), `"ready"` (the pack is installed and no newer one is available), `"disabled"` (`[Media] Enabled=0`, or the module did not start), `"unsupported-os"`, `"blocked"` (`[Media] AllowDownload=0`) or `"unavailable"` (this build has no published media pack to download: a development build without `[Media] PackUrl`). Allowed in the menus, the lobby and matches; in a match the download is throttled (`[Media] MatchDownloadKBps`). |
 | `wum.media.cancelInstall()` | Stops a running download; returns `true`. |
-| `wum.media.classify(text)` | Checks a link the user typed or pasted. Returns `{kind = "youtube", id, playlist, live, url}` or `{kind = "magnet", infohash, name, url}`, or `nil, "unsupported-url"`. `url` is the canonical form, the only one to store or send to other players. Accepted: `https://` links to `youtube.com`, `www.`, `m.` or `music.youtube.com` (`/watch?v=`, `/playlist?list=`, `/shorts/`, `/live/`) and `youtu.be`, and `magnet:` links with a `btih` (40 hex or 32 base32 characters) or `btmh` infohash. Everything else is refused. A magnet keeps only its infohash, its name (`dn`, at most 200 bytes) and up to 8 `udp`, `http` or `https` trackers, and is at most 1024 bytes. Text is trimmed; more than 4096 bytes is refused. |
-| `wum.media.resolve(url, fn)` | Lists a YouTube playlist (or one video): calls `fn({items = {{url, id, title, duration}, ...}, title})` or `fn({error, message})` with `error` = `"ytdlp"`, `"network"`, `"private"` or `"timeout"` (30 s). Returns a request id, or `nil, reason`. At most 4 in flight per mod and 200 items per result. |
+| `wum.media.classify(text[, opts])` | Checks a link the user typed or pasted. Returns `{kind = "youtube", id, playlist, live, url}` or `{kind = "magnet", infohash, name, url}`, or `nil, "unsupported-url"`. `url` is the canonical form, the only one to store or send to other players. Accepted: `https://` links to `youtube.com`, `www.`, `m.` or `music.youtube.com` (`/watch?v=`, `/playlist?list=`, `/shorts/`, `/live/`) and `youtu.be`, and `magnet:` links with a `btih` (40 hex or 32 base32 characters) or `btmh` infohash. Everything else is refused. A magnet keeps only its infohash, its name (`dn`, at most 200 bytes) and up to 8 `udp`, `http` or `https` trackers, and is at most 1024 bytes. Text is trimmed; more than 4096 bytes is refused. A second argument that is not a table is ignored, as in 0.17. **Audio kinds (Melange 0.18.0, media protocol 2):** with `opts.audio == true` these are accepted too (without it each of them is `nil, "unsupported-url"`, exactly as in 0.17, so an older mod never sees a kind it does not know). Each is an `https://` link with no user info or port; its query and fragment are dropped. `{kind = "soundcloud", url, list}`: `soundcloud.com`, `www.` or `m.soundcloud.com` with `/<user>/<track>` or `/<user>/sets/<set>` (user and names `[a-z0-9_-]`, at most 100, lowercased; `list` is `true` for a set). A user's own pages (`/likes`, `/reposts`, ...) and secret links are refused. A short link (`on.soundcloud.com/...`) returns `nil, "short-link"`: ask for the full link. `{kind = "bandcamp", url, list}`: `<artist>.bandcamp.com/track/<slug>` or `/album/<slug>` (artist `[a-z0-9-]`, at most 63; slug `[a-z0-9-]`, at most 200; lowercased). Custom domains are refused. `{kind = "archive", url, list}`: `archive.org/details/<identifier>` (`list = true`) or `archive.org/details/<identifier>/<file>` (identifier `[A-Za-z0-9._-]`, at most 100, case kept; the file is one path segment of at most 255 bytes once decoded, ending in `.mp3`, `.ogg`, `.flac`, `.m4a` or `.opus`, re-encoded in `url`). `{kind = "jamendo", url, list}`: `www.jamendo.com/track/<n>[/<slug>]` or `/album/<n>[/<slug>]` (`url` is `https://www.jamendo.com/track/<n>` or `/album/<n>`). `{kind = "radio", url, uuid, live = true}`: `radio:<uuid>`, a Radio Browser station UUID in lowercase (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`). Build it from a search result; Melange resolves the station's stream itself, so other players only ever receive the UUID. YouTube and magnet links give the same answer with or without `opts`. Which of these kinds can be played depends on the installed media pack (`wum.media.pack()`). |
+| `wum.media.resolve(url, fn)` | Lists a YouTube playlist (or one video): calls `fn({items = {{url, id, title, duration}, ...}, title})` or `fn({error, message})` with `error` = `"ytdlp"`, `"network"`, `"private"` or `"timeout"` (30 s). Returns a request id, or `nil, reason`. At most 4 in flight per mod and 200 items per result. **Melange 0.18.0 (media protocol 2):** also lists a SoundCloud set, a Bandcamp or Jamendo album or an archive.org item (or one track of them), any link `classify(url, {audio = true})` accepts except `radio:`: its items are `{url, title, duration, artist}` with no `id`, each `url` a canonical track that `open{audioOnly = true}` plays, at most 50 per result (titles and durations can be empty or 0 for SoundCloud and Jamendo, whose lists name only the tracks). Every item may carry `artist` (uploader, channel or creator) and `live = true`. These links answer `nil, "pack-update"` while the installed media pack's helper speaks protocol 1 (media pack v1). |
+| `wum.media.search(opts, fn)` | **Melange 0.18.0.** Searches for music and calls `fn({source, items = {{url, kind, title, artist, durationMs, live, tags, country, codec, bitrate, licence}, ...}, next})` or `fn({error, message})`. Returns a request id, or `nil, reason`. `opts.source` is `"youtube"` (through the media helper's yt-dlp), `"radio"` (the Radio Browser directory), `"archive"` (archive.org's etree, netlabels and audio collections) or `"jamendo"` (needs `[Media] JamendoClientId`). `opts.q` is at most 100 bytes (it may be empty for a radio `tag`), `opts.tag` is a radio tag (`[a-z0-9 &-]`, 1 to 32), `opts.uuid` looks up one radio station, `opts.limit` is 1 to 30 (default 20) and `opts.offset` pages radio, archive and Jamendo results (a whole number, at least 0). Every item's `url` is one `classify(url, {audio = true})` accepts (YouTube watch links, `radio:<uuid>`, archive.org details pages and Jamendo track pages); only `url`, `kind` and `title` are always set, and a radio item always has `live = true`. Results are cached for 10 minutes. `next` says another page exists. `error` is `"network"`, `"timeout"` (`[Media] SearchTimeoutMs`, 15 s), `"rate"` (the service asked for a pause), `"ytdlp"`, `"no-key"`, `"disabled"` or `"unavailable"`. Refusals (`nil, reason`): `"invalid"` (a bad source, query, tag, uuid, limit or offset), `"disabled"` (`[Media] AllowSearch=0`, or `[Media]` off), `"busy"` (2 searches in flight for the mod), `"rate"` (one per second per source per mod), `"pack"` (a YouTube search needs a protocol 2 media helper: the pack is missing or media pack v1), `"no-key"` (Jamendo without a client id) and `"unavailable"`. A wrong argument type raises. Radio, archive and Jamendo search work without the media pack: Melange fetches them itself (see `wum.net`, whose limits, user agent and cache they share), so a mod declares nothing. A reload cancels the mod's searches. |
 | `wum.media.torrent(magnet[, fn])` | Starts a torrent from a magnet link (every file paused until one is played) and returns a torrent handle, or `nil, reason`: `"unsupported-url"`, `"pack"`, `"busy"` (4 open per mod), `"first-use-in-match"` (the first torrent of a session must start in the menus or the lobby, because Windows may ask to allow network access). `fn({files, name})` runs when the file list arrives, or `fn({error})` (`"helper"` when the media helper could not start). |
-| `wum.media.open(opts)` | Opens this mod's player (one per mod) and returns it, or `nil, reason`: `"busy"` (a player is already open), `"pack"` (the media pack is not installed), `"unsupported-url"` (not a link `classify` accepts), `"cache-cap"` (the file would not fit `[Media] TorrentCacheMB` or the disk), `"helper"` (the helper died and was restarted less than a minute ago; try again later), `"closed"` (the torrent was closed), or `available()`'s reasons. `opts`: exactly one source, `url` (a YouTube video) or `torrent` + `file` (a file index); `start` (seconds), `paused` (default `true`), `volume` 0..100 (default 70), `mute`, `quality` = 360, 480, 720 or 1080 (default 720, capped by `[Media] MaxHeight`), `speed` 0.25..4, `audioLang` and `subLang` (language codes such as `"en"` or `"pt-BR"`). |
+| `wum.media.open(opts)` | Opens one of this mod's players and returns it, or `nil, reason`: `"busy"` (the mod's limit: one player before 0.18.0; since 0.18.0 two players, at most one of them with a picture, so a video and an `audioOnly` player can play at once), `"pack"` (the media pack is not installed), `"unsupported-url"` (not a link `classify` accepts), `"cache-cap"` (the file would not fit `[Media] TorrentCacheMB` or the disk), `"helper"` (the helper died and was restarted less than a minute ago; try again later), `"closed"` (the torrent was closed), or `available()`'s reasons. `opts`: exactly one source, `url` (a YouTube video) or `torrent` + `file` (a file index); `start` (seconds), `paused` (default `true`), `volume` 0..100 (default 70), `mute`, `quality` = 360, 480, 720 or 1080 (default 720, capped by `[Media] MaxHeight`), `speed` 0.25..4, `audioLang` and `subLang` (language codes such as `"en"` or `"pt-BR"`). **Melange 0.18.0 (media protocol 2):** `audioOnly = true` opens a player with no picture: no frame section, no texture and no video track (about 11 MB less of the game's address space), the best AAC or MP3 audio. With it, `url` may also be one track of SoundCloud, Bandcamp, Jamendo or archive.org (a set, an album or a whole archive.org item is listed with `resolve` first) or `radio:<uuid>`, whose stream Melange looks up itself. New reasons: `"pack-update"` (the installed media pack's helper speaks protocol 1: `audioOnly` needs the updated pack) and `"radio"` (this build cannot look stations up). A station that cannot be found later, or whose stream address is not a public `http`/`https` one (`[Media] AllowHttpRadio=0` refuses plain `http`), sends an `error` event with `code = "radio"`; a player that meets a protocol 1 helper anyway sends `code = "pack-update"`. |
 
 A torrent handle `t`:
 
@@ -859,13 +944,17 @@ A player `p` (its methods return `nil, "closed"` after `p:close()`):
 | `p:speed(x)` | Playback rate 0.25..4, pitch kept. |
 | `p:volume(v)`, `p:mute(b)` | Volume 0..100 (already a perceptual curve), mute. |
 | `p:track(kind, id)` | Selects an audio (`kind = "audio"`) or subtitle (`"sub"`) track by its id from `p:state().tracks`; `false` turns subtitles off. |
-| `p:quality(h)` | Reopens the item at the current time with another height cap (360, 480, 720, 1080), keeping pause and speed. |
-| `p:size(w, h)` | Tells the decoder how large the picture is drawn, so it renders no more pixels than needed (at most 1280x720). |
-| `p:follow(st, hostId)` | Keeps this player in step with another machine's: `st = {e, i, s, p, r, a}` (epoch, item id, `"play"` or `"pause"`, position in seconds, rate, and the host's `wum.peer.now()` in ms at which `p` holds), `hostId` the host's SteamID string. Melange corrects the drift with the peer bus's clock: under 0.1 s nothing, up to 1.5 s a 5 % speed nudge, beyond that a seek slightly ahead (a seek that misses by 0.35 s or more is redone once, with the lead corrected); it never pauses the host. An older epoch or timestamp is ignored. `p:follow(nil)` stops following. |
-| `p:state()` | `{time, duration, paused, buffering, cacheAhead, speed, title, eof, w, h, aspect, tracks, following, drift, syncAction, helper}`: `tracks = {audio = {{id, lang, title, selected}, ...}, sub = {...}}`; `drift` is this player's position minus the followed target in seconds (`nil` if not following); `syncAction` is `"none"`, `"nudge"` or `"seek"`; `helper` is `"starting"`, `"ready"`, `"restarting"` or `"dead"`. Read it every frame; it is not pushed as events. |
+| `p:quality(h)` | Reopens the item at the current time with another height cap (360, 480, 720, 1080), keeping pause and speed. An audio-only player keeps the value for `p:video(true)` and does not reopen. |
+| `p:video(on)` | (Melange 0.18.0) Switches the picture on (`true`) or off (`false`) by reopening the item at its current time, keeping pause, speed, volume, the height cap and `p:follow`. Off frees the frame section and the texture (about 11 MB of the game's address space), as `open{audioOnly = true}` would have. Returns `true` (also when the player already is that way), or `nil, reason`: `"busy"` (another player of this mod has the picture: one per mod), `"unsupported-url"` (`true` on SoundCloud, Bandcamp, Jamendo, archive.org or radio, which have no picture: only YouTube videos and torrent files do), `"pack-update"` (`false` while the media helper speaks protocol 1), `"helper"` (the frame section could not be created) or `"closed"`. |
+| `p:id()` | (Melange 0.18.0) This player's number, which each of its `melange.media` events carries as `player`. A mod with two players tells their events apart with it. |
+| `p:size(w, h)` | Tells the decoder how large the picture is drawn, so it renders no more pixels than needed (at most 1280x720). An audio-only player keeps the size for `p:video(true)`. |
+| `p:follow(st, hostId)` | Keeps this player in step with another machine's: `st = {e, i, s, p, r, a}` (epoch, item id, `"play"` or `"pause"`, position in seconds, rate, and the host's `wum.peer.now()` in ms at which `p` holds), `hostId` the host's SteamID string. Melange corrects the drift with the peer bus's clock: under 0.1 s nothing, up to 1.5 s a 5 % speed nudge, beyond that a seek slightly ahead (a seek that misses by 0.35 s or more is redone once, with the lead corrected); it never pauses the host. An older epoch or timestamp is ignored. `p:follow(nil)` stops following. **Melange 0.18.0:** `hostId` may be left out, or be the caller's own SteamID: then `a` is this machine's own `wum.peer.now()` and the clock offset is 0, so the host (or a solo listener) runs its own player from the same `st` it sends to the others. Earlier versions need a `hostId` and answer `nil, "invalid"` without one. |
+| `p:state()` | `{time, duration, paused, buffering, cacheAhead, speed, title, eof, w, h, aspect, tracks, following, drift, syncAction, helper}`: `tracks = {audio = {{id, lang, title, selected}, ...}, sub = {...}}`; `drift` is this player's position minus the followed target in seconds (`nil` if not following); `syncAction` is `"none"`, `"nudge"` or `"seek"`; since 0.18.0 also `audioOnly`, `kind` (`"youtube"`, `"magnet"`, `"soundcloud"`, `"bandcamp"`, `"archive"`, `"jamendo"` or `"radio"`) and `icyTitle` (a radio station's now-playing line, at most 512 bytes, `nil` when the stream sends none); `helper` is `"starting"`, `"ready"`, `"restarting"` or `"dead"`. Read it every frame; it is not pushed as events. |
 | `p:close()` | Closes the player. Players are also closed when the mod unloads or reloads. |
 
-Draw a player with `wum.draw.media`. Events come as `melange.media` to the mod they concern only, with `type`:
+Draw a player with `wum.draw.media` (an audio-only player has no frame: it returns `nil`). Events come as
+`melange.media` to the mod they concern only. Since 0.18.0 each event about one player (`loaded`, `ended`, `error`,
+`buffering` and `tracks`) also carries `player`, that player's `p:id()`. With `type`:
 `"loaded"` `{title, duration}`, `"ended"` `{reason}` (`"eof"`, `"error"` or `"stop"`), `"error"` `{code, message}`,
 `"buffering"` `{on}`, `"tracks"`, `"helper"` `{state}` (the helper restarts by itself at most once a minute, reopening
 the item where it was), `"pack"` `{state, progress}` (at most 4 times a second) and `"torrent"` `{infohash, files}`.
@@ -959,6 +1048,133 @@ When a mod unloads or reloads, its waiting requests are dropped and their callba
 
 **Event.** `melange.spotify` goes to the mods that use `wum.spotify`. Its payload is `{type = "status", state, user, premium, linked, error, app}`, the same as `status()`. It is sent whenever the sign-in state, the account, its known plan (`premium`), this mod's grant or (Melange 0.14.1) the Client ID in use (`app`: `setClientId()` by any mod, an ini edit, Melange's start) changes.
 
+## `wum.net`
+
+Melange 0.18 lets a `client-only` mod fetch public data (rates, prices, headlines) from the reviewed sources of Melange's
+registry. The mod lists the source ids it uses in spice.json [`network.sources`](spice.md#network-public-data-sources) and never names
+a host. Melange core does all the fetching; the player consents per mod first.
+
+Everything is presentation only:
+- sim scripts cannot use it;
+- a mod with `network` must be `client-only`, so it is never part of the content handshake;
+- nothing about it reaches the match, Wormsign or other players.
+
+Detect it with `if wum.net then ... end`; a mod that needs it declares `"melange": {"range": ">=0.18.0"}`.
+
+| Name | Description |
+|---|---|
+| `wum.net.available()` | `true`, or `false, reason`: `"disabled"` (`[NetFeeds] Enabled=0`), `"unavailable"` (the module did not start), `"undeclared"` (the mod has no `network` block, or none of its sources is in this Melange's registry), `"consent"` (the player has not answered the consent modal yet, or the mod's authors or source list changed since), `"offline"` (the player chose Keep offline). Never raises; the console sees `false, "undeclared"`. |
+| `wum.net.sources()` | The calling mod's declared sources, in declared order: `{{id, name, host, state, needsKey, hasKey, needsContact, hasContact, attribution, tos, risk, allowed}, ...}`. `state` is `"ok"`, `"needs-key"`, `"needs-contact"`, `"not-allowed"` (a high-risk source the player has not turned on, or one turned off with `[NetFeeds] Allow.<id>=0`), `"cooldown"` (the host asked to wait: a 429, 503, 403 or 451) or `"unknown"`. Never the key. `{}` for the console and a mod without `network`. |
+| `wum.net.fetch(source, req[, fn])` | Queues a GET. `req = {path, query = {k = v}, decode = "json" \| "csv" \| "rss" \| "text", ttl = seconds, maxBytes, priority = "high" \| "normal" \| "low"}`. The source must be declared and allowed, `path` must match one of its path patterns, every `query` key must be one it lists (values are strings, numbers or booleans, at most 600 bytes, matching the key's pattern), `decode` (default: the source's first) must be one it allows, and `ttl` below the source's minimum is raised to it. Returns a request id, or `nil, reason`: `"undeclared"`, `"not-allowed"`, `"path"`, `"query"`, `"decode"`, `"busy"` (16 requests of this mod already waiting), `"needs-key"`, `"needs-contact"`, `"consent"`, `"offline"`, `"disabled"`, `"unavailable"`. Raises only for wrong argument types. |
+| `wum.net.cancel(id)` | `true` if `id` was this mod's waiting request; its callback then runs once with `{ok = false, error = "cancelled"}`. |
+| `wum.net.stats()` | `{requests, hits, bytes, inFlight, queued, perSource = {[id] = {requests, hits, errors, lastError, nextAt}}}`: totals for this machine, and the calling mod's declared sources (`nextAt`: when the source may be asked again, unix seconds). |
+| `wum.net.pasteKey(source)` | Needs a click (the `wum.media.install` rule: a consent-grade click on one of the mod's regions in the last 2 s; the click is not used up). Core reads the clipboard, takes the first run of letters, digits, `-` and `_` that has the shape of the source's key (Twelve Data: 32 hex characters; FRED: 32 lower-case letters and digits), and stores it as `[NetKeys] <source>=dpapi:...` in Melange.ini (encrypted for the Windows user, shown as `********` by `ini.get`, never in a log or an export). Returns `{hint = "...ab12"}` (the last four characters), or `nil, reason`: `"gesture"`, `"undeclared"` (the mod did not declare the source, or it has no key), `"clipboard"` (nothing readable on it), `"invalid"` (no key of that shape on it), `"io"`, or `available()`'s reasons. **The key never reaches Lua:** core appends it to the request when it sends it. |
+| `wum.net.clearKey(source)` | Needs a click (not used up). Removes the stored key. `true`, or `nil, reason`. |
+| `wum.net.setContact("sec")` | Needs a click (not used up). Opens Melange's own entry window, where the player types a name or an email address for the SEC's User-Agent rule (the text never reaches Lua). It is stored encrypted as `[NetFeeds] SecContact` and sent only to `*.sec.gov` hosts. Until one is set, the `sec-data`, `sec-files` and `rss-sec` sources report `"needs-contact"`. `true` once the window is open, or `nil, reason` (`"gesture"`, `"undeclared"`, `"unavailable"` when another entry window is open). The outcome arrives as `melange.net` `{type = "contact", state = "set" \| "cleared"}`. |
+| `wum.net.openLink(linkId)` | Needs a click, which it uses up (one click, one page). Opens in the default browser an https link that Melange itself handed out this session in a decoded answer (`linkIds`, an RSS item's `linkId`); at most 10000 are remembered. `true`, or `nil, reason`: `"gesture"`, `"unknown"` (an id Melange did not hand out, or not a number), `"browser"` (Windows would not open it). A mod can never open a link it typed itself. |
+
+**Answers.** `fn(res)` runs once, on the main thread, never inside `fetch()`. A reload or an unload of the mod drops its
+waiting requests: their callbacks never run.
+- Success: `{ok = true, status, data | body, fetchedAt, age, cached, stale, bytes, source, linkIds}`. `data` is the decoded
+  answer (`body`, the text, for `"text"`); `fetchedAt` is the copy's `os.time()`, `age` its age in seconds; `cached` is
+  `true` when no request was made (a copy younger than `ttl`); `linkIds` maps each https link Melange handed out in this
+  answer to its id.
+- Failure: `{ok = false, error, status, retryAfter, message}`, `error` one of `"network"`, `"timeout"`, `"status"` (a
+  non-2xx answer; redirects are never followed), `"size"`, `"decode"`, `"rate"` (the source's shared rate, its daily
+  quota, or a 429/503), `"blocked"` (a 403 or 451: the source rests 10 minutes), `"cancelled"`.
+- When the source cannot answer (a network error, a timeout, a 5xx, `"rate"` or `"blocked"`) and Melange holds a copy
+  younger than 24 hours, the callback gets that copy instead: `{ok = true, stale = true, cached = true, message, ...}`.
+
+**Decoded shapes.**
+- `json`: plain tables; JSON `null` is `wum.json.null` and an empty array is tagged like `wum.json.decode`'s.
+- `csv`: `{header = {"Date", "1 Mo", ...}, rows = {{"11/25/2026", 4.27, ...}, ...}}`; cells that are entirely a number
+  become numbers; RFC 4180 quoting; at most 100000 cells.
+- `rss` (RSS 2.0, RSS 1.0 or Atom): `{title, items = {{title, link, linkId, published, source, summary}, ...}}`, at most
+  200 items. Tags and entities are stripped, `summary` is cut to 400 bytes, `published` is unix seconds (UTC) or `nil`.
+  `link` is text for display; `linkId` is set for https links.
+
+Every source has a rate shared by all mods on this machine, one request in flight per host, a size cap and a minimum
+`ttl`. Answers are cached in memory (16 MB) and on disk (`[NetFeeds] CacheMB`), so polling inside the `ttl` costs no
+request. In a match, requests are paced by `[NetFeeds] MatchKBps`, `"low"` priority ones wait while it is this
+machine's turn, and `[NetFeeds] AllowInMatch=0` holds them until the match ends (cached copies still answer).
+
+**Consent.** When a mod with `network` is enabled, the overlay shows Melange's consent modal (in a match it waits until the
+match is over). It lists every declared source with its host and says that those hosts see the player's IP address and
+the queries the mod makes. **Allow** lets the mod fetch; **Keep offline** keeps it offline. High-risk sources (unofficial
+endpoints, such as `yahoo-chart`) are separate checkboxes, unchecked by default, and stay off for every mod until the
+player checks one (`[NetFeeds] Allow.<id>=1`). The overlay's Thumper/Network panel shows the answers, with Review and
+Revoke.
+
+**Event.** `melange.net` goes to the mods that declared `network`: `{type = "consent", state = "allowed" | "offline" |
+"pending"}` whenever the player answers, revokes, or the grant no longer matches the mod, and `{type = "source", id,
+state = "cooldown" | "ok"}` when one of its sources starts or ends a cooldown, `{type = "key", source, state = "set" | "cleared"}` when the player's key for one of its sources is stored or removed, and `{type = "contact", state = "set" | "cleared"}` for the SEC contact.
+
+## `wum.ai`
+
+The in-game AI prompt (Melange 0.18): a plugin sends the host's request to Claude, which changes the game only through
+that plugin's own MCP tools (`wum.web.tool`, [docs/mcp.md](mcp.md)). Detect it with `if wum.ai then ... end`; a mod that
+needs it declares `"melange": {"range": ">=0.18.0"}`. Only mods listed in `[AI] ToolMods` of Melange.ini (default
+`landsraad`) may use it: for every other mod each function returns `nil, "not-allowed"`.
+
+**Backend.** `[AI] Backend=auto` (the default) uses the player's own **Claude Code** when it is installed: Melange looks
+for `%USERPROFILE%\.local\bin\claude.exe`, then `claude.exe` and `claude.cmd` in each folder of `PATH`, then
+`[AI] ClaudePath` (a file, or a folder holding one), and runs `claude --version` once per session. The job runs as
+`claude -p` with the player's own Claude login or key; Melange passes none. Its only MCP server is
+`Melange.exe --mcp --url-file <game>\Melange\oasis_url.txt`, so its tools are this game's MCP tools of `[AI] ToolMods`
+mods, and the Oasis token is on no command line (Melange.exe reads it from that file). The job's working folder is the
+empty `%LOCALAPPDATA%\Melange\ai\work`, so no project instructions are read; built-in Claude Code tools (files, shell,
+web) are off; every tool call the job did not ask for is refused. Claude Code runs without a window in a Windows job
+object: cancelling, a timeout, the game exiting or the game crashing ends claude and its Melange.exe child. One job runs
+at a time on the PC, across all game instances. `[AI] Backend=off` turns it off.
+
+When Claude Code is not found, `auto` uses the **Messages API** with the player's own Anthropic API key (`[AI] ApiKey`,
+stored encrypted; `api` uses only this). Melange then runs the tool loop itself over HTTPS to `api.anthropic.com`
+(`anthropic-version: 2026-10-21`, server-side refusal fallbacks on), with the same tools, preamble and limits; the tools
+run in the game directly (no Oasis, no process). The key goes only into that request's `x-api-key` header: never to
+Lua, a log, a peer or a file. The cost comes from the API's reported usage at the model's price, and the job stops at
+`[AI] MaxBudgetUSD` or `[AI] MaxTurns`. One request may wait up to 180 s for its answer. `[AI] DevApiBase`
+(`http://127.0.0.1:<port>`, a local replay server for tests) is read only by builds with the private test modules;
+a public build always talks to `api.anthropic.com`.
+
+Settings (`[AI]`, read at every ask): `Model` (default `claude-opus-5-5`; `claude-sonnet-5-5` is faster and cheaper),
+`Effort` (`low`, `medium` (default), `high`, `xhigh`, `max`), `MaxTurns` (model turns per job, default 24, at most 100),
+`MaxBudgetUSD` (the job stops at this cost, default 1.00), `TimeoutSec` (default 240), `ClaudePath`, `ToolMods`,
+`ApiKey` (secret: written only by Melange's own key entry; `ini.get` shows `********`).
+
+| Name | Description |
+|---|---|
+| `wum.ai.status()` | `{backend, reason, model, claude = {found, checking, version, path}, apiKey, busy, oasis}`. `backend` is `"claude-code"`, `"api"` or `"none"`; with `"none"`, `reason` is `"checking"` (the search for Claude Code is still running: ask again in a second), `"no-claude"` (no Claude Code and no API key), `"no-key"` (`[AI] Backend=api` without a key), `"off"` or `"unavailable"` (the module did not start). The first call starts the search. `model` is `[AI] Model`. `apiKey` is `"set"` or `"unset"` and never the key. `busy` is `true` while a job runs on this PC (in this game or another). `oasis` is `true` while Oasis runs (a job starts it). Works in the console too. |
+| `wum.ai.ask(opts)` | Starts a job. `opts.prompt` (string, 1..4000 bytes): the player's request. `opts.system` (string, at most 16 KB): the mod's domain instructions, appended to Melange's fixed preamble. `opts.tools`: a list of MCP tool names (`"landsraad_get_rules"`) or prefixes ending in `_` or `*` (`"landsraad_"`) the job may call; default: this mod's own tools. Tools of mods outside `[AI] ToolMods` are never allowed. `opts.maxTurns`: 1..100, never more than `[AI] MaxTurns`. Wrong types raise. It must be called within 2 seconds of a click Melange delivered to this mod (the same rule as `wum.media.install`), which it uses up. Returns the job id (an integer), or `nil, reason`: `"invalid"` (an empty prompt, a bad tool name or maxTurns), `"too-long"`, `"in-match"` (a match, its loading or its results: never during play), `"not-host"` (in a lobby this PC does not own), `"no-backend"` (`[AI] Backend=off`, or neither Claude Code nor an API key), `"no-key"` (`[AI] Backend=api` without a key), `"busy"` (a job runs on this PC), `"gesture"` (no click in the last 2 seconds) or `"unavailable"`. Allowed in the menus (local game setup) and in a lobby this PC hosts. |
+| `wum.ai.cancel(job)` | Stops this mod's running job: claude and everything it started are ended (or the API request in flight is closed), and the job's `error` event says `"cancelled"`. Returns `true`, or `false` when that job is not running. |
+| `wum.ai.connectInfo()` | For a "Connect Claude Code" sheet: `{command, melangeExe, claudeFound, checking, claudeVersion, registered}`. `command` is the line that registers this game's Melange.exe as an MCP server in the player's Claude Code (`claude mcp add --scope user melange -- "<game>\Melange.exe" --mcp`; it holds no token). `registered` is `true` or `false` once `claude mcp get melange` answered (it runs once per session, in the background), `nil` before. `melangeExe` is `nil` when Melange.exe is not next to melange.asi. |
+| `wum.ai.registerClaude()` | Runs that `claude mcp add` line for the player. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "register", ok, message}`), or `nil, reason`: `"gesture"`, `"no-claude"`, `"no-exe"`, `"busy"` (one is running) or `"unavailable"`. |
+| `wum.ai.requestKey()` | Opens Melange's own modal (an overlay drawn by the game, not by Lua) where the player pastes an Anthropic API key, with Save, Clear and Cancel. The key is stored encrypted for this Windows account as `[AI] ApiKey` (`dpapi:...` in Melange.ini; `ini.get` and Oasis show `********`) and is used only by the API backend when Claude Code is not found. The text never reaches Lua, the bus, the logs or an RPC reply: after it closes, `status().apiKey` is `"set"` or `"unset"`, which is all a mod can learn. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "key", state = "set" \| "cleared" \| "cancelled"}`), or `nil, reason`: `"gesture"`, `"not-allowed"`, `"busy"` (a modal is already open) or `"unavailable"`. |
+
+**Events.** `melange.ai` goes only to the mod that asked. Payloads:
+
+- `{type = "key", state}`: the key modal closed (see `requestKey`); `state` is `"set"`, `"cleared"` or `"cancelled"`.
+- `{type = "started", job, backend, model}`: the job runs; `backend` is `"claude-code"` or `"api"`.
+- `{type = "step", job, kind, tool, summary}` as the job goes: `kind` is `"thinking"`, `"text"` (`summary` is the first
+  120 bytes of the model's text), `"tool"` (`tool` is the MCP tool name, `summary` its arguments as compact JSON, at
+  most 120 bytes: map them to friendly labels) or `"tool-error"` (the tool answered with an error; `summary` is its
+  message).
+- `{type = "done", job, text, usage = {inputTokens, outputTokens, cacheRead, costUSD}, turns}`: the model's final
+  answer. `inputTokens` counts the uncached and newly cached input, `cacheRead` the input read from the cache,
+  `costUSD` is what Claude Code reports for the job, or (`api`) the reported usage at the model's price.
+- `{type = "error", job, reason, message, category}`: the job ended without an answer. `reason`: `"mcp-unreachable"` (Claude
+  Code could not start Melange.exe or reach Oasis; the job stops before the model runs), `"budget"`
+  (`[AI] MaxBudgetUSD`), `"turns"`, `"timeout"` (`[AI] TimeoutSec`), `"cancelled"`, `"auth"` (Claude Code is not
+  logged in, or its key was refused), `"rate-limit"`, `"overloaded"`, `"model"` (`[AI] Model` is not a model this
+  account can use, or the API refused the request), `"refusal"` (`category` is the API's refusal category when it
+  gave one), `"network"`, `"no-backend"`, `"no-key"` or `"claude-exit"` (any other failure; `message` has Claude Code's
+  own words). With the API backend, `"auth"` means the key was refused (it is kept: the player replaces it),
+  `"rate-limit"` and `"overloaded"` come after one retry (a 429 waits for its `retry-after`), and the output limit
+  (`max_tokens`) is retried once asking for a shorter answer before `"turns"`.
+
+Exactly one `done` or `error` ends each job. A tool the job calls sees `ctx.caller == "lobby-prompt"` and `ctx.job` (the
+job id as a string) in its handler (`ctx.client` is `"mcp"`, or `"ai"` for the API backend's in-process calls); an
+external Claude Code's calls see `"external"`.
+
 ## `wum.lobby`
 
 The Steam lobby this machine is in, as client mods see it (Melange 0.12). Detect it with `if wum.lobby then ... end`.
@@ -999,6 +1215,53 @@ A channel `ch`:
 
 Everything is reset when the lobby is left, when it changes hands and when a new lobby is joined.
 `[PeerBus] Enabled=0` turns the channel off (`wum.peer.open` then returns `nil, "unavailable"`).
+
+## `wum.rules`
+
+The rules of a match (Melange 0.18): the host's draft, what the lobby agreed on, what the match froze, and the registry of
+modes and match settings that all of it is checked against. The document format, validation codes and the lobby agreement
+are in [rules.md](rules.md); how a mod declares modes and match settings is in [spice.md](spice.md). A document is a
+table (or its JSON text); a result document is a table.
+
+Reading is free. Writing needs `permissions.rules = "edit"` in `spice.json` (a call without it raises), and, while in an
+online lobby, only the lobby owner writes: a joiner gets `false, "not-host"`. Failures are values, not errors:
+`false, code[, detail]` or `nil, code[, detail]`. The codes: `conflict`, `not-host`, `invalid`, `not-ready` (the registry
+is not built), `io`, `not-in-lobby`, `not-found`, `exists`, `full`, `bad-name`, `undeclared`. A list of problems is
+`{{path, code, message, min?, max?, allowed?}, ...}` with the codes of rules.md.
+
+| Name | Description |
+|---|---|
+| `wum.rules.registry()` | `{modes, fields, mods}`. `modes`: `{id, title, blurb, scheme, mod, kind ("vanilla", "scheme" or "declared"), hasCard, card?, available, why?, featured = {{field, label?}}, lock = {field = value}, requires, settings, presets = {{id, label, values}}}`. `fields`: the game style catalog, `{name, type ("int", "bool", "enum", "strenum"), min, max, step, unit, group, label, help, earlyRead, editable, options?}`. `mods`: `{id, name, version, enabled, match, player}` with the mod's match settings and its (loaded) player settings. A setting is `{key, type ("int", "bool", "enum"), default, min, max, step, unit?, options?, labels?, label, help?, group?, when?}`. `nil, "not-ready"` before the registry exists. |
+| `wum.rules.draft()` | `doc, rev`: the host's working document (`nil` when there is none) and its revision, which every accepted change raises by one. |
+| `wum.rules.setDraft(doc[, {baseRev = n}])` | Validates `doc` and stores it as the draft: `true, rev, hash16`. With `baseRev`, the write is refused when the draft moved meanwhile: `false, "conflict", {rev = current}`; without it the last writer wins. `false, "invalid", problems` for a bad document, `false, "not-host"` for a joiner. In a lobby the owner's draft is published to the other players while "use these rules" is on (`wum.rules.active`). Needs `permissions.rules`. |
+| `wum.rules.validate(doc)` | `true, {}, resolved, hash16` or `false, problems`. No side effects. |
+| `wum.rules.resolve(doc)` | `resolved, hash16, canonicalText`, or `nil, "invalid", problems`. The resolved document holds every value (rules.md, "The resolved form"). |
+| `wum.rules.diff(a[, b])` | `changes, count`, or `nil, "invalid", problems`. The values that differ going from `a` to `b` (without `b`: from `a`'s mode defaults to `a`), as `{kind ("mode", "scheme", "weapon", "setting"), path, key, mod?, field?, from, to}` in a fixed order (the mode, the game style fields, the weapons, then each mod's settings); an absent value is `nil`. |
+| `wum.rules.explain(doc)` | A plain-text description, or `nil, "invalid", problems`: the mode, the number of changes from its defaults, and each change with its old value, in ASCII and a fixed order. The same document gives the same bytes on every machine, so a lobby can show it to everyone alike. |
+| `wum.rules.active([on])` | The local "use these rules" switch (not saved; off at launch): offline a match freezes the draft while it is on, and in a lobby the owner publishes the draft while it is on. With an argument it sets the switch (needs `permissions.rules`); always returns the value. |
+| `wum.rules.isActive()` | The switch, read only. |
+| `wum.rules.lobby()` | The lobby's agreement: `{inLobby, owner, hash16, mode, modeTitle, changes?, doc?, ourAck, pending, holding, why, heldFrames, status, mismatches, members = {{id, name, self, owner, ack, applied}}}`. `ack` is `ok`, `err:<code>`, `none`, `vanilla`, `old` or `off`. `owner` says whether this player is the lobby owner; `holding` and `why` say whether and why the owner's start is held; `status` is the owner's `""`, `"drafting"` or `"proposed"`. Every player reads the owner's document here, read only. |
+| `wum.rules.setStatus(status)` | The owner's lobby status, `"drafting"`, `"proposed"`, or `""` / `nil` to clear, which the other players' lobby shows: `true`, `false, "not-host"`, `false, "not-in-lobby"` or `false, "invalid", message`. Needs `permissions.rules`. |
+| `wum.rules.match()` | The frozen document of the match (read only), its `hash16`, and its source (`"lobby"`, `"draft"` or `"test"`); `nil` when no rules are frozen. |
+| `wum.rules.setting(key)` | The calling mod's match setting: the frozen value, else the declared default (an int is a Lua integer); `nil, "undeclared"` when the mod declares no such setting. For HUDs; the sim reads `wum.sim.setting`. |
+| `wum.rules.schema()` | The JSON Schema (draft 2020-12) of the authoring form for this machine's registry, as text. |
+| `wum.rules.frontendScheme()` | The game style key the vanilla menu has picked (`FE.Scheme.Standard`), or `nil`. |
+| `wum.rules.weapons([modeId])` | The 58 weapon entries of a game style, in the rules document's order, and the mode id whose style gave `base` (the argument; else the draft's mode; else `vanilla/FE.Scheme.Standard`; `nil` before the registry is built). A row: `key` (`"Bazooka"`, the rules document's name), `id` (the engine's weapon number), `kind` (`"weapon"` \| `"utility"` \| `"mystery"`), `cell` (weapons panel cell `row * 6 + col`, 0..41; `nil` for an item only crates give), `container` (`"kWeaponBazooka"`), `name` (what the game shows now: an enabled mod's `weaponText` rename, else the game's text), `vanillaName`, `help` (the help lines joined with newlines), `tags` (a list of `melee`, `airstrike`, `explosive`, `thrown`, `ballistic`, `fire`, `animal`, `utility`, `movement`), `hasIcon` (it has a panel icon), `clones` (the clones that share this weapon's values: `{name, title, mod, cell, ownIcon}`), `base = {ammo, crate, delay}` (the style's values; absent when unknown), and when they apply `renamedBy` / `iconBy` (the mod whose `weaponText` / `weaponIcons` changes it) and `takenBy` (a clone that takes its panel cell). The text is read once per launch. Unknown `modeId` raises. |
+| `wum.rules.cardTexture(modeId)` | A texture id of the calling mod for a mode's `card` (a PNG of at most 512x256 in the declaring mod's folder), for `wum.draw.hudImage` and friends; or `nil, reason` (unknown mode, no card, missing or too large). Loaded once per mod generation and counted in its 256 textures. |
+| `wum.rules.presets.list()` | The presets in `<[Rules] Dir>\presets`, by slug: `{slug, name, mode, changes?, modified, bytes, valid, errors?}`. A file that fails validation here is listed with `valid = false` and its `errors`. At most 200. |
+| `wum.rules.presets.load(slug)` | `doc, name`, `nil, "not-found"`, or `nil, "invalid", problems`. |
+| `wum.rules.presets.save(name, doc[, overwrite])` | `true, slug`, or `false, code[, problems]` (`exists` without `overwrite`, `full` at 200 presets, `bad-name`, `invalid`, `io`). The slug is the name in lowercase letters and digits joined by `-`, at most 48 characters. Needs `permissions.rules`. |
+| `wum.rules.presets.delete(slug)` | `true`, or `false, code`. Needs `permissions.rules`. |
+| `wum.rules.presets.rename(slug, newName)` | `true, newSlug`, or `false, code`. Needs `permissions.rules`. |
+
+A preset is the authoring document in `<slug>.json` (canonical JSON, with its name in `name`); saving never leaves a
+temporary file behind.
+
+**The event `melange.rules`** (`wum.events.on`): `{type = "draft", rev}` when the draft changed (by this mod, another mod
+or the Oasis RPC); `{type = "external", source, rev}` after an Oasis `rules.set` (the harness and the MCP; `source` says who); `{type = "lobby", inLobby, hash16, status, ourAck}` when the lobby's document, a member's ack or the
+status changed; `{type = "hold", holding, why}` when the owner's start hold changed; `{type = "applied", ok, hash16, mode,
+round}` after each match VM got its rules; and `{type = "mismatch", count}` when the host found a machine that applied
+something else. The state is checked a few times a second while some mod listens; the first check only records it.
 
 ## `wum.wormsign`
 

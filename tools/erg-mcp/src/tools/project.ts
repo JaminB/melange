@@ -131,7 +131,7 @@ function pokeReport(store: EditorStore): { drape?: { pokes: ReturnType<typeof dr
 export const tools: Tool[] = [
   {
     name: "connect",
-    description: "Connect (or reconnect) to the Oasis server that serves Erg. With no arguments: --url, ERG_MCP_URL, Documents\\Melange\\oasis_url.txt (the running game), then Melange.exe --serve for MELANGE_GAME_DIR. Other tools connect on first use the same way.",
+    description: "Connect (or reconnect) to the Oasis server that serves Erg. With no arguments: --url, ERG_MCP_URL, <MELANGE_GAME_DIR>\\Melange\\oasis_url.txt, Documents\\Melange\\oasis_url.txt (the running game), then Melange.exe --serve for MELANGE_GAME_DIR. Other tools connect on first use the same way.",
     inputSchema: {
       type: "object", additionalProperties: false,
       properties: {

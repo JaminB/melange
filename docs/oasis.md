@@ -31,7 +31,7 @@ Oasis is Melange's local web app: a page in your browser that talks to the runni
 | **Console** | Lua, as the overlay console: the client environment, a mod's environment or the match. Enter runs, Shift+Enter adds a line, Tab completes, Up and Down recall your history (kept in the browser). Match code follows the console's rule: refused online unless `[LuaConsole] MatchConsoleOnline=1`. |
 | **Mods** | Enable and disable mods (content mods take effect after a restart), see load errors, and revoke Deep Desert. **Deep Desert is never granted from the browser**: a mod waiting for consent asks in the game's overlay. |
 | **Store** | Browse the plugin store: search, categories, details with screenshots and changelogs, and install, update or remove with progress. The game does the downloading and checking; the page never contacts GitHub itself. Installs, updates and removes are refused in a lobby, a network game or a match. Needs the game. |
-| **Settings** | Every `Melange.ini` key a module declares, with its default and whether it applies live or after a restart, plus the file as raw text. Saving changes that one line in place and keeps every comment and other byte. `[Thumper] GrantSalt` is hidden and cannot be changed, and `[Thumper] AutoGrantDeepDesert` can only be set to `0`. This hides the salt from the Settings page; it is not a defense against `RawInspect` (below), which can already read it as part of the process. |
+| **Settings** | Every `Melange.ini` key a module declares, with its default and whether it applies live or after a restart, plus the file as raw text. Saving changes that one line in place and keeps every comment and other byte. Secret keys (`[Thumper] GrantSalt` and the keys later features register) show as `********`, are stored as DPAPI values (`dpapi:<base64>`), and `ini.set` stores one without echoing it back or logging it. `[Thumper] GrantSalt` cannot be changed, and `[Thumper] AutoGrantDeepDesert` can only be set to `0`. This hides the salt from the Settings page; it is not a defense against `RawInspect` (below), which can already read it as part of the process. |
 | **Erg** | The map editor: open a copy of a multiplayer level, move spawn knots and objects, place oil drums and mines, set water, theme and time of day, and save the project. Needs the level service; the 3D view (three.js) loads only when a project opens. |
 | **About** | Versions, the protocol, and the channels and methods the server offers. |
 
@@ -54,7 +54,7 @@ something is disabled, the console included.
 | `Enabled` | `1` | Load the Oasis module. With `0`, nothing of Oasis runs. |
 | `AutoStart` | `0` | Start the server when the game starts instead of on first open. |
 | `Port`, `PortRange` | `8765`, `10` | The first port to try and how many to try. |
-| `MaxClients` | `4` | Browser tabs (WebSocket clients) at once. |
+| `MaxClients` | `6` | Browser tabs (WebSocket clients) at once. |
 | `ReadOnly` | `0` | Refuse every call that changes something (ini, mods, captures). |
 | `RawInspect` | `1` | Allow the read-only memory view in the entity inspector. Anyone with the session cookie can read any address the process can, including Melange's own memory; set to `0` to turn it off. |
 | `WebRoot` | *(empty)* | Serve the web app from this folder instead of the copy built into `melange.asi` (development; relative to the game folder). |
@@ -304,6 +304,10 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 | `display.set` ! | `{fullscreen: bool, width, height}` → `DisplayState` (+ `removedFs: true`) | Writes `/W` `/H` into `local.cfg` (everything else in it kept; created when missing) and `[Display] Fullscreen` into `Melange.ini` (and `Enabled=1` when turning it on). Turning fullscreen on removes `/FS` from `local.cfg`, and the result says so with `removedFs`. Refused (`-32000`) while the game runs, and for fullscreen without a `Melange.ini`; `-32602` for a size under 640x480 or not whole pixels; `-32002` while another setup change runs. |
 | `launcher.laa.get` | `{}` → `LaaState` | `LaaState`: `{enabled, active, byMelange, melangeIni, running, refused?}`. `enabled`: `[Game] LargeAddressAware` in `Melange.ini`; `active`: `WormsMayhem.exe` has the large-address-aware (4 GB) bit; `byMelange`: `Melange\laa.json` exists, so Melange set it and may clear it; `refused`: why `launcher.laa.set` would be refused now. |
 | `launcher.laa.set` ! | `{enabled: bool}` → `LaaState` | Writes `[Game] LargeAddressAware` and sets or clears the bit on a checked copy of the exe that is swapped in (supported build only; clearing needs the marker). Refused (`-32000`) while the game runs, without a `Melange.ini`, for an unsupported exe, or when the swap fails; `-32010` when Windows denies the write; `-32002` while another setup change runs. |
+| `ai.status` | `{}` → `AiState` | Melange 0.18, Melange.exe only (like the other `ai.*` methods). `AiState`: `{backend, active, model, claude: {found, version?, path?}, apiKey, melangeIni, running, refused?}`. `backend` is `[AI] Backend`; `active` is what the game would use (`claude-code` when found, else `api` with a key, else `none`); `apiKey` is `set`, `unset` or `unreadable` (stored by another Windows account), never the key. |
+| `ai.setKey` ! | `{key}` → `AiState` | Melange.exe only. Stores the key as `[AI] ApiKey = dpapi:...`. Refused (`-32602`) when it does not look like an Anthropic key (`sk-ant-`, no spaces), and (`-32000`) while the game runs, without a `Melange.ini` or while the write gate is closed. |
+| `ai.clearKey` ! | `{}` → `AiState` | Melange.exe only. Empties `[AI] ApiKey`; refused like `ai.setKey`. |
+| `ai.testKey` | `{}` → `{ok, state, message}` | Melange.exe only. `GET https://api.anthropic.com/v1/models` with the stored key (free). `state`: `ok`, `refused` (401 or 403: "Key refused by Anthropic.") or `error` (unreachable, or another status). |
 
 ### Console, mods and settings
 
@@ -311,7 +315,7 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 |---|---|---|
 | `lua.eval` | `{target: "client"\|"match"\|"mod", mod?, code}` → `{ok, text}` | Main thread, one per frame across clients; `code` at most 64 KB; `=expr` is shorthand for `return expr`. A Lua error is `ok:false` with the message. `match` outside a match is `-32001`, and refused online (`-32000`, the console's reason) unless `[LuaConsole] MatchConsoleOnline=1`. Refused with `ReadOnly=1`. |
 | `lua.complete` | `{target, mod?, prefix}` → `[string]` | The names that can follow the last `.` or `:` of `prefix`. |
-| `mods.list` | `{}` → `[ModInfo]` | `ModInfo`: `{id, name, version, authors, dir, kind: "client"\|"content", state, reason, on, restartRequired, implicitManifest, hasClient, hasSim, deepDesert: {declared, granted}, order, source: "store"\|"local", sandbox?: {loaded, error, callbacks, disabledCallbacks, faults, bytes}}`. `state` is `enabled`, `disabled`, `blocked`, `pending-consent`, `incompatible` or `restart-required` (Melange.exe uses the same names). `source` is `store` for a plugin with a record in `Mods\.store\installed.json` or a map pack a Store importer made. Melange.exe also lists a folder whose `spice.json` does not parse, as `incompatible`. |
+| `mods.list` | `{}` → `[ModInfo]` | `ModInfo`: `{id, name, version, authors, dir, kind: "client"\|"content", state, reason, on, restartRequired, implicitManifest, hasClient, hasSim, deepDesert: {declared, granted}, order, source: "store"\|"local", sandbox?: {loaded, error, mcpError, callbacks, disabledCallbacks, faults, bytes}}`. `state` is `enabled`, `disabled`, `blocked`, `pending-consent`, `incompatible` or `restart-required` (Melange.exe uses the same names). `source` is `store` for a plugin with a record in `Mods\.store\installed.json` or a map pack a Store importer made. Melange.exe also lists a folder whose `spice.json` does not parse, as `incompatible`. |
 | `mods.setEnabled` | `{id, on}` → `ModInfo` | As the overlay's checkbox: persisted; client-only mods apply at once, content mods at the next launch. Enabling a Deep Desert mod does not grant it: the consent prompt appears in the game. |
 | `mods.revokeDeepDesert` | `{id}` → `ModInfo` | There is no method to grant Deep Desert. |
 | `mods.view` | `{}` → `{showLocal, notices: [Notice]}` | What the Mods pages show beside the list: whether local plugins are listed (`thumper-state.json` `showLocal`, off by default) and the compatibility sweep's notices, oldest first. `Notice`: `{key, id, name, version, action: "quarantined"\|"removed"\|"updated"\|"failed", reason, melange, at, folder, detail, text}` (`folder` is `.incompatible\<name>` for a quarantined plugin; `text` is the line to show). Also in Melange.exe. |
@@ -319,6 +323,17 @@ Settings › Display ([developer guide](developer-guide.md#display)):
 | `mods.dismissNotice` | `{key?}` → `mods.view` result | Without `key`, every notice. Also in Melange.exe. |
 | `ini.get` | `{}` → `{path, encoding, text, keys}` | `keys`: `[{section, key, def, live, declared, current, line?}]`, every declared key plus the undeclared ones in the file; `def` is `null` for undeclared keys and `current` is `null` for keys missing from the file. The grant salt reads `********`. |
 | `ini.set` | `{section, key, value}` → `{live, restart, changed}` | One line is changed in place (indentation, spacing, key spelling and an inline `; comment` kept) or added after the section's last key, and the file is replaced atomically in its own encoding. The key must be declared, present in the file, or in a `[Mod.<id>]` section. Values cannot contain line breaks or `;` or start or end with a space. `[Thumper] GrantSalt`, and `[Thumper] AutoGrantDeepDesert` other than `0`, are refused (`-32000`). |
+
+### MCP tools
+
+Melange 0.18. The tools of the mods in `[AI] ToolMods` and the core tools ([mcp.md](mcp.md)).
+
+| Method | Params -> result | Notes |
+|---|---|---|
+| `mcp.tools` | `{}` -> `{available, rev, phase, tools: [{name, title, description, inputSchema, annotations: {readOnlyHint, destructiveHint, idempotentHint}, mod, mutating, available, why?}], instructions}` | Main thread. Melange.exe answers `{available: false, why, tools: []}`. See [mcp.md](mcp.md). |
+| `mcp.call` | `{name, arguments?, job?}` -> `{content: [{type: "text", text} or {type: "image", data, mimeType}], structuredContent?, isError}` | Main thread. A bad name, bad arguments, an unavailable tool or a Lua error is an `isError` result, not an RPC error. A mutating tool is refused with `-32003` when `ReadOnly=1`. Melange.exe answers `-32001`. |
+
+The `mcp` channel sends `{rev}` to a new subscriber and again whenever the tool list or what is available changes (a mod load, reload or unload, a phase change, `[AI] ToolMods` or `[Testing] Enabled`) (Coalesce).
 
 The `mods` channel sends the whole `mods.list` result to a new subscriber and again on every change (Coalesce).
 
@@ -382,6 +397,33 @@ The streams (`log`, `bus`, `state`, ...) and the other methods are listed in `we
 The `bus` channel's hook is installed only while at least one client subscribes to it, and only messages named by
 some subscriber's filter reach it at all (`Camera.HasUpdated` included). `bus.counts` reads the bus module's own
 always-on counters, so it costs nothing extra to keep the hook installed or not.
+
+### Rules (`rules.*`, the `rules` channel)
+
+Melange 0.18. The rules of a match ([rules.md](rules.md)) for the test harness and the erg-mcp planner. They use the same registry,
+validator, draft file and presets folder as `wum.rules`, so a document set here is what a Lua mod reads with
+`wum.rules.draft()`. Game only (`Melange.exe` lists them as unavailable). A document (`doc`) is the authoring document
+as an object or as its JSON text. The writes are refused when `[Oasis] ReadOnly=1`.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `rules.schema` | `{}` → `{schema, registry}` | `schema`: the generated JSON Schema of this machine's registry (as `wum.rules.schema()`). `registry`: `{modes: [{id, title, blurb, scheme, mod, kind, available, why?, requires, settings}], mods: [{id, name, version, enabled, match: [setting]}]}`; a setting is `{key, type, default, min?, max?, step?, unit?, options?, label, help?}`. |
+| `rules.get` | `{}` → `{rev, draft, resolved, hash16, valid, errors?, active, lobby, match}` | `draft`: the host's authoring draft (`null` = none) at revision `rev`; `resolved` and `hash16` are its resolved form (`valid` false and `errors` when it no longer validates). `active`: the local "use these rules" switch. `lobby`: as `wum.rules.lobby()` (`inLobby, owner, hash16, mode, doc, ourAck, pending, holding, why, status, mismatches, members`). `match`: the frozen document of the coming or running match `{hash16, source, mode, doc}`, or `null`. |
+| `rules.validate` | `{doc}` → `{ok, errors, resolved, hash16}` | `errors`: `[{path, code, message, min?, max?, allowed?}]`, one per problem with the path of the value (`scheme.TurnTime`, `weapons.Bazooka.ammo`, `mods.<id>.<key>`). Nothing is stored. |
+| `rules.set` | `{doc, source?, baseRev?}` → `{ok, rev, hash16, source}` | Makes `doc` the draft. Offline, or on the lobby owner only: a joiner gets the error `not-host`. `baseRev` (default: the current revision) makes a stale write fail with `conflict`. `source` (at most 40 printable ASCII characters, default `rpc`) names the writer: mods on `melange.rules` receive `{type = "external", source, rev}` within a second, after the `draft` event, and the `rules` channel carries the same. |
+| `rules.presets.list` | `{}` → `[{slug, name, mode, changes?, modified, bytes, valid, errors?}]` | The files of `<[Rules] Dir>\presets`, the same as `wum.rules.presets.list()`. |
+| `rules.presets.get` | `{slug}` → `{slug, name, doc}` | |
+| `rules.presets.save` | `{name, doc, overwrite?}` → `{ok, slug}` | Validates first. The file is written through a temporary file and a rename. |
+| `rules.presets.delete` | `{slug}` → `{ok}` | |
+
+A failed call is a JSON-RPC error whose `message` is the code and whose `data` has the detail: `invalid` (`-32602`,
+`data.errors` as above), `conflict` (`data.rev`), `not-host`, `not-ready` (the registry is not built: `[Rules] Enabled=0`
+or too early), `io`, `not-found`, `exists`, `full`, `bad-name`.
+
+The `rules` channel has no filter. A new subscriber first gets `{type: "snapshot", rev, inLobby, owner, hash16, status,
+holding, active}`; then, polled about every 6 frames while someone is subscribed, the events of `melange.rules`:
+`{type: "draft", rev}`, `{type: "external", source, rev}`, `{type: "lobby", inLobby, hash16, status, ourAck}`,
+`{type: "hold", holding, why}`, `{type: "applied", ok, hash16, mode, round}` and `{type: "mismatch", count}`.
 
 ### Game state
 

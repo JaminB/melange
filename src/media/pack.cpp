@@ -48,24 +48,72 @@ Info g_info;
 std::string g_requestedBy;
 cfg::Media g_cfg;
 core::Layout g_layout;
-logic::Manifest g_manifest;
+logic::Manifest g_manifest;  // this build's own pack (what an install fetches)
+logic::Manifest g_active;    // the pack that runs: g_manifest, or media-v1 while only that is installed (g_info.updateAvailable)
 bool g_haveManifest = false;
+bool g_reuseOk = false;  // an upgrade would copy libmpv and deno from the old folder (a cheap size check at start)
+bool g_updating = false;  // the upgrade of an installed older pack runs (State::Updating)
 core::LaneState g_lane;
 std::once_flag g_once;
 std::atomic<bool> g_cancel{false};
 std::atomic<uint32_t> g_throttleKBps{0};
 std::atomic<int> g_held{0};
 
+// "a,b" -> {"a", "b"}.
+std::vector<std::string> SplitList(std::string_view s) {
+    std::vector<std::string> out;
+    while (!s.empty()) {
+        const size_t c = s.find(',');
+        const std::string_view one = s.substr(0, c);
+        if (!one.empty()) out.emplace_back(one);
+        s = c == std::string_view::npos ? std::string_view() : s.substr(c + 1);
+    }
+    return out;
+}
+
+// This build's own pack: a dev pack (media_dev_manifest.h, with its upgrade recipe from media_dev_upgrade.h), the
+// published media-v2 once manifest::v2::kPublished says so, else the generated media-v1.
 logic::Manifest Compiled() {
     logic::Manifest m;
+    m.laneUrl = manifest::kYtdlpLaneUrl;
+    if (!manifest::kDev && manifest::v2::kPublished) {
+        namespace v2 = manifest::v2;
+        m.version = v2::kVersion;
+        m.zipUrl = v2::kZipUrl;
+        m.zipSize = v2::kZipSize;
+        m.zipSha256 = v2::kZipSha256;
+        m.reuseFrom = v2::kReuseFrom;
+        m.reuse = SplitList(v2::kReuse);
+        m.helperZipUrl = v2::kHelperZipUrl;
+        m.helperZipSize = v2::kHelperZipSize;
+        m.helperZipSha256 = v2::kHelperZipSha256;
+        for (const manifest::PackFile& f : v2::kFiles) m.files.push_back({f.path, f.size, f.sha256});
+        return m;
+    }
     m.version = manifest::kPackVersion;
     m.zipUrl = manifest::kZipUrl;
     m.zipSize = manifest::kZipSize;
     m.zipSha256 = manifest::kZipSha256;
-    m.laneUrl = manifest::kYtdlpLaneUrl;
     m.dev = manifest::kDev;
+    if (manifest::kDev) {
+        namespace du = manifest::dev_upgrade;
+        m.reuseFrom = du::kReuseFrom;
+        m.reuse = SplitList(du::kReuse);
+        m.helperZipUrl = du::kHelperZipUrl;
+        m.helperZipSize = du::kHelperZipSize;
+        m.helperZipSha256 = du::kHelperZipSha256;
+    }
     if (manifest::kHavePack)
         for (const manifest::File& f : manifest::kFiles) m.files.push_back({f.path, f.size, f.sha256});
+    return m;
+}
+
+// The published media-v1, frozen: what runs until this build's own pack is installed.
+logic::Manifest LegacyV1() {
+    logic::Manifest m;
+    m.version = manifest::v1::kVersion;
+    m.laneUrl = manifest::kYtdlpLaneUrl;
+    for (const manifest::PackFile& f : manifest::v1::kFiles) m.files.push_back({f.path, f.size, f.sha256});
     return m;
 }
 
@@ -155,7 +203,9 @@ const char* PublicError(const std::string& e) {
     return e == "zip" || e == "manifest" ? "hash" : "error";
 }
 
-core::Hooks MakeHooks(bool lane) {
+// `lane`: a background yt-dlp check. `upgrade`: the install of a newer pack beside a usable older one: both keep the
+// state at Updating (helper launches keep working) instead of walking through Downloading/Verifying/Installing.
+core::Hooks MakeHooks(bool lane, bool upgrade = false) {
     core::Hooks h;
     h.cancel = lane ? nullptr : &g_cancel;  // CancelInstall stops the pack download, never a background lane check
     h.userAgent = std::string("Melange/") + MELANGE_VERSION;
@@ -166,11 +216,12 @@ core::Hooks MakeHooks(bool lane) {
         g_info.total = total;
         g_info.progress = total ? static_cast<double>(done) / static_cast<double>(total) : 0;
     };
-    h.phase = [lane](const char* phase) {
+    h.phase = [lane, upgrade](const char* phase) {
         std::lock_guard lk(g_mx);
-        if (lane) {
+        if (lane || upgrade) {
             // The lane runs beside a ready pack: "updating" only while a new yt-dlp actually downloads.
-            if (!strcmp(phase, "downloading")) g_info.state = State::Updating;
+            if (!strcmp(phase, "downloading") && lane) g_info.state = State::Updating;
+            if (upgrade) g_info.progress = 0;
             return;
         }
         g_info.state = !strcmp(phase, "downloading") ? State::Downloading
@@ -184,7 +235,16 @@ core::Hooks MakeHooks(bool lane) {
 void DoSweep() {
     NamedMutex mx;
     // Only when no other instance installs right now: its <ver>.tmp is live.
-    if (mx.Acquire(kInstallMutex, nullptr, 0)) core::Sweep(g_layout);
+    if (mx.Acquire(kInstallMutex, nullptr, 0)) {
+        core::Sweep(g_layout);
+        // An upgrade that could not delete the old pack (its helper was running) leaves it: gone once the new one runs.
+        std::string keep;
+        {
+            std::lock_guard lk(g_mx);
+            if (g_info.state == State::Ready && !g_info.updateAvailable) keep = g_active.version;
+        }
+        if (!keep.empty()) core::RemoveOtherPacks(g_layout, keep, "");
+    }
     panel::Register();
 }
 
@@ -217,39 +277,100 @@ void DoLane(Task t) {
 
 void EnqueueLocked(Task t);
 
+// A failed install: the first install ends in State::Error; the upgrade of a usable older pack returns to Ready with
+// updateError set, so the older pack keeps working.
+void FailInstall(const char* error) {
+    std::lock_guard lk(g_mx);
+    if (g_updating) {
+        g_updating = false;
+        g_info.state = State::Ready;
+        g_info.updateError = error;
+        g_info.bytes = g_info.total = 0;
+        g_info.progress = 0;
+    } else {
+        g_info.state = State::Error;
+        g_info.error = error;
+        g_info.bytes = g_info.total = 0;
+    }
+}
+
 void DoInstall() {
     cfg::Media c;
+    bool upgrade;
     {
         std::lock_guard lk(g_mx);
         c = g_cfg;
+        upgrade = g_updating;
     }
     NamedMutex mx;
     if (!mx.Acquire(kInstallMutex, &g_cancel)) {
-        SetState(State::Error, g_cancel ? "cancelled" : "disk");
+        FailInstall(g_cancel ? "cancelled" : "disk");
         return;
     }
     if (core::PackPresent(g_layout, g_manifest)) {
         LOG_INFO("[media] the media pack %s is already installed (another game instance)", g_manifest.version.c_str());
-        SetState(State::Ready);
     } else {
         std::string url, why, error, detail;
-        if (!logic::ChoosePackUrl(c.packUrl, g_manifest, cfg::kAllowedUrlPrefix, &url, &why)) {
+        // An upgrade copies libmpv and deno from the old folder (hashed) and downloads only the helper zip. A source
+        // that is missing or differs falls back to the whole pack.
+        bool reuse = false;
+        if (g_manifest.CanReuse()) {
+            reuse = core::ReuseAvailable(g_layout, g_manifest, true, &detail);
+            if (!reuse) LOG_WARN("[media] no upgrade reuse from the media pack %s (%s): downloading the whole pack", g_manifest.reuseFrom.c_str(), detail.c_str());
+        }
+        const logic::Manifest dl = reuse ? g_manifest.HelperOnly() : g_manifest;
+        if (!logic::ChoosePackUrl(c.packUrl, dl, cfg::kAllowedUrlPrefix, &url, &why)) {
             LOG_ERROR("[media] pack install refused: %s", why.c_str());
-            SetState(State::Error, "url");
+            FailInstall("url");
             return;
         }
         core::MakeDirs(g_layout.root);
         PinIfOneDrive(g_layout.root);
-        LOG_INFO("[media] downloading the media pack %s from %s", g_manifest.version.c_str(), url.c_str());
-        if (!core::InstallPack(g_layout, g_manifest, url, MakeHooks(false), &error, &detail)) {
+        {
+            std::lock_guard lk(g_mx);
+            g_info.total = dl.zipSize;
+            g_info.downloadMB = logic::DownloadMB(dl.zipSize);
+        }
+        LOG_INFO("[media] downloading the media pack %s%s from %s", g_manifest.version.c_str(), reuse ? " (the helper only; libmpv and deno are reused)" : "", url.c_str());
+        bool ok = core::InstallPack(g_layout, g_manifest, url, MakeHooks(false, upgrade), &error, &detail, reuse);
+        if (!ok && reuse && error == "reuse") {
+            LOG_WARN("[media] upgrade reuse failed (%s): downloading the whole pack", detail.c_str());
+            std::string fullUrl;
+            if (!logic::ChoosePackUrl("", g_manifest, cfg::kAllowedUrlPrefix, &fullUrl, &why)) {
+                LOG_ERROR("[media] pack install refused: %s", why.c_str());
+                FailInstall("url");
+                return;
+            }
+            {
+                std::lock_guard lk(g_mx);
+                g_info.downloadMB = logic::DownloadMB(g_manifest.zipSize);
+                g_info.total = g_manifest.zipSize;
+            }
+            ok = core::InstallPack(g_layout, g_manifest, fullUrl, MakeHooks(false, upgrade), &error, &detail, false);
+        }
+        if (!ok) {
             LOG_ERROR("[media] pack install failed (%s): %s", error.c_str(), detail.c_str());
-            SetState(State::Error, PublicError(error));
+            FailInstall(PublicError(error));
             return;
         }
         PinIfOneDrive(g_layout.PackDir(g_manifest.version));
         LOG_INFO("[media] media pack %s installed in %s", g_manifest.version.c_str(),
                  core::Narrow(g_layout.PackDir(g_manifest.version)).c_str());
-        SetState(State::Ready);
+    }
+    {
+        // The new pack runs from the next helper launch (a running protocol 1 helper keeps its own files).
+        std::lock_guard lk(g_mx);
+        g_active = g_manifest;
+        g_updating = false;
+        g_reuseOk = false;
+        g_info.updateAvailable = false;
+        g_info.updateError.clear();
+        g_info.version = g_manifest.version;
+        g_info.folder = g_layout.PackDir(g_manifest.version);
+        g_info.state = State::Ready;
+        g_info.error.clear();
+        g_info.progress = 1;
+        g_info.bytes = g_info.total = 0;
     }
     // The first install also fetches yt-dlp (the user's click covered both).
     std::lock_guard lk(g_mx);
@@ -280,6 +401,11 @@ void DoUninstall() {
     g_info.state = State::Missing;
     g_info.error.clear();
     g_info.progress = 0;
+    g_info.updateAvailable = false;
+    g_info.updateError.clear();
+    g_active = g_manifest;
+    g_info.version = g_manifest.version;
+    g_info.folder = g_layout.PackDir(g_manifest.version);
 }
 
 void Worker() {
@@ -333,12 +459,13 @@ void EnsureStarted() {
         const std::wstring root = MediaRoot();
         std::lock_guard lk(g_mx);
         g_manifest = m;
+        g_active = m;
         g_haveManifest = have;
         g_cfg = c;
         g_layout.root = root;
-        g_info.version = manifest::kPackVersion;
-        g_info.downloadMB = manifest::kDownloadMB;
-        g_info.diskMB = manifest::kDiskMB;
+        g_info.version = m.version;
+        g_info.downloadMB = logic::DownloadMB(m.zipSize);
+        g_info.diskMB = manifest::kDev || !manifest::v2::kPublished ? manifest::kDiskMB : manifest::v2::kDiskMB;
         g_info.folder = root.empty() ? root : g_layout.PackDir(m.version);
         if (!enabled) {
             g_info.state = State::Disabled;
@@ -358,7 +485,27 @@ void EnsureStarted() {
         g_lane = core::ReadLane(g_layout);
         g_info.ytdlp = g_lane.exe.empty() ? "" : g_lane.lane.version;
         g_info.state = have && core::PackPresent(g_layout, m) ? State::Ready : State::Missing;
-        LOG_INFO("[media] media pack %s: %s (%s, yt-dlp %s)", m.version.c_str(), StateName(g_info.state), how,
+        if (g_info.state == State::Missing && have && m.CanReuse()) {
+            // Upgrade: size check only here (the install hashes the files); the consent text then shows the small zip.
+            std::string why;
+            g_reuseOk = core::ReuseAvailable(g_layout, m, false, &why);
+            if (g_reuseOk) g_info.downloadMB = logic::DownloadMB(m.helperZipSize);
+        }
+        if (g_info.state == State::Missing && have && m.version != manifest::v1::kVersion) {
+            // Only an older media-v1 is installed: it keeps running (protocol 1) until the user's click installs this
+            // build's pack.
+            const logic::Manifest v1 = LegacyV1();
+            if (core::PackPresent(g_layout, v1)) {
+                g_active = v1;
+                g_info.state = State::Ready;
+                g_info.updateAvailable = true;
+                g_info.version = v1.version;
+                g_info.folder = g_layout.PackDir(v1.version);
+                LOG_INFO("[media] the media pack %s is installed (protocol 1); %s is available (about %u MB)", v1.version.c_str(),
+                         m.version.c_str(), g_info.downloadMB);
+            }
+        }
+        LOG_INFO("[media] media pack %s: %s (%s, yt-dlp %s)", g_info.version.c_str(), StateName(g_info.state), how,
                  g_info.ytdlp.empty() ? "none" : g_info.ytdlp.c_str());
         EnqueueLocked(Task::Sweep);
     });
@@ -492,7 +639,9 @@ bool Install(const char* modId, std::string* reason) {
         case State::Disabled: return refuse("disabled");
         case State::Unsupported: return refuse("unsupported-os");
         case State::Ready:
-        case State::Updating: return refuse("ready");
+            if (!g_info.updateAvailable) return refuse("ready");
+            break;
+        case State::Updating: return refuse(g_updating || g_info.updateAvailable ? "busy" : "ready");
         case State::Downloading:
         case State::Verifying:
         case State::Installing: return refuse("busy");
@@ -506,11 +655,13 @@ bool Install(const char* modId, std::string* reason) {
     g_requestedBy = modId ? modId : "?";
     g_cancel = false;
     LOG_INFO("[media] pack install requested by %s (user click)", g_requestedBy.c_str());
-    g_info.state = State::Downloading;
+    g_updating = g_info.updateAvailable;
+    g_info.state = g_updating ? State::Updating : State::Downloading;  // an upgrade keeps the old pack usable
     g_info.error.clear();
+    g_info.updateError.clear();
     g_info.progress = 0;
     g_info.bytes = 0;
-    g_info.total = g_manifest.zipSize;
+    g_info.total = g_reuseOk ? g_manifest.helperZipSize : g_manifest.zipSize;
     EnqueueLocked(Task::Install);
     return true;
 }
@@ -521,8 +672,14 @@ void CancelInstall() {
     for (auto it = g_tasks.begin(); it != g_tasks.end();)
         if (*it == Task::Install) {
             it = g_tasks.erase(it);
-            g_info.state = State::Error;
-            g_info.error = "cancelled";
+            if (g_updating) {
+                g_updating = false;
+                g_info.state = State::Ready;
+                g_info.updateError = "cancelled";
+            } else {
+                g_info.state = State::Error;
+                g_info.error = "cancelled";
+            }
         } else {
             ++it;
         }
@@ -534,7 +691,7 @@ bool ReadyPaths(Paths* out) {
     // Ready, or Updating: a yt-dlp download beside the pack leaves the installed one usable.
     if (g_info.state != State::Ready && g_info.state != State::Updating) return false;
     Paths p;
-    p.dir = g_layout.PackDir(g_manifest.version);
+    p.dir = g_layout.PackDir(g_active.version);
     p.helperExe = p.dir + L"\\holo-media.exe";
     p.libmpv = p.dir + L"\\libmpv-2.dll";
     p.deno = p.dir + L"\\deno.exe";
@@ -556,7 +713,7 @@ bool VerifyForLaunch(const Paths& p, Held* out, std::string* err) {
     {
         std::lock_guard lk(g_mx);
         layout = g_layout;
-        m = g_manifest;
+        m = g_active;
         lane = g_lane;
     }
     std::vector<HANDLE> held;

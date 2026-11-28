@@ -12,6 +12,8 @@
 #include "lua/sandbox_internal.h"
 #include "melange/levels.h"
 #include "melange/overlay.h"
+#include "netfeed/consent.h"
+#include "netfeed/registry.h"
 #include "mods/thumper_internal.h"
 #include "store/store.h"
 #include "version.h"
@@ -159,6 +161,19 @@ void DrawModsPanel(void*) {
             ImGui::SameLine();
             ImGui::TextDisabled("(M1)");
         }
+        if (!e.manifest.netSources.empty()) {   // fetches public data (spice network.sources); the player's answer is in Thumper/Network
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.f, 1.f), "[network]");
+            if (ImGui::IsItemHovered()) {
+                std::string names;
+                for (const std::string& id : e.manifest.netSources) {
+                    const netfeed::Source* s = netfeed::FindSource(id);
+                    names += (names.empty() ? "" : ", ") + std::string(s ? s->name : id.c_str());
+                }
+                ImGui::SetTooltip("Fetches public data from: %s\nAnswer: %s (Thumper/Network panel)", names.c_str(),
+                                  netfeed::consent::Name(netfeed::consent::For(e.manifest.id)));
+            }
+        }
         if (store::UpdateAvailable(e.manifest.id)) {
             ImGui::SameLine();
             ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.f), "Update available");
@@ -171,11 +186,28 @@ void DrawModsPanel(void*) {
             ImGui::TextColored(StateColor(e.state), "%s", StateLabel(e.state));
         ImGui::PushTextWrapPos(0.f);
         if (!e.reason.empty()) ImGui::TextDisabled("%s", e.reason.c_str());
+        // Melange 0.18 Rules permissions (spice.json permissions.rules / permissions.modSettings).
+        if (e.manifest.rulesPermission == "edit" || e.manifest.modSettingsPermission) {
+            std::string perms = "Permissions:";
+            if (e.manifest.rulesPermission == "edit") perms += " edits the host's game rules";
+            if (e.manifest.modSettingsPermission)
+                perms += std::string(e.manifest.rulesPermission == "edit" ? ";" : "") + " changes other plugins' settings";
+            ImGui::TextColored(ImVec4(0.85f, 0.8f, 0.55f, 1.f), "%s", perms.c_str());
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Game rules: may change the match rules draft (only while you host or play offline).\n"
+                                  "Other plugins' settings: may read and change other plugins' own (player) settings.");
+        }
+        if (!e.manifest.modes.empty()) {
+            std::string modes = "Modes:";
+            for (const auto& m : e.manifest.modes) modes += " " + m.title + (&m == &e.manifest.modes.back() ? "" : ",");
+            ImGui::TextDisabled("%s", modes.c_str());
+        }
         if (auto le = g_liveErr.find(e.manifest.id); le != g_liveErr.end() && e.state == mods::State::RestartRequired)
             ImGui::TextDisabled("not changed now: %s", le->second.c_str());
         sandbox::ModStatus st;
         if (sandbox::Status(e.manifest.id.c_str(), &st)) {
             if (!st.error.empty()) ImGui::TextColored(ImVec4(1.f, 0.4f, 0.4f, 1.f), "%s", st.error.c_str());
+            if (!st.mcpError.empty()) ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), "AI tools off: %s", st.mcpError.c_str());
             if (st.disabledCallbacks)
                 ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), "%u callback(s) disabled after faults", st.disabledCallbacks);
             if (st.loaded) ImGui::TextDisabled("%u callbacks, %.2f ms last frame", st.callbacks, st.msLastFrame);

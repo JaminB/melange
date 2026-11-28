@@ -40,16 +40,19 @@ void Player::Drain() {}
 void Player::Tick() {}
 void Player::Close(std::unique_ptr<Player>) {}
 std::string Player::GetString(const char*) { return {}; }
+bool Player::HasSection() { return false; }
 #else
 namespace {
 using mpv::A;
 
 // The observed properties; reply_userdata = index + 1. thr: index into Player::thr_ (-1 = sent on every change).
+// mpvName: what mpv calls it, when that is not the wire name.
 struct PropDef {
     const char* name;
     mpv_format fmt;
     int thr;
     double minGapMs;
+    const char* mpvName = nullptr;
 };
 const PropDef kProps[] = {
     {proto::prop::kTimePos, MPV_FORMAT_DOUBLE, 0, 1000.0 / proto::kTimePosHz},
@@ -63,6 +66,7 @@ const PropDef kProps[] = {
     {proto::prop::kVideoParams, MPV_FORMAT_NODE, -1, 0},
     {proto::prop::kMediaTitle, MPV_FORMAT_STRING, -1, 0},
     {proto::prop::kSpeed, MPV_FORMAT_DOUBLE, -1, 0},
+    {proto::prop::kIcyTitle, MPV_FORMAT_STRING, -1, 0, "metadata/by-key/icy-title"},  // protocol 2: a radio's song
 };
 
 const mpv_node* MapGet(const mpv_node& n, const char* key) {
@@ -180,7 +184,8 @@ bool Player::Init(std::string* why) {
     }
     renderWake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     A().mpv_render_context_set_update_callback(rc_, OnRenderUpdate, renderWake_);
-    for (size_t i = 0; i < std::size(kProps); ++i) A().mpv_observe_property(h_, i + 1, kProps[i].name, kProps[i].fmt);
+    for (size_t i = 0; i < std::size(kProps); ++i)
+        A().mpv_observe_property(h_, i + 1, kProps[i].mpvName ? kProps[i].mpvName : kProps[i].name, kProps[i].fmt);
     A().mpv_set_wakeup_callback(h_, OnWakeup, env_.wake);
     render_ = std::thread([this] { RenderLoop(); });
     return true;
@@ -249,6 +254,11 @@ bool Player::MapSection(const std::string& name, std::string* why) {
     return true;
 }
 
+bool Player::HasSection() {
+    std::lock_guard lk(secMu_);
+    return secView_ != nullptr;
+}
+
 void Player::UnmapSection() {
     std::lock_guard lk(secMu_);
     writer_.reset();
@@ -299,7 +309,11 @@ void Player::RenderLoop() {
 }
 
 bool Player::Load(const LoadSpec& s, std::string* code, std::string* why) {
-    if (!MapSection(s.shm, why)) {
+    if (s.audio) {
+        // Audio only: no frame section in either process (the 32-bit game's address space), and nothing to render.
+        UnmapSection();
+        HLOG("player %u gen %u: audio only (%s), no frame section mapped", id_, s.gen, url::KindName(s.kind));
+    } else if (!MapSection(s.shm, why)) {
         if (code) *code = proto::err::kShm;
         return false;
     }
@@ -315,7 +329,7 @@ bool Player::Load(const LoadSpec& s, std::string* code, std::string* why) {
         A().mpv_set_property_async(h_, 0, name, MPV_FORMAT_FLAG, &f);
     };
     auto setNum = [&](const char* name, double v) { A().mpv_set_property_async(h_, 0, name, MPV_FORMAT_DOUBLE, &v); };
-    const std::string alang = url::ValidLang(s.alang) ? s.alang : "", slang = url::ValidLang(s.slang) ? s.slang : "";
+    const std::string alang = url::ValidLang(s.alang) ? s.alang : "", slang = url::ValidLang(s.slang) && !s.audio ? s.slang : "";
     setFlag("pause", s.paused);
     setFlag("mute", s.mute);
     setNum("volume", Clamp(s.volume, 0, 100));
@@ -325,15 +339,25 @@ bool Player::Load(const LoadSpec& s, std::string* code, std::string* why) {
     setStr("start", start);
     setStr("alang", alang);
     setStr("slang", slang);
-    setStr("ytdl", s.ytdl ? "yes" : "no");
-    // References stay off for everything but YouTube items: mpv's ytdl_hook joins YouTube's separate video and audio
-    // streams (and its subtitles) through an edl:// it builds itself from yt-dlp's answer, which needs them. Torrent
-    // data never gets them (playlists, EDL and mov references inside a hostile file, Critique S3).
-    setStr("access-references", opts::AccessReferences(s.ytdl));
-    setStr("ytdl-format", opts::YtdlFormat(opts::CapHeight(s.height, env_.hello.maxHeight)));
-    {
-        NodeMap raw(opts::YtdlRawOptions(env_.deno, slang));
-        A().mpv_set_property_async(h_, 0, "ytdl-raw-options", MPV_FORMAT_NODE, &raw.node);
+    // The item's own options (mpv_opts.h ItemOptions, pinned per kind by the logic test): ytdl and its references only
+    // for what yt-dlp extracts (mpv's ytdl_hook joins YouTube's separate video and audio streams through an edl:// it
+    // builds itself; torrent data never gets references: playlists, EDL and mov references inside a hostile file,
+    // Critique S3), the kind's own extractors, vid=no for audio only, and for a direct stream (radio, an archive.org
+    // file) lavf's protocol whitelist and the radio timeout.
+    opts::ItemSpec spec;
+    spec.kind = s.kind;
+    spec.audio = s.audio;
+    spec.height = s.height;
+    spec.maxHeight = env_.hello.maxHeight;
+    spec.deno = env_.deno;
+    spec.slang = slang;
+    for (const opts::ItemProp& o : opts::ItemOptions(spec)) {
+        if (o.isMap) {
+            NodeMap m(o.map);
+            A().mpv_set_property_async(h_, 0, o.name.c_str(), MPV_FORMAT_NODE, &m.node);  // mpv copies the node
+        } else {
+            setStr(o.name.c_str(), o.value);
+        }
     }
     const char* cmd[] = {"loadfile", s.url.c_str(), "replace", nullptr};
     const int rc = A().mpv_command_async(h_, 0, cmd);
@@ -420,6 +444,19 @@ void Player::Emit(pipe::PropEvt& e, int slot) {
     }
 }
 
+// paused-for-cache on the wire: mpv's own, or the load's start (starting_). Sent when it changes, or with `force` (a
+// new load: the core reset its own flag for the new gen).
+void Player::SendStall(bool force) {
+    const bool on = cacheWait_ || starting_;
+    if (!force && on == stallSent_) return;
+    stallSent_ = on;
+    pipe::PropEvt e;
+    e.name = proto::prop::kPausedForCache;
+    e.kind = pipe::PropEvt::Kind::Bool;
+    e.boolean = on;
+    Emit(e, -1);
+}
+
 void Player::Tick() {
     const double now = QpcMs();
     for (int s = 0; s < 3; ++s) {
@@ -440,6 +477,11 @@ void Player::OnProperty(void* p) {
     using K = pipe::PropEvt::Kind;
     pipe::PropEvt e;
     e.name = def.name;
+    if (e.name == proto::prop::kPausedForCache && (pr->format == MPV_FORMAT_NONE || !pr->data)) {
+        cacheWait_ = false;  // no file: not waiting on the cache
+        SendStall(false);
+        return;
+    }
     if (pr->format == MPV_FORMAT_NONE || !pr->data) {
         e.kind = K::None;
     } else if (def.fmt == MPV_FORMAT_DOUBLE) {
@@ -455,6 +497,11 @@ void Player::OnProperty(void* p) {
     } else if (def.fmt == MPV_FORMAT_FLAG) {
         e.kind = K::Bool;
         e.boolean = *static_cast<int*>(pr->data) != 0;
+        if (e.name == proto::prop::kPausedForCache) {
+            cacheWait_ = e.boolean;
+            SendStall(false);
+            return;
+        }
         if (e.name == proto::prop::kEofReached) {
             // keep-open=yes holds the last frame at the end instead of ending the file, so mpv sends no end-file
             // there: the first eof-reached of a load stands in for end-file{reason="eof"}.
@@ -473,7 +520,9 @@ void Player::OnProperty(void* p) {
         }
     } else if (def.fmt == MPV_FORMAT_STRING) {
         e.kind = K::String;
-        e.str = url::CleanName(*static_cast<char**>(pr->data), proto::kMaxTitleBytes);
+        const char* v = *static_cast<char**>(pr->data);
+        e.str = e.name == proto::prop::kIcyTitle ? url::CleanTitle(v ? v : "", proto::kMaxIcyTitleBytes)
+                                                 : url::CleanName(v ? v : "", proto::kMaxTitleBytes);
     } else if (e.name == proto::prop::kTrackList) {
         e.kind = K::Tracks;
         const mpv_node& n = *static_cast<mpv_node*>(pr->data);
@@ -534,6 +583,7 @@ void Player::OnEvent(void* p) {
             if (sf) entryGen_[sf->playlist_entry_id] = activeGen_;
             for (auto& t : thr_) t.pending = false;
             eofGen_ = 0;
+            starting_ = false;
             break;
         }
         case MPV_EVENT_FILE_LOADED: {
@@ -543,6 +593,8 @@ void Player::OnEvent(void* p) {
             e.name = proto::event::kFileLoaded;
             env_.send(pipe::Message{e}, false);
             HLOG("player %u gen %u: loaded", id_, activeGen_);
+            starting_ = true;  // until the first playback-restart: mpv is still seeking to open.start
+            SendStall(true);
             force_ = true;
             SetEvent(renderWake_);
             break;
@@ -572,10 +624,12 @@ void Player::OnEvent(void* p) {
             break;
         }
         case MPV_EVENT_PLAYBACK_RESTART:
+            starting_ = false;
+            SendStall(false);
             if (playingGen_ != activeGen_ + 1u) {  // once per load: what mpv decodes with and plays through
                 playingGen_ = activeGen_ + 1u;
-                HLOG("player %u gen %u: playing (ao %s, hwdec %s, vo %s)", id_, activeGen_, GetString("current-ao").c_str(),
-                     GetString("hwdec-current").c_str(), GetString("current-vo").c_str());
+                HLOG("player %u gen %u: playing (ao %s, hwdec %s, vo %s, section %s)", id_, activeGen_, GetString("current-ao").c_str(),
+                     GetString("hwdec-current").c_str(), GetString("current-vo").c_str(), HasSection() ? "mapped" : "none");
             }
             break;
         case MPV_EVENT_LOG_MESSAGE: {

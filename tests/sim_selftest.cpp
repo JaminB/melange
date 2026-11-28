@@ -30,6 +30,7 @@ extern "C" {
 #include "lua/sim/sim_weapons.h"
 #include "lua/sim/sim_worms.h"
 #include "lua/sim/turnhold.h"
+#include "lua/sim/endturn.h"
 #include "melange/sim.h"
 #include "melange/wormsign.h"
 #include "weapons/behaviour.h"
@@ -402,6 +403,27 @@ wum.sim.every(10, function()
 end)
 )";
 
+// A stand-in for the Rules module's provider (rules/module.cpp): rulesOn = a frozen document, else the declared defaults.
+bool g_rulesOn = true;
+bool FakeSetting(const char* mod, const char* key, melange::simbridge::RulesValue* out) {
+    using V = melange::simbridge::RulesValue;
+    if (std::strcmp(mod, "sender") != 0) return false;
+    if (!std::strcmp(key, "teamClockMs")) *out = V{V::Number, g_rulesOn ? 120000.0 : 180000.0, false, {}};
+    else if (!std::strcmp(key, "hungry")) *out = V{V::Bool, 0, g_rulesOn ? false : true, {}};
+    else if (!std::strcmp(key, "technique")) *out = V{V::String, 0, false, g_rulesOn ? "gnaw" : "player"};
+    else return false;
+    return true;
+}
+void FakeSettings(const char* mod, std::vector<std::pair<std::string, melange::simbridge::RulesValue>>* out) {
+    for (const char* k : {"teamClockMs", "hungry", "technique"}) {
+        melange::simbridge::RulesValue v;
+        if (FakeSetting(mod, k, &v)) out->emplace_back(k, v);
+    }
+}
+bool FakeMode(std::string* out) { return g_rulesOn && (*out = "sandtide/sandworms", true); }
+bool FakeHash(std::string* out) { return g_rulesOn && (*out = "0123456789abcdef", true); }
+const melange::simbridge::RulesProvider kFakeRules = {&FakeSetting, &FakeSettings, &FakeMode, &FakeHash};
+
 const char kSender[] = R"(
 local s = wum.sim.storage
 local function r(ok, why) return tostring(ok) .. ":" .. tostring(why) end
@@ -414,6 +436,12 @@ s.setOk = r(wum.sim.setData("Test.Int", 7))
 s.getInt2 = r(wum.sim.getData("Test.Int"))
 s.artillery = r(wum.sim.getData("GameLogic.ArtilleryMode"))
 s.scheme = r(wum.sim.scheme())
+s.setting = r(wum.sim.setting("teamClockMs"))
+s.settingBad = r(wum.sim.setting("nope"))
+local all = wum.sim.settings()
+s.settingsAll = tostring(all.teamClockMs) .. ":" .. tostring(all.hungry) .. ":" .. tostring(all.technique) .. ":" .. tostring(all.nope)
+s.rmode = r(wum.sim.mode())
+s.rhash = r(wum.sim.rulesHash())
 s.str = r(wum.sim.sendString("Melange.Test.Ping", "hello"))
 s.echo = 0
 wum.events.on("Melange.Test.Echo", function(name, v)
@@ -483,6 +511,30 @@ RunResult RunMatch(uint32_t seed, bool full) {
         Expect(Storage("sender", "setOk") == "true:nil" && Storage("sender", "getInt2") == "7:nil", "setData then getData");
         Expect(Storage("sender", "artillery") == "nil:denied", "denied data: " + Storage("sender", "artillery"));
         Expect(Storage("sender", "scheme") == "FE.Scheme.Test:nil", "wum.sim.scheme reads GM.SchemeData.Name: " + Storage("sender", "scheme"));
+        // The Rules (0.18): no provider installed yet, so every setting is undeclared and there are no rules.
+        Expect(Storage("sender", "setting") == "nil:undeclared" && Storage("sender", "settingBad") == "nil:undeclared",
+               "wum.sim.setting without a provider is nil, undeclared: " + Storage("sender", "setting"));
+        Expect(Storage("sender", "settingsAll") == "nil:nil:nil:nil" && Storage("sender", "rmode") == "nil:nil" && Storage("sender", "rhash") == "nil:nil",
+               "settings() is empty and mode and rulesHash are nil without rules: " + Storage("sender", "settingsAll"));
+        {
+            auto sim = [](const char* code) {
+                const auto e = melange::simbridge::EvalMatch(code);
+                return e.ok ? e.text : "ERR:" + e.text;
+            };
+            melange::simbridge::SetRulesProvider(&kFakeRules);
+            g_rulesOn = true;
+            Expect(sim("return mods.sender.wum.sim.setting('teamClockMs')") == "120000", "wum.sim.setting: the frozen value: " + sim("return mods.sender.wum.sim.setting('teamClockMs')"));
+            Expect(sim("return mods.sender.wum.sim.setting('hungry'), mods.sender.wum.sim.setting('technique')") == "false	gnaw", "bool and enum settings");
+            Expect(sim("local a, b = mods.sender.wum.sim.setting('nope') return tostring(a), b") == "nil	undeclared", "an undeclared key: nil, undeclared");
+            Expect(sim("local t = mods.sender.wum.sim.settings() return t.teamClockMs, t.hungry, t.technique, t.nope") == "120000	false	gnaw	nil", "settings() holds every declared value");
+            Expect(sim("return mods.sender.wum.sim.mode(), mods.sender.wum.sim.rulesHash()") == "sandtide/sandworms	0123456789abcdef", "mode() and rulesHash() with rules");
+            Expect(sim("return mods.sender.wum.sim.setting(5)").rfind("ERR:", 0) == 0, "a key that is not a string raises");
+            g_rulesOn = false;
+            Expect(sim("return mods.sender.wum.sim.setting('teamClockMs'), mods.sender.wum.sim.setting('technique')") == "180000	player", "the default without rules");
+            Expect(sim("local m, h = mods.sender.wum.sim.mode(), mods.sender.wum.sim.rulesHash() return tostring(m), tostring(h)") == "nil	nil", "no rules: mode and rulesHash are nil");
+            melange::simbridge::SetRulesProvider(nullptr);
+            Expect(sim("local a, b = mods.sender.wum.sim.setting('teamClockMs') return tostring(a), b") == "nil	undeclared", "removing the provider makes every key undeclared");
+        }
         {
             fake::schemeMode = 1;
             const auto e = melange::simbridge::EvalMatch("return mods.sender.wum.sim.scheme()");
@@ -1294,9 +1346,25 @@ struct FakeWorms final : sw::Backend {
         memcpy(out, land, sizeof land);
         return true;
     }
+    std::vector<std::string> damages;  // "slot:health-amount:show"
+    bool refuseDamage = false;
+    bool Damage(int slot, uint16_t health, uint16_t amount, bool show) override {
+        if (refuseDamage || !slots[slot].valid || slots[slot].w.health != health) return false;
+        damages.push_back(std::to_string(slot) + ":" + std::to_string(health) + "-" + std::to_string(amount) +
+                          (show ? ":show" : ":quiet"));
+        slots[slot].w.health = static_cast<uint16_t>(health - amount);
+        return true;
+    }
     std::vector<int> kills;
     bool Kill(int slot) override {
         kills.push_back(slot);
+        return true;
+    }
+    bool moveOk = true;
+    std::vector<std::string> moves;
+    bool SetMove(int slot, uint16_t walk, uint16_t jump) override {
+        if (!moveOk) return false;
+        moves.push_back(std::to_string(slot) + ":" + std::to_string(walk) + "/" + std::to_string(jump));
         return true;
     }
     void Step() {  // the engine's physics: velocity moves the worm
@@ -1344,6 +1412,10 @@ s.other = r(wum.sim.worm(0):anchored())
 s.badArg = tostring(pcall(function() return w:anchor(5) end))
 s.meta = tostring(getmetatable(w)) .. "," .. tostring((pcall(setmetatable, w, {}))) .. "," .. tostring(getmetatable(wum.sim.worm(0)) == getmetatable(w))
 s.dot = tostring((pcall(w.pos))) .. "," .. tostring((pcall(w.pos, {slot = 99}))) .. "," .. r(w.pos({slot = 0}))
+s.inputs = ""
+wum.events.on("sim.anchorInput", function(name, slot, input, tick)
+  s.inputs = s.inputs .. name .. ":" .. slot .. ":" .. input .. ":" .. tick .. "@" .. wum.sim.tick() .. ";"
+end)
 wum.events.on("tick", function(t)
   if t == 10 then s.pos10 = r(w:pos()) s.vel10 = r(w:vel()) end
   if t == 20 then s.pinned20 = r(w:anchored()) end
@@ -1375,7 +1447,11 @@ void TestWorms() {
     core::SetSources({{"worms", "1.0.0", "@worms/sim.lua", kWormMod}});
     core::ContextCreated(fake::L);
     Expect(core::Init({"GameLogic.Turn.Ended"}, true), "worm mod loaded");
-    const int th = melange::sim::AddTickHook([](uint32_t, void*) { sw::RepinAll(); }, nullptr, 10);
+    // WormAnchor's tick hook: re-pin, then raise the queued anchor inputs.
+    const int th = melange::sim::AddTickHook([](uint32_t, void*) {
+        sw::RepinAll();
+        sw::DispatchAnchorInputs();
+    }, nullptr, 10);
 
     Expect(Storage("worms", "has") == "true:1", "wum.sim.worm(1) is a table with its slot: " + Storage("worms", "has"));
     Expect(Storage("worms", "pos") == "1,2,3" && Storage("worms", "vel") == "1,0,0", "pos and vel read the container");
@@ -1397,10 +1473,10 @@ void TestWorms() {
     Expect(events == std::vector<std::string>({"1:on"}), "observer: one anchor");
 
     uint8_t h1[sw::kHashBytes], h2[sw::kHashBytes];
-    Expect(sw::HashBytes(h1, sizeof h1) == sw::kHashBytes && sw::HashBytes(h2, sizeof h2) == sw::kHashBytes &&
-               memcmp(h1, h2, sizeof h1) == 0 && h1[14 * 1] == 1 && h1[14 * 1 + 1] == 1 && h1[0] == 0,
-           "hash bytes: per slot anchored, pinned and the pin, deterministic");
-    Expect(sw::HashBytes(h1, 10) == 0, "hash bytes refuse a short buffer");
+    Expect(sw::HashBytes(h1, sizeof h1) == sw::kAnchorHashBytes && sw::HashBytes(h2, sizeof h2) == sw::kAnchorHashBytes &&
+               memcmp(h1, h2, sw::kAnchorHashBytes) == 0 && h1[14 * 1] == 1 && h1[14 * 1 + 1] == 1 && h1[0] == 0,
+           "hash bytes: per slot anchored, pinned and the pin, deterministic; no anchor input yet: the 0.17 length");
+    Expect(sw::HashBytes(h1, 10) == 0 && sw::HashBytes(h1, sw::kAnchorHashBytes) == 0, "hash bytes refuse a short buffer");
 
     // Each tick: the engine's physics step, the entity hook's post-step re-pin, then the script service's Update
     // (where the mod's tick handler reads) with the sim tick hook's RepinAll after it.
@@ -1414,6 +1490,75 @@ void TestWorms() {
     Expect(Storage("worms", "pos10") == "1,2,3" && Storage("worms", "vel10") == "0,0,0",
            "an anchored worm stays on its pin with zero velocity: " + Storage("worms", "pos10"));
     Expect(fake.slots[0].w.pos[0] == 25, "an unanchored worm moved 15 units");
+    Expect(Storage("worms", "inputs") == "" && sw::AnchorInputCount() == 0, "no anchor input yet");
+
+    // sim.anchorInput: presses the input hook swallowed for the pinned worm are raised at the next tick hook, with the
+    // tick they were swallowed at, in queue order. A free worm, None and an empty slot queue nothing.
+    using AI = sw::AnchorInput;
+    const uint32_t t15 = melange::sim::Tick();
+    Expect(sw::QueueAnchorInput(1, AI::Jump), "a jump of the pinned worm is queued");
+    Expect(!sw::QueueAnchorInput(0, AI::Jump) && !sw::QueueAnchorInput(1, AI::None) && !sw::QueueAnchorInput(7, AI::Jump) &&
+               !sw::QueueAnchorInput(-1, AI::Jump) && !sw::QueueAnchorInput(16, AI::Back),
+           "a free worm, None, an empty or out-of-range slot queue nothing");
+    {
+        uint8_t q1[sw::kHashBytes];
+        const size_t n = sw::HashBytes(q1, sizeof q1);
+        uint16_t pending = 0;
+        uint32_t total = 0;
+        memcpy(&pending, q1 + sw::kAnchorHashBytes, 2);
+        memcpy(&total, q1 + sw::kAnchorHashBytes + 2, 4);
+        Expect(n == sw::kHashBytes && pending == 1 && total == 1 && memcmp(q1, h1, sw::kAnchorHashBytes) == 0,
+               "hash bytes: once an input is queued the queue follows the anchor set (1 pending, 1 this match)");
+    }
+    Expect(Storage("worms", "inputs") == "", "nothing raised inside the input hook");
+    core::Update();
+    const std::string want1 = "sim.anchorInput:1:jump:" + std::to_string(t15) + "@" + std::to_string(t15 + 1) + ";";
+    Expect(Storage("worms", "inputs") == want1, "sim.anchorInput(name, slot, input, tick) at the next tick: " + Storage("worms", "inputs"));
+    Expect(sw::DispatchAnchorInputs() == 0, "the queue is empty after the tick hook");
+    Expect(sw::QueueAnchorInput(1, AI::Backflip) && sw::QueueAnchorInput(1, AI::Forward) && sw::QueueAnchorInput(1, AI::Back),
+           "backflip, forward and back queued in one tick");
+    core::Update();
+    const std::string t16 = std::to_string(t15 + 1), at17 = "@" + std::to_string(t15 + 2) + ";";
+    Expect(Storage("worms", "inputs") == want1 + "sim.anchorInput:1:backflip:" + t16 + at17 + "sim.anchorInput:1:forward:" + t16 +
+                                             at17 + "sim.anchorInput:1:back:" + t16 + at17,
+           "raised in queue order with their swallow tick: " + Storage("worms", "inputs"));
+    Expect(sw::AnchorInputCount() == 4, "4 anchor inputs this match");
+    {
+        // The fold covers slot, input and tick, in queue order: a recomputed FNV-1a matches.
+        uint8_t f1[sw::kHashBytes];
+        uint32_t fold = 2166136261u;
+        auto add = [&fold](uint8_t slot, uint8_t in, uint32_t tick) {
+            const uint8_t b[6] = {slot, in, static_cast<uint8_t>(tick), static_cast<uint8_t>(tick >> 8),
+                                  static_cast<uint8_t>(tick >> 16), static_cast<uint8_t>(tick >> 24)};
+            for (uint8_t c : b) fold = (fold ^ c) * 16777619u;
+        };
+        add(1, 1, t15);
+        add(1, 2, t15 + 1);
+        add(1, 3, t15 + 1);
+        add(1, 4, t15 + 1);
+        uint16_t pending = 9;
+        uint32_t total = 0, got = 0;
+        const size_t n = sw::HashBytes(f1, sizeof f1);
+        memcpy(&pending, f1 + sw::kAnchorHashBytes, 2);
+        memcpy(&total, f1 + sw::kAnchorHashBytes + 2, 4);
+        memcpy(&got, f1 + sw::kAnchorHashBytes + 6, 4);
+        Expect(n == sw::kHashBytes && pending == 0 && total == 4 && got == fold,
+               "hash bytes: 0 pending, 4 this match, the FNV-1a fold of slot, input and tick");
+    }
+    // A fire press the anchor lets through (the worm attacks) is raised as "fire" (fx-st: Weapon.Fired comes only once a
+    // weapon is done, after both shotgun shots).
+    Expect(std::string(sw::AnchorInputName(AI::Fire)) == "fire", "AnchorInputName(Fire) is \"fire\"");
+    Expect(sw::QueueAnchorInput(1, AI::Fire), "a fire press of the pinned worm is queued");
+    core::Update();
+    const std::string at18 = "@" + std::to_string(t15 + 3) + ";";
+    Expect(Storage("worms", "inputs") == want1 + "sim.anchorInput:1:backflip:" + t16 + at17 + "sim.anchorInput:1:forward:" + t16 +
+                                             at17 + "sim.anchorInput:1:back:" + t16 + at17 + "sim.anchorInput:1:fire:" +
+                                             std::to_string(t15 + 2) + at18,
+           "fire raised at the next tick: " + Storage("worms", "inputs"));
+    for (int i = 0; i < sw::kAnchorInputCap + 4; ++i) sw::QueueAnchorInput(1, AI::Jump);
+    Expect(sw::AnchorInputCount() == 5 + sw::kAnchorInputCap, "the queue holds 16 presses a tick, the rest are dropped");
+    Expect(sw::DispatchAnchorInputs() == sw::kAnchorInputCap, "16 raised");
+    Expect(melange::simbridge::EvalMatch("mods.worms.wum.sim.storage.inputs = ''").ok, "console clears the record");
     Expect(fake.slots[1].w.pos[0] == 1 && fake.slots[1].w.flags == sw::kNailFlags, "the fake physics could not move the anchored worm");
 
     fake.slots[1].w.state = sw::kDrownFloat;  // the engine's drowning check saw the pinned worm under water
@@ -1426,6 +1571,7 @@ void TestWorms() {
     Expect(Storage("worms", "pinned20") == "true,false", "the pin is released once the worm drowns, the anchor stays: " + Storage("worms", "pinned20"));
     Expect(fake.slots[1].w.pos[0] > 1, "a released worm follows the engine again (it sinks)");
     Expect(events == std::vector<std::string>({"1:on", "1:released"}), "observer: the release");
+    Expect(!sw::QueueAnchorInput(1, sw::AnchorInput::Jump), "a released (drowning) worm queues no anchor input");
 
     for (int i = 26; i <= 35; ++i) core::Update();
     Expect(Storage("worms", "unanchor") == "true" && Storage("worms", "after") == "false,false", "anchor(false) clears");
@@ -1437,8 +1583,11 @@ void TestWorms() {
     const char* why = nullptr;
     Expect(sw::Anchor(0, true, &why) && sw::AnchoredCount() == 1, "C++ Anchor on slot 0");
     Expect(!sw::Anchor(7, true, &why) && std::string(why) == "no worm", "C++ Anchor on an empty slot: no worm");
+    Expect(sw::QueueAnchorInput(0, sw::AnchorInput::Back), "an input queued just before the match closes");
     sw::ResetMatch();
     Expect(sw::AnchoredCount() == 0 && !sw::Anchored(0), "ResetMatch forgets the anchors");
+    Expect(sw::AnchorInputCount() == 0 && sw::DispatchAnchorInputs() == 0 && sw::HashBytes(h1, sizeof h1) == sw::kAnchorHashBytes,
+           "ResetMatch forgets the queued inputs and the count: the 0.17 hash length again");
     melange::sim::RemoveTickHook(th);
     Expect(lua_gettop(fake::L) == 0 && fake::runState == 1 && fake::halts.empty(), "stack balanced, match running");
     core::ContextClosing(fake::L);
@@ -1448,6 +1597,110 @@ void TestWorms() {
     sw::SetBackend(nullptr);
     sw::SetAnchorObserver(nullptr, nullptr);
     Expect(!sw::Anchor(1, true, &why) && std::string(why) == "unavailable", "no backend: unavailable");
+    core::SetSources({});
+}
+
+// worm:moveScale against the fake backend: the scales are permille integers, set only by sim calls, hashed, and reset
+// with the match. (The engine side, the swap around the worm's Update, is checked in game.)
+const char kMoveMod[] = R"(
+local s = wum.sim.storage
+local function pm(...) local t = {} for i = 1, arg.n do
+  if type(arg[i]) == "number" then t[i] = tostring(math.floor(arg[i] * 1000 + 0.5)) else t[i] = tostring(arg[i]) end
+end return table.concat(t, ",") end
+local w = wum.sim.worm(1)
+s.get0 = pm(w:moveScale())
+s.set = pm(w:moveScale(0.35, 0.6))
+s.get1 = pm(w:moveScale())
+s.walkOnly = pm(w:moveScale(0.5))
+s.jumpOnly = pm(w:moveScale(nil, 0.3))
+s.edges = pm(wum.sim.worm(2):moveScale(0.1, 1))
+s.other = pm(wum.sim.worm(0):moveScale())
+s.lo = tostring((pcall(function() return w:moveScale(0.05) end)))
+s.hi = tostring((pcall(function() return w:moveScale(1.5) end)))
+s.str = tostring((pcall(function() return w:moveScale("0.5") end)))
+s.badJump = tostring((pcall(function() return w:moveScale(0.5, true) end)))
+s.after = pm(w:moveScale())
+s.dot = tostring((pcall(w.moveScale)))
+wum.events.on("tick", function(t)
+  if t == 5 then s.t5 = pm(w:moveScale(1, 1)) end
+end)
+)";
+
+void TestMoveScale() {
+    Expect(sw::MovePermille(0.35f) == 350 && sw::MovePermille(0.6f) == 600 && sw::MovePermille(1.0f) == 1000 &&
+               sw::MovePermille(0.1f) == 100 && sw::MovePermille(0.0996f) == 100,
+           "MovePermille rounds to the nearest permille");
+    Expect(sw::MovePermille(0.09f) == 0 && sw::MovePermille(1.01f) == 0 && sw::MovePermille(-0.5f) == 0 &&
+               sw::MovePermille(std::nanf("")) == 0,
+           "MovePermille refuses scales outside 0.1..1");
+    Expect(sw::JumpSpeedFactor(1000) == 1.0f && std::fabs(sw::JumpSpeedFactor(600) - 0.7745967f) < 1e-6f &&
+               std::fabs(sw::JumpSpeedFactor(250) - 0.5f) < 1e-7f,
+           "the jump launch factor is sqrt(jump): height and length both scale by jump");
+
+    FakeWorms fake;
+    fake.Set(0, 10, 20, 30, 0, 100, sw::kAmbulatory, "Zero");
+    fake.Set(1, 1, 2, 3, 2, 77, sw::kAmbulatory, "One");
+    fake.Set(2, 4, 5, 6, 1, 100, sw::kAmbulatory, "Two");
+    sw::SetBackend(&fake);
+    sw::ResetMatch();  // the worm functions are still registered from TestWorms
+
+    g_modLog.clear();
+    fake::runState = 1;
+    fake::allowAll = false;
+    fake::sent.clear();
+    fake::halts.clear();
+    fake::data.clear();
+    fake::L = fake::NewMatchVM();
+    core::SetSources({{"mover", "1.0.0", "@mover/sim.lua", kMoveMod}});
+    core::ContextCreated(fake::L);
+    Expect(core::Init({"GameLogic.Turn.Ended"}, true), "move mod loaded");
+
+    Expect(Storage("mover", "get0") == "1000,1000", "an unscaled worm reads 1, 1: " + Storage("mover", "get0"));
+    Expect(Storage("mover", "set") == "350,600" && Storage("mover", "get1") == "350,600",
+           "moveScale(0.35, 0.6) sets and returns the scales: " + Storage("mover", "set"));
+    Expect(Storage("mover", "walkOnly") == "500,600", "moveScale(walk) keeps the jump: " + Storage("mover", "walkOnly"));
+    Expect(Storage("mover", "jumpOnly") == "500,300", "moveScale(nil, jump) keeps the walk: " + Storage("mover", "jumpOnly"));
+    Expect(Storage("mover", "edges") == "100,1000", "0.1 and 1 are allowed: " + Storage("mover", "edges"));
+    Expect(Storage("mover", "other") == "1000,1000", "another worm is not scaled");
+    Expect(Storage("mover", "lo") == "false" && Storage("mover", "hi") == "false" && Storage("mover", "str") == "false" &&
+               Storage("mover", "badJump") == "false" && Storage("mover", "dot") == "false",
+           "out-of-range, non-number and self-less calls raise");
+    Expect(Storage("mover", "after") == "500,300", "a raised call changes nothing: " + Storage("mover", "after"));
+    Expect(fake.moves == std::vector<std::string>({"1:350/600", "1:500/600", "1:500/300", "2:100/1000"}),
+           "the backend is told every new scale");
+
+    uint16_t wk = 0, jp = 0;
+    Expect(sw::MoveScaleOf(1, &wk, &jp) && wk == 500 && jp == 300, "MoveScaleOf: slot 1 is scaled");
+    Expect(!sw::MoveScaleOf(0, &wk, &jp) && wk == 1000 && jp == 1000, "MoveScaleOf: slot 0 is vanilla");
+    Expect(!sw::MoveScaleOf(-1, &wk, &jp) && !sw::MoveScaleOf(16, &wk, &jp) && sw::AnyMoveScaled(), "bad slots are vanilla");
+
+    uint8_t h1[sw::kMoveHashBytes], h2[sw::kMoveHashBytes];
+    Expect(sw::MoveHashBytes(h1, sizeof h1) == sw::kMoveHashBytes && sw::MoveHashBytes(h2, sizeof h2) == sw::kMoveHashBytes &&
+               memcmp(h1, h2, sizeof h1) == 0 && h1[4] == (500 & 0xff) && h1[5] == (500 >> 8) && h1[6] == (300 & 0xff) &&
+               h1[7] == (300 >> 8) && h1[0] == (1000 & 0xff) && h1[1] == (1000 >> 8),
+           "hash bytes: per slot walk and jump, little-endian, deterministic");
+    Expect(sw::MoveHashBytes(h1, 10) == 0, "hash bytes refuse a short buffer");
+
+    const char* why = nullptr;
+    Expect(!sw::SetMoveScale(9, 500, 500, &why) && std::string(why) == "no worm", "an empty slot: no worm");
+    Expect(!sw::SetMoveScale(1, 99, 500, &why) && std::string(why) == "bad scale", "C++ range check");
+    fake.moveOk = false;
+    Expect(!sw::SetMoveScale(0, 500, 500, &why) && std::string(why) == "unavailable" && !sw::MoveScaleOf(0, nullptr, nullptr),
+           "an engine without the move route: unavailable, nothing stored");
+    fake.moveOk = true;
+
+    for (int i = 1; i <= 6; ++i) core::Update();
+    Expect(Storage("mover", "t5") == "1000,1000" && !sw::MoveScaleOf(1, nullptr, nullptr), "moveScale(1, 1) restores vanilla");
+    Expect(sw::AnyMoveScaled(), "slot 2 is still scaled");
+    sw::ResetMatch();
+    Expect(!sw::AnyMoveScaled(), "ResetMatch forgets the move scales");
+    Expect(lua_gettop(fake::L) == 0 && fake::runState == 1 && fake::halts.empty(), "stack balanced, match running");
+    core::ContextClosing(fake::L);
+    lua_close(fake::L);
+    fake::L = nullptr;
+
+    sw::SetBackend(nullptr);
+    Expect(!sw::SetMoveScale(1, 500, 500, &why) && std::string(why) == "unavailable", "no backend: unavailable");
     core::SetSources({});
 }
 
@@ -1665,6 +1918,8 @@ void TestTurnHold() {
 }
 
 #include "sim_spade_cases.inc"
+#include "sim_endturn_cases.inc"
+#include "sim_damage_cases.inc"
 
 int main() {
     melange::log::SetTap(&Tap);
@@ -1676,12 +1931,14 @@ int main() {
         fake::CollectLib(S, "table", fake::tablib);
     }
     for (const char* n : {"GameLogic.Turn.Ended", "GameLogic.Turn.Started", "GameLogic.PauseGame", "Weapon.Fired",
-                          "GameLogic.RoundTime.Pause", "GameLogic.RoundTime.Resume"})
+                          "GameLogic.RoundTime.Pause", "GameLogic.RoundTime.Resume", "Timer.TurnTimedOut",
+                          "Timer.HotSeatTimedOut", "Timer.PostActivityTimedOut", "Timer.EndTurn"})
         fake::Reg(n);
     melange::simbridge::AddSimFunction("probe", &ProbeFn);
     melange::simbridge::AddSimFunction("holdTurn", &melange::turnhold::LHoldTurn);
     melange::simbridge::AddSimFunction("releaseTurn", &melange::turnhold::LReleaseTurn);
     melange::simbridge::AddSimFunction("turnHold", &melange::turnhold::LTurnHold);
+    melange::simbridge::AddSimFunction("endTurn", &melange::endturn::LEndTurn);
     melange::simland::AddSimFunctions();
     core::SetLogSink(&Sink);
     core::Config cfg;
@@ -1733,8 +1990,11 @@ int main() {
     TestLevelSims();
     TestTurnsAndWater();
     TestWorms();
+    TestMoveScale();
     TestTurnHold();
     TestSpade();
+    TestEndTurn();
+    TestDamage();
     printf("sim_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

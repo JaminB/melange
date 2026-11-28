@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "melange/mods.h"
+#include "rules/decl.h"
 
 // spice.json parsing and mod resolution as pure functions (offline self-test).
 namespace melange::spice {
@@ -59,6 +60,20 @@ struct Manifest {
     int graphicsAnisotropy = 0, graphicsShadowMapSize = 0;  // shadowMapSize 0 = no request
     double graphicsLodBias = 0;
     std::string graphicsTextureTags;  // "textureTags": a texture-tag table (.json, relative to the mod folder), or ""
+    // Melange 0.18.0 "network": {"sources": [...]}: the netfeed registry sources (netfeed/registry.h) this client-only
+    // mod fetches from through wum.net, in declared order. Ids the registry does not know are dropped with a warning
+    // (netDropped, for the Mods page); internal ids and a content-kind mod with "network" are load errors.
+    bool netDeclared = false;
+    std::vector<std::string> netSources, netDropped;
+    // Optional "mcp" block (Melange 0.18): the mod's AI/MCP tools, a manifest file and an instructions file, both relative
+    // to the mod folder. mcp/registry.h validates the file's content when the mod loads (a bad file turns the tools off).
+    std::string mcpTools, mcpInstructions;
+    // Melange 0.18 Rules (docs/spice.md "Modes and match settings"); 0.17 and older ignore these keys. Shape only here;
+    // rules/registry.cpp checks the scheme fields, the base styles and the card files.
+    std::vector<rules::ModeDecl> modes;              // "modes": game modes this mod declares
+    std::vector<rules::SettingDecl> matchSettings;   // "matchSettings": host-decided, sim-affecting, in every match
+    std::string rulesPermission = "none";            // permissions.rules: "none" or "edit" (may write the host's rules draft)
+    bool modSettingsPermission = false;              // permissions.modSettings: may read/write other mods' player settings
 };
 struct Error { std::string field; int line = 0, col = 0; std::string text; };
 bool Parse(const std::wstring& dir, Manifest* out, std::vector<Error>* errs);  // synthesises the implicit manifest

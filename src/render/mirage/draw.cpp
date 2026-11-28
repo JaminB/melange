@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/module.h"
 #include "melange/draw.h"
+#include "melange/gltrace.h"
 
 #include <windows.h>
 #include <GL/gl.h>
@@ -25,6 +26,7 @@
 #include "render/mirage/draw_gl.h"
 #include "render/mirage/draw_queue.h"
 #include "render/mirage/draw_sprites.h"
+#include "render/mirage/gputimers.h"
 #include "render/mirage/shadertex_logic.h"
 #include "render/mirage/stages.h"
 
@@ -341,6 +343,15 @@ void HudRect(float x0, float y0, float x1, float y1, Rgba c, bool filled, float 
     Submit(Kind::HudRect, 0, std::move(p));
 }
 
+void HudBatch(std::shared_ptr<const std::vector<BatchVertex>> tris, int frames) {
+    if (!tris || tris->size() < 3) return;
+    Primitive p;
+    p.kind = Kind::HudBatch;
+    p.framesLeft = ClampFrames(frames);
+    p.batch = std::move(tris);
+    Submit(Kind::HudBatch, 0, std::move(p));
+}
+
 void HudText(float x, float y, const char* utf8, Rgba c, float sizePx, int frames) {
     Primitive p;
     p.kind = Kind::HudText;
@@ -460,7 +471,13 @@ unsigned LoadTexture(const wchar_t* pngPath) {
     unsigned char* pixels = stbi_load_from_file(f, &w, &h, &channels, STBI_rgb_alpha);
     fclose(f);
     if (!pixels) return 0;
+    const unsigned texture = CreateTexture(pixels, w, h);
+    stbi_image_free(pixels);
+    return texture;
+}
 
+unsigned CreateTexture(const uint8_t* pixels, int w, int h) {
+    if (!pixels || w < 1 || h < 1 || w > 8192 || h > 8192) return 0;
     GLint prev = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
     unsigned texture = 0;
@@ -488,7 +505,6 @@ unsigned LoadTexture(const wchar_t* pngPath) {
     }
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
-    stbi_image_free(pixels);
     g_texInfo[texture] = {GL_TEXTURE_2D, w0, h0, 0, false};
     return texture;
 }
@@ -652,7 +668,12 @@ void RunScreenPass() {
     StageState& s = g_stage[kScreenIdx];
     if (s.callbacks.empty() && s.queue.Idle()) return;
     EnterCb(render::Stage::Screen, &s);
+    // GpuRegion::Screen times the GPU's drawing of what the callbacks queued, not the callbacks themselves: the swap
+    // region counts the GPU waiting while Lua runs at present time, which is CPU time, not graphics cost.
+    constexpr int kScreenRegion = static_cast<int>(gltrace::GpuRegion::Screen);
+    mirage::gputimers::Begin(kScreenRegion);
     ExitCb(render::Stage::Screen, &s);
+    mirage::gputimers::End(kScreenRegion);
 }
 
 Stats GetStats() {

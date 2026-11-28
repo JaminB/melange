@@ -64,8 +64,20 @@ struct Layout {
 // extract into <ver>.tmp, check the extracted pack.json, rename to <ver> (a stale <ver> is moved aside first), write
 // installed.json, delete the zip and older pack versions. Errors as above plus "disk-space". The caller holds the
 // install mutex.
+//
+// `reuse` (needs m.CanReuse()): the upgrade install. `url` is then m.helperZipUrl's (or an override of it): only that small
+// zip is downloaded and extracted (m.HelperOnly()), and the files in m.reuse are copied from the installed pack
+// m.reuseFrom, hashed on the way and checked against m. A source file that is missing or differs fails with "reuse"
+// (nothing is installed, and the caller falls back to the full zip).
 bool InstallPack(const Layout& l, const logic::Manifest& m, const std::string& url, const Hooks& h, std::string* error,
-                 std::string* detail);
+                 std::string* detail, bool reuse = false);
+// Whether the installed pack m.reuseFrom can supply m.reuse: every file there with its size and, when `hash`, its
+// SHA-256 (read through a FILE_SHARE_READ handle, so a helper that holds it does not matter). `detail` names the first
+// file that fails.
+bool ReuseAvailable(const Layout& l, const logic::Manifest& m, bool hash, std::string* detail);
+// Moves aside and deletes every pack folder (one with a pack.json and a version name) except `keep` and `keep2` ("" =
+// none). A folder with an open file stays for the next start. Returns how many it removed.
+int RemoveOtherPacks(const Layout& l, const std::string& keep, const std::string& keep2);
 // A cheap readiness check at start: every manifest file exists with its size (no hashing).
 bool PackPresent(const Layout& l, const logic::Manifest& m);
 // Re-hashes every file of the installed pack (after pack.json's write time changed).

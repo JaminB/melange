@@ -28,9 +28,11 @@
 #include "wormsign/contrib.h"
 #include "wormsign/detector.h"
 #include "wormsign/format.h"
+#include "wormsign/library.h"
 #include "wormsign/recording.h"
 #include "wormsign/rngtap.h"
 #include "wormsign/session.h"
+#include "rules/apply.h"
 #include "wormsign/setup.h"
 
 namespace melange::wormsign {
@@ -114,12 +116,14 @@ void Fail(const char* msg) {
 
 void Finish(const char* why) {
     StopSteering();
+    melange::rules::UnfreezeReplay();
     g_state = PlayState::Finished;
     Summary(why);
 }
 
 void DisarmLocked(const char* why) {
     StopSteering();
+    melange::rules::UnfreezeReplay();
     if (!OurSession()) ReleaseClock();
     const bool was = g_state != PlayState::Idle;
     g_state = PlayState::Idle;
@@ -204,6 +208,8 @@ bool CheckSetup() {
     }
     if (!why.empty()) g_note += (g_note.empty() ? "" : "; ") + why;
     LOG_INFO("[wormsign] replay: setup matches the recording (%s, %zu teams)", live.landFile.c_str(), live.teams.size());
+    if (!g_rec->rulesHash.empty())
+        LOG_INFO("[wormsign] replay: rules applied %s (scheme fnv %s)", g_rec->rulesHash.substr(0, 16).c_str(), live.rulesFnv.c_str());
     return true;
 }
 
@@ -446,6 +452,7 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     env.inLobby = mods::InLobby();
     env.online = g_onlineMatch.load();
     env.inMatch = session::Open();
+    env.rulesAvailable = melange::rules::ApplyReady();
     why = ArmRefusal(*rec, env);
     if (!why.empty()) return refuse(why);
 
@@ -453,6 +460,10 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     if (Replaying()) return refuse("a replay is playing");
     StopSteering();
     if (g_clockOwned && !OurSession()) ReleaseClock();
+    // The recording's match rules are applied at the replay's VM creation: frozen now, as the lobby's are.
+    melange::rules::UnfreezeReplay();
+    if (!rec->rulesHash.empty() && !melange::rules::FreezeReplay(rec->rules, rec->rulesHash, &why))
+        return refuse("recorded with match rules (" + rec->rulesHash.substr(0, 16) + ") that cannot be applied here: " + why);
     const bool sameEngine = rec->engineHash == static_cast<int>(kEngineHashVersion);
     g_note.clear();
     if (!sameEngine) g_note = "recorded with engine hash v" + std::to_string(rec->engineHash) + ": ticks are not compared";
@@ -541,13 +552,8 @@ PlayStatus Status() {
 }
 
 namespace player {
-std::wstring ReplaysDir() {
-    std::wstring out;
-    PWSTR p = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &p)) && p) out = p;
-    CoTaskMemFree(p);
-    return out + L"\\Melange\\replays";
-}
+// Where the recorder writes ([TestIso] ReplaysDir too), so `arm <name>` finds this instance's recordings.
+std::wstring ReplaysDir() { return library::ReplaysDir(); }
 
 Info GetInfo() {
     Lock lk(g_mu);

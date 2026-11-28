@@ -563,6 +563,53 @@ void TestMusicGate() {
     Expect(gap.Level() > 0.9f, "a long gap between frames moves at most kMaxStep");
     gap.Step(900.0);
     Expect(gap.Level() > 0.9f, "a clock that goes backwards does not move the level");
+
+    // Duck levels: the target is the minimum any owner asks; 0 silences; release and unload restore.
+    MusicGate u;
+    double tu = 50.0;
+    u.Step(tu);
+    Expect(Near(u.Target(), 1.0f), "no request targets 1");
+    u.Set(&modA, true, 0.4f, 0.25f);
+    Expect(u.Wanted() && Near(u.Target(), 0.25f), "a duck request targets its level");
+    u.Step(tu += 0.2);
+    Expect(Near(u.Level(), 0.5f) && u.Fading(), "the ramp runs at the full-range rate (0.2 s of 0.4 s)");
+    u.Step(tu += 0.2);
+    Expect(Near(u.Level(), 0.25f) && u.Fading() && !u.Silent(), "ducked: lowered but not silent");
+    u.Step(tu += 5.0);
+    Expect(Near(u.Level(), 0.25f), "stays at the duck level");
+    u.Set(&modB, true, 0.4f, 0.6f);
+    Expect(Near(u.Target(), 0.25f), "the lowest of two duck levels wins");
+    u.Set(&modB, true, 0.4f, 0.0f);
+    Expect(Near(u.Target(), 0.0f), "one owner asking for 0 silences");
+    u.Step(tu += 0.4);
+    u.Step(tu += 0.4);
+    Expect(u.Silent(), "level 0 silences");
+    u.Release(&modB);  // the silencing mod unloads: back to the other's duck
+    Expect(Near(u.Target(), 0.25f) && u.Wanted(), "a mod unloading leaves the other's duck");
+    u.Step(tu += 0.4);
+    u.Step(tu += 0.4);
+    Expect(Near(u.Level(), 0.25f), "the level returns to the duck level");
+    u.Set(&modA, false, 0.4f);
+    u.Step(tu += 0.2);
+    u.Step(tu += 0.2);
+    u.Step(tu += 0.2);
+    Expect(Near(u.Level(), 1.0f) && !u.Wanted(), "release restores full volume");
+    // Ranges: above 1 clamps to 1 (no effect), below 0 and NaN clamp to 0.
+    MusicGate r;
+    r.Set(&modA, true, 0.0f, 5.0f);
+    Expect(Near(r.Target(), 1.0f) && !r.Wanted() && r.Has(&modA), "level above 1 is no duck");
+    r.Set(&modA, true, 0.0f, -2.0f);
+    Expect(Near(r.Target(), 0.0f), "a negative level is 0");
+    r.Set(&modA, true, 0.0f, NAN);
+    Expect(Near(r.Target(), 0.0f), "a NaN level is 0");
+    // fade 0 jumps straight to the duck level.
+    MusicGate q;
+    q.Set(&modA, true, 0.0f, 0.5f);
+    q.Step(1.0);
+    Expect(Near(q.Level(), 0.5f), "fade 0 goes to the duck level at once");
+    q.Set(&modA, true, 0.0f);  // the same owner asking again with the default level replaces its request
+    q.Step(2.0);
+    Expect(q.Silent(), "a new request by the same owner replaces the old level");
 }
 }  // namespace
 

@@ -19,12 +19,20 @@ struct Info {
     std::string ytdlp;              // installed lane version, "" if none
     std::string error;              // State::Error: "hash" | "disk-space" | "network" | "cancelled" | "blocked" | ...
     std::wstring folder;            // the pack folder (for the Melange/Media panel)
+    // Upgrade (media-v2). `version` and `folder` are those of the pack that RUNS: when this build's own pack is not
+    // installed but the older media-v1 is, v1 runs (State::Ready, helper protocol 1: the video party keeps working),
+    // `updateAvailable` is true and Install() starts the upgrade, which keeps State::Updating while it downloads (and
+    // downloadMB is then the small helper zip if libmpv and deno can be reused from the old folder). A failed upgrade
+    // returns to State::Ready with `updateError` set, so the old pack stays usable.
+    bool updateAvailable = false;
+    std::string updateError;        // the last failed upgrade: like `error`
 };
 Info Get();  // any thread (a copy)
 
 // Starts the install on the media worker (pack first, then the lane). The caller (wum.media.install) has already
 // checked the gesture; `modId` is logged ("[media] pack install requested by <id> (user click)"). False with a reason:
-// "busy" (an install runs), "ready", "disabled", "unsupported-os", "blocked" ([Media] AllowDownload=0).
+// "busy" (an install runs), "ready" (nothing to install: Ready with no update available), "disabled",
+// "unsupported-os", "blocked" ([Media] AllowDownload=0).
 bool Install(const char* modId, std::string* reason);
 void CancelInstall();
 

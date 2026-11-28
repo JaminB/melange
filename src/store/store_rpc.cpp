@@ -77,7 +77,7 @@ std::string DetailsJson(const Details& d) {
     for (const VersionRow& v : d.versions)
         versions.Raw(jsonmini::Obj().Str("version", v.version).Str("released", v.released).Str("melange", v.melange)
                          .UInt("size", v.size).Str("changelog", v.changelog).Bool("yanked", v.yanked)
-                         .Bool("compatible", v.compatible).End());
+                         .Bool("compatible", v.compatible).Raw("network", Strings(v.network)).End());
     o.Raw("versions", versions.End());
     o.Raw("dependants", Strings(d.dependants)).Raw("conflictsEnabled", Strings(d.conflictsEnabled));
     jsonmini::Arr plan;

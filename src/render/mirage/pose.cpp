@@ -120,9 +120,17 @@ struct Slot {
     const void* copyOwner = nullptr;
     uint64_t copyUntil = 0;
     lg::M4 head = lg::Identity();
+    struct Stump {
+        const void* owner = nullptr;
+        uint64_t until = 0;
+        float bind[3] = {};  // the bind-space cut point
+    } stump[kStumpParts];
     float bones[lg::kBones][3] = {};
     float neck[3] = {};
     float feet[3] = {};
+    float tailCut[3] = {};
+    float axis[lg::kTailLast + 2][3] = {};  // pose.test probe: the +y axes of bones 0..4 as drawn
+    float raw[lg::kTailLast + 2][16] = {};  // pose.test probe: the game's palette of bones 0..4
     uint64_t bonesFrame = 0;
     // Head attachments (GPU route): the unposed head bone pivots of the last draw and the head group's pose delta.
     float headPts[lg::kHeadBones][3] = {};
@@ -159,6 +167,12 @@ struct Worms {
 uint64_t Now() { return events::FrameCount(); }
 bool PoseOn(const Slot& s) { return s.owner && Now() <= s.until; }
 bool CopyOn(const Slot& s) { return s.copyOwner && Now() <= s.copyUntil; }
+bool StumpOn(const Slot& s, int part) { return s.stump[part].owner && Now() <= s.stump[part].until; }
+bool AnyStump(const Slot& s) {
+    for (int p = 0; p < kStumpParts; ++p)
+        if (StumpOn(s, p)) return true;
+    return false;
+}
 bool RecFresh(const Rec& r) { return r.mesh && r.frame + 2 >= Now(); }
 
 void Recount() {
@@ -167,7 +181,12 @@ void Recount() {
     for (Slot& s : g_slots) {
         if (s.owner && (!match || Now() > s.until)) s.owner = nullptr;
         if (s.copyOwner && (!match || Now() > s.copyUntil)) s.copyOwner = nullptr;
-        g_live += (s.owner || s.copyOwner) ? 1 : 0;
+        bool stump = false;
+        for (Slot::Stump& p : s.stump) {
+            if (p.owner && (!match || Now() > p.until)) p.owner = nullptr;
+            stump = stump || p.owner;
+        }
+        g_live += (s.owner || s.copyOwner || stump) ? 1 : 0;
         g_attachLive += s.owner && s.spec.attach != lg::Attach::Keep ? 1 : 0;
         g_clipLive += s.owner && s.clips.On() ? 1 : 0;
     }
@@ -298,6 +317,28 @@ int __stdcall HkEval(uintptr_t anim) {
     return ret;
 }
 
+// Both routes, for an identified worm: `out` is the palette to draw (posed, or a copy of the game's). The tail cut is
+// found on it before the stump (the cap stays where the cut point is), then the live stump goes on last. Returns
+// whether a stump was applied.
+bool StumpPalette(Slot& s, float* out) {
+    const bool on = StumpOn(s, kStumpTail);
+    float bind[3];
+    if (on) std::memcpy(bind, s.stump[kStumpTail].bind, sizeof bind);
+    else lg::TailCutBind(0.f, bind);
+    float axis[3];
+    lg::TailFrame(out, bind, s.tailCut, axis);
+    if (on) lg::ApplyTailStump(out, bind);
+    return on;
+}
+
+void TrackAxes(Slot& s, const float* drawn) {
+    const float y[3] = {0, 1, 0};
+    for (int b = 0; b <= lg::kTailLast + 1; ++b) {
+        lg::Dir(lg::BoneOf(drawn, b), y, s.axis[b]);
+        lg::Normalize(s.axis[b]);
+    }
+}
+
 void PutPalette(const uintptr_t* bone, const float* v) {
     for (int b = 0; b < lg::kBones; ++b) std::memcpy(reinterpret_cast<void*>(bone[b] + 0x70), v + b * 16, 64);
 }
@@ -322,20 +363,27 @@ int __cdecl HkSkinShape(uintptr_t iface, uintptr_t node) {
     const int slot = g_worms.slot[i];
     if (slot < 0 || slot >= 16) return g_hSkin.ccall<int>(iface, node);
     Slot& s = g_slots[slot];
-    const bool pose = PoseOn(s), copy = CopyOn(s);
-    if (!pose && !copy) return g_hSkin.ccall<int>(iface, node);
+    const bool pose = PoseOn(s), copy = CopyOn(s), stump = AnyStump(s);
+    if (!pose && !copy && !stump) return g_hSkin.ccall<int>(iface, node);
     ++g_identified;
     int ret;
     const float* drawnPal = pal;
-    if (pose && !s.spec.Empty()) {
+    const bool posed = pose && !s.spec.Empty();
+    if (posed) {
         lg::Compose(pal, s.spec, out, &s.headDelta);
+    } else {
+        std::memcpy(out, pal, sizeof out);
+        s.headDelta = lg::Identity();
+    }
+    std::memcpy(s.raw, pal, sizeof s.raw);
+    if (StumpPalette(s, out) || posed) {
         PutPalette(bone, out);
         ret = g_hSkin.ccall<int>(iface, node);
         drawnPal = out;
     } else {
-        s.headDelta = lg::Identity();
         ret = g_hSkin.ccall<int>(iface, node);
     }
+    TrackAxes(s, drawnPal);
     for (int b = 0; b < lg::kBones; ++b) lg::PivotWorld(drawnPal, b, s.bones[b]);
     float up[3];
     lg::NeckFrame(pal, s.headDelta, s.neck, up);
@@ -394,6 +442,17 @@ void Probe(int slot) {
              slot, static_cast<unsigned>(r.mesh), static_cast<unsigned>(r.anim), RecFresh(r), r.drawn[0], r.drawn[1],
              r.drawn[2], r.vanilla[0], r.vanilla[1], r.vanilla[2], r.yaw, PoseOn(s), s.body.on, s.clips.n, s.clips.sn,
              s.bonesFrame + 2 >= Now(), g_centre.y, g_centre.samples);
+    if (s.bonesFrame + 2 < Now()) return;
+    for (int b = 0; b <= lg::kTailLast + 1; ++b)
+        LOG_INFO("[pose] slot %d %-6s pivot (%.2f %.2f %.2f) +y axis (%.3f %.3f %.3f)", slot, lg::kBoneNames[b], s.bones[b][0],
+                 s.bones[b][1], s.bones[b][2], s.axis[b][0], s.axis[b][1], s.axis[b][2]);
+    for (int b = 0; b <= lg::kTailLast + 1; ++b) {
+        const float* m = s.raw[b];
+        LOG_INFO("[pose] slot %d raw %d: x (%.3f %.3f %.3f) y (%.3f %.3f %.3f) z (%.3f %.3f %.3f) t (%.2f %.2f %.2f)", slot, b, m[0],
+                 m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]);
+    }
+    LOG_INFO("[pose] slot %d tailCut (%.2f %.2f %.2f) feet (%.2f %.2f %.2f) stump %d", slot, s.tailCut[0], s.tailCut[1],
+             s.tailCut[2], s.feet[0], s.feet[1], s.feet[2], StumpOn(s, kStumpTail));
 }
 
 // ---------------------------------------------------------------- the GPU route
@@ -460,24 +519,30 @@ void Skinned(Draw draw) {
     if (i < 0) return draw();
     const int slot = g_worms.slot[i];
     Slot& s = g_slots[slot];
-    const bool pose = PoseOn(s), copy = CopyOn(s);
-    if (!pose && !copy) return draw();
+    const bool pose = PoseOn(s), copy = CopyOn(s), stump = AnyStump(s);
+    if (!pose && !copy && !stump) return draw();
     ReadRegs(g_vp->base, pal, 4, kRegs - 4);
     ++g_identified;
     for (int b = 0; b < lg::kHeadBones; ++b) lg::PivotWorld(pal, lg::kHeadFirst + b, s.headPts[b]);
     s.headFrame = Now();
     bool uploaded = false;
     const float* drawnPal = pal;
-    if (pose && !s.spec.Empty()) {
+    const bool posed = pose && !s.spec.Empty();
+    if (posed) {
         lg::Compose(pal, s.spec, out, &s.headDelta);
+    } else {
+        std::memcpy(out, pal, sizeof out);
+        s.headDelta = lg::Identity();
+    }
+    if (StumpPalette(s, out) || posed) {
         Upload(g_vp->base, out);
         uploaded = true;
         draw();
         drawnPal = out;
     } else {
-        s.headDelta = lg::Identity();
         draw();
     }
+    TrackAxes(s, drawnPal);
     for (int b = 0; b < lg::kBones; ++b) lg::PivotWorld(drawnPal, b, s.bones[b]);
     float up[3];
     lg::NeckFrame(pal, s.headDelta, s.neck, up);
@@ -563,8 +628,9 @@ bool ValidSlot(int slot) { return slot >= 0 && slot < 16; }
 int Frames(int frames) { return frames <= 0 ? 3 : (frames > kMaxFrames ? kMaxFrames : frames); }
 
 bool VerbTest(std::string_view args, void*) {
-    // pose.test <slot> prone|stump|mount|copy|lie|ride <other>|clip <name> <t> <w>|probe|off : a 250-frame pose (about
-    // 4 s at 60 fps) for screenshots, owned by the console.
+    // pose.test <slot> prone|stump|mount|copy|lie|ride <other>|clip <name> <t> <w>|tail [cut [bindY]]|probe|off : a
+    // 250-frame pose (about 4 s at 60 fps) for screenshots, owned by the console. `tail` is the tail stump (its own
+    // channel, 600 frames, so it stacks with the other tests); bindY overrides the cut height in bind space, for tuning.
     static const int kOwner = 0;
     int slot = -1;
     char what[16] = "", arg[48] = "";
@@ -573,7 +639,8 @@ bool VerbTest(std::string_view args, void*) {
     if (sscanf_s(a.c_str(), "%d %15s %47s %f %f", &slot, what, static_cast<unsigned>(sizeof what), arg,
                  static_cast<unsigned>(sizeof arg), &f1, &f2) < 1 ||
         !ValidSlot(slot)) {
-        LOG_INFO("[pose] pose.test <slot> prone|stump|mount|copy|lie|ride <slot>|clip <name> <t> <w>|probe|off (status: %s)",
+        LOG_INFO("[pose] pose.test <slot> prone|stump|mount|copy|lie|ride <slot>|clip <name> <t> <w>|tail [cut [bindY]]|probe|off "
+                 "(status: %s)",
                  Status());
         return false;
     }
@@ -587,7 +654,18 @@ bool VerbTest(std::string_view args, void*) {
     if (!strcmp(what, "off")) {
         Clear(&kOwner, slot);
         ClearCopy(&kOwner, slot);
+        ClearStump(&kOwner, slot, -1);
         return true;
+    }
+    if (!strcmp(what, "tail")) {
+        // f1 is read from `arg` here (the shared scan puts the first number after the word in arg)
+        float bind[3];
+        lg::TailCutBind(arg[0] ? static_cast<float>(atof(arg)) : 0.f, bind);
+        if (f1 != 0) bind[1] = f1;
+        const Result r = SetStump(&kOwner, slot, kStumpTail, bind, kMaxFrames);
+        LOG_INFO("[pose] pose.test %d tail (bind y %.2f, bone %d): %s (status: %s)", slot, bind[1], lg::TailCutBone(bind[1]),
+                 r == Result::Ok ? "ok" : "refused", Status());
+        return r == Result::Ok;
     }
     if (!strcmp(what, "copy")) {
         float pos[3] = {30, 0, 0};
@@ -722,6 +800,34 @@ bool ClearCopy(const void* owner, int slot) {
     return any;
 }
 
+Result SetStump(const void* owner, int slot, int part, const float bind[3], int frames) {
+    if (!g_installed || !sim::InMatch() || (g_cpuSkinned && !g_hasPalette)) return Result::Unavailable;
+    if (!ValidSlot(slot) || part < 0 || part >= kStumpParts || !bind) return Result::Invalid;
+    Slot::Stump& d = g_slots[slot].stump[part];
+    if (d.owner && d.owner != owner && Now() <= d.until) return Result::Busy;
+    d.owner = owner;
+    std::memcpy(d.bind, bind, sizeof d.bind);
+    d.until = Now() + static_cast<uint64_t>(Frames(frames));
+    Recount();
+    return Result::Ok;
+}
+
+bool ClearStump(const void* owner, int slot, int part) {
+    bool any = false;
+    for (int i = 0; i < 16; ++i) {
+        if (slot >= 0 && slot != i) continue;
+        for (int p = 0; p < kStumpParts; ++p) {
+            Slot::Stump& d = g_slots[i].stump[p];
+            if ((part < 0 || part == p) && d.owner && (!owner || d.owner == owner)) {
+                d.owner = nullptr;
+                any = true;
+            }
+        }
+    }
+    Recount();
+    return any;
+}
+
 int ClipId(int slot, const char* name) {
     if (!g_hasClips || !ValidSlot(slot) || !name || !RecFresh(g_rec[slot])) return -2;
     const uintptr_t lib = *reinterpret_cast<uintptr_t*>(g_rec[slot].mesh + 0xc0);
@@ -739,12 +845,13 @@ int ClipId(int slot, const char* name) {
     return it == g_clipIds.end() ? -1 : it->second;
 }
 
-bool Bones(int slot, float out[lg::kBones][3], float neck[3], float feet[3]) {
+bool Bones(int slot, float out[lg::kBones][3], float neck[3], float feet[3], float tailCut[3]) {
     if (!ValidSlot(slot) || !g_slots[slot].bonesFrame || Now() > g_slots[slot].bonesFrame + 2) return false;
     const Slot& s = g_slots[slot];
     memcpy(out, s.bones, sizeof s.bones);
     if (neck) memcpy(neck, s.neck, sizeof s.neck);
     if (feet) memcpy(feet, s.feet, sizeof s.feet);
+    if (tailCut) memcpy(tailCut, s.tailCut, sizeof s.tailCut);
     return true;
 }
 
@@ -770,6 +877,7 @@ Caps Capabilities() {
     c.clips = g_hasClips;
     c.palette = c.copy = g_cpuSkinned ? g_hasPalette : true;
     c.hideAttachments = g_cpuSkinned ? g_hasBody : true;
+    c.stump = c.palette;
     return c;
 }
 

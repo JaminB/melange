@@ -119,6 +119,10 @@ bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
         *err = std::string("the recording's ") + bad + " records are malformed";
         return false;
     }
+    if (!out->setup.empty() && json::Parse(out->setup, &head, &je) && head.IsObject()) {
+        out->rules = Str(head, "rules");
+        out->rulesHash = Str(head, "rulesHash");
+    }
     std::stable_sort(out->inputs.begin(), out->inputs.end(),
                      [](const rec::Input& a, const rec::Input& b) { return a.callT < b.callT; });
     if (!ticks.empty()) {
@@ -152,6 +156,11 @@ std::string ArmRefusal(const Recording& rec, const ArmEnv& env) {
         for (const std::string& f : rec.fixes) names += (names.empty() ? "" : ", ") + f;
         return "recorded with online sim fixes (" + names + ") that a replay cannot apply";
     }
+    // Match rules change the scheme the match plays; a build that cannot apply them would replay another match.
+    if (!rec.rulesHash.empty() && !env.rulesAvailable)
+        return "recorded with match rules (" + rec.rulesHash.substr(0, 16) +
+               ") and this build cannot apply them (the Rules module is off, or the game is not build 1077)";
+    if (!rec.rulesHash.empty() && rec.rules.empty()) return "the recording names match rules (" + rec.rulesHash.substr(0, 16) + ") but does not hold them";
     if (!rec.exeBuild.empty() && rec.exeBuild != env.exeBuild) return "recorded with game build " + rec.exeBuild;
     if (rec.contentHash.substr(0, 16) != env.contentHash.substr(0, 16) && !env.anyContent) {
         auto shortHash = [](const std::string& h) { return h.empty() ? std::string("vanilla") : h.substr(0, 16); };

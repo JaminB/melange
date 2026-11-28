@@ -39,6 +39,15 @@ const HAND_MAP = {
   'src/lua/wum_media.cpp:kPlayer': null,
   'src/lua/wum_media.cpp:kTorrent': null,
   'src/lua/wum_peer.cpp:kChannel': null,
+  // wum.rules (Melange 0.18) is filled by two files that each get or create the table and register into it with
+  // RegisterFunctions(L, -1, ...); wum_rules_weapons.cpp also adds wum.draw.weaponIcon the same way.
+  'src/lua/wum_rules.cpp:kRules': 'rules',
+  'src/lua/wum_rules_weapons.cpp:kRules': 'rules',
+  'src/lua/wum_rules_weapons.cpp:kDraw': 'draw',
+  // wum_render.cpp gets or creates wum.draw the same way (Melange 0.18), which the scan reads as wum.render.
+  'src/lua/wum_render.cpp:kDraw': 'draw',
+  // wum.rules.presets, a nested namespace (three-level names are outside this check).
+  'src/lua/wum_rules.cpp:kPresets': null,
 };
 
 async function walk(dir, exts) {
@@ -76,6 +85,9 @@ function scanFile(file, text, api, openFns) {
     if (!api.has(full)) api.set(full, { kind, file: relFile });
   };
   const addTable = (ns, t) => {
+    // A HAND_MAP entry wins over what the scan derived (a table registered into a get-or-create namespace).
+    const hand = `${relFile}:${t}`;
+    if (Object.prototype.hasOwnProperty.call(HAND_MAP, hand)) ns = HAND_MAP[hand];
     mapped.add(t);
     if (ns === null) return;
     for (const n of tables.get(t) ?? []) add(ns, n, 'function');

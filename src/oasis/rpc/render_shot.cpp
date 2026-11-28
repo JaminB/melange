@@ -457,6 +457,36 @@ void FireShotRpc(const Call& c, Result& r, void*) {
 }
 }  // namespace
 
+// test_shot (test_tools.cpp): the picture render.shot reads, with no camera and no hidden primitives.
+bool ShotPng(const std::string& name, int maxWidth, std::string* png, std::string* path, int* ow, int* oh, std::string* why) {
+    if (!ValidName(name)) return *why = "name: 1-64 of A-Z a-z 0-9 _ - .", false;
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgb;
+    if (!ReadBack(&w, &h, &rgb)) return *why = "no frame to read (no GL context on this thread, or the window has no size)", false;
+    *ow = w;
+    *oh = h;
+    std::vector<uint8_t> shrunk;
+    if (maxWidth > 0 && maxWidth < w) Shrink(w, h, rgb, maxWidth, ow, oh, &shrunk);
+    const std::vector<uint8_t>& px = shrunk.empty() ? rgb : shrunk;
+    size_t len = 0;
+    void* data = tdefl_write_image_to_png_file_in_memory_ex(px.data(), *ow, *oh, 3, &len, 6, MZ_FALSE);
+    if (!data) return *why = "the PNG could not be encoded", false;
+    png->assign(static_cast<const char*>(data), len);
+    mz_free(data);
+    const std::wstring dir = ShotDir(), wpath = dir + L"\\" + game::Widen(name) + L".png";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    bool ok = false;
+    if (FILE* f = _wfopen(wpath.c_str(), L"wb")) {
+        ok = fwrite(png->data(), 1, png->size(), f) == png->size();
+        fclose(f);
+    }
+    if (!ok) return *why = "could not write " + game::Narrow(wpath), false;
+    *path = game::Narrow(wpath);
+    LOG_INFO("[oasis] test_shot %s %dx%d frame %llu", name.c_str(), *ow, *oh, static_cast<unsigned long long>(events::FrameCount()));
+    return true;
+}
+
 void InstallRenderShot() {
     AddMethod("render.camera", &Camera, nullptr, kRpcMutating | kRpcGameOnly);
     AddMethod("render.shot", &Shot, nullptr, kRpcMutating | kRpcGameOnly);

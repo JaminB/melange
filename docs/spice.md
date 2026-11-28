@@ -33,7 +33,10 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `loadAfter` | Plain mod ids: an ordering-only edge with no existence requirement — nothing breaks if the named mod isn't installed. |
 | `permissions.unsafe` | Deep Desert: `wum.unsafe.*` (raw memory read/write, calling game functions), client VM only. Enabling such a mod opens a consent modal in the overlay; declining still loads the mod, with `wum.unsafe` calls raising instead of working. |
 | `permissions.filesystem` | `none` (default), `own-folder` (read) or `own-folder-write`, for Melange-mediated file helpers. Never raw Lua `io`. |
-| `permissions.network` | Reserved for a later milestone. Accepted and ignored (with a log warning) by this build. |
+| `permissions.network` | Reserved. Accepted and ignored (with a log warning); the Store rejects `true`. Network access is the top-level [`network`](#network-public-data-sources) block. |
+| `network` | Melange 0.18.0: `{"sources": [...]}`, the registry sources a `client-only` mod fetches public data from through `wum.net`. The player consents per mod first. See [`network`](#network-public-data-sources). |
+| `permissions.rules` | Melange 0.18: `none` (default) or `edit`. `edit` lets the mod's Lua change the host's rules draft (`wum.rules.setDraft`), only while it hosts or plays offline. Shown on the Mods page. See [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). |
+| `permissions.modSettings` | Melange 0.18: `true` lets the mod read and change other mods' **player** settings (`wum.config.getFor/setFor`). Shown on the Mods page. |
 | `entry.client` | Path, relative to the mod folder, loaded into the always-on Sandbox VM (Lua 5.4). |
 | `entry.sim` | Path registered into the match's Lua VM at match start (Lua 5.0 dialect, float numbers). Requires `kind: "content"`. |
 | `assets.root` / `.shaders` / `.effects` | Data-override folders, as M1's `Mods\<id>\` already used (defaults `assets`, `shaders`, `effects`). |
@@ -47,7 +50,9 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `music` | MP3 tracks for the sudden-death music, allowed for client-only mods; see [`music`](#music-sudden-death-music). |
 | `meshes` | Mesh banks (`.xom`) under the assets root that give a weapon clone or a `wum.sim.weapon():set` its own 3D model, `kind: "content"` mods only — see [`meshes`](#meshes-custom-3d-models). |
 | `vehicleMeshes` | The mesh the Airstrike and Super Airstrike helicopters are drawn with, `kind: "content"` mods with a `meshes` bank only — see [`vehicleMeshes`](#vehiclemeshes-the-airstrike-helicopters). |
+| `mcp` | Melange 0.18: `{tools, instructions?}`, the mod's AI/MCP tools, client mods. `tools` is a `melange-mcp-tools-1` file, `instructions` a Markdown guide for the model (at most 4 KB). Both are relative paths. See [mcp.md](mcp.md). |
 | `graphics` | Client-side rendering requests, honoured for any mod kind: `anisotropy`, `trilinearFilter`, `lodBias` (texture clarity), `shadowMapSize`, and `textureTags`, a texture-tag table for the mod's GLSL replacements (a relative path to a `.json` file, no `..`) — see [Graphics layer](developer-guide.md#texture-tags) and [`graphics.textureTags`](#graphicstexturetags-texture-tags). |
+| `modes`, `matchSettings` | Melange 0.18: game modes for the Rules, and host-decided match settings; see [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). Melange 0.17 and older ignore both. |
 | `defaultEnabled` | Honoured only the first time Thumper ever sees this mod id (default `true`). The shipped samples set it to `false`. |
 
 | Before: `unsafe` mod switched on | After: the consent modal |
@@ -226,6 +231,52 @@ its own list and crashes on joining. With `[Fixes] SchemeCode=1` (the default) s
 "Unknown game style" instead. Whether the match itself then plays with the host's settings is not verified. That a preset is listed in the team editor is expected to work like the scheme list but has not
 been verified in game.
 
+## `modes` and `matchSettings`: game modes and match settings
+
+Melange 0.18's **Rules** let the host of a match pick a mode and change its game style, its weapons and the mods' match
+settings; every machine applies the same resolved document (the format, validation and hash are in [rules.md](rules.md)).
+A mod takes part in two ways, both ignored by Melange 0.17 and older (Thumper there has no whitelist of top-level or
+`permissions` keys), so a manifest can carry them and still load on an older Melange:
+
+```json
+"modes": [{
+  "id": "sandworms", "title": "Sandworms", "scheme": "FETXT.Scheme.Sandworms",
+  "blurb": "Each team has 3:00 of sand on its own clock.", "card": "landsraad/sandworms-card.png",
+  "featured": [{"field": "RoundTime", "label": "Water rises at (whole match)"}, {"field": "TurnTime"}],
+  "lock": {"SuddenDeath": 1},
+  "requires": [],
+  "settings": [
+    {"key": "teamClockMs", "type": "int", "default": 180000, "min": 30000, "max": 600000, "step": 15000, "unit": "ms",
+     "label": "Sand clock per team", "group": "Sand"}
+  ],
+  "presets": [{"id": "quick", "label": "Quick sands", "values": {"teamClockMs": 90000}}]
+}],
+"matchSettings": [
+  {"key": "executions", "type": "enum", "options": ["perTeam", "perMatch", "off"], "default": "perMatch", "label": "Executions"}
+]
+```
+
+- **`modes`** (1-8): each is listed as `<mod id>/<mode id>`. `scheme` is the base game style: one of the mod's own
+  `schemes` keys or a built-in style key. `card` is an optional PNG of at most 512x256 in the mod folder. `featured`
+  names game style fields (the names in [rules-fields.md](rules-fields.md)) the mode card shows first. `lock` pins game
+  style fields: a rules document may not change them. `requires` lists other mods that must be on (the declaring mod is
+  implicit). `settings` (up to 32) are match settings that exist only in this mode. `presets` (up to 16) set the mode's
+  settings and game style fields.
+- **`matchSettings`** (up to 32): match settings that apply in **every** match while the mod is on.
+- A **match setting** is `{key, type, default, label, min?, max?, step?, unit?, options?, labels?, help?, group?, when?}`.
+  `type` is `int`, `bool` or `enum`; there is no `float`, because the sim's Lua 5.0 numbers are float32: a fraction is an
+  `int` with a `unit` (`ms` shows `mm:ss`, `permille` shows %, `count`), which changes only the display. Integers stay
+  within +-2^24. An `int` needs `min` and `max`, and its default must be on a `step` from `min`. An `enum` has 2-32
+  `options` (identifiers) and optional `labels`. `when` (`{"<other key>": <value>}`) only hides the setting in the UI.
+- A setting **key** (`^[A-Za-z][A-Za-z0-9_]{0,47}$`) is unique per mod across all its modes' `settings` and its
+  `matchSettings`. A duplicate is a load error, like any other error in these blocks.
+- Player settings stay in `settings` (above), unchanged: they are never part of the rules.
+- A built-in style is listed as `vanilla/<key>` and a mod style that no mode of its mod names as `scheme/<key>`, so a
+  mod with only `schemes` (Kanly) appears with no change. Melange.log lists every mode when the mods change
+  (`[rules] mode ...`).
+- The sim reads the resolved values with `wum.sim.setting(key)`; guard it on older Melange:
+  `local v = wum.sim.setting and wum.sim.setting("teamClockMs") or 180000`.
+
 ## `music`: sudden-death music
 
 Replaces the music that plays when sudden death starts with MP3s from the mod. Allowed for a `kind: "client-only"`
@@ -368,6 +419,52 @@ them as `uniform vec4 mg_texTag[2]` for the texture it is drawing with
 
 Melange versions before 0.10.0 do not know the field: there `mg_texTag` stays all zeros.
 
+## `network`: public data sources
+
+Melange 0.18.0. A mod never names a host. Melange core ships a **source registry** of reviewed public endpoints
+([`src/netfeed/sources.json`](../src/netfeed/sources.json)). Each source has one fixed `https` host, the request
+paths it allows, a pattern for every query key it allows, a shared rate limit, a size cap, a minimum cache time, the
+decoders it allows, an optional key slot, attribution and terms links, and a risk level. A mod lists the sources it
+uses, and `wum.net` refuses everything else:
+
+```json
+"kind": "client-only",
+"network": { "sources": ["treasury-rates", "frankfurter", "rss-fed"] }
+```
+
+- `sources`: 1 to 32 unique ids (`^[a-z0-9][a-z0-9-]{1,31}$`).
+- Only `client-only` mods may declare `network`. A `content` mod with `network` does not load.
+- An id this Melange's registry does not know is **dropped with a warning** (`Melange.log`, `[spice]`), so a mod
+  written for a newer registry still loads with the sources this build has.
+- Some registry sources are **internal**: Melange's own features use them (Radio Browser, Internet Archive search,
+  the Jamendo API for `wum.media.search`). Declaring one is a load error.
+- There is no free-form URL, no POST or body, and no cookies, and redirects are never followed. The only data a mod
+  puts on the wire is query values that pass the source's per-key pattern, sent to that source's fixed host.
+
+**Consent.** When a mod with `network` is enabled, Melange shows a consent modal in the overlay before the mod may
+fetch anything. It names each declared source with its host, and says that those hosts see the player's IP address
+and the queries the mod makes. The player picks **Allow** or **Keep offline**. Until then `wum.net.available()`
+returns `false, "consent"`; after Keep offline it returns `false, "offline"`. The answer is kept in
+`thumper-state.json` (`network`) with a grant hash over a per-install salt, the mod id, its authors and its sorted
+source list, so a new author or a changed source list asks again. The overlay's **Thumper/Network** panel lists every
+mod with `network`, its answer, and Review and Revoke. In a match the modal waits until the match is over.
+
+**High-risk sources** (for example `yahoo-chart`, an unofficial endpoint) are off for every mod until the player turns
+them on. The consent modal lists each one as its own checkbox, unchecked by default; checking it sets
+`[NetFeeds] Allow.<id>=1` in `Melange.ini`. `Allow.<id>=0` turns any source off for every mod.
+
+**Ini.** `[NetFeeds] Enabled=0` turns `wum.net` off entirely (`available()` returns `false, "disabled"`).
+
+**Keys and contacts.** A source with a key slot (Twelve Data, FRED) takes the player's own free key, pasted with
+`wum.net.pasteKey` and kept encrypted (`[NetKeys]`); the SEC sources need a contact the player types once
+(`wum.net.setContact("sec")`). The mod never sees either. See the [developer guide](developer-guide.md#network-feeds).
+
+**The published list.** [`net-sources.json`](net-sources.json) lists every source a mod may declare (id, name, host,
+risk, whether it needs a key or a contact, its rate, size cap, terms and attribution). It is generated from
+`src/netfeed/sources.json` by `python scripts/gen_net_sources.py`. A plugin published in the Store lists the same ids,
+and the Store repeats them as `versions[].network`: the Store page shows "Fetches public data from: ..." in the
+install confirm and a `[network]` badge, and the Mods page shows the badge for any installed mod that declares sources.
+
 ## Resolution
 
 Thumper resolves the whole `Mods\` folder as one pass, deterministically:
@@ -391,7 +488,8 @@ unregistered, so enabling or disabling a `content`-relevant mod takes effect at 
 ## State
 
 Choices persist in `Mods\thumper-state.json` (falling back to `Documents\Melange\thumper-state.json` if
-the game folder is read-only): which mods are enabled, load-order pins, Deep Desert grants, and whether the
+the game folder is read-only): which mods are enabled, load-order pins, Deep Desert grants, network consent
+answers (Melange 0.18.0), and whether the
 Mods pages show local plugins (`showLocal`, shared by the game and Melange.exe). It is
 written atomically and is safe to delete — Thumper rebuilds it (re-applying `defaultEnabled` for every
 mod as if freshly discovered).

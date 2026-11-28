@@ -555,6 +555,37 @@ export function laaOf(v: unknown): LaaState {
   };
 }
 
+// -- Settings > AI (`ai.status`, `ai.setKey`, `ai.clearKey`, `ai.testKey`; src/launcher/rpc_ai.cpp) ------------------
+// `active` is the backend the game would use now: Claude Code when it was found (Backend=auto), else the API key.
+// `apiKey` is never the key: "set", "unset" or "unreadable" (stored by another Windows account).
+export type AiKeyState = "set" | "unset" | "unreadable";
+export interface AiState {
+  backend: string; active: "claude-code" | "api" | "none"; model: string; apiKey: AiKeyState;
+  claude: { found: boolean; version?: string; path?: string };
+  melangeIni: boolean; running: boolean; refused?: string;
+}
+export interface AiKeyTest { ok: boolean; state: "ok" | "refused" | "error"; message: string; }
+
+export function aiStateOf(v: unknown): AiState {
+  const o = obj(v);
+  const c = o.claude && typeof o.claude === "object" ? obj(o.claude) : {};
+  const key = strOpt(o, "apiKey");
+  const active = strOpt(o, "active");
+  return {
+    backend: strOpt(o, "backend") ?? "auto", model: strOpt(o, "model") ?? "",
+    active: active === "claude-code" || active === "api" ? active : "none",
+    apiKey: key === "set" || key === "unreadable" ? key : "unset",
+    claude: { found: bool(c, "found"), version: strOpt(c, "version"), path: strOpt(c, "path") },
+    melangeIni: bool(o, "melangeIni"), running: bool(o, "running"), refused: strOpt(o, "refused") || undefined,
+  };
+}
+
+export function aiKeyTestOf(v: unknown): AiKeyTest {
+  const o = obj(v);
+  const s = strOpt(o, "state");
+  return { ok: bool(o, "ok"), state: s === "ok" || s === "refused" ? s : "error", message: strOpt(o, "message") ?? "" };
+}
+
 // launcher.launch reports a failed 4 GB switch as `laa: "failed:<reason>"`; the game started anyway. Returns the reason.
 export function launchLaaFailure(v: unknown): string | undefined {
   const l = strOpt(obj(v), "laa");

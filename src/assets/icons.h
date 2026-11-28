@@ -18,6 +18,9 @@ bool Downscale(const uint8_t* rgba, int w, int h, uint8_t out[kSize * kSize * 4]
 // A PNG file of any shape up to maxSide a side, decoded to RGBA (the level pictures of levels/registry.cpp). The
 // header is read first, so an oversized picture is refused before anything is allocated for it.
 bool DecodePngFile(const std::wstring& path, int maxSide, std::vector<uint8_t>* rgba, int* w, int* h, std::string* err);
+// A panel icon as Reserve and PatchVanilla read it: relPng under assetsDir (relative, no ".."), a square PNG whose side
+// is a multiple of 64 up to 4096, box-filtered to 64x64 RGBA8 (top row first). No shared state: any thread.
+bool DecodeIcon(const std::wstring& assetsDir, const std::string& relPng, std::vector<uint8_t>* rgba64, std::string* err);
 
 // Alpha-blends a 64x64 RGBA8 icon into sub-icon `sub` (0..15) of a 256x256 RGB8 atlas buffer (196608 bytes),
 // flipping the icon's row order so it lands upright in the bottom-up buffer. Pure; touches only that sub-icon's

@@ -45,6 +45,17 @@ public:
     virtual bool Land(float out[6]) = 0;                 // Land.MinBounds then Land.MaxBounds
     // Posts the engine's Worm.KillNow for the slot (0.16): the worm goes straight into its death throes.
     virtual bool Kill(int slot) { (void)slot; return false; }
+    // Scripted damage (0.18): lowers the container's health from `health` (the value the caller read) by `amount`
+    // (clamped by the caller below the health, so the worm never dies of it), refreshes the team energy bars and,
+    // with `show`, queues the engine's floating damage number. False when the container is gone or no longer holds
+    // `health`.
+    virtual bool Damage(int slot, uint16_t health, uint16_t amount, bool show) {
+        (void)slot, (void)health, (void)amount, (void)show;
+        return false;
+    }
+    // Told every new move scale (0.18); false refuses it with "unavailable". The engine side applies the scales
+    // itself, around the worm's own Update (MoveScaleOf).
+    virtual bool SetMove(int slot, uint16_t walk, uint16_t jump) { (void)slot, (void)walk, (void)jump; return false; }
 };
 void SetBackend(Backend* b);  // nullptr: every call answers "unavailable"
 Backend* GetBackend();
@@ -62,11 +73,31 @@ bool PinOf(int slot, float out[3]);
 // sink it. The engine hooks call this before and after the worm's own Update, and the sim tick hook calls RepinAll.
 void Repin(int slot);
 void RepinAll();
-void ResetMatch();                                       // forgets every anchor (match VM closed)
+void ResetMatch();                                       // forgets every anchor, queued input, kill and move scale (match VM closed)
 int AnchoredCount();
-// The anchor set as raw bytes for a Wormsign contributor (anchored/pinned flags and the pins); returns the count.
+
+// ---------------------------------------------------------------- anchor inputs (0.18)
+// sim.anchorInput(slot, input, tick): a walk, jump or backflip press the anchor swallowed for a pinned worm, or a fire
+// press of a pinned worm that the anchor let through (Fire: the worm attacks; it is not swallowed). The engine reaches
+// WormAnchor's input hook only for the active worm, on every machine at the same tick (the replicated input stream), so
+// the hook queues the press here and the anchor's sim tick hook raises the event after the engine's Update. `tick` is
+// the sim tick the press reached the hook at (the [worms] log line's tick); the handler runs at the next tick hook.
+enum class AnchorInput : uint8_t { None = 0, Jump = 1, Backflip = 2, Forward = 3, Back = 4, Fire = 5 };
+const char* AnchorInputName(AnchorInput in);             // "jump", "backflip", "forward", "back", "fire"; nullptr for None
+// Queues the press at the current sim tick. false: None, the slot is not pinned, or the queue is full (kAnchorInputCap
+// presses between two tick hooks; the rest are dropped).
+bool QueueAnchorInput(int slot, AnchorInput in);
+// The tick hook: raises the queued presses in queue order and empties the queue; returns how many were raised.
+int DispatchAnchorInputs();
+constexpr int kAnchorInputCap = 16;
+uint32_t AnchorInputCount();                             // presses queued this match
+
+// The anchor set as raw bytes for a Wormsign contributor (anchored/pinned flags and the pins); returns the count. Once
+// this match has queued an anchor input, the input queue follows (pending count, inputs queued this match, and an
+// FNV-1a fold of every queued slot, input and tick); before that the bytes are those of Melange 0.17.
 size_t HashBytes(uint8_t* out, size_t cap);
-constexpr size_t kHashBytes = kMaxWorms * (2 + 12);
+constexpr size_t kAnchorHashBytes = kMaxWorms * (2 + 12);
+constexpr size_t kHashBytes = kAnchorHashBytes + 2 + 4 + 4;
 
 bool Alive(const WormInfo& w);                           // active, health > 0, not DeathThroes/DrownFloat
 
@@ -97,6 +128,41 @@ using KillFn = void (*)(int slot, bool posted, void* user);  // posted: the kill
 void SetKillObserver(KillFn fn, void* user);
 size_t KillHashBytes(uint8_t* out, size_t cap);
 constexpr size_t kKillHashBytes = kMaxWorms * 10;
+
+// ---------------------------------------------------------------- scripted damage (0.18)
+// worm:damage(points[, {show = true}]): `points` is cut to health - 1, so the worm is left on 1 health at worst and
+// never dies of it. Returns the new health. why: "no worm", "unavailable", "in hit", "drowning", "dying", "dead".
+// The ledger (per slot: health taken, calls, the tick and size of the last one) is sim state, set only by sim-script
+// calls, hashed as "melange.wormdamage" and cleared with the match.
+constexpr uint32_t kMaxDamagePoints = 1u << 24;
+bool Damage(int slot, uint32_t points, bool show, uint16_t* newHealth, const char** why);
+struct DamageLedger {
+    uint32_t points = 0;     // health taken by scripts this match (after the clamp)
+    uint32_t calls = 0;      // calls that took health
+    uint32_t lastTick = 0;   // sim tick of the last such call
+    uint16_t last = 0;       // health the last such call took
+};
+DamageLedger DamageOf(int slot);
+size_t DamageHashBytes(uint8_t* out, size_t cap);
+constexpr size_t kDamageHashBytes = kMaxWorms * 14;
+
+// ---------------------------------------------------------------- move scales (0.18)
+// worm:moveScale(walk, jump): per-worm multipliers of the walk speed and of the jump (the height and the length of
+// jumps and flips), held in permille so every machine keeps the same integers. 1000 is vanilla; 100..1000 is allowed.
+constexpr uint16_t kMoveMin = 100, kMoveMax = 1000;
+// A scale given as a number (0.1 to 1) in permille, rounded to the nearest; 0 when outside 0.1..1 or not a number.
+uint16_t MovePermille(float v);
+// Sets the slot's scales (permille, each kMoveMin..kMoveMax). why: "no worm", "unavailable", "bad scale".
+bool SetMoveScale(int slot, uint16_t walk, uint16_t jump, const char** why);
+// The slot's scales (1000, 1000 when never set); true when either differs from 1000.
+bool MoveScaleOf(int slot, uint16_t* walk, uint16_t* jump);
+bool AnyMoveScaled();
+// The launch-speed factor for a jump scale: sqrt(jump / 1000), so a ballistic jump's height and length both scale by
+// jump/1000 (height v^2/2g, length 2 vx vy / g).
+float JumpSpeedFactor(uint16_t jump);
+// Per slot walk then jump (little-endian u16): the Wormsign contributor "melange.wormmove".
+size_t MoveHashBytes(uint8_t* out, size_t cap);
+constexpr size_t kMoveHashBytes = kMaxWorms * 4;
 
 
 // The wum.sim functions (Lua 5.0 trampolines; upvalue 1 = the mod index, unused).

@@ -12,6 +12,7 @@ void InstallPlugins();
 void InstallImport();
 void InstallDisplay();
 void InstallLaa();
+void InstallAi();
 bool ImportRunning();
 
 inline void Fail(oasis::Result& r, int code, const std::string& msg, const std::string& data = {}) {

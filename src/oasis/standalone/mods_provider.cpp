@@ -225,7 +225,7 @@ bool Forget(const std::wstring& gameDir, const std::string& id) {
     LoadState(gameDir, &state);
     bool changed = false;
     for (auto& [k, v] : state.members) {
-        if ((k == "enabled" || k == "deepDesert") && v.IsObject())
+        if ((k == "enabled" || k == "deepDesert" || k == "network") && v.IsObject())
             changed |= std::erase_if(v.members, [&](const auto& m) { return m.first == id; }) > 0;
         if (k == "pins" && v.IsArray())
             changed |= std::erase_if(v.items, [&](const json::Value& p) {

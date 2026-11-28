@@ -539,6 +539,37 @@ ModRec* Ensure(const std::string& id) {
     return p.get();
 }
 
+// The mod's declared MCP tools (null when the manifest has no "mcp" block). Never fails: a problem lands in ->error, the
+// mod still loads and its tools stay off. Nothing is published until the generation commits.
+std::shared_ptr<const mcp::registry::ModTools> LoadMcpTools(ModRec* m) {
+    if (m->mcpTools.empty()) return nullptr;
+    auto read = [&](const std::string& rel, size_t cap, std::string* text, const char* what) {
+        std::string err;
+        if (!SafeRelPath(rel)) return std::string(what) + " must be a relative path inside the mod folder";
+        std::wstring w = Widen(rel);
+        std::replace(w.begin(), w.end(), L'/', L'\\');
+        if (!ReadWhole(m->dir + L"\\" + w, cap, text, &err)) return std::string("cannot read ") + what + " '" + rel + "': " + err;
+        return std::string();
+    };
+    std::string tools, instr, readErr;
+    readErr = read(m->mcpTools, mcp::registry::kMaxToolsFileBytes, &tools, "mcp.tools");
+    if (readErr.empty() && !m->mcpInstructions.empty())
+        readErr = read(m->mcpInstructions, mcp::registry::kMaxInstructions + 1, &instr, "mcp.instructions");
+    return mcp::registry::MakeModTools(m->id, tools, readErr, instr);
+}
+
+// At commit: publishes the generation's declared tools (or clears the mod's) and records why they are off.
+void PublishMcp(ModRec* m, Gen* g) {
+    if (!g->mcp) {
+        mcp::registry::ClearMod(m->id);
+        m->mcpError.clear();
+        return;
+    }
+    mcp::registry::SetMod(g->mcp);
+    m->mcpError = g->mcp->error;
+    if (!m->mcpError.empty()) SysLog(2, "mcp tools off", m->id, m->mcpError);
+}
+
 bool Load(const char* id, bool reload) {
     if (!g_L || !id || !*id) return false;
     mods::ModInfo info{};
@@ -580,6 +611,7 @@ bool Load(const char* id, bool reload) {
     Gen* g = g_gens.back().get();
     g->mod = m;
     g->serial = ++g_genSerial;
+    g->mcp = LoadMcpTools(m);
     bool ok = false;
     const double t0 = NowMs();
     Protected("load", [&](lua_State* L) {
@@ -626,6 +658,7 @@ bool Load(const char* id, bool reload) {
     RevokeGen(old);
     m->gen = g;
     g->committed = true;
+    PublishMcp(m, g);
     for (uint32_t cid : std::vector<uint32_t>(g->callbacks))
         if (Callback* cb = FindCallback(cid); cb && !cb->attached) Activate(cb);
     m->error.clear();
@@ -744,9 +777,11 @@ const char* KindName(CbKind k) {
         case CbKind::Draw: return "draw";
         case CbKind::Reload: return "reload";
         case CbKind::WebMethod: return "web method";
+        case CbKind::McpTool: return "mcp tool";
         case CbKind::Media: return "media";
         case CbKind::Peer: return "peer";
         case CbKind::Spotify: return "spotify";
+        case CbKind::Net: return "net";
     }
     return "?";
 }
@@ -939,11 +974,11 @@ bool CallbackLive(const Callback* cb) {
 constexpr int64_t kFrameInstrMultiplier = 50;
 
 bool Invoke(Callback* cb, const std::function<int(lua_State*)>& pushArgs, int nresults,
-            const std::function<void(lua_State*)>& onResults) {
+            const std::function<void(lua_State*)>& onResults, std::string* luaError) {
     if (!g_L || !CallbackLive(cb)) return false;
     ModRec* m = cb->gen->mod;
     if (m->frameInstructions >= static_cast<uint64_t>(GetLimits().instrPerCall * kFrameInstrMultiplier)) return false;
-    bool ok = false;
+    bool ok = false, handled = false;
     std::string err;
     const double t0 = NowMs();
     const uint64_t instr0 = m->instructions;
@@ -955,8 +990,14 @@ bool Invoke(Callback* cb, const std::function<int(lua_State*)>& pushArgs, int nr
         PushCtx(m, cb->gen, cb);
         const int rc = lua_pcall(L, n, nresults, h);
         const Ctx c = PopCtx();
-        if (rc != LUA_OK) err = lua_tostring(L, -1) ? lua_tostring(L, -1) : "error";
-        else if (c.exhausted) err = "instruction budget exceeded";
+        if (rc != LUA_OK) {
+            err = lua_tostring(L, -1) ? lua_tostring(L, -1) : "error";
+            if (luaError && !c.exhausted && !c.oom) {
+                const size_t tb = err.find("\nstack traceback:");
+                *luaError = tb == std::string::npos ? err : err.substr(0, tb);
+                handled = true;
+            }
+        } else if (c.exhausted) err = "instruction budget exceeded";
         else if (c.oom) err = "out of memory (ModMemoryMB)";
         else {
             ok = true;
@@ -968,7 +1009,7 @@ bool Invoke(Callback* cb, const std::function<int(lua_State*)>& pushArgs, int nr
     g_msAccum += dt;
     m->msAccum += dt;
     m->frameInstructions += m->instructions - instr0;
-    if (!ok && !cb->dead) Fault(cb, ran ? err : "internal error");
+    if (!ok && !cb->dead && !handled) Fault(cb, ran ? err : "internal error");
     return ok;
 }
 
@@ -990,7 +1031,10 @@ bool Protected(const char* what, const std::function<void(lua_State*)>& fn) {
 bool ReadManifest(ModRec* m, std::string* err) {
     m->entryClient.clear();
     m->filesystem = "none";
+    m->rulesEdit = m->modSettings = false;
     m->settings.clear();
+    m->mcpTools.clear();
+    m->mcpInstructions.clear();
     const std::wstring path = m->dir + L"\\spice.json";
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
     json::Value doc;
@@ -1006,6 +1050,12 @@ bool ReadManifest(ModRec* m, std::string* err) {
     if (const json::Value* p = doc.Get("permissions"); p && p->IsObject()) {
         if (const json::Value* f = p->Get("filesystem"); f && f->IsString()) m->filesystem = f->string;
         if (const json::Value* u = p->Get("unsafe"); u && u->IsBool()) m->unsafe = m->unsafe || u->boolean;
+        if (const json::Value* r = p->Get("rules"); r && r->IsString()) m->rulesEdit = r->string == "edit";
+        if (const json::Value* ms = p->Get("modSettings"); ms && ms->IsBool()) m->modSettings = ms->boolean;
+    }
+    if (const json::Value* mc = doc.Get("mcp"); mc && mc->IsObject()) {
+        if (const json::Value* t = mc->Get("tools"); t && t->IsString()) m->mcpTools = t->string;
+        if (const json::Value* i = mc->Get("instructions"); i && i->IsString()) m->mcpInstructions = i->string;
     }
     if (const json::Value* s = doc.Get("settings"); s && s->IsArray()) {
         for (const json::Value& it : s->items) {
@@ -1016,6 +1066,7 @@ bool ReadManifest(ModRec* m, std::string* err) {
             SettingDecl d;
             d.key = k->string;
             d.type = t->string;
+            if (const json::Value* l = it.Get("label"); l && l->IsString()) d.label = l->string;
             if (const json::Value* o = it.Get("options"); o && o->IsArray())
                 for (const json::Value& x : o->items)
                     if (x.IsString()) d.options.push_back(x.string);
@@ -1077,6 +1128,8 @@ uint32_t AddTimer(uint32_t cbId, double delay, double interval) {
     g_timers.push_back({cbId, NowSeconds() + std::max(0.0, delay), interval, ++g_timerSeq});
     return cbId;
 }
+
+bool HasListeners(const std::string& name) { return g_listeners.count(name) != 0; }
 
 void FireDirect(const std::string& name, const json::Value& payload, const std::string& target) {
     auto it = g_listeners.find(name);
@@ -1195,6 +1248,7 @@ void Frame() {
         Invoke(cb, {});
     }
 
+    RulesFrame();
     for (size_t n = 0; n < kEventsPerFrame && !g_queue.empty(); ++n) {
         Pending p = std::move(g_queue.front());
         g_queue.pop_front();
@@ -1289,6 +1343,8 @@ void UnloadMod(const char* id) {
     if (!m || !m->gen) return;
     RevokeGen(m->gen);
     m->gen = nullptr;
+    mcp::registry::ClearMod(m->id);
+    m->mcpError.clear();
     StorageFlush(m, true);
     SysLog(1, "unloaded", m->id);
     Bury();
@@ -1383,6 +1439,7 @@ bool Status(const char* id, ModStatus* out) {
     *out = {};
     out->loaded = m->gen != nullptr;
     out->error = m->error;
+    out->mcpError = m->mcpError;
     out->faults = m->faults;
     out->bytes = SlotBytes(m->slot);
     out->instructions = m->instructions;

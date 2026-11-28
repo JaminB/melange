@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "mcp/registry.h"
 #include "tools/json_read.h"
 
 namespace melange::sandbox {
@@ -22,6 +23,7 @@ struct Limits {
 
 struct SettingDecl {
     std::string key, type, def;
+    std::string label;  // spice "label" ("" when absent): wum.rules.registry().mods[].player
     double min = 0, max = 0;
     bool hasMin = false, hasMax = false;
     std::vector<std::string> options;
@@ -34,7 +36,10 @@ struct ModRec {
     std::wstring dir;
     std::string entryClient, filesystem = "none";
     std::vector<SettingDecl> settings;
+    std::string mcpTools, mcpInstructions;  // spice "mcp" block (Melange 0.18): relative paths, "" = none
+    std::string mcpError;                   // why the mod's tools are off ("" = fine), shown on the Mods page
     bool unsafe = false, granted = false;
+    bool rulesEdit = false, modSettings = false;   // permissions.rules "edit" / permissions.modSettings (Melange 0.18)
     int slot = 0;   // allocator owner slot, stable for the process
     int order = 0;  // load order from Thumper
     Gen* gen = nullptr;
@@ -47,6 +52,8 @@ struct ModRec {
     uint32_t spriteCount = 0;
     uint64_t meshFrame = 0;    // wum.draw.mesh: per-frame budget, keyed by draw::FrameSerial()
     uint32_t meshCount = 0, meshFrameVerts = 0;
+    uint64_t batchFrame = 0;   // wum.draw.hudPolyline/hudSegments/hudRects/hudTris: vertex budget, keyed by FrameSerial()
+    uint32_t batchVerts = 0;
     // wum.log rate limit
     uint64_t logWindow = 0;
     uint32_t logCount = 0, logDropped = 0;
@@ -59,7 +66,7 @@ struct ModRec {
 
 // Media: wum.media resolve/torrent callbacks; Peer: wum.peer channel on/onPeer (Melange 0.12); Spotify: wum.spotify
 // request callbacks (Melange 0.13).
-enum class CbKind : uint8_t { Event, Timer, Panel, Menu, Hotkey, Draw, Reload, WebMethod, Media, Peer, Spotify };
+enum class CbKind : uint8_t { Event, Timer, Panel, Menu, Hotkey, Draw, Reload, WebMethod, Media, Peer, Spotify, Net, McpTool };
 const char* KindName(CbKind k);
 
 struct Callback {
@@ -81,6 +88,8 @@ struct Gen {
     bool committed = false;
     std::vector<uint32_t> callbacks;
     int modTableRef = LUA_NOREF;  // this environment's wum.mod
+    std::set<std::string> mcpBound;  // wum.web.tool: the tool names this generation has bound
+    std::shared_ptr<const mcp::registry::ModTools> mcp;  // this generation's declared MCP tools (null = no "mcp" block)
     std::set<std::string> panelIds;
     std::vector<std::function<void()>> cleanups;  // run when the generation is revoked
     std::vector<unsigned> textures;  // wum.draw.texture: capped separately from kMaxHandlesPerGen (not a Callback)
@@ -89,6 +98,7 @@ struct Gen {
     bool poseCleanup = false;        // wum.render.wormPose/wormCopy: a cleanup that clears this mod's poses is queued
     bool hudCleanup = false;         // wum.render.hideHud: a cleanup that ends this mod's hiding is queued
     bool spotifyCleanup = false;     // wum.spotify: the cleanup that cancels this generation's requests is queued
+    bool netCleanup = false;         // wum.net: the cleanup that cancels this generation's requests is queued
     std::map<uint32_t, std::shared_ptr<struct MeshData>> meshes;  // wum.draw.newMesh handles
     uint32_t nextMesh = 1;
     size_t meshVerts = 0;            // vertices held by `meshes`
@@ -114,8 +124,10 @@ void KillCallback(uint32_t id);      // revoke + unref; the id is never reused
 bool CallbackLive(const Callback* cb);  // not dead, not disabled, generation is the mod's current one
 // Pushes the callback's function, then calls it with `nargs` arguments already pushed above it by `pushArgs`.
 // Protected, budgeted, fault-counted. Returns false on error (already logged).
+// With `luaError`, a Lua error raised by the callback is handed back there (no traceback) instead of counting as a fault: the
+// caller reports it (an MCP tool's error(...) is an answer, not a crash). A budget or memory overrun is still a fault.
 bool Invoke(Callback* cb, const std::function<int(lua_State*)>& pushArgs, int nresults = 0,
-            const std::function<void(lua_State*)>& onResults = {});
+            const std::function<void(lua_State*)>& onResults = {}, std::string* luaError = nullptr);
 // Runs host code that touches the Lua stack inside lua_pcall. Returns false (and logs) on a Lua error.
 bool Protected(const char* what, const std::function<void(lua_State*)>& fn);
 std::wstring Widen(const std::string& utf8);
@@ -144,6 +156,12 @@ size_t TotalBytes();
 uint64_t TotalInstructions();
 void ResetLimits();
 
+// ---- wum.json from C++ (wum_json.cpp): the exact encoder and decoder behind wum.json.encode/decode, for MCP tool
+// arguments and results. Encode: the value at `idx` as compact JSON (false + err on a function, cycle, bad UTF-8...).
+// Decode: pushes the value (wum.json.null for null, empty arrays tagged) or returns false with err.
+bool EncodeLuaJson(lua_State* L, int idx, std::string* out, std::string* err);
+bool DecodeLuaJson(lua_State* L, const std::string& text, std::string* err);
+
 // ---- data conversion (wum_core.cpp)
 bool ToJson(lua_State* L, int idx, json::Value* out, std::string* err, int depth = 0);
 void PushJson(lua_State* L, const json::Value& v);
@@ -161,6 +179,8 @@ void AddListener(const std::string& name, uint32_t cbId);
 void RemoveListener(uint32_t cbId);
 uint32_t AddTimer(uint32_t cbId, double delay, double interval);
 void FireDirect(const std::string& name, const json::Value& payload, const std::string& target = {});  // now
+bool HasListeners(const std::string& name);  // some mod listens for the event
+void RulesFrame();                           // wum_rules.cpp: queues melange.rules events; Frame() calls it once per frame
 
 // ---- captured output for Eval (print and wum.log go here too while set)
 std::string* Capture();
@@ -192,6 +212,8 @@ struct LibRegistrar {
     LibRegistrar(SharedInit shared, EnvInit perEnv);
 };
 void RegisterFunctions(lua_State* L, int tableIdx, const luaL_Reg* fns);
+// A colour argument as wum.draw takes it (0xRRGGBBAA, "#RRGGBB[AA]", {r, g, b[, a]}), as draw::Rgba; def for none.
+uint32_t LuaColor(lua_State* L, int idx, uint32_t def);   // wum_render.cpp
 
 // ---- mod-facing logging (wum.log, print); jlog "mod"
 void ModLog(ModRec* m, int level, const std::string& text);  // level: 0 debug, 1 info, 2 warn, 3 error
