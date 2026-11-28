@@ -2,11 +2,13 @@
   "format": "melange-media-lock-1",
   "note": "The upstream artefacts the media pack repackages. scripts/media-pack.ps1 downloads each url and refuses it unless size and sha256 match; the files it extracts are checked against the sha256 in 'extract'. Nothing is built from source except holo-media.exe.",
   "libmpv": {
-    "note": "zhongfly's LGPL x86_64 libmpv (mpv -Dgpl=false, ffmpeg without --enable-gpl or --enable-nonfree). Repackaged unmodified. sha256 is also the line in the release's sha256.txt, which the script cross-checks.",
+    "note": "zhongfly's LGPL x86_64 libmpv (mpv -Dgpl=false, ffmpeg without --enable-gpl or --enable-nonfree). Repackaged unmodified. zhongfly prunes old releases, so url and sha256sumsUrl point at byte-exact mirrors on this repo's media-deps prerelease; upstreamUrl and upstreamSha256sumsUrl are the originals. sha256 is also the line in the release's sha256.txt, which the script cross-checks.",
     "release": "2026-10-25-baa3e11d42",
     "asset": "mpv-dev-lgpl-x86_64-20261025-git-baa3e11d42.7z",
-    "url": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-10-25-baa3e11d42/mpv-dev-lgpl-x86_64-20261025-git-baa3e11d42.7z",
-    "sha256sumsUrl": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-10-25-baa3e11d42/sha256.txt",
+    "url": "https://github.com/JaminB/melange/releases/download/media-deps/mpv-dev-lgpl-x86_64-20261025-git-baa3e11d42.7z",
+    "upstreamUrl": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-10-25-baa3e11d42/mpv-dev-lgpl-x86_64-20261025-git-baa3e11d42.7z",
+    "sha256sumsUrl": "https://github.com/JaminB/melange/releases/download/media-deps/sha256.txt",
+    "upstreamSha256sumsUrl": "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-10-25-baa3e11d42/sha256.txt",
     "size": 28981273,
     "sha256": "6429ebba4b6bfc5dd18ac5ac084f00776db0db4e767ef1bfb815fc78ec5bda2a",
     "extract": [
