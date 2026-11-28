@@ -189,6 +189,8 @@ if ($ReuseFrom) {
         New-Item -ItemType Directory -Force (Split-Path $dest -Parent) | Out-Null
         Copy-Item $f.Item.FullName $dest
     }
+    # $files was listed before pack.json was written, so it is copied here (the helper zip needs it: it lists every file).
+    Copy-Item "$stage\pack.json" (Join-Path $helperStage "pack.json")
     $helperZip = Join-Path $Out "media-v$Version-helper.zip"
     & (Join-Path $PSScriptRoot "zip.ps1") -Source $helperStage -Destination $helperZip
     Remove-Item $helperStage -Recurse -Force
