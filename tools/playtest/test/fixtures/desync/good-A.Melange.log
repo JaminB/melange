@@ -1,0 +1,58 @@
+04:13:21.806 [+   0.047] [42324] INFO  module SimTurnHoldNet   installed  - online: TimeSync(-1) before a held turn start runs, spectators run through a hold
+04:18:38.265 [+ 316.500] [42324] INFO  [net] turn started: player 2bc0e160 local surrenderNext=0
+04:18:38.268 [+ 316.515] [42324] INFO  [mod] va-kit @0: kit: plan pickAt=10 logState=true default{weapon=1 endAfterTicks=300} [1]{weapon=2 endAfterTicks=nil} [3]{weapon=2 endAfterTicks=nil} [5]{weapon=2 endAfterTicks=nil} [7]{weapon=2 endAfterTicks=nil} [9]{weapon=2 endAfterTicks=nil}
+04:18:39.685 [+ 317.922] [42324] INFO  [wormsign] exchanging hashes with JoinB (Melange 0.17.0, content ed21e3cd322aaa47, same contributors)
+04:18:49.839 [+ 328.078] [42324] INFO  [mod] va-kit @501: kit: hotseat turn 1 at 501
+04:18:50.059 [+ 328.297] [42324] INFO  [mod] va-kit @511: kit: pick turn 1 weapon 2 at 511 -> ok
+04:18:50.178 [+ 328.422] [42324] INFO  [mod] va-kit @517: kit: turn 1 tick 517 team 1 slot 4 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:18:55.842 [+ 334.078] [42324] INFO  [mod] va-kit @801: kit: end turn 1 at 801 -> ok
+04:18:58.241 [+ 336.484] [42324] INFO  [net] turn end at t=18400 (active player; queue empty)
+04:18:58.242 [+ 336.484] [42324] INFO  [mod] va-kit @921: kit: Turn.Ended at 921 turn 1
+04:18:58.242 [+ 336.484] [42324] INFO  [net] turn started: player 2bc0d080 remote surrenderNext=0
+04:19:19.471 [+ 357.718] [42324] INFO  [mod] va-kit @1421: kit: hotseat turn 2 at 1421
+04:19:19.678 [+ 357.922] [42324] INFO  [mod] va-kit @1431: kit: pick turn 2 weapon 1 at 1431 -> ok
+04:19:19.809 [+ 358.047] [42324] INFO  [mod] va-kit @1437: kit: turn 2 tick 1437 team 0 slot 0 weapon 1 plan 1 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:19:25.557 [+ 363.797] [42324] INFO  [mod] va-kit @1721: kit: end turn 2 at 1721 -> ok
+04:19:27.959 [+ 366.203] [42324] ENG   ***Warning : WXNet      | [36800] TimeSync validation check was going to compare against a DisableNetInputMsg validation.  Check aborted.
+04:19:27.959 [+ 366.203] [42324] INFO  [net] turn end at t=36800 (spectator; queued 1, head t=36800 sov 2)
+04:19:27.959 [+ 366.203] [42324] INFO  [mod] va-kit @1841: kit: Turn.Ended at 1841 turn 2
+04:19:27.959 [+ 366.203] [42324] INFO  [net] turn started: player 2bc0e160 local surrenderNext=0
+04:19:37.962 [+ 376.203] [42324] INFO  [mod] va-kit @2341: kit: hotseat turn 3 at 2341
+04:19:38.146 [+ 376.390] [42324] INFO  [mod] va-kit @2351: kit: pick turn 3 weapon 2 at 2351 -> ok
+04:19:38.288 [+ 376.531] [42324] INFO  [mod] va-kit @2357: kit: turn 3 tick 2357 team 1 slot 5 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:19:43.947 [+ 382.187] [42324] INFO  [mod] va-kit @2641: kit: end turn 3 at 2641 -> ok
+04:19:46.375 [+ 384.609] [42324] INFO  [net] turn end at t=55200 (active player; queue empty)
+04:19:51.011 [+ 389.250] [42324] INFO  [mod] va-kit @2993: kit: Turn.Ended at 2993 turn 3
+04:19:51.011 [+ 389.250] [42324] INFO  [net] turn started: player 2bc0d080 remote surrenderNext=0
+04:20:11.921 [+ 410.156] [42324] INFO  [mod] va-kit @3493: kit: hotseat turn 4 at 3493
+04:20:12.124 [+ 410.359] [42324] INFO  [mod] va-kit @3503: kit: pick turn 4 weapon 1 at 3503 -> ok
+04:20:12.247 [+ 410.484] [42324] INFO  [mod] va-kit @3509: kit: turn 4 tick 3509 team 0 slot 1 weapon 1 plan 1 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:20:18.093 [+ 416.328] [42324] INFO  [mod] va-kit @3793: kit: end turn 4 at 3793 -> ok
+04:20:20.498 [+ 418.734] [42324] ENG   ***Warning : WXNet      | [78240] TimeSync validation check was going to compare against a DisableNetInputMsg validation.  Check aborted.
+04:20:20.499 [+ 418.734] [42324] INFO  [net] turn end at t=78240 (spectator; queued 1, head t=78240 sov 2)
+04:20:25.134 [+ 423.375] [42324] INFO  [mod] va-kit @4145: kit: Turn.Ended at 4145 turn 4
+04:20:25.134 [+ 423.375] [42324] INFO  [net] turn started: player 2bc0e160 local surrenderNext=0
+04:20:35.134 [+ 433.375] [42324] INFO  [mod] va-kit @4645: kit: hotseat turn 5 at 4645
+04:20:35.336 [+ 433.578] [42324] INFO  [mod] va-kit @4655: kit: pick turn 5 weapon 2 at 4655 -> ok
+04:20:35.458 [+ 433.703] [42324] INFO  [mod] va-kit @4661: kit: turn 5 tick 4661 team 1 slot 6 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:20:41.144 [+ 439.390] [42324] INFO  [mod] va-kit @4945: kit: end turn 5 at 4945 -> ok
+04:20:43.554 [+ 441.797] [42324] INFO  [net] turn end at t=101280 (active player; queue empty)
+04:20:43.554 [+ 441.797] [42324] INFO  [mod] va-kit @5065: kit: Turn.Ended at 5065 turn 5
+04:20:43.554 [+ 441.797] [42324] INFO  [net] turn started: player 2bc0d080 remote surrenderNext=0
+04:21:04.378 [+ 462.625] [42324] INFO  [mod] va-kit @5565: kit: hotseat turn 6 at 5565
+04:21:04.579 [+ 462.812] [42324] INFO  [mod] va-kit @5575: kit: pick turn 6 weapon 1 at 5575 -> ok
+04:21:04.685 [+ 462.922] [42324] INFO  [mod] va-kit @5581: kit: turn 6 tick 5581 team 0 slot 2 weapon 1 plan 1 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:21:10.501 [+ 468.734] [42324] INFO  [mod] va-kit @5865: kit: end turn 6 at 5865 -> ok
+04:21:12.911 [+ 471.156] [42324] ENG   ***Warning : WXNet      | [119680] TimeSync validation check was going to compare against a DisableNetInputMsg validation.  Check aborted.
+04:21:12.911 [+ 471.156] [42324] INFO  [net] turn end at t=119680 (spectator; queued 1, head t=119680 sov 2)
+04:21:17.542 [+ 475.781] [42324] INFO  [mod] va-kit @6217: kit: Turn.Ended at 6217 turn 6
+04:21:17.542 [+ 475.781] [42324] INFO  [net] turn started: player 2bc0e160 local surrenderNext=0
+04:21:27.571 [+ 485.812] [42324] INFO  [mod] va-kit @6717: kit: hotseat turn 7 at 6717
+04:21:27.743 [+ 485.984] [42324] INFO  [mod] va-kit @6727: kit: pick turn 7 weapon 2 at 6727 -> ok
+04:21:27.880 [+ 486.125] [42324] INFO  [mod] va-kit @6733: kit: turn 7 tick 6733 team 1 slot 7 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+04:21:33.542 [+ 491.781] [42324] INFO  [mod] va-kit @7017: kit: end turn 7 at 7017 -> ok
+04:21:35.938 [+ 494.172] [42324] INFO  [net] turn end at t=142720 (active player; queue empty)
+04:21:35.939 [+ 494.187] [42324] INFO  [mod] va-kit @7137: kit: Turn.Ended at 7137 turn 7
+04:21:35.939 [+ 494.187] [42324] INFO  [net] turn started: player 2bc0d080 remote surrenderNext=0
+04:21:51.465 [+ 509.703] [42324] INFO  [wormsign] peers: exchange=1 inMatch=1 key=3f929b2833f77969 tick=7387 peers=1 bad=0 | sent=322 (201018 B, 0 failed) received=321 (205085 B)
+04:21:51.465 [+ 509.703] [42324] INFO  [wormsign]   JoinB: exchanging mods=1 compared=7387 lastCommon=7387 theirs=7625 lag=-238 diverged=0 apart=0

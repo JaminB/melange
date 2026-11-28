@@ -1,0 +1,30 @@
+06:21:50.927 [+   1.579] [56576] INFO  [wormsign] tick clock installed (mod environment digest: changed)
+06:21:50.927 [+   1.579] [56576] INFO  [wormsign] desync detector ready (exchange on, on desync: report)
+06:25:49.966 [+ 240.610] [56576] INFO  [net] state none -> WaitingSimChannel
+06:25:50.105 [+ 240.750] [56576] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)
+06:27:27.936 [+ 338.579] [56576] INFO  [net] state WaitingGameStart(lobby) -> none
+06:33:30.143 [+ 700.797] [56576] INFO  [net] state none -> WaitingSimChannel
+06:33:30.211 [+ 700.860] [56576] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)
+06:33:53.800 [+ 724.454] [56576] INFO  [net] state WaitingGameStart(lobby) -> none
+06:34:55.040 [+ 785.688] [56576] INFO  [mod] va-kit @0: kit: plan pickAt=10 logState=true default{weapon=1 endAfterTicks=300} [1]{weapon=2 endAfterTicks=nil} [3]{weapon=2 endAfterTicks=nil} [5]{weapon=2 endAfterTicks=nil} [7]{weapon=2 endAfterTicks=nil} [9]{weapon=2 endAfterTicks=nil}
+06:34:55.128 [+ 785.782] [56576] INFO  [wormsign] session 1 begins
+06:34:57.996 [+ 788.641] [56576] INFO  [mod] va-kit @144: kit: hotseat turn 1 at 144
+06:34:58.242 [+ 788.891] [56576] INFO  [mod] va-kit @154: kit: pick turn 1 weapon 2 at 154 -> ok
+06:34:58.281 [+ 788.922] [56576] INFO  [mod] va-kit @160: kit: turn 1 tick 160 team 0 slot 0 weapon 2 plan 2 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+06:35:04.932 [+ 795.579] [56576] INFO  [mod] va-kit @444: kit: end turn 1 at 444 -> ok
+06:35:08.236 [+ 798.891] [56576] INFO  [mod] va-kit @605: kit: Turn.Ended at 605 turn 1
+06:35:10.783 [+ 801.438] [56576] INFO  [mod] va-kit @722: kit: hotseat turn 2 at 722
+06:35:11.004 [+ 801.657] [56576] INFO  [mod] va-kit @732: kit: pick turn 2 weapon 1 at 732 -> ok
+06:35:11.175 [+ 801.829] [56576] INFO  [mod] va-kit @738: kit: turn 2 tick 738 team 1 slot 4 weapon 1 plan 1 hp: 0=100 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+06:35:18.618 [+ 809.266] [56576] INFO  [mod] va-kit @1022: kit: end turn 2 at 1022 -> ok
+06:35:27.732 [+ 818.375] [56576] INFO  [wormsign] peers: exchange=1 inMatch=1 key=0000000000000000 tick=1440 peers=0 bad=0 | sent=0 (0 B, 0 failed) received=0 (0 B)
+06:35:29.864 [+ 820.516] [56576] INFO  [mod] va-kit @1522: kit: Turn.Ended at 1522 turn 2
+06:35:32.077 [+ 822.719] [56576] INFO  [mod] va-kit @1633: kit: hotseat turn 3 at 1633
+06:35:32.300 [+ 822.954] [56576] INFO  [mod] va-kit @1643: kit: pick turn 3 weapon 2 at 1643 -> ok
+06:35:32.424 [+ 823.079] [56576] INFO  [mod] va-kit @1649: kit: turn 3 tick 1649 team 0 slot 1 weapon 2 plan 2 hp: 0=45 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+06:35:39.554 [+ 830.204] [56576] INFO  [mod] va-kit @1933: kit: end turn 3 at 1933 -> ok
+06:35:41.949 [+ 832.594] [56576] INFO  [mod] va-kit @2053: kit: Turn.Ended at 2053 turn 3
+06:35:45.276 [+ 835.922] [56576] INFO  [mod] va-kit @2188: kit: hotseat turn 4 at 2188
+06:35:45.423 [+ 836.063] [56576] INFO  [mod] va-kit @2198: kit: pick turn 4 weapon 1 at 2198 -> ok
+06:35:45.517 [+ 836.172] [56576] INFO  [mod] va-kit @2204: kit: turn 4 tick 2204 team 1 slot 5 weapon 1 plan 1 hp: 0=45 1=100 2=100 3=100 4=100 5=100 6=100 7=100 8=0x 9=0x 10=0x 11=0x 12=0x 13=0x 14=0x 15=0x
+06:35:53.906 [+ 844.547] [56576] INFO  [mod] va-kit @2488: kit: end turn 4 at 2488 -> ok

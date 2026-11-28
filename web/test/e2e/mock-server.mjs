@@ -2,6 +2,7 @@
 // protocol v1 over a small RFC 6455 implementation. It fakes the log, bus, bus.counts, mods and store channels and the
 // lua.*, mods.*, ini.*, bus.names, log.sessions, level.* and store.* methods, with the same rules the real handlers apply.
 //   import { startMock } from "./mock-server.mjs"; const m = await startMock({ root: "web/dist" });
+//   opts.extra = { methods: [...], handlers: { method: (params) => result }, mutating: [...] } adds methods a test needs (the fleet tests' mcp.*).
 //   node web/test/e2e/mock-server.mjs [--root web/dist] [--port 0] [--standalone] [--read-only] [--online]
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, existsSync, statSync } from "node:fs";
@@ -155,7 +156,8 @@ export async function startMock(opts = {}) {
        "mods.dismissNotice", "levels.live", "ini.get", "ini.set", "bus.names", "log.sessions"]
     : ["sys.ping", "mods.list", "mods.view", "mods.setShowLocal", "mods.dismissNotice", "ini.get", "ini.set", "log.sessions"]),
     ...erg.methods, ...(state.server === "game" ? store.methods : []),
-    ...(launcher ? [...store.methods, ...launcher.methods, ...(imports?.methods ?? [])] : [])];
+    ...(launcher ? [...store.methods, ...launcher.methods, ...(imports?.methods ?? [])] : []),
+    ...(opts.extra?.methods ?? [])];
   const channels = state.server === "game" ? ["log", "bus", "bus.counts", "mods", "stats", "store"] : launcher ? ["log", "store", "setup", "import", "update", "maps"] : ["log"];
 
   const logRecord = (lvl, cat, msg) => {
@@ -271,8 +273,8 @@ export async function startMock(opts = {}) {
       return { live, restart: !live, changed: true };
     },
   };
-  Object.assign(handlers, erg.handlers, store.handlers, launcher?.handlers, imports?.handlers);
-  const mutating = new Set(["lua.eval", "mods.setEnabled", "levels.live", "mods.revokeDeepDesert", "mods.setShowLocal", "mods.dismissNotice", "ini.set", ...erg.mutating, ...store.mutating, ...(launcher?.mutating ?? []), ...(imports?.mutating ?? [])]);
+  Object.assign(handlers, erg.handlers, store.handlers, launcher?.handlers, imports?.handlers, opts.extra?.handlers);
+  const mutating = new Set(["lua.eval", "mods.setEnabled", "levels.live", "mods.revokeDeepDesert", "mods.setShowLocal", "mods.dismissNotice", "ini.set", ...erg.mutating, ...store.mutating, ...(launcher?.mutating ?? []), ...(imports?.mutating ?? []), ...(opts.extra?.mutating ?? [])]);
 
   function broadcast(ch, d) { for (const c of clients) if (c.subs.has(ch)) c.queue(ch, d); }
 

@@ -1,0 +1,8 @@
+01:24:46.537 [+  97.078] [53948] INFO  [net] turn started: player 284b4f48 local surrenderNext=0
+01:24:47.661 [+  98.203] [53948] INFO  [wormsign] exchanging hashes with HostA (Melange 0.3.3, content v, same contributors)
+01:25:30.884 [+ 141.421] [53948] INFO  [net] turn started: player 284b4a68 remote surrenderNext=0
+01:26:22.527 [+ 193.062] [53948] ENG   ***Warning : WXNet      | [84720] TimeSync validation check was going to compare against a DisableNetInputMsg validation.  Check aborted.
+01:26:27.178 [+ 197.718] [53948] INFO  [net] turn started: player 284b4f48 local surrenderNext=0
+01:27:07.248 [+ 237.796] [53948] WARN  [wormsign] tick 6191 differs from HostA (engine 59433dda6b0a6aa0 vs 6233d30a3e9e2bfe, mods 0f3261fdddbab286 vs 0f3261fdddbab286)
+01:27:07.308 [+ 237.843] [53948] WARN  [wormsign] DESYNC at tick 6191 (worms) with HostA, match 1; reported at our tick 6468
+01:27:15.507 [+ 246.046] [53948] ERROR [net] ===== AbortGame(8021012d Net.NotViable) from 0070a7f9 WormsMayhem.exe+0x30a7f9  [site A: remote channel dead (NetService::Update)] match 1

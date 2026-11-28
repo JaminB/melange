@@ -1,0 +1,12 @@
+01:24:45.398 [+  97.953] [13084] INFO  [net] turn started: player 286b3458 remote surrenderNext=0
+01:24:46.792 [+  99.344] [13084] INFO  [wormsign] exchanging hashes with JoinB (Melange 0.3.3, content v, same contributors)
+01:25:36.315 [+ 148.875] [13084] ENG   ***Warning : WXNet      | [44120] TimeSync validation check was going to compare against a DisableNetInputMsg validation.  Check aborted.
+01:25:36.316 [+ 148.875] [13084] INFO  [net] turn started: player 286b19b8 local surrenderNext=0
+01:26:21.549 [+ 194.109] [13084] INFO  [net] turn started: player 286b3458 remote surrenderNext=0
+01:27:07.233 [+ 239.797] [13084] WARN  [wormsign] tick 6191 differs from JoinB (engine 6233d30a3e9e2bfe vs 59433dda6b0a6aa0, mods 0f3261fdddbab286 vs 0f3261fdddbab286)
+01:27:07.261 [+ 239.812] [13084] WARN  [wormsign] DESYNC at tick 6191 (worms) with JoinB, match 1; reported at our tick 6193
+01:27:14.896 [+ 247.453] [13084] WARN  [wormsign] engine match check failed at tick 6576 (t=131530), Net.Error.MissingTurnEndVal
+01:27:14.897 [+ 247.453] [13084] ERROR [net] ===== AbortGame(8021012c Net.OutOfSynch) from 00709336 WormsMayhem.exe+0x309336  [site E: turn-end validation failed] match 1
+01:27:14.900 [+ 247.453] [13084] INFO  [net] turn started: player 286b19b8 local surrenderNext=0
+01:27:14.928 [+ 247.484] [13084] WARN  [wormsign] Wormsign flagged tick 6191; the engine aborted the match at tick 6576 (Net.Error.MissingTurnEndVal)
+01:27:14.960 [+ 247.516] [13084] WARN  [wormsign] Wormsign flagged tick 6191; the engine aborted the match at tick 6576 (Net.Error.MissingTurnEndVal)

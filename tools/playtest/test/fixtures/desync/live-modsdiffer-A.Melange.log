@@ -1,0 +1,12 @@
+06:21:51.740 [+   2.391] [48680] INFO  [wormsign] tick clock installed (mod environment digest: changed)
+06:21:51.740 [+   2.391] [48680] INFO  [wormsign] desync detector ready (exchange on, on desync: report)
+06:23:51.428 [+ 122.079] [48680] INFO  [starthold] levels holds the start: Multi.foldspace_caldera is not a level registered in this game
+06:23:53.469 [+ 124.110] [48680] INFO  [net] state none -> WaitingSimChannel
+06:23:54.106 [+ 124.750] [48680] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)
+06:25:17.932 [+ 208.579] [48680] INFO  [starthold] levels released
+06:27:27.260 [+ 337.907] [48680] INFO  [net] state WaitingGameStart(lobby) -> none
+06:31:00.566 [+ 551.219] [48680] INFO  [net] state none -> WaitingSimChannel
+06:31:01.148 [+ 551.797] [48680] INFO  [net] state WaitingSimChannel -> WaitingGameStart(lobby)
+06:33:55.031 [+ 725.672] [48680] INFO  [net] state WaitingGameStart(lobby) -> ?
+06:33:55.063 [+ 725.704] [48680] INFO  [net] state ? -> none
+06:35:27.213 [+ 817.860] [48680] INFO  [wormsign] peers: exchange=1 inMatch=0 key=0000000000000000 tick=0 peers=0 bad=0 | sent=0 (0 B, 0 failed) received=0 (0 B)
