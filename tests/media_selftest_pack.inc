@@ -582,6 +582,7 @@ void UpgradeRules() {
     if (mf::v2::kPublished) {
         pl::Manifest v2;
         v2.version = mf::v2::kVersion;
+        v2.zipUrl = mf::v2::kZipUrl;
         v2.zipSize = mf::v2::kZipSize;
         v2.zipSha256 = mf::v2::kZipSha256;
         v2.reuseFrom = mf::v2::kReuseFrom;

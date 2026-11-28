@@ -60,10 +60,13 @@ media-v1 table frozen in `pack_manifest.h`.
   reused, else the full zip); the size and hash stay the manifest's.
 - The new pack runs from the next helper launch; a running protocol 1 helper keeps its own files until it stops.
 
-Publishing is the owner's: push the tag `media-v2`, then commit the published hashes (`scripts/gen-media-manifest.py
---zip ... --helper-zip ... --reuse-from 1 --reuse libmpv-2.dll,deno.exe --v2-out v2.txt` checks both zips against each
-other and writes the values for `namespace v2` in `src/media/pack_manifest.h`, where `kPublished` flips to `true`).
-Until then a build compiles in media-v1 and installs nothing newer.
+Publishing is the owner's: push the tag `media-v2`, then commit the published hashes. `py -3 scripts/pin-media-v2.py`
+does the second step: it downloads `melange-media-2.zip`, `media-v2-helper.zip` and `pack_v2_values.txt` from the release
+with `gh`, runs `scripts/gen-media-manifest.py --helper-zip ... --reuse-from 1 --reuse libmpv-2.dll,deno.exe --v2-out`
+(both zips checked against each other and against the rules melange.asi applies), checks that the reused libmpv and deno
+equal the media-v1 table and that CI's `pack_v2_values.txt` holds the same values, and writes them into
+`namespace v2` of `src/media/pack_manifest.h`, where `kPublished` flips to `true`. `--check` only checks, and `--zip` /
+`--helper-zip` take local copies. Until then a build compiles in media-v1 and installs nothing newer.
 
 Developer upgrade pack: `scripts\make-dev-pack.ps1 -ReuseFrom 1 -Helper ... -Libmpv <media\libmpv-2.dll> -Deno <media\deno.exe>`
 also writes the helper zip and `media_dev_upgrade.h`; rebuild, and a machine that has media-v1 upgrades by the copy.
