@@ -66,30 +66,33 @@ inline constexpr PackFile kFiles[] = {
 };
 }  // namespace v1
 
-// media-v2: the protocol 2 helper beside the same libmpv and deno. PLACEHOLDERS (all-zero hashes, size 0 where the
-// published zip decides it) until media-v2 exists: while kPublished is false the build compiles in media-v1 above
-// (or a dev pack) and installs nothing newer. The follow-up commit fills every "TODO(media-v2)" value from the
-// published zips (scripts/gen-media-manifest.py --helper-zip prints them) and sets kPublished = true.
+// media-v2: the protocol 2 helper beside the same libmpv and deno, pinned from the published release media-v2 by
+// scripts/pin-media-v2.py (gen-media-manifest.py --v2-out values). libmpv and deno are reused from the media-v1 folder.
 namespace v2 {
-inline constexpr bool kPublished = false;
+inline constexpr bool kPublished = true;
 inline constexpr const char kVersion[] = "2";
 inline constexpr const char kZipUrl[] = "https://github.com/JaminB/melange/releases/download/media-v2/melange-media-2.zip";
-inline constexpr uint64_t kZipSize = 0ull;  // TODO(media-v2)
-inline constexpr const char kZipSha256[] = "0000000000000000000000000000000000000000000000000000000000000000";  // TODO(media-v2)
+inline constexpr uint64_t kZipSize = 87593648ull;
+inline constexpr const char kZipSha256[] = "fd3101521eeee7b0da373b2e12931151bfa85f354ff01316d6292adf0dc0499a";
 inline constexpr const char kHelperZipUrl[] = "https://github.com/JaminB/melange/releases/download/media-v2/media-v2-helper.zip";
-inline constexpr uint64_t kHelperZipSize = 0ull;  // TODO(media-v2)
-inline constexpr const char kHelperZipSha256[] = "0000000000000000000000000000000000000000000000000000000000000000";  // TODO(media-v2)
+inline constexpr uint64_t kHelperZipSize = 3736198ull;
+inline constexpr const char kHelperZipSha256[] = "c8cbcc7e3ec3f4cdf48379d561cd7a9d0bb920cc2281f089714b2ffb8c3293ab";
 inline constexpr uint32_t kDiskMB = 200;
-// libmpv and deno are byte-identical to media-v1's (media/media.lock.json): the real hashes, copied from the v1 folder.
 inline constexpr const char kReuseFrom[] = "1";
 inline constexpr const char kReuse[] = "libmpv-2.dll,deno.exe";
 inline constexpr PackFile kFiles[] = {
-    {"holo-media.exe", 0ull, "0000000000000000000000000000000000000000000000000000000000000000"},  // TODO(media-v2)
+    {"holo-media.exe", 9860952ull, "6c4dca78058ee17c7837eb729f57e95b7f6a27526e6d615b8a9f58be105818f2"},
     {"deno.exe", 98081568ull, "924397800533d3eb0ed0c889b20ad70e18b970d93acd8135bc043f425e528266"},
     {"libmpv-2.dll", 101554176ull, "0f2382ff89ef9966353dc0770b833c6a4551643452ec69fdeb373e28809bd7b4"},
-    {"pack.json", 0ull, "0000000000000000000000000000000000000000000000000000000000000000"},  // TODO(media-v2)
-    {"SOURCES.md", 0ull, "0000000000000000000000000000000000000000000000000000000000000000"},  // TODO(media-v2)
-};  // TODO(media-v2): plus the LICENSES/* rows of the published zip
+    {"LICENSES/boost-BSL-1.0.txt", 1338ull, "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"},
+    {"LICENSES/deno-MIT.txt", 1074ull, "f62497fffecc0852960c8d3e6934b9db86d16396e9b604072e923892cae3a588"},
+    {"LICENSES/holo-media-MIT.txt", 1063ull, "22fa035c8bfcd2af7cf333ae8c5374949a2b777e864835019e574461ccab6bc4"},
+    {"LICENSES/LGPL-2.1.txt", 26419ull, "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"},
+    {"LICENSES/libtorrent-BSD-3-Clause.txt", 12046ull, "a6d5236f9d0c8f4ffe37afd6fd916ce6bec25981e3087a4e2635c69719cc42bc"},
+    {"LICENSES/openssl.txt", 10175ull, "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"},
+    {"pack.json", 1360ull, "7311af07b7986d4d248e0224337aa900c406a3c13d81c149995e543015fa3f70"},
+    {"SOURCES.md", 3221ull, "a277248975113352b3de00ca43ff393a61bea5e0fb6f98f3a76f9fa5ab502ed7"},
+};
 }  // namespace v2
 
 // A developer upgrade (scripts/make-dev-pack.ps1 -ReuseFrom ...): the reuse recipe and the helper zip of the dev pack
