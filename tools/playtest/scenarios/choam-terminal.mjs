@@ -708,7 +708,7 @@ async function phaseMatch() {
 // ---------------------------------------------------------------- brand
 function phaseBrand() {
   const g = (args) => spawnSync("git", ["-C", CHOAM_WT, ...args], { encoding: "utf8" });
-  const marks = g(["grep", "-n", "-i", "-I", "-E", "bloomberg|team17", "--", "plugins/choam", "plugins/choam/store.json", "plugins/choam/README.md", "plugins/choam/CHANGELOG.md"]);
+  const marks = g(["grep", "-n", "-i", "-I", "-E", "blo{2}mberg|team17", "--", "plugins/choam", "plugins/choam/store.json", "plugins/choam/README.md", "plugins/choam/CHANGELOG.md"]);
   const hits = (marks.stdout || "").trim().split("\n").filter(Boolean);
   // user-facing strings: quoted Lua strings in the mod and the manifest text that name the game ("Worms" as a word);
   // code identifiers (wum.game.worms, w:damage) and comments do not count.
