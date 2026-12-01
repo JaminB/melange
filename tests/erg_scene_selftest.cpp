@@ -817,6 +817,14 @@ std::vector<luagen::ChunkSpec> ChunkBranches() {
     areas.placeObjects = true;
     areas.water = 30;
     out.push_back(areas);
+    luagen::ChunkSpec knots16 = noMines;   // knots mode over a level with sixteen WORM knots
+    knots16.knots = true;
+    knots16.knotCount = 16;
+    out.push_back(knots16);
+    luagen::ChunkSpec spare = noMines;     // teams mode borrowing the unused group's knots (WORM8..11 only here)
+    spare.teams = true;
+    spare.teamSpare = 0x0F00;
+    out.push_back(spare);
     all.objects.insert(all.objects.begin() + 2, factory);
     out.push_back(all);
     luagen::ChunkSpec max;
@@ -906,6 +914,65 @@ void TestChunkGrammar() {
         erg::SpawnMode m = erg::SpawnMode::Random;
         Expect(erg::ParseSpawnMode("teams", &m) && m == erg::SpawnMode::Teams && std::string(erg::SpawnModeName(m)) == "teams",
                "spawns.mode teams parses and names itself");
+    }
+    {
+        // worms per team: knots over the level's own WORM knots, teams borrowing the unused group's
+        auto scene = [&](erg::SpawnMode mode, std::initializer_list<int> knots) {
+            erg::Scene sc;
+            sc.stem = stem;
+            sc.spawns = mode;
+            int id = 1;
+            for (int n : knots) {
+                erg::Detail d;
+                d.id = id++;
+                d.name = "WORM" + std::to_string(n);
+                d.resource = std::string(erg::kKnotResource);
+                d.role = erg::Role::Spawn;
+                sc.details.push_back(d);
+            }
+            return sc;
+        };
+        luagen::ChunkSpec k8;
+        k8.knots = true;
+        Expect(luagen::Text(stem, k8).find("for i = 0, 7 do\n") != std::string::npos,
+               "eight knots keep the loop 0..7 as exported before");
+        Expect(luagen::Chunk(scene(erg::SpawnMode::Knots, {0, 1, 2, 3, 4, 5, 6, 7})) == luagen::Text(stem, k8),
+               "a level with exactly WORM0-7 in knots mode gets the old chunk byte for byte");
+        const std::string c16 = luagen::Chunk(scene(erg::SpawnMode::Knots, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
+        Expect(c16.find("for i = 0, 15 do\n") != std::string::npos && luagen::IsGenerated(stem, c16, &why) && c16.size() < luagen::kMaxChunkBytes,
+               "sixteen knots loop over 0..15");
+        const std::string c3 = luagen::Chunk(scene(erg::SpawnMode::Knots, {0, 1, 2, 4, 5}));
+        Expect(c3.find("for i = 0, 2 do\n") != std::string::npos && luagen::IsGenerated(stem, c3, &why),
+               "a level missing WORM3 loops only over the knots before the gap, never naming one it lacks");
+        Expect(luagen::Chunk(scene(erg::SpawnMode::Knots, {3, 4})).empty(), "a level without WORM0 in knots mode needs no spawn chunk");
+        luagen::ChunkSpec bad = k8;
+        bad.knotCount = 17;
+        Expect(luagen::Text(stem, bad).empty(), "17 knots are refused");
+        bad.knotCount = 0;
+        Expect(luagen::Text(stem, bad).empty(), "0 knots are refused");
+        // teams
+        luagen::ChunkSpec plain;
+        plain.teams = true;
+        Expect(luagen::Chunk(scene(erg::SpawnMode::Teams, {0, 1, 2, 3, 4, 5, 6, 7})) == luagen::Text(stem, plain),
+               "a teams level with only WORM0-7 gets the old chunk (nothing to borrow)");
+        const std::string t16 = luagen::Chunk(scene(erg::SpawnMode::Teams, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
+        Expect(t16.find("local ergSpare = {[8] = 1, [9] = 1, [10] = 1, [11] = 1, [12] = 1, [13] = 1, [14] = 1, [15] = 1}\n") != std::string::npos &&
+                   t16.find("ergSpare[worm.TeamIndex * 4 + p + 4]") != std::string::npos && t16.find("local nt = 0\n") != std::string::npos &&
+                   luagen::IsGenerated(stem, t16, &why) && t16.size() < luagen::kMaxChunkBytes,
+               "sixteen team knots: two-team matches borrow WORM8-15 for worms 5-8");
+        luagen::ChunkSpec spareBack;
+        Expect(luagen::Parse(stem, t16, &spareBack) && spareBack.teams && spareBack.teamSpare == 0xFF00u, "the spare set parses spareBack");
+        const std::string t10 = luagen::Chunk(scene(erg::SpawnMode::Teams, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12}));
+        Expect(t10.find("{[8] = 1, [9] = 1, [12] = 1}") != std::string::npos && luagen::IsGenerated(stem, t10, &why),
+               "only the spare knots the level has are listed");
+        const std::string t4 = luagen::Chunk(scene(erg::SpawnMode::Teams, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
+        luagen::ChunkSpec forged;
+        forged.teamSpare = 0xFF00u;   // spare knots without team spawns
+        Expect(luagen::Text(stem, forged).empty(), "a spare set without teams is refused");
+        forged.teams = true;
+        forged.teamSpare = 0x00FFu;
+        Expect(luagen::Text(stem, forged).empty(), "a spare knot below WORM8 is refused");
+        Expect(!t4.empty() && luagen::Text(stem, spareBack).find("ergSpare") != std::string::npos, "a parsed spare chunk emits again");
     }
     luagen::ChunkSpec mf;
     erg::ObjectSpec f;
