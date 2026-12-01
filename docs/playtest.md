@@ -393,6 +393,41 @@ Evidence goes to `--ev <dir>` (or `GTAI_EV`), one folder per part and `--tag`.
 - "3 turns" is per team: a weapon delay counts the team's own turns, so with two teams team turn 4 is match turn 7 or 8.
 - The `net` and `local` parts run real Claude jobs (about $0.05 to $0.30 each, Opus 5.5) on the user's Claude Code login.
 
+### `lw-spawns-test.mjs` (gt-lw-local-test: worms per team and safe spawns, offline Erg Test)
+
+Every run is a `level.test` Quick Game start with `teams` (1-8 worms each, the core cuts a sum over 16) and `spawns`
+(`engine`, the game's own, a baseline; `safe`, the core solver), judged by the va-spawns checker
+(`melange-private-wt-lw/testmods/va-spawns`, `SPAWNS.check` on the settled table) and by the solver's report
+(`level.test.probe` spawnsReport). A `safe` run passes with the planned counts, 0 invalid worms by the checker and 0
+unsolved. Each mode takes a solo lease (`--inst W`, or another free instance), deploys the build with va-probe,
+va-spawns, va-kit and foldspace, and writes the lease's verdict; runs go to `<out>/runs.jsonl`. Modes, comma-separated
+to share one lease:
+
+- `areas`: the land-bounds area of every installed `Multi.*` base (4 teams of 1, safe: the report also names each
+  map's spawn box, AI grid and WORM knots). It picked the cramped maps of the matrix.
+- `matrix --maps k1,k2 [--counts ..] [--modes engine,safe] [--seeds 3]`: the counts 2x1, 2x4, 2x5, 2x8, 8/8/8 (plays
+  6/5/5), 7/1/8, 4x4, 8/8/8/8 (plays 4/4/4/4) and 8/3/3/2; 2x8 and 8/8/8/8 three times (three logic seeds). A key is a
+  base (`Multi.DinerMight`), a pack level (`pack:Multi.foldspace_caldera`) or an Erg project (`project:<slug>`). The 2x8
+  and 8/8/8/8 runs take an overview shot (`render.camera` over the worms, `render.shot`).
+- `badknot [--rebuild]`: builds the bad-knot Erg level through erg-mcp (a stdio MCP client in the scenario; the
+  bundle is `tools/erg-mcp/dist/erg-mcp.mjs`, `tools/erg-mcp/build.ps1` makes it) on DinerMight in Erg's knots by team:
+  16 WORM knots with one inside the floor, one 15 over the sea, a coincident pair, one past the land bounds, a 150 drop
+  onto a roof and one on the edge of a 1-unit pole. The ground heights come from the game (`landRay`), because Erg's
+  own drop sees only voxel frames and DinerMight's floor is not one. Then 2x8 `engine` (the checker flags them),
+  `safe` (0 invalid, the levels used) and `safe` with `spawnsDebug.skipPass1` on the over-water slot (the watchdog
+  moves it before turn 1, alive and dry 8 s later).
+- `drops`: knots 0 to 600 over DinerMight's floor, engine and safe: the health each worm has once it rests.
+- `spot --map M --at x,y,z --label L`: three close shots of one point and the entities near it (what a FLOAT stands on).
+- `round`: 2x8 DinerMight safe, one full round of turns ended by `level.test.endTurn`, then the checker's sticky codes
+  and the probe's deaths (no drown or fall).
+- `video`: a 10 s `pt video` of a 2x8 safe spawn, armed on the `[spawns] pass 1` line.
+- `table`: the pass table from `runs.jsonl`, no game.
+
+Checker limits seen: `landRay` sees land only. A worm that came down onto a prop (DinerMight's traffic cones, the
+meshes of the W3D maps) is a PROP note (va-spawns eddd514), and only a worm that never came down is FLOAT. A `lua.eval`
+into the checker sometimes answers with one of its own log lines; the scenario retries it and never takes it as a
+verdict. Shot names (`va-<lease>-<inst>-<label>`) are capped at 64 characters, so map tags are cut to 10.
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
