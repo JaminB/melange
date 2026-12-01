@@ -171,7 +171,7 @@ void Determinism() {
         FakeLand f;
         f.Cells(30);
         Spread(&f, 8);
-        for (int i = 8; i < 16; ++i) f.Worm(i, 1, 0, 400, 0);   // all in the air over the same place, far above
+        for (int i = 8; i < 16; ++i) f.Worm(i, 1, 0, 900, 0);   // all in the air over the same place, far above
         Solver s(&f, Params{}, k == 2 ? 555u : 1234u);
         s.Pass1(1);
         const std::string j = ReportJson(s.Result(), 0);
@@ -259,7 +259,7 @@ bool Valid(const FakeLand& f, const Report& r, float minSpacing = 0.f) {
 }
 // n worms hanging in the air over the same spot, every one invalid (G1).
 void AirWorms(FakeLand* f, int n, int teams = 2) {
-    for (int i = 0; i < n; ++i) f->Worm(i, i * teams / n, 0, 400, 0);
+    for (int i = 0; i < n; ++i) f->Worm(i, i * teams / n, 0, 900, 0);
 }
 // The report without its "pass1At" field (the only difference of the fallback path).
 std::string NoAt(std::string j) {
@@ -345,31 +345,51 @@ void LedgeFive() {
 void DropRule() {
     FakeLand f;
     f.Cells(40);
-    f.Worm(0, 0, 0, 138.f, 0);        // 38 above the ground: kept (F = 40)
-    f.Worm(1, 0, 100, 145.f, 100);    // 45 above: G1
-    f.Worm(2, 1, -100, 250.f, 100);   // a knot 150 above flat ground
+    // F = 600 by default: the engine deals no fall damage to a drop at the match start (0..600 measured in the game)
+    f.Worm(0, 0, 0, 138.f, 0);        // 38 above the ground: kept
+    f.Worm(1, 0, 100, 250.f, 100);    // a knot 150 above flat ground: kept (the bad-knot level's 150 drop)
+    f.Worm(2, 1, -100, 690.f, 100);   // 590 above: kept
+    f.Worm(3, 1, 100, 750.f, -100);   // 650 above: G1
     Solver s(&f, Params{}, 8);
     s.Pass1(1);
     const Report& r = s.Result();
     Check(r.worms[0].level == Level::Kept, "drop: 38 above the ground is kept");
-    Check(r.worms[1].moved && (r.worms[1].codes & kG1), "drop: 45 above the ground is moved (G1)");
-    Check(r.worms[2].moved && (r.worms[2].codes & kG1), "drop: 150 above is moved at the default F");
+    Check(r.worms[1].level == Level::Kept && !r.worms[1].moved, "drop: a knot 150 above is kept at the default F");
+    Check(std::fabs(r.worms[1].g - 100.f) < 1.f, "drop: its landing is the ground under it");
+    Check(r.worms[2].level == Level::Kept, "drop: 590 above is kept");
+    Check(r.worms[3].moved && (r.worms[3].codes & kG1), "drop: 650 above is moved (G1)");
     FakeLand f2;
     f2.Cells(40);
-    f2.Worm(0, 0, -100, 250.f, 100);
+    f2.Worm(0, 0, 0, 145.f, 0);       // 45 above
     Params p;
-    p.fall = 200.f;
+    p.fall = 40.f;
     Solver s2(&f2, p, 8);
     s2.Pass1(1);
-    Check(s2.Result().worms[0].level == Level::Kept && f2.places == 0 && s2.RandomDraws() == 0, "drop: a knot 150 above is kept (0 moves) when F allows it");
-    Check(std::fabs(s2.Result().worms[0].g - 100.f) < 1.f, "drop: its landing is the ground under it");
+    Check(s2.Result().worms[0].moved && (s2.Result().worms[0].codes & kG1), "drop: 45 above is moved when F is 40");
+}
+
+// Feet sunk into a floor slab: the column sweep from P + 20 starts in the air and finds the surface over the feet, the
+// sweep from P + 2 starts in land (t 0). Before the fix the worm was kept on the surface it never reaches (the
+// bad-knot level, gt-lw-local-test: a knot 10 under Multi.DinerMight's floor kept, SOLID + HEAD in the game).
+void SunkFeet() {
+    FakeLand f;
+    f.Cells(40);
+    f.Worm(0, 0, 0, 90.f, 0);         // 10 under the ground (100)
+    f.Worm(1, 0, 200, 98.5f, 0);      // 1.5 under: within the 3-unit tolerance, kept
+    f.Worm(2, 1, -200, 110.f, 0);     // valid
+    Solver s(&f, Params{}, 31);
+    s.Pass1(1);
+    const Report& r = s.Result();
+    Check(r.worms[0].moved && (r.worms[0].codes & kG2) && !(r.worms[0].codes & kG1), "sunk: feet 10 inside the floor -> G2, moved");
+    Check(r.worms[0].level != Level::L6 && f.worms[0].pos.y > 100.f, "sunk: placed over the ground");
+    Check(r.worms[1].level == Level::Kept && r.worms[2].level == Level::Kept, "sunk: 1.5 under and a valid worm are kept");
 }
 
 void Knots() {
     // L2: a knot in the air over ground is a valid candidate (designer intent, no drop rule).
     FakeLand f;
     f.knots.push_back({"WORM1", {100, 250, 100}});
-    f.Worm(0, 0, 0, 400, 0);
+    f.Worm(0, 0, 0, 900, 0);
     Solver s(&f, Params{}, 9);
     s.Pass1(1);
     const WormOut& w = s.Result().worms[0];
@@ -380,7 +400,7 @@ void Knots() {
     FakeLand f3;
     f3.boxes.push_back({{-20, 100, -20}, {20, 200, 20}});
     f3.knots.push_back({"WORM1", {0, 150, 0}});
-    f3.Worm(0, 0, 0, 400, 0);
+    f3.Worm(0, 0, 0, 900, 0);
     Solver s3(&f3, Params{}, 9);
     s3.Pass1(1);
     const WormOut& w3 = s3.Result().worms[0];
@@ -418,7 +438,7 @@ void BoxClip() {
     f.box[0] = {{-200, 100, -200}, {60, 0, 60}};
     f.haveBox[1] = true;
     f.box[1] = {{200, 100, 200}, {60, 0, 60}};
-    for (int i = 0; i < 8; ++i) f.Worm(i, i / 4, 0, 400, 0);
+    for (int i = 0; i < 8; ++i) f.Worm(i, i / 4, 0, 900, 0);
     f.Worm(8, 0, 300, 110, -300);    // valid and outside its team's box: stays
     Solver s(&f, Params{}, 31);
     s.Pass1(1);
@@ -441,7 +461,7 @@ void BoxMiss() {
     f.Cells(40);
     f.haveBox[0] = true;
     f.box[0] = {{450, 100, 0}, {30, 0, 30}};   // no AI cell is inside (the cells end at 380)
-    for (int i = 0; i < 4; ++i) f.Worm(i, 0, 0, 400, 0);
+    for (int i = 0; i < 4; ++i) f.Worm(i, 0, 0, 900, 0);
     Solver s(&f, Params{}, 32);
     s.Pass1(1);
     const Report& r = s.Result();
@@ -457,7 +477,7 @@ void TeamSpread() {
     for (uint32_t seed = 1; seed <= 6; ++seed) {
         FakeLand f;
         f.Cells(40);
-        for (int i = 0; i < 8; ++i) f.Worm(i, i / 4, 0, 400, 0);
+        for (int i = 0; i < 8; ++i) f.Worm(i, i / 4, 0, 900, 0);
         Solver s(&f, Params{}, seed * 7919u);
         s.Pass1(1);
         const Report& r = s.Result();
@@ -604,7 +624,7 @@ void DeterminismFull() {
         f.hazards.push_back({100, 100, 100});
         f.knots.push_back({"WORM1", {-150, 130, -150}});
         Spread(&f, 8);
-        for (int i = 8; i < 16; ++i) f.Worm(i, 1, 0, 400, 0);
+        for (int i = 8; i < 16; ++i) f.Worm(i, 1, 0, 900, 0);
         f.Worm(7, 1, 100, 110, 100);     // on the mine
         Solver s(&f, Params{}, k == 2 ? 777u : 4321u);
         s.Pass1(1);
@@ -737,8 +757,8 @@ void BackendFailures() {
     FakeLand g;
     g.Cells(40);
     g.placeFails = [](int slot) { return slot == 1; };
-    g.Worm(0, 0, 0, 400, 0);
-    g.Worm(1, 0, 10, 400, 10);
+    g.Worm(0, 0, 0, 900, 0);
+    g.Worm(1, 0, 10, 900, 10);
     Solver t(&g, Params{}, 6);
     t.Pass1(1);
     Check(t.Result().worms[0].moved && !t.Result().worms[1].moved && t.Result().worms[1].level == Level::L6 && t.Result().unsolved == 1, "place refused: that worm is L6, the rest go on");
@@ -846,6 +866,7 @@ int main() {
     WaterMargin();
     LedgeFive();
     DropRule();
+    SunkFeet();
     Knots();
     FakeSlope();
     BoxClip();

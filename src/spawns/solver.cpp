@@ -171,6 +171,10 @@ Solver::Eval Solver::Terrain(const Cand& c) {
             else if (r2 == Ray::Miss) {
                 e.codes |= kG1;
                 return e;
+            } else {
+                // a hit at t 0: the feet are inside the land under that surface (a knot sunk into a floor slab). The
+                // surface over them is not where the worm lands: it is stuck there (gt-lw-local-test, bad-knot level).
+                e.codes |= kG2;
             }
         }
         if (c.checkDrop && p.y - g > p_.fall) e.codes |= kG1;

@@ -111,7 +111,8 @@ every worm and moves only the ones whose place is invalid, the same way on every
   water + 7) or rests more than 60 under its predicted landing, at most twice per worm. Its moves go to Wormsign (the
   `melange.rules` contributor) and the logs.
 - A place P is valid when (world units): G1 a sweep of the whole column from P + 20 finds ground g with a drop of at
-  most 40 (G2-G7 are judged at the landing, so a knot in the air over ground is kept); G2 30 units of headroom over g;
+  most 600 (the engine deals no fall damage at the match start; G2-G7 are judged at the landing, so a knot in the air
+  over ground is kept); G2 30 units of headroom over g, and the feet not inside solid;
   G3 g at least 40 over the water; G4 ground under 6 of 8 bearings at radius 8, no two opposite ones missing; G5 at
   least 40 from every worm accepted before it; G6 at least 40 from a mine, drum or sentry; G7 10 inside the land's
   bounds. A valid worm is never moved (knot spawns included).

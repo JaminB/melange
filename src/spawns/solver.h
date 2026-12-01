@@ -12,7 +12,8 @@
 //   G1 ground   a down sweep of the whole column from P.y + 20 finds ground g, and the drop P.y - g is at most
 //               Params::fall. G2..G7 are judged at the landing point (x, g, z), so a knot in the air over ground
 //               stays valid designer intent.
-//   G2 room     an up sweep from g + 2 to g + 2 + headroom misses (a hit at t 0 means inside solid).
+//   G2 room     an up sweep from g + 2 to g + 2 + headroom misses (a hit at t 0 means inside solid), and the feet
+//               are not inside solid (ground over the feet whose sweep from P.y + 2 starts in land: sunk in a floor).
 //   G3 dry      g - Water.Level >= dry (a worm drowns once the water is 7 above its feet).
 //   G4 ledge    at least ledgeNeed of 8 bearings at radius ledgeR have ground within 20 below g + 10, and no two
 //               opposite bearings both miss.
@@ -74,7 +75,8 @@ public:
 };
 
 struct Params {
-    float fall = 40.f;         // G1: the largest drop kept (above the engine's own spawn drop, 16..24 measured)
+    float fall = 600.f;        // G1: the largest drop kept. The engine deals no fall damage to a drop at the match start:
+                               // knots 0..600 over Multi.DinerMight's floor all landed at 100 HP (gt-lw-local-test)
     float probeUp = 20.f;      // G1: the column sweep starts this far above P
     float headroom = 30.f;     // G2
     float dry = 40.f;          // G3
