@@ -428,6 +428,34 @@ meshes of the W3D maps) is a PROP note (va-spawns eddd514), and only a worm that
 into the checker sometimes answers with one of its own log lines; the scenario retries it and never takes it as a
 verdict. Shot names (`va-<lease>-<inst>-<label>`) are capped at 64 characters, so map tags are cut to 10.
 
+### `lw-landsraad-teams.mjs` (gt-lw-local-real: worms per team through the real Landsraad path, offline on W)
+
+Landsraad 1.1 (`plugins/landsraad` on `landsraad-1.1`) edits `teams` in the rules document, and the match is started by
+the game's own Quick Game and Versus screens, so the core's teams hook, the spawn solver and the restore at the VM's
+close run the way a player gets them. `node lw-landsraad-teams.mjs A|B|C [--out D]`, one solo lease each (W, deploy:
+landsraad test copy, va-spawns, va-probe; B adds kanly and sandtide from the Steam Mods folder), every check a
+`pt verdict --check`:
+
+- `A`: a vanilla Quick 4x4 first (rules off: the scheme fnv is the baseline); F8 (the real key), Ctrl+Tab to the Teams
+  tab, All teams 8 by the stepper's own `ST.TEAMS.setAll` calls, the preview text, docshots; the Landsraad MCP
+  (`landsraad_validate` 8 ok and 9 refused with `teams.worms` range, `landsraad_proposal_set`, `landsraad_propose`);
+  Versus with 2 humans (8/8: checker, `spawns.report`, the `[rules] applied` and `[teams]` lines); the pause menu's Quit;
+  then the Versus screen's Team Settings popup (Worms x4, no new assert, the `[teams] restored` line); Quick Game with 4
+  teams and 8 each (cut to 4/4/4/4); Versus with per-team 8 and 2; rules off, Quick 4x4 again (same scheme fnv, no
+  `[teams]` line).
+- `B`: Versus with 1 human and 3 CPU teams, 8/3/3/2 (the rotation is polled until each CPU team has had a turn in play;
+  the human's turns are ended with `pt turn end --via match`); a preset with teams saved, `TEAMS.reset`, loaded, deleted
+  (only the scenario's own `lw-gtb-teams`); mode switches and every built-in preset keep `doc.teams`.
+- `C`: Wormsign. A Quick Game with 2 players and 8 each is recorded (2000 ticks on disk), left by the pause menu, the
+  recording is armed (`wormsign.replay arm`) and the same Quick Game started: the replay applies the rules from the
+  recording, the `spawns.report` digest and the teams fnv equal the recording's, and it compares clean. A Versus
+  recording cannot be replayed: the core refuses a setup that differs ("level: recorded Multi.ARABIAN ... Start a Quick
+  Game from the main menu").
+
+Traps: the open Landsraad panel swallows the automation keys (close it before any key route); the quit route and the
+back-out of the Deathmatch screen are key lists (ESC, DOWN x4 RETURN, DOWN RETURN; popup ESC, ESC, DOWN RETURN, ESC);
+`pt lua` returns the decoded value of a `wum.json.encode` result, not a string.
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
