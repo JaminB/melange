@@ -43,10 +43,13 @@ struct Ack {
 std::string BuildAck(const Ack& a);
 Ack ParseAck(std::string_view v);   // None for "" or a malformed value
 
-// mlg.rules.applied
+// mlg.rules.applied: "1;<hash16>;<scheme fnv>" (0.18), or with a document that has teams (0.19)
+// "1;<hash16>;<scheme fnv>;<teams fnv>" (teams/core.h TeamsFnv). A 0.19 host reads both forms.
 struct Applied {
     std::string hash16;   // "-" = no rules were applied
     std::string fnv16;
+    bool hasTeams = false;
+    std::string teams16;  // the teams fnv (hasTeams)
 };
 std::string BuildApplied(const Applied& a);
 bool ParseApplied(std::string_view v, Applied* out);

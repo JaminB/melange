@@ -24,6 +24,7 @@
 #include "melange/mods.h"
 #include "melange/wormsign.h"
 #include "mods/simfix.h"
+#include "teams/apply.h"
 #include "tools/json_mini.h"
 #include "version.h"
 #include "wormsign/capture_internal.h"
@@ -189,6 +190,11 @@ std::string HeadJson() {
     // this): a replay cannot apply them, so the player refuses a recording that lists any.
     std::vector<std::string> fixes;
     StartStep("the agreed sim fixes", [&] { fixes = melange::handshake::simfix::Active(); });
+    // Core features a replay needs (recording.h kCoreFeatures): listed with the fixes, so a Melange that does not know
+    // them refuses the recording instead of replaying another match.
+    StartStep("the core features", [&] {
+        if (melange::teams::RecordingFeature()) fixes.push_back(melange::teams::kRecordingFeature);
+    });
     jsonmini::Arr fx;
     for (const std::string& f : fixes) fx.Str(f);
     o.Raw("fixes", fx.End());

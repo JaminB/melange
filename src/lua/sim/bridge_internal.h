@@ -72,4 +72,16 @@ struct RulesProvider {
     bool (*hash)(std::string* out);   // the rules hash16; false: no rules are active
 };
 void SetRulesProvider(const RulesProvider* p);
+
+// Worms per team (Melange 0.19, src/teams/apply.cpp; docs/teams-re.md Q1): the engine's Init (0x6956b9) creates the match
+// VM (the VM-creation observers run there), loads the libraries and the level list, then calls the list's entry
+// ("Initialise") by name. Main thread.
+void SetInitHookWanted(bool on);   // keep the Init hook on while true, whether or not sim mods run
+bool InInit();                     // inside HkInit's call of the engine's Init (a VM-creation observer is running in it)
+// Inside InInit(), at the match VM's creation: Init calls the global `name` instead of its entry "Initialise". False when
+// this Init's entry was not "Initialise" or was not handed through Melange's buffer (the hook was off at its start).
+bool SetInitEntry(const char* name);
+const char* InitEntry();           // the entry this Init calls ("" outside InInit())
+using AfterInitFn = void (*)(lua50::State* L, int result);
+void SetAfterInit(AfterInitFn fn); // HkInit's post-call for the match VM (Initialise has returned), before the sim mods load
 }

@@ -2,7 +2,9 @@
 // hash the SHA-256 of the rules document applied to this match VM and the dereferencing fnv of GM.SchemeData (the
 // scheme and its 58 weapon objects). The fnv is read at tick 1 and again whenever a turn has started (GameState's turn
 // count moved), not every tick: constant cost, and the value cannot differ between machines unless the applied
-// settings do, so a late read cannot make the hash machine-dependent.
+// settings do, so a late read cannot make the hash machine-dependent. With a teams member (0.19) it also folds the team
+// count, the final worm counts and the spawn solver's digest once published (teams/apply.h); without one its bytes are
+// those of 0.18.
 #include <cstring>
 #include <string>
 
@@ -11,6 +13,7 @@
 #include "melange/sim.h"
 #include "melange/wormsign.h"
 #include "rules/apply.h"
+#include "teams/apply.h"
 
 namespace melange::rules::contrib {
 namespace {
@@ -51,6 +54,12 @@ void Contrib(wormsign::Hasher& h, uint32_t tick, void*) {
     h.Bytes(digest, sizeof digest);
     h.Val(g_read);
     h.Val(g_fnv);
+    const teams::Policy t = teams::Current();
+    if (!t.hasTeams) return;
+    // The digest is set by the solver's pass 1, inside Initialise (before tick 1), and is 0 until then.
+    h.Val(static_cast<uint8_t>(t.n));
+    for (int i = 0; i < teams::kMaxTeams; ++i) h.Val(static_cast<uint8_t>(t.counts[i]));
+    h.Val(teams::Applied().digest);
 }
 }  // namespace
 

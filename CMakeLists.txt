@@ -634,6 +634,15 @@ target_compile_definitions(sim_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CR
 target_compile_options(sim_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(sim_selftest PRIVATE lua50_ref bcrypt psapi shell32 ole32)
 
+# Worms per team (src/teams/core.*): the GameInitData counts on a fake buffer (write, restore, cap, missed restores),
+# the names of worms 7-8, the teams fnv, and the melangeInitialise wrap chunk in lua50_ref over a fake lib_help.
+add_executable(teams_selftest EXCLUDE_FROM_ALL
+    tests/teams_selftest.cpp src/teams/core.cpp src/rules/teams_plan.cpp)
+target_include_directories(teams_selftest PRIVATE src src/sdk)
+target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(teams_selftest PRIVATE lua50_ref)
+
 # dist/Mods/mega-bazooka (component F): the spice.json weapons array parses, sim/main.lua compiles under the
 # real Lua 5.0 dialect, and the shipped icon/HUD art matches the manifest's own size and format rules.
 add_executable(mega_bazooka_selftest EXCLUDE_FROM_ALL

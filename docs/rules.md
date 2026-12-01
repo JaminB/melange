@@ -71,6 +71,35 @@ Any other top-level key is an error.
 The resolved form of the member is `{"spawns": "safe"|"engine", "worms": [a, b, c, d]}`; `worms` is left out when no
 entry is set.
 
+**Applying the teams** (Melange 0.19, `src/teams/`; the method is in docs/teams-re.md). At every match VM creation,
+right after the scheme apply (on every machine, and in a Wormsign replay of a recording with rules):
+
+- The counts are planned from the start data's `NumberOfTeams` and the lobby's own counts (`teams::Plan`) and written to
+  `GM.GameInitData`'s `NumOfWorms`. `FirstWorm` is left as the frontend set it, unless it is past the planned count.
+- For a count over 6, or with safe spawns, the engine's Init is made to call `melangeInitialise` (defined at the VM's
+  creation, before the libraries load, so the strict loader's check holds) instead of `Initialise`. It wraps
+  `lib_SetupMultiplayerTeam`, which creates worms 7 and 8 after the original made 1..6 (names: W1 or W2 + " II", or
+  "Worm 7"/"Worm 8", at most 31 bytes; Energy of the team's 6th worm), and `lib_SetupMinesAndOildrums` (the spawn
+  solver's first pass runs just before it), calls the level's `Initialise` and unwraps. The Erg deferred chunk still
+  composes (it wraps the outer set-up). Modes that set worms up without `lib_SetupMultiplayerTeam` keep 6 or fewer.
+- When the wrap cannot be put in place (the Init hook was off when the VM was created, for example a `rules.test demo`
+  document frozen at that VM, or SimBridge is off), every count is held to 6 and the log says so.
+- The counts go back at **every match VM close** (the next round's VM writes them again), at a match VM without teams
+  and when the frozen document is dropped with no match VM up. Back at the frontend no count is ever over 6 (the team
+  table asserts on more). There is one backup of the frontend's counts: a count that no longer holds our last write is
+  the frontend's own, so a missed restore can never "restore" an 8.
+
+```
+[teams] 2 teams: requested 8/8 -> 8/8 (were 4/4); set-up wrap on (worms 7-8); safe spawns armed
+[teams] melangeInitialise: the level's Initialise returned ok (no pcall in this VM); mines hook ran; 2 team(s) given worms 7-8
+[teams] applied: teams fnv 3c2d...e1 (2 teams, 8/8 worms, solver digest 0000000000000000)
+[teams] restored (the match VM closed): worms per team 4/4/0/0 (2 entries put back)
+```
+
+The session log has `teams.applied` (requested, final, clamped, wrap), `teams.published` and `teams.restored`.
+`teams.status` (automation builds) logs the state. A recording of a match with teams lists `teams-1` in its header's
+`fixes`, so a Melange before 0.19 refuses to replay it.
+
 ## The resolved form
 
 Core resolves the authoring form into an absolute document that holds every value, so machines never re-resolve it
@@ -296,7 +325,7 @@ and every machine applies the same bytes.
 | `mlg.rules` | the owner (lobby data) | `1;<owner steam id>;<hash16>;<bytes>;<chunks>` |
 | `mlg.rules.<i>` | the owner (lobby data) | the canonical resolved document, cut every 7000 bytes (at most 4 chunks) |
 | `mlg.rules.ack` | each member, the owner too (member data) | `1;<hash16>;ok`, `1;<hash16>;err:<code>`, or `1;;off` with `[Rules] Enabled=0` |
-| `mlg.rules.applied` | each member, after each match VM's apply | `1;<hash16 or ->;<scheme fnv>` |
+| `mlg.rules.applied` | each member, after each match VM's apply | `1;<hash16 or ->;<scheme fnv>`; with a `teams` member `1;<hash16>;<scheme fnv>;<teams fnv>` |
 | `mlg.rules.status` | the owner (lobby data) | `1;<owner steam id>;drafting` or `...;proposed`; deleted when there is nothing to say |
 
 **Publishing (owner).** While its rules switch is on (`wum.rules.active`, the same switch as offline), the owner
@@ -339,8 +368,10 @@ during the match change nothing until the next lobby. The frozen document is dro
 lobby is left. If a machine's match VM is created before it saw the agreement point, it freezes then (logged "late").
 
 **The applied check.** After each match VM's apply, every machine writes `mlg.rules.applied` with the hash it applied
-(`-` for none) and the scheme fnv of `GM.SchemeData` read back. The host compares every member's value with its own for
-up to 60 s:
+(`-` for none) and the scheme fnv of `GM.SchemeData` read back. With a `teams` member (0.19) a fourth field holds the
+teams fnv (64-bit FNV-1a over the team count, the four final worm counts and the spawn solver's digest), and the value
+is written once the set-up and the solver's first pass have run, still inside the window; without one the value is
+byte for byte 0.18's. The host compares every member's value with its own for up to 60 s:
 
 ```
 [rules] lobby: reported applied 1;6c0da03a503480a2;40ba12ffe6f9666a
