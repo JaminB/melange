@@ -23,6 +23,7 @@
 #include "rules/presets.h"
 #include "rules/registry.h"
 #include "rules/report.h"
+#include "rules/teams_plan.h"
 
 namespace melange::sandbox {
 namespace {
@@ -296,6 +297,74 @@ int RulesRegistry(lua_State* L) {
         lua_rawseti(L, -2, ++i);
     }
     lua_setfield(L, -2, "mods");
+
+    lua_createtable(L, 0, 4);   // teams: the limits of the worms-per-team member
+    SetI(L, "maxPerTeam", melange::teams::kMaxPerTeam);
+    SetI(L, "maxTotal", melange::teams::kMaxTotal);
+    SetI(L, "maxTeams", melange::teams::kMaxTeams);
+    {
+        const std::vector<std::string> sp = {"safe", "engine"};
+        PushStrings(L, sp);
+        lua_setfield(L, -2, "spawns");
+    }
+    lua_setfield(L, -2, "teams");
+    return 1;
+}
+
+// teamPlan(docOrTeams, nTeams[, lobbyCounts]) -> {counts, requested, clamped, total} | nil, "invalid", problems.
+// docOrTeams is a rules document (table or JSON text; its "teams" member, if any) or a teams table itself. The same
+// teams::Plan the match apply uses, so a preview shows what will play (including the 16-worm cap).
+int RulesTeamPlan(lua_State* L) {
+    Caller(L);
+    const lua_Integer n = luaL_checkinteger(L, 2);
+    if (n < 1 || n > melange::teams::kMaxTeams) luaL_error(L, "nTeams must be 1 to %d", melange::teams::kMaxTeams);
+    int lobby[4] = {0, 0, 0, 0};
+    if (lua_istable(L, 3))
+        for (int i = 0; i < 4; ++i) {
+            lua_rawgeti(L, 3, i + 1);
+            if (lua_isinteger(L, -1)) lobby[i] = static_cast<int>(lua_tointeger(L, -1));
+            lua_pop(L, 1);
+        }
+    std::string text, err;
+    if (!DocText(L, 1, &text, &err)) {
+        lua_pushnil(L);
+        lua_pushstring(L, "invalid");
+        PushOneProblem(L, "teams", err);
+        return 3;
+    }
+    json::Value v;
+    json::Error e;
+    if (!json::Parse(text, &v, &e, R::kMaxDocBytes) || !v.IsObject()) {
+        lua_pushnil(L);
+        lua_pushstring(L, "invalid");
+        PushOneProblem(L, "teams", "not a JSON object");
+        return 3;
+    }
+    json::Value none;
+    none.type = json::Type::Object;
+    const json::Value* tv = v.Get("teams");
+    if (!tv) tv = v.Get("mode") || v.Get("format") ? &none : &v;
+    R::TeamsSpec t;
+    std::vector<R::Problem> problems;
+    if (!R::ParseTeams(*tv, &t, &problems)) {
+        lua_pushnil(L);
+        lua_pushstring(L, "invalid");
+        PushProblems(L, problems);
+        return 3;
+    }
+    const melange::teams::PlanResult r = melange::teams::Plan(t.worms, lobby, static_cast<int>(n));
+    lua_createtable(L, 0, 4);
+    for (const char* key : {"counts", "requested"}) {
+        const int* a = key[0] == 'c' ? r.counts : r.requested;
+        lua_createtable(L, static_cast<int>(n), 0);
+        for (int i = 0; i < n; ++i) {
+            lua_pushinteger(L, a[i]);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, key);
+    }
+    SetB(L, "clamped", r.clamped);
+    SetI(L, "total", r.total);
     return 1;
 }
 
@@ -738,7 +807,7 @@ void Shared(lua_State* L, int wum) {
                                       {"validate", RulesValidate},   {"resolve", RulesResolve}, {"diff", RulesDiff},
                                       {"explain", RulesExplain},     {"active", RulesActive},  {"isActive", RulesIsActive},
                                       {"lobby", RulesLobby},         {"match", RulesMatch},    {"setting", RulesSetting},
-                                      {"setStatus", RulesSetStatus}, {"schema", RulesSchema},
+                                      {"setStatus", RulesSetStatus}, {"schema", RulesSchema},       {"teamPlan", RulesTeamPlan},
                                       {"frontendScheme", RulesFrontendScheme}, {nullptr, nullptr}};
     static const luaL_Reg kPresets[] = {{"list", PresetsList}, {"load", PresetsLoad},     {"save", PresetsSave},
                                         {"delete", PresetsDelete}, {"rename", PresetsRename}, {nullptr, nullptr}};

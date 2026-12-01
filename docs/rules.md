@@ -25,6 +25,7 @@ What a UI, a preset or a tool writes. Everything except `format` and `mode` is o
     "HolyHandGrenade": { "ammo": 1, "delay": 3, "crate": 5 },
     "HealthMystery":   { "crate": 40 }
   },
+  "teams": { "worms": [8, 6, 0, 4], "spawns": "safe" },
   "mods": { "sandtide": { "teamClockMs": 120000 } },
   "note": "free text"
 }
@@ -37,11 +38,38 @@ What a UI, a preset or a tool writes. Everything except `format` and `mode` is o
 | `mode` | A mode id from the registry (below): `vanilla/<style>`, `scheme/<style>` or `<mod>/<mode>`. The mode gives the base: its style's values, its locks and its match settings' defaults. |
 | `scheme` | Game style fields to change, by their `SchemeData` names ([rules-fields.md](rules-fields.md)). Bools are `true`/`false`; `AssistedShotLevel` is its string. |
 | `weapons` | Weapon entries to change, by their `SchemeData` names: `ammo` (-1 infinite, 0 absent, up to 99), `delay` (own-team turns greyed, 0-20) and `crate` (weight, 0-100). `"*"` applies first, then the named entries; `"*"` sets only `crate` on the 15 mystery entries, which take only `crate`. A weapon clone (`kWeaponAcidSpitter`) is refused: it shares its base's values ("Acid Spitter shares Bazooka's settings: edit Bazooka"). |
+| `teams` | Worms per team and the safe-spawn solver (Teams, below). |
 | `mods` | `<mod id>: {<setting>: <value>}`: match settings only. Player settings never enter a rules document. |
 | `note` | Free text, at most 280 characters. Not resolved. |
 | `x-*` | Any key starting `x-` (tooling metadata) is kept in the authoring form and ignored. |
 
 Any other top-level key is an error.
+
+## Teams
+
+```json
+"teams": { "worms": 8, "spawns": "safe" }
+```
+
+- `worms` is a whole number 1 to 8 (every team) or an array of 1 to 4 whole numbers, each 0 to 8. In an array, entry `i`
+  is team `i + 1`; **0 keeps the lobby's own count** for that team, and a short array is padded with 0.
+- `spawns` is `"safe"` (the default whenever `teams` is present) or `"engine"` (the game's own spawn placement).
+- Any other key is `unknown_field` at `teams.<key>`; a bad number is `range` (`min`, `max` given) at `teams.worms` or
+  `teams.worms[i]`; a bad `spawns` is `enum`.
+- **At most 16 worms play in a match** (the engine has 16 worm slots and 4 teams). `teams::Plan` holds every count to
+  1..8 and, while the total of the teams that start is over 16, takes one worm from the largest team (ties go to the
+  highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4. 8/8 and 8/3/3/2 are not changed. The
+  count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
+  document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
+- **Team index is start order**: T1..T4 of the match's start data. Offline that is the set-up order. Online the game sorts
+  the players by name before it fills the start data, so team 1 is the first name in that order (UTF-16 code unit
+  order) and a lobby UI should label its rows that way.
+- A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0) resolves to **absent**: the
+  resolved document, its hash and the lobby agreement are those of a document without `teams`. A document without
+  `teams` is byte-for-byte what 0.18 resolved.
+
+The resolved form of the member is `{"spawns": "safe"|"engine", "worms": [a, b, c, d]}`; `worms` is left out when no
+entry is set.
 
 ## The resolved form
 
@@ -58,6 +86,8 @@ against their own registry:
 - `scheme` holds the 28 editable fields. `Special`, `Name`, `Permanent`, `Lock` and `AssistedShotSettings` are never
   written. A mode's `lock` values always win.
 - `weapons` holds all 58 entries as `[ammo, crate, delay]`. A mystery entry carries its style's own ammo and delay.
+- `teams` is present only when the member does something (see Teams): `{"spawns", "worms"}` with `worms` a 4-array,
+  and absent otherwise, so a document without it hashes as in 0.18.
 - `schemeName` is what `GM.SchemeData.Name` becomes: the mode's style key, so `wum.sim.scheme()` keeps working.
 - `mods` holds, for the mode's own mod, every match setting it declares (all its modes' `settings` and its
   `matchSettings`), and for every other enabled mod its `matchSettings`; unset values are the declared defaults.
@@ -88,7 +118,7 @@ against their own registry:
 | `too_large` | Over 24576 bytes |
 | `unknown_mode` | `mode` is missing or names no mode of the registry |
 | `mode_unavailable` | The mode's mod, a mod it requires, or its game style is not loaded |
-| `unknown_field` | An unknown top-level key, game style field or weapon value; `Special`; `ammo`/`delay` on a mystery entry |
+| `unknown_field` | An unknown top-level key, game style field, weapon value or `teams` key; `Special`; `ammo`/`delay` on a mystery entry |
 | `unknown_weapon` | Not one of the 58 weapon entries; a clone is named with the weapon it shares |
 | `unknown_mod` | `mods.<id>` names a mod that is not on |
 | `unknown_setting` | The mod declares no such match setting, or the setting belongs to another of its modes |

@@ -39,6 +39,19 @@ void TestRules() {
              "2\thudScale\tHUD size\tcaptions\tnil", "registry: a player setting carries its spice label (absent when none)");
     ExpectEq(E("rl-read", "return wum.rules.frontendScheme(), #wum.rules.schema() > 2000, wum.rules.schema():find('melange-rules-1', 1, true) ~= nil"),
              "FE.Scheme.Standard\ttrue\ttrue", "frontendScheme and schema");
+    ExpectEq(E("rl-read", "local t = wum.rules.registry().teams return t.maxPerTeam, t.maxTotal, t.maxTeams, table.concat(t.spawns, ',')"), "8\t16\t4\tsafe,engine",
+             "registry: the teams limits");
+    ExpectEq(E("rl-read", "local p = wum.rules.teamPlan({worms = 8}, 3) return table.concat(p.counts, '/'), table.concat(p.requested, '/'), tostring(p.clamped), p.total"),
+             "6/5/5\t8/8/8\ttrue\t16", "teamPlan: 8/8/8 -> 6/5/5");
+    ExpectEq(E("rl-read", "local p = wum.rules.teamPlan({teams = {worms = {8, 3, 3, 2}}, format = 'melange-rules-1', mode = 'x'}, 4) return table.concat(p.counts, '/'), tostring(p.clamped)"),
+             "8/3/3/2\tfalse", "teamPlan: a document's teams member");
+    ExpectEq(E("rl-read", "local p = wum.rules.teamPlan('{\"worms\":[0,0]}', 2, {4, 4}) return table.concat(p.counts, '/'), p.total"), "4/4\t8",
+             "teamPlan: JSON text, 0 keeps the lobby's count");
+    ExpectEq(E("rl-read", "local p = wum.rules.teamPlan({format = 'melange-rules-1', mode = 'x'}, 2, {3, 5}) return table.concat(p.counts, '/')"), "3/5",
+             "teamPlan: a document without teams plans the lobby's counts");
+    ExpectEq(E("rl-read", "local p, why, probs = wum.rules.teamPlan({worms = 9}, 2) return tostring(p), why, probs[1].path, probs[1].code, probs[1].max"),
+             "nil\tinvalid\tteams.worms\trange\t8", "teamPlan: a bad worms value is a problem");
+    ExpectEq(E("rl-read", "local ok = pcall(wum.rules.teamPlan, {worms = 4}, 5) return tostring(ok)"), "false", "teamPlan: nTeams outside 1..4 raises");
 
     // ---- writing needs permissions.rules
     for (const char* code : {"wum.rules.setDraft({})", "wum.rules.active(true)", "wum.rules.setStatus('drafting')",

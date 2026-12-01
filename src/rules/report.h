@@ -14,8 +14,8 @@ namespace melange::rules {
 
 // One value that differs between two resolved documents. `from` and `to` are JSON scalars as text ("" = absent).
 struct Change {
-    std::string kind;    // "mode", "scheme", "weapon" or "setting"
-    std::string path;    // "mode", "scheme.TurnTime", "weapons.Bazooka.ammo", "mods.sandtide.teamClockMs"
+    std::string kind;    // "mode", "scheme", "weapon", "teams" or "setting"
+    std::string path;    // "mode", "scheme.TurnTime", "weapons.Bazooka.ammo", "teams.worms.2", "teams.spawns", "mods.sandtide.teamClockMs"
     std::string key;     // the game style field, the weapon entry or the setting key ("mode" for the mode)
     std::string mod;     // setting: the mod id
     std::string field;   // weapon: "ammo", "crate" or "delay"
@@ -23,7 +23,7 @@ struct Change {
 };
 
 // The changes from resolved document `a` to resolved document `b` (JSON text of the resolved form). Order: the mode, the
-// game style fields in catalog order, the weapons in catalog order (ammo, crate, delay), then the mods' settings by mod
+// game style fields in catalog order, the weapons in catalog order (ammo, crate, delay), the teams (worms.1..4, spawns; an absent member reads as spawns "engine" and worms ""), then the mods' settings by mod
 // id and key. False (with `why`) when a text is not a JSON object.
 bool DiffResolved(std::string_view a, std::string_view b, std::vector<Change>* out, std::string* why);
 
