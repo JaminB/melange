@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.19.0
+
+Worms per team and safe spawns
+
+The host sets how many worms each team plays (1 to 8 per team, at most 16 per match), and a deterministic spawn solver
+makes every worm spawn valid.
+
+### Rules and spawns
+
+- The rules document's `teams` member: per team `worms` (1 to 8) and `spawns` (`"safe"` or `"engine"`). It is agreed in
+  the lobby with the rest of the rules and joins the rules hash (docs/rules.md).
+- `wum.rules.teamPlan(docOrTeams, nTeams[, lobbyCounts])` returns the counts a match with that many teams will play.
+  `wum.rules.registry().teams` gives the limits (`maxPerTeam`, `maxTotal`, `maxTeams`, `spawns`).
+- Safe spawns: a core solver checks every worm's spawn (drop, headroom, ledge, spacing, hazards) and moves the ones that
+  are not valid, on every machine alike. The result is in the log, and the watchdog digest joins the `melange.rules` Wormsign contributor.
+- Oasis: `spawns.report` returns the solver's report. `level.test` takes `teams[].worms` (1 to 8) and `spawns`
+  (`"safe"` or `"engine"`), and `level.test.probe` adds `spawnsReport`.
+
+### Changed
+
+- Erg: the generated spawn chunk in knots mode loops over the consecutive WORM knots a level has (up to 16), and teams
+  mode uses WORM8 to WORM15 as spares. A level with exactly WORM0 to WORM7 gets the same chunk as before.
+- `mlg.rules.applied` carries a fourth field, the teams hash, when the rules have a `teams` member.
+
+### Known limitations
+
+- At most 16 worms per match; a larger total is cut down deterministically (the largest team loses one at a time, ties
+  to the highest team number) and shown in the preview and the log.
+- The team index is the start order (online: name order).
+- Water that rises later in the match is not considered by the spawn solver.
+
 ## 0.18.0
 
 Match rules agreed in the lobby (game modes and match settings from mods), an MCP server and an in-game AI prompt,
