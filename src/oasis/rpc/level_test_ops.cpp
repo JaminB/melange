@@ -28,6 +28,7 @@
 #include "levels/factory.h"
 #include "levels/probe.h"
 #include "spawns/spawns.h"
+#include "teams/apply.h"
 #include "melange/gamestate.h"
 #include "lua/sim/bridge_internal.h"
 #include "lua/sim/sim_worms.h"
@@ -505,6 +506,7 @@ void RoundTime(const Call& c, Result& r, void*) {
 void Probe(const Call&, Result& r, void*) {
     const std::string spawnReport = spawns::ReportJson();   // the solver's report of the match playing (else the last); null when none ran
     r.json = jsonmini::Obj().Raw("probe", levels::probe::ReportJson()).Raw("factory", levels::factory::FiresJson())
+                 .Bool("spawnsArmed", teams::SpawnsArmed())
                  .Raw("spawnsReport", spawnReport.empty() ? std::string("null") : spawnReport).End();
 }
 }  // namespace
