@@ -32,6 +32,7 @@
 #include "rules/apply_plan.h"
 #include "rules/draft.h"
 #include "rules/registry.h"
+#include "spawns/spawns.h"
 #include "teams/apply.h"
 #include "weapons/engine.h"
 
@@ -677,6 +678,7 @@ bool Install() {
     }
     g_ready = true;
     teams::Install();
+    spawns::Install();   // the safe-spawn solver on the teams hooks (spawns/spawns.h)
     levels::engine::OnStartGame(&OnStartGame, nullptr);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     events::Subscribe(events::Event::LobbyEnter, [] {

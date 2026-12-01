@@ -425,6 +425,12 @@ holding, active}`; then, polled about every 6 frames while someone is subscribed
 `{type: "draft", rev}`, `{type: "external", source, rev}`, `{type: "lobby", inLobby, hash16, status, ourAck}`,
 `{type: "hold", holding, why}`, `{type: "applied", ok, hash16, mode, round}` and `{type: "mismatch", count}`.
 
+### Safe spawns (`spawns.report`)
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `spawns.report` | `{}` → `{report}` | The safe-spawn solver's report (docs/rules.md "Safe spawns") of the match playing, else of the last match in this session that ran it (`null`: none). `report`: `{ran, pass1At ("mines" or "afterInitialise"), seed, world {min, max, water, top}, gridCells, knots, l4Surfaces, box, hazardReader, hazards, active, kept, moved, unsolved, sweeps, sweepsPass1, l4Sweeps, ms, digest, watchDigest, watch {ticks, over, end}, worms [{slot, team, posInTeam, before, after, g, codes, level, moved, spacing, ledge, sweeps}], moves [{pass ("1", "1b", "watch"), slot, tick, from, to, level, why}]}`. Positions are world units (feet); `codes` are the reasons the engine's place failed (`G1`..`G7`; `-` when valid); `level` is `kept`, `L1`, `L2`, `L3`, `L1b`, `L4`, `L5`, `L6` (unsolved) or `skipped`. `ms` is the measured wall time, the one field that can differ between machines. |
+
 ### Game state
 
 The *Game state* panel shows the worms and teams of the current match (the active worm and team highlighted), the

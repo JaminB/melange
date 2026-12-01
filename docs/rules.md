@@ -100,6 +100,44 @@ The session log has `teams.applied` (requested, final, clamped, wrap), `teams.pu
 `teams.status` (automation builds) logs the state. A recording of a match with teams lists `teams-1` in its header's
 `fixes`, so a Melange before 0.19 refuses to replay it.
 
+**Safe spawns** (`spawns: "safe"`, Melange 0.19, `src/spawns/`). A deterministic solver checks where the engine put
+every worm and moves only the ones whose place is invalid, the same way on every machine and in replays:
+
+- **Pass 1** runs inside the `lib_SetupMinesAndOildrums` wrap (the worms are placed, the mines and drums are not yet),
+  or at Init's end when the mode never calls that function (the log says so). **Pass 1b** runs at Init's end and
+  re-checks the distance to the mines, drums and sentries now placed. Then `mlg.rules.applied` is written with the
+  solver's digest (the teams fnv). **Pass 2**, a watchdog on a core sim tick (not behind the sim-mod gate), runs until
+  the first turn's turn clock starts or for 300 ticks. It moves a worm that drowns, stands in the water (feet under
+  water + 7) or rests more than 60 under its predicted landing, at most twice per worm. Its moves go to Wormsign (the
+  `melange.rules` contributor) and the logs.
+- A place P is valid when (world units): G1 a sweep of the whole column from P + 20 finds ground g with a drop of at
+  most 40 (G2-G7 are judged at the landing, so a knot in the air over ground is kept); G2 30 units of headroom over g;
+  G3 g at least 40 over the water; G4 ground under 6 of 8 bearings at radius 8, no two opposite ones missing; G5 at
+  least 40 from every worm accepted before it; G6 at least 40 from a mine, drum or sentry; G7 10 inside the land's
+  bounds. A valid worm is never moved (knot spawns included).
+- An invalid worm takes the best candidate of the ladder: L1 the AI's walkable cells (inside the team's
+  `RAND SPAWN VOLUME` when the level has one), L2 the level's `WORMn` knots, L3 rings of 20/40/60 around them, L1b
+  the cells outside the box, L4 a column scan of the land (stepping under roofs and bridges), L5 the same with the
+  spacing relaxed to 30, then 20, then a 5-of-8 ledge (the engine's own place is kept when it passes the relaxed
+  rule), L6 the engine's place, reported unsolved. Candidates rank by their distance from the worms already placed (an
+  ally's distance counts double; distances saturate at 250), lower when solid hangs 32-120 over the place (the turn
+  camera) or when fewer than 5 of 8 bearings at radius 24 have ground (a post top), ties by the solver's own xorshift32
+  seeded from the logic seed and the rules hash; the engine's RNG is never used. Passes 1 and 1b place at g + 10 (the worm falls, as from the engine's own spawn);
+  the watchdog places at g + 1 (a worm written at rest does not fall).
+- The work is at most 8000 land sweeps per match, counted and never timed. Each invalid worm gets a fair share of what
+  is left (at least 200), and the column scan at most 1500. The wall time is measured and logged.
+
+```
+[spawns] pass 1 (inside lib_SetupMinesAndOildrums; seed 1a2b3c4d): 16 worms, 14 kept, 2 moved, 0 unsolved; 6343 grid cells, 8 WORM knots; 412 sweeps, 3.1 ms
+[spawns] pass 1: slot 11 moved (G3) from (-12.0, 31.5, 200.4) to (88.4, 140.2, 260.0) by L1
+[spawns] report (passes 1 and 1b): 16 worms: 14 kept, 2 moved, 0 unsolved; 430 sweeps (412 in pass 1, 0 for L4), 3.4 ms; digest ...
+```
+
+The report is the session log's `spawns.report` record and the Oasis RPC `spawns.report`: every worm's slot, team,
+position in team, place before and after, reason codes, ladder level, spacing, ledge and sweeps, then the totals, the
+digests and the watchdog's state. `spawns.move` and `spawns.unsolved` records follow each write. With
+`spawns: "engine"` the solver does nothing.
+
 ## The resolved form
 
 Core resolves the authoring form into an absolute document that holds every value, so machines never re-resolve it

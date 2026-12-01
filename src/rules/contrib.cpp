@@ -3,8 +3,8 @@
 // scheme and its 58 weapon objects). The fnv is read at tick 1 and again whenever a turn has started (GameState's turn
 // count moved), not every tick: constant cost, and the value cannot differ between machines unless the applied
 // settings do, so a late read cannot make the hash machine-dependent. With a teams member (0.19) it also folds the team
-// count, the final worm counts and the spawn solver's digest once published (teams/apply.h); without one its bytes are
-// those of 0.18.
+// count, the final worm counts, the spawn solver's digest once published (teams/apply.h) and the spawn watchdog's digest
+// (spawns/spawns.h); without one its bytes are those of 0.18.
 #include <cstring>
 #include <string>
 
@@ -13,6 +13,7 @@
 #include "melange/sim.h"
 #include "melange/wormsign.h"
 #include "rules/apply.h"
+#include "spawns/spawns.h"
 #include "teams/apply.h"
 
 namespace melange::rules::contrib {
@@ -60,6 +61,8 @@ void Contrib(wormsign::Hasher& h, uint32_t tick, void*) {
     h.Val(static_cast<uint8_t>(t.n));
     for (int i = 0; i < teams::kMaxTeams; ++i) h.Val(static_cast<uint8_t>(t.counts[i]));
     h.Val(teams::Applied().digest);
+    // The spawn watchdog's moves (0 until it moves a worm; sim tick hook, before this read on every machine).
+    h.Val(spawns::WatchDigest());
 }
 }  // namespace
 
