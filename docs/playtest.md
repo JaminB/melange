@@ -456,6 +456,38 @@ Traps: the open Landsraad panel swallows the automation keys (close it before an
 back-out of the Deathmatch screen are key lists (ESC, DOWN x4 RETURN, DOWN RETURN; popup ESC, ESC, DOWN RETURN, ESC);
 `pt lua` returns the decoded value of a `wum.json.encode` result, not a string.
 
+### `lw-modes.mjs` (gt-lw-modes: worms per team in Survivor, Sandtide, Kanly and the Erg spawn modes, offline on W)
+
+2x8 (or 8/8/8/8, which the core cuts to 4/4/4/4) in spawns `engine` and `safe` for each phase. `node lw-modes.mjs
+<phase>[,<phase>...] [--modes engine,safe] [--out D]`. Each plugin set gets its own solo lease (W; va-spawns and va-probe,
+plus the released plugins from the Steam Mods folder). Every run is judged by the va-spawns checker on the settled
+table, by `spawns.report` (safe only: an engine match keeps an earlier match's report, so it is not read), by the
+`[rules]`/`[teams]`/`[spawns]` lines, by a scan of Melange.log for Lua errors, and by one round of turns (every active
+worm has one turn, ended through the match console or `level.test.endTurn`) in which no worm loses health.
+
+- `survivor`: the rules document's `teams {worms 8}` with Local Game > Versus > Survivor (the game type popup's fifth
+  entry; the landscape comes from the save) and 2 human teams. The strict `Survivor` script list runs its own
+  Initialise: the set-up wrap must log two "a team was set up with 8 worms" lines, the table holds 16 worms (4 named
+  "... II"), and the match VM's `Survivor.WormsLeft00/01` read 8. Survivor keeps one worm a team active (slots 0 and 8),
+  so the checker's problems are judged on those. The 14 reserves hang inactive until Survivor respawns them, which uses
+  the engine's random spawn and is not covered by the solver.
+- `sandtide`, `kanly`: the released plugins' modes through the rules document (`sandtide/sandworms`, `kanly/kanly`, with
+  RoundTime raised to 30 minutes so no water rises), started with Quick Game > 2 Players. Sandtide must log "sim loaded;
+  settings from rules:<hash16>" and "game style FETXT.Scheme.Sandworms - the Sandworms rules are on".
+- `ergbuild`: collects 16 spots on Diner Might where worms stood on land, at least 45 apart, from base 2x8 safe Tests.
+  With erg-mcp it builds `lwknots16` (knots by team, `place_spawn_knots {mode: "teams"}`: the west eight on WORM0-3 and
+  WORM8-11, the east eight on WORM4-7 and WORM12-15) and `lwareas4` (4 areas of 4 knots, `mode: "areas"`).
+  erg-mcp's own spawn warnings ("inside solid", "no ground") are wrong on a base map's non-voxel floor and are ignored.
+- `knots`: an Erg Test of lwknots16 with 2x8. The compiled chunk (`Melange/erg/test/ergtest_lwknots16.lub`) has
+  `ergSpare`. Each worm's nearest knot must be its own: team 0 on WORM0-3 and WORM8-11, team 1 on WORM4-7 and WORM12-15.
+- `areas`: an Erg Test of lwareas4 with 8/8/8/8. It needs the `[erg] test: ... exceed the 16-worm cap: 4/4/4/4 play`
+  line and the `[levels] spawn areas: seed .., 4 teams -> areas [..]` line, and each team's worms must stand on the
+  dealt area's knots in order.
+- `table`: the newest run of each label from `<out>/runs.jsonl` (no game).
+
+Turn ends through the match console (`SendMessage('Timer.TurnTimedOut')` from the main thread) each log 13 engine
+`DeterminismChecker` ASSERTs. They come from the harness, not from the teams feature.
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
