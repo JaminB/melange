@@ -88,6 +88,7 @@ struct Params {
     float lift = 10.f;         // passes 1 and 1b place a falling worm at g + lift (the engine's own random-spawn lift)
     float watchLift = 1.f;     // the watchdog, and passes 1 and 1b for a worm not in fallState, place at g + watchLift
                                // (a worm written at rest does not fall: it would hang at g + lift)
+    float cellAbove = 8.f;     // an AI cell more than this over the land under it stands on a prop: not a candidate
     uint32_t fallState = 9;    // the physics state of the spawn drop (before turn 1); others are at rest
     float ringR[3] = {20.f, 40.f, 60.f};    // L3
     uint32_t budget = 8000;    // sweeps per match, counted

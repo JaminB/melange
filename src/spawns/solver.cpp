@@ -178,6 +178,10 @@ Solver::Eval Solver::Terrain(const Cand& c) {
             }
         }
         if (c.checkDrop && p.y - g > p_.fall) e.codes |= kG1;
+        // An AI cell whose surface is well above the land under it stands on something the land sweep cannot see (a
+        // prop or a mesh: DinerMight's cones, the W3D maps' structures). Placed at the land's g + lift, the worm was
+        // written inside it and hung there (gt-lw-local-test); such a cell is no candidate.
+        if ((c.key >> 24) == kGrid && (p.y - 5.f) - g > p_.cellAbove) e.codes |= kG1;
     }
     e.g = g;
     e.haveG = true;

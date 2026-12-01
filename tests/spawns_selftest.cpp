@@ -403,6 +403,20 @@ void RestingLift() {
     Check(ReportJson(r, 0).find("\"state\":0") != std::string::npos, "rest lift: the JSON has the state");
 }
 
+// An AI cell on a prop: its surface is 15 over the land the sweep sees (a cone, a W3D mesh). The worm was written at
+// the land's g + lift, inside the prop, and hung (gt-lw-local-test). Such cells are no candidates.
+void PropCells() {
+    FakeLand f;
+    for (int i = 0; i < 20; ++i) f.cells.push_back({-300.f + 20.f * static_cast<float>(i), 115.f, -300.f});   // on props
+    f.cells.push_back({200.f, 100.f, 200.f});                                                                  // on land
+    f.Worm(0, 0, 0, 900, 0);
+    Solver s(&f, Params{}, 51);
+    s.Pass1(1);
+    const Report& r = s.Result();
+    Check(r.worms[0].moved && r.worms[0].level == Level::L1, "prop cells: the worm is placed from L1");
+    Check(std::fabs(f.worms[0].pos.x - 200.f) < 0.01f && std::fabs(f.worms[0].pos.z - 200.f) < 0.01f, "prop cells: on the land cell, not a prop's");
+}
+
 void Knots() {
     // L2: a knot in the air over ground is a valid candidate (designer intent, no drop rule).
     FakeLand f;
@@ -886,6 +900,7 @@ int main() {
     DropRule();
     SunkFeet();
     RestingLift();
+    PropCells();
     Knots();
     FakeSlope();
     BoxClip();
