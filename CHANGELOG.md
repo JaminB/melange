@@ -28,7 +28,8 @@ makes every worm spawn valid.
 
 - At most 16 worms per match; a larger total is cut down deterministically (the largest team loses one at a time, ties
   to the highest team number) and shown in the preview and the log.
-- The team index is the start order (online: name order).
+- The team index is the start order. Online the game deals it when the match starts, so a lobby cannot tell which
+  player will be team 1.
 - Water that rises later in the match is not considered by the spawn solver.
 
 ## 0.18.0

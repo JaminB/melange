@@ -61,9 +61,11 @@ Any other top-level key is an error.
   highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4. 8/8 and 8/3/3/2 are not changed. The
   count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
   document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
-- **Team index is start order**: T1..T4 of the match's start data. Offline that is the set-up order. Online the game sorts
-  the players by name before it fills the start data, so team 1 is the first name in that order (UTF-16 code unit
-  order) and a lobby UI should label its rows that way.
+- **Team index is start order**: T1..T4 of the match's start data. Offline that is the set-up order. Online the game
+  deals the order when the match starts, and it is not the order of the names a lobby shows (the Net log's start data
+  names the players by string keys such as `ST:dbba1`): in LocalNet game tests (gt-lw-net-pair, 2026-12-01) the host
+  HostA played team 1 in five of eight matches against JoinB, and JoinB in the other three. A lobby cannot tell which
+  player will be team 1, so a lobby UI should label its rows "Team 1".."Team 4" and name nobody.
 - A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0) resolves to **absent**: the
   resolved document, its hash and the lobby agreement are those of a document without `teams`. A document without
   `teams` is byte-for-byte what 0.18 resolved.
