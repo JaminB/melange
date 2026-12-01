@@ -27,6 +27,7 @@
 #include "core/log.h"
 #include "levels/factory.h"
 #include "levels/probe.h"
+#include "spawns/spawns.h"
 #include "melange/gamestate.h"
 #include "lua/sim/bridge_internal.h"
 #include "lua/sim/sim_worms.h"
@@ -502,7 +503,9 @@ void RoundTime(const Call& c, Result& r, void*) {
 // level.test.probe {}: the Test probe (worm spawns at turn 1, deaths with their causes, explosions) and the mine
 // factory's fires (each mine's spawn and rest) and its last on-demand trigger. Main thread.
 void Probe(const Call&, Result& r, void*) {
-    r.json = jsonmini::Obj().Raw("probe", levels::probe::ReportJson()).Raw("factory", levels::factory::FiresJson()).End();
+    const std::string spawnReport = spawns::ReportJson();   // the solver's report of the match playing (else the last); null when none ran
+    r.json = jsonmini::Obj().Raw("probe", levels::probe::ReportJson()).Raw("factory", levels::factory::FiresJson())
+                 .Raw("spawnsReport", spawnReport.empty() ? std::string("null") : spawnReport).End();
 }
 }  // namespace
 

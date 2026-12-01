@@ -20,6 +20,7 @@
 #include "melange/testcmd.h"
 #include "rules/apply.h"
 #include "rules/doc.h"
+#include "spawns/spawns.h"
 #include "teams/core.h"
 #include "tools/json_read.h"
 
@@ -65,6 +66,11 @@ Vm g_vm;
 bool g_installed = false;
 const void* g_lastFrozen = nullptr;
 bool g_frozenTeams = false;
+bool g_testArmed = false;
+TestSpec g_test;
+
+// The Init hook (the melangeInitialise swap) is wanted while the frozen rules have teams or a Test's override waits.
+void UpdateHookWanted() { simbridge::SetInitHookWanted(g_frozenTeams || g_testArmed); }
 Hook g_beforeMines = nullptr, g_afterInitialise = nullptr;
 void* g_beforeMinesUser = nullptr;
 void* g_afterInitialiseUser = nullptr;
@@ -239,15 +245,29 @@ void OnFrozen(const std::string* canonical) {
         LOG_INFO("[teams] the frozen rules %s a teams member: the Init hook is %s", s.has ? "have" : "no longer have",
                  s.has ? "kept on" : "left to the sim mods");
     g_frozenTeams = s.has;
-    simbridge::SetInitHookWanted(s.has);
-    if (!s.has && !g_vm.live) LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
+    UpdateHookWanted();
+    if (!s.has && !g_vm.live && !g_testArmed) LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
 }
 
 void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm = Vm{};
     g_vm.live = true;
     g_vm.p.vm = l5::ContextSerial();
-    const Spec s = ParseSpec(canonical);
+    Spec s = ParseSpec(canonical);
+    if (g_testArmed) {
+        // A Test's own teams win over a frozen rules member; never summed or mixed.
+        if (s.has)
+            LOG_INFO("[teams] the Test's teams override the frozen rules' teams member (worms %d/%d/%d/%d, spawns %s)", g_test.worms[0],
+                     g_test.worms[1], g_test.worms[2], g_test.worms[3], g_test.safeSpawns ? "safe" : "engine");
+        s = Spec{};
+        s.has = true;
+        for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = g_test.worms[i];
+        s.safeSpawns = g_test.safeSpawns;
+        if (g_test.skipPass1) spawns::SetDebugSkip(g_test.skipPass1);
+        g_testArmed = false;
+        g_test = TestSpec{};
+        UpdateHookWanted();
+    }
     if (!s.has) {
         // A restore that was missed (an abort path): this VM must not read our counts.
         LogRestore(g_machine.Restore(), "a match VM without teams");
@@ -288,6 +308,15 @@ void OnVmClosed() {
     g_vm.p = Policy{};
     g_vm.rep = Report{};
 }
+
+void SetTestOverride(const TestSpec* t) {
+    g_testArmed = t != nullptr;
+    g_test = t ? *t : TestSpec{};
+    UpdateHookWanted();
+    if (t) LOG_INFO("[teams] a Test's teams are armed for the next match VM: worms %d/%d/%d/%d, spawns %s", t->worms[0], t->worms[1], t->worms[2],
+                    t->worms[3], t->safeSpawns ? "safe" : "engine");
+}
+bool TestOverrideArmed() { return g_testArmed; }
 
 Policy Current() { return g_vm.live ? g_vm.p : Policy{}; }
 bool SpawnsArmed() { return g_vm.live && g_vm.p.hasTeams && g_vm.p.safeSpawns; }

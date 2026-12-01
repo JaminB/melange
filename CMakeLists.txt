@@ -643,6 +643,13 @@ target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _
 target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(teams_selftest PRIVATE lua50_ref)
 
+# level.test's teams / spawns / spawnsDebug parameters (src/oasis/rpc/level_test_teams.*): 1-8 worms, the errors.
+add_executable(level_test_teams_selftest EXCLUDE_FROM_ALL
+    tests/level_test_teams_selftest.cpp src/oasis/rpc/level_test_teams.cpp src/tools/json_read.cpp)
+target_include_directories(level_test_teams_selftest PRIVATE src src/sdk)
+target_compile_definitions(level_test_teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(level_test_teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
 # Safe spawns (src/spawns/solver.*): the solver against a fake land (heightfield, solid boxes, water, AI cells, knots).
 add_executable(spawns_selftest EXCLUDE_FROM_ALL tests/spawns_selftest.cpp src/spawns/solver.cpp)
 target_include_directories(spawns_selftest PRIVATE src src/sdk)

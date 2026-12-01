@@ -3,6 +3,10 @@
 import type { ErgSession, TimeOfDay } from "../core";
 
 export interface TestTeam { human?: boolean; worms?: number; }
+/** level.test spawns: "safe" (the core spawn solver makes every spawn valid) or "engine" (the game's own, the default). */
+export type SpawnsMode = "safe" | "engine";
+/** The most worms one Test team can have (1-8) and the match's cap: Melange cuts a sum over 16 (8/8/8 plays 6/5/5). */
+export const TEST_MAX_WORMS_PER_TEAM = 8, TEST_MAX_WORMS = 16;
 
 export interface TestStep { state: string; key: string; detail: string; ms: number; }
 export type TestGoal = "playing" | "armed";
@@ -20,7 +24,7 @@ const STOPS: Record<TestGoal, ReadonlySet<string>> = {
 /** Starts the Test and waits for `goal` (or failed/ended) for at most `timeoutMs`. The subscription is made before the
  * call so no early state is missed; the call's own answer is the first state. */
 export async function runTest(erg: Pick<ErgSession, "test" | "onTest">,
-  opts: { tod?: TimeOfDay; goal?: TestGoal; timeoutMs: number; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[] }): Promise<TestRun> {
+  opts: { tod?: TimeOfDay; goal?: TestGoal; timeoutMs: number; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[]; spawns?: SpawnsMode }): Promise<TestRun> {
   const goal = opts.goal ?? "playing";
   const t0 = Date.now();
   const states: TestStep[] = [];
@@ -37,11 +41,12 @@ export async function runTest(erg: Pick<ErgSession, "test" | "onTest">,
   };
   const off = erg.onTest(add);
   try {
-    const t: { tod?: TimeOfDay; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[] } = {};
+    const t: { tod?: TimeOfDay; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[]; spawns?: SpawnsMode } = {};
     if (opts.tod) t.tod = opts.tod;
     if (opts.cleanMods !== undefined) t.cleanMods = opts.cleanMods;
     if (opts.postfx !== undefined) t.postfx = opts.postfx;
     if (opts.teams) t.teams = opts.teams;
+    if (opts.spawns) t.spawns = opts.spawns;
     const r = await erg.test(Object.keys(t).length ? t : undefined);
     answered = true;
     add({ state: r.state, key: r.key, detail: "" });

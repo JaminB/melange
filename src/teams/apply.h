@@ -27,6 +27,17 @@ void OnVmCreated(lua50::State* L, const std::string* canonical);
 // The match VM is closing: the counts go back.
 void OnVmClosed();
 
+// A Test's own teams (level.test teams[].worms / spawns; Oasis, offline): used for the next match VM in place of the
+// frozen rules document's teams member (the Test wins, logged; the two are never mixed). One-shot: the VM's creation
+// consumes it; null (or Fail/Disarm of the Test) clears it. worms 0 = the lobby's count.
+struct TestSpec {
+    int worms[kMaxTeams] = {0, 0, 0, 0};
+    bool safeSpawns = false;
+    uint16_t skipPass1 = 0;      // spawnsDebug.skipPass1 slot mask (handed to spawns::SetDebugSkip at this VM)
+};
+void SetTestOverride(const TestSpec* t);
+bool TestOverrideArmed();
+
 // This VM's teams, for the spawn solver, the lobby report, the Wormsign contributor and the recorder.
 struct Policy {
     bool hasTeams = false;       // the applied document has a teams member

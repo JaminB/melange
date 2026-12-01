@@ -22,6 +22,7 @@
 #include "melange/sim.h"
 #include "mods/lobby.h"
 #include "net/net.h"
+#include "teams/apply.h"
 
 namespace melange::levels::test {
 namespace {
@@ -49,7 +50,9 @@ uint64_t g_todPinUntil = 0;        // a pack level's pin holds the value until t
 TodApplied g_todLast;   // under g_mx
 std::string g_wormsKey;                // SetTeamWorms; under g_mx
 std::array<uint8_t, 4> g_worms{};
-bool g_wormsDue = false;               // the override for g_wormsKey was taken; written again at the VM's creation
+bool g_wormsSafe = false;
+uint16_t g_wormsSkip = 0;
+bool g_teamsArmed = false;             // teams::SetTestOverride is set for this Test's match VM
 std::string g_schemeKey, g_schemeName, g_schemeLua;   // SetScheme; under g_mx
 bool g_schemeDue = false;              // the override for g_schemeKey was taken; run at the VM's creation
 SchemeApplied g_schemeLast;            // under g_mx
@@ -61,39 +64,11 @@ bool Fail(char* err, size_t n, const std::string& why) {
 
 void Queue(TestState s, const std::string& key, const std::string& detail) { g_events.push_back({s, key, detail}); }
 
-// GM.GameInitData (0x190): NumberOfTeams u32 at +0x14, each team's NumOfWorms u32 at kWormsAt (re/notes gamestate-m3).
-constexpr uint32_t kWormsAt[4] = {0x34, 0x9c, 0xfc, 0x154};
-
-bool PokeWorms(uintptr_t init, const std::array<uint8_t, 4>& worms, uint32_t* teams, uint32_t was[4]) {
-    __try {
-        *teams = *reinterpret_cast<uint32_t*>(init + 0x14);
-        if (*teams < 1 || *teams > 4) return false;
-        for (uint32_t i = 0; i < *teams; ++i) {
-            uint32_t* n = reinterpret_cast<uint32_t*>(init + kWormsAt[i]);
-            was[i] = *n;
-            if (worms[i]) *n = worms[i];
-        }
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-// Main thread, under g_mx.
-void WriteTeamWorms(const char* when) {
-    gamestate::Var v;
-    uintptr_t init = 0;
-    if (gamestate::Var1("GM.GameInitData", &v) && v.type == gamestate::VarType::Container) {
-        const char* a = std::strstr(v.value, "\"addr\":");
-        if (a) init = static_cast<uintptr_t>(std::strtoull(a + 7, nullptr, 10));
-    }
-    uint32_t teams = 0, was[4] = {};
-    if (!init || !PokeWorms(init, g_worms, &teams, was)) {
-        LOG_WARN("[levels] test: %s: the worms per team could not be set (GM.GameInitData unreadable); the Quick Game's own count plays", when);
-        return;
-    }
-    LOG_INFO("[levels] test: %s: worms per team %u,%u,%u,%u for %u teams (were %u,%u,%u,%u)", when, g_worms[0], g_worms[1], g_worms[2],
-             g_worms[3], teams, was[0], was[1], was[2], was[3]);
+// The Test's teams are handed to teams:: (teams/apply.h) when the override starts: its one-shot override writes the counts
+// (teams::Plan, the 7-8 worm wrap, the restore) at the match VM's creation. Nothing here writes GameInitData.
+void ClearTeamsOverride() {
+    g_teamsArmed = false;
+    teams::SetTestOverride(nullptr);
 }
 
 bool NetSession() {
@@ -173,10 +148,7 @@ void OnContext(bool created, lua50::State* L, void*) {
     if (!created) return;
     std::lock_guard lk(g_mx);
     RestoreTod();
-    if (g_wormsDue) {
-        g_wormsDue = false;
-        WriteTeamWorms("the match VM");
-    }
+    g_teamsArmed = false;   // consumed by teams::OnVmCreated (rules apply), whichever context order
     if (g_schemeDue) {
         g_schemeDue = false;
         ApplyScheme(L);
@@ -221,6 +193,7 @@ void Disarm(const char* why) {
     if (!g_ovr.armed()) return;
     const std::string key = g_ovr.key();
     g_ovr.Disarm();
+    ClearTeamsOverride();
     Queue(TestState::Idle, key, why ? why : "");
 }
 
@@ -229,6 +202,7 @@ void Fail(const char* detail) {
     if (!g_ovr.armed()) return;
     const std::string key = g_ovr.key();
     g_ovr.Disarm();
+    ClearTeamsOverride();
     if (detail && std::string(detail) == kAttractRefused) ++g_attract;
     Queue(TestState::Failed, key, detail ? detail : "");
 }
@@ -254,11 +228,13 @@ TodApplied LastTod() {
     return g_todLast;
 }
 
-void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms) {
+void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms, bool safeSpawns, uint16_t skipPass1) {
     std::lock_guard lk(g_mx);
     g_wormsKey = key;
     g_worms = worms;
-    g_wormsDue = false;
+    g_wormsSafe = safeSpawns;
+    g_wormsSkip = skipPass1;
+    if (g_teamsArmed) ClearTeamsOverride();
 }
 
 void SetScheme(const std::string& key, const std::string& name, const std::string& lua) {
@@ -313,6 +289,7 @@ const char* Take(const char* frontendKey) {
     if (k.empty()) return nullptr;
     if (!engine::LevelDetails(k.c_str(), nullptr)) {
         g_ovr.Disarm();
+        ClearTeamsOverride();
         Queue(TestState::Failed, k, "the level is not registered; the frontend's choice loads");
         return nullptr;
     }
@@ -328,8 +305,12 @@ const char* Take(const char* frontendKey) {
         if (!t.applied && tod != Tod::Default) LOG_WARN("[levels] test: %s asked for %s: %s", k.c_str(), t.asked.c_str(), t.why.c_str());
         g_todLast = t;
         if (!g_wormsKey.empty() && g_wormsKey == k) {
-            WriteTeamWorms("the level set-up");
-            g_wormsDue = true;
+            teams::TestSpec ts;
+            for (int i = 0; i < 4; ++i) ts.worms[i] = g_worms[i];
+            ts.safeSpawns = g_wormsSafe;
+            ts.skipPass1 = g_wormsSkip;
+            teams::SetTestOverride(&ts);
+            g_teamsArmed = true;
             g_wormsKey.clear();
         }
         g_schemeLast = SchemeApplied{};
