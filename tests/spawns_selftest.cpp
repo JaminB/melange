@@ -100,6 +100,7 @@ public:
         worms[slot].active = true;
         worms[slot].team = team;
         worms[slot].posInTeam = 0;
+        worms[slot].state = 9;   // before turn 1 every worm is in the spawn drop (Params::fallState)
         worms[slot].pos = {x, y, z};
     }
 };
@@ -383,6 +384,23 @@ void SunkFeet() {
     Check(r.worms[0].moved && (r.worms[0].codes & kG2) && !(r.worms[0].codes & kG1), "sunk: feet 10 inside the floor -> G2, moved");
     Check(r.worms[0].level != Level::L6 && f.worms[0].pos.y > 100.f, "sunk: placed over the ground");
     Check(r.worms[1].level == Level::Kept && r.worms[2].level == Level::Kept, "sunk: 1.5 under and a valid worm are kept");
+}
+
+// A worm already at rest when pass 1 runs (the game: a knot worm off the land, a worm on a cramped map's ledge) does
+// not fall when written: it hung at g + lift in game test A. It is placed at g + watchLift instead.
+void RestingLift() {
+    FakeLand f;
+    f.Cells(40);
+    f.Worm(0, 0, 0, 900, 0);          // invalid (G1), falling: g + lift
+    f.Worm(1, 1, 50, 900, 50);        // invalid (G1), at rest: g + watchLift
+    f.worms[1].state = 0;
+    Solver s(&f, Params{}, 41);
+    s.Pass1(1);
+    const Report& r = s.Result();
+    Check(r.worms[0].moved && std::fabs(f.worms[0].pos.y - (r.worms[0].g + 10.f)) < 0.01f, "rest lift: a falling worm is placed at g + lift");
+    Check(r.worms[1].moved && std::fabs(f.worms[1].pos.y - (r.worms[1].g + 1.f)) < 0.01f, "rest lift: a worm at rest is placed at g + watchLift");
+    Check(r.worms[0].state == 9 && r.worms[1].state == 0, "rest lift: the report keeps each worm's state");
+    Check(ReportJson(r, 0).find("\"state\":0") != std::string::npos, "rest lift: the JSON has the state");
 }
 
 void Knots() {
@@ -867,6 +885,7 @@ int main() {
     LedgeFive();
     DropRule();
     SunkFeet();
+    RestingLift();
     Knots();
     FakeSlope();
     BoxClip();

@@ -507,6 +507,7 @@ void Solver::Pass1(int at, uint16_t skipMask) {
         o.team = in[s].team;
         o.posInTeam = in[s].posInTeam;
         o.before = o.after = in[s].pos;
+        o.state = in[s].state;
         o.level = in[s].active ? Level::Kept : Level::Absent;
         if (in[s].active) ++rep_.active;
     }
@@ -596,7 +597,7 @@ void Solver::Pass1(int at, uint16_t skipMask) {
             ++rep_.unsolved;
             continue;
         }
-        const V3 to{landing.x, landing.y + p_.lift, landing.z};
+        const V3 to{landing.x, landing.y + LiftFor(in[s]), landing.z};
         if (!b_->Place(s, to)) {
             o.level = Level::L6;
             o.codes |= kBudget;
@@ -674,7 +675,7 @@ void Solver::Pass1b(uint16_t skipMask) {
             o.level = Level::L6;
             continue;
         }
-        const V3 to{landing.x, landing.y + p_.lift, landing.z};
+        const V3 to{landing.x, landing.y + LiftFor(in[s]), landing.z};
         if (!b_->Place(s, to)) continue;
         if (!o.moved) {
             --rep_.kept;
@@ -814,9 +815,9 @@ std::string ReportJson(const Report& r, double ms) {
         AppendV(&s, w.after);
         s += ",\"g\":";
         AppendF(&s, w.g);
-        Appendf(&s, ",\"codes\":\"%s\",\"level\":\"%s\",\"moved\":%s,\"spacing\":%.0f,\"ledge\":%u,\"sweeps\":%u}", CodesText(w.codes).c_str(),
+        Appendf(&s, ",\"codes\":\"%s\",\"level\":\"%s\",\"moved\":%s,\"spacing\":%.0f,\"ledge\":%u,\"sweeps\":%u,\"state\":%u}", CodesText(w.codes).c_str(),
                 LevelName(w.level), w.moved ? "true" : "false", static_cast<double>(w.spacing), static_cast<unsigned>(w.ledge),
-                w.sweeps);
+                w.sweeps, static_cast<unsigned>(w.state));
     }
     s += "],\"moves\":[";
     first = true;

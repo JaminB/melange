@@ -85,8 +85,10 @@ struct Params {
     float spacing[3] = {40.f, 30.f, 20.f};  // G5 ladder
     float hazard = 40.f;       // G6
     float margin = 10.f;       // G7
-    float lift = 10.f;         // passes 1 and 1b place at g + lift (the engine's own random-spawn lift; the worm falls)
-    float watchLift = 1.f;     // the watchdog places at g + watchLift (a worm written at rest does not fall)
+    float lift = 10.f;         // passes 1 and 1b place a falling worm at g + lift (the engine's own random-spawn lift)
+    float watchLift = 1.f;     // the watchdog, and passes 1 and 1b for a worm not in fallState, place at g + watchLift
+                               // (a worm written at rest does not fall: it would hang at g + lift)
+    uint32_t fallState = 9;    // the physics state of the spawn drop (before turn 1); others are at rest
     float ringR[3] = {20.f, 40.f, 60.f};    // L3
     uint32_t budget = 8000;    // sweeps per match, counted
     uint32_t minShare = 200;   // fair share floor per invalid worm
@@ -122,6 +124,7 @@ struct WormOut {
     float spacing = 0;         // the D the final place passed (0: not checked)
     uint8_t ledge = 0;         // bearings with ground at the final place
     uint32_t sweeps = 0;       // sweeps spent on this worm
+    uint32_t state = 0;        // its physics state when pass 1 read it (fallState: still in the spawn drop)
 };
 
 struct Move {                  // one placement write (pass 1, 1b or the watchdog)
@@ -205,6 +208,8 @@ private:
     bool Spaced(const V3& at, float d, int self) const;
     bool HazardFree(const V3& at) const;
     float Score(const V3& p, int team, int self) const;
+    // passes 1 and 1b: g + lift for a worm still in the spawn drop, g + watchLift for one at rest (it would hang)
+    float LiftFor(const WormIn& w) const { return w.state == p_.fallState ? p_.lift : p_.watchLift; }
     void BuildStatic();
     void BuildL4();
     std::vector<Cand> LevelCands(Level l, int team);
