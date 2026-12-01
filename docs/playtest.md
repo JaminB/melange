@@ -488,6 +488,36 @@ worm has one turn, ended through the match console or `level.test.endTurn`) in w
 Turn ends through the match console (`SendMessage('Timer.TurnTimedOut')` from the main thread) each log 13 engine
 `DeterminismChecker` ASSERTs. They come from the harness, not from the teams feature.
 
+### `lw-net-pair.mjs` (gt-lw-net-pair: worms per team on a LocalNet pair)
+
+`node lw-net-pair.mjs <run> [--out D]`, one pair lease per run (P1 or P2; build dist-va-lw-019, the Landsraad 1.1 test
+copy on the host, va-spawns, va-probe and va-kit, `--exempt va-spawns,va-probe,landsraad`, a clean `Rules.Dir` per run,
+`M6Test.Enabled=1` and `LuaConsole.MatchConsoleOnline=1`). The map is picked on the host before it creates the match:
+`m6t.post2 WXMsg.SetDataResource WXD.Level.LastPlayed Multi.<map>` (the network mode makes the last-played level its
+current one when the host enters Create Match); both peers' `WXD.Level.Current` and the match's level are read back.
+
+- `diner`: 2x8 on Multi.DinerMight with the lobby checks: the host's edit in the lobby (All teams 7), the joiner's toast
+  within 2 s of the host's publish line, the joiner's Teams tab read-only with the host's counts (docshot `lw-gtC-peer`)
+  and an edit refused, then the host's last edit (7 to 8) right before its Start, which must hold until the joiner
+  re-acks.
+- `cramp`: 8/3 on Multi.CrateEscape (the smallest map by land area), the joiner's LocalNet name changed to "Atreides".
+- `caldera`, `safe4`: 2x8 on Multi.foldspace_caldera and 2x4 safe on Diner Might, set at the main menu, then
+  `pt flow localnet --launched`.
+- `ls10`: the joiner on Landsraad 1.0.0 (the released folder, `git archive origin/main plugins/landsraad/mod`): its
+  toasts carry the raw keys ("Host changed worms.2: 8 to 6"), and its log has no Lua error from Landsraad. Then the host
+  removes `teams` and the match plays 2x4 with rules but no teams.
+- `old`: the joiner on Melange 0.18 (melange-wt-018/dist-va-gate3) and Landsraad 1.0.0: with teams the host's start is
+  held ("JoinB can't use these rules (unknown_field)"); once the host removes teams, the held start goes ahead.
+
+In each match: the va-spawns checker on both peers (the settled table, the planned counts, 0 problems),
+`SPAWNS.table()` equal on both peers, `spawns.report` digests equal with 0 unsolved, `mlg.rules.applied` equal on
+both peers (4 fields, written after pass 1, with teams; the 0.18 3-field form without), the host's applied check ok
+with no mismatch, GameInitData's `Tn_NumOfWorms` per team index, 4 fired turns (`turn select --via kit`, `turn fire
+--via press` on the active machine), and `pt desync --turns 3`.
+
+The online start order is the game's deal, not the lobby's name order: HostA was team 1 in five of eight matches
+against JoinB, and JoinB in three. The Teams rows therefore say "Team n" and name nobody (Landsraad 1.1 e64bec8).
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
