@@ -50,14 +50,20 @@ A map's spawn mode is either:
 
 - **Random** (the default): worms land wherever the game's own random spawn logic puts them, same as an unedited
   map.
-- **Knots:** place up to 8 numbered markers (`WORM0`..`WORM7`); worm *i* always starts on marker *i*. Every match
-  needs all 8, even in smaller games — the map simply won't use the markers past the worm count.
+- **Knots:** place numbered markers `WORM0`, `WORM1`, ... (up to 16, `WORM0`..`WORM15`); worm *i* always starts on marker *i*. The
+  generated setup covers the markers the map has, counting from `WORM0` up to the first gap, so a map with eight markers
+  behaves as before and a match of up to 16 worms needs 16. A worm without a marker (past the last, or after a gap) starts
+  at random, and the checks warn when a match needs more markers than the map has.
 - **Knots by team:** sixteen markers (`WORM0`..`WORM15`), four per team: team 1's worms start on `WORM0`..`WORM3`,
   team 2's on `WORM4`..`WORM7`, team 3's on `WORM8`..`WORM11` and team 4's on `WORM12`..`WORM15`, the first worm of a
   team on its first marker, whatever slots the match deals the worms (a game of four teams of two puts team 2 on
   `WORM4` and `WORM5`, not on `WORM2` and `WORM3` as plain knots would). Put each team's four markers in its own base
   and every team starts there. A two-team game needs `WORM0`..`WORM7`; the checks warn when `WORM8`..`WORM15` are
-  missing, which a third or fourth team needs. A team's fifth and sixth worms start at random.
+  missing, which a third or fourth team needs. **More than four worms per team:** in a match of at most two teams the
+  markers of teams 3 and 4 are free, so a team's worms 5 to 8 start on them: team 1's fifth to eighth worm on `WORM8`..`WORM11`,
+  team 2's on `WORM12`..`WORM15`. Only markers the map has are used (the setup lists them), so put them next to the
+  team's own four for a team of eight; a worm without a marker starts at random. A match of three or four teams holds at
+  most 16 worms in all and keeps four per team on their own markers, as before.
 - **Areas dealt per match** (Melange 0.15): named spawn areas, each in a group (for example four `sand` areas and one
   `palace`), with 1-8 markers each (at most 8 areas and 32 markers, `WORM0`..`WORM31`: area 1's markers first, then
   area 2's, and so on). At the start of every match Melange deals each team one area from the match's seed, so every
