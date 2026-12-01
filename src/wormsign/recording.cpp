@@ -63,6 +63,8 @@ std::string ContributorKey(const std::string& headJson) {
     return KeyOf(v.Get("contributors"));
 }
 
+bool IsCoreFeature(const std::string& name) { return name == "teams-1"; }
+
 bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     *out = Recording{};
     out->format = r.Format();
@@ -82,7 +84,7 @@ bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     out->contributors = KeyOf(head.Get("contributors"));
     if (const json::Value* fx = head.Get("fixes"); fx && fx->IsArray())
         for (const json::Value& e : fx->items)
-            if (e.IsString() && !e.string.empty()) out->fixes.push_back(e.string);
+            if (e.IsString() && !e.string.empty()) (IsCoreFeature(e.string) ? out->features : out->fixes).push_back(e.string);
     if (const json::Value* cl = head.Get("contributors"); cl && cl->IsArray())
         for (const json::Value& e : cl->items)
             out->contribNames.push_back(e.IsString() ? e.string.substr(0, e.string.find('@')) : Str(e, "name"));

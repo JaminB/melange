@@ -8,6 +8,9 @@ that document: which fields exist, their types and ranges, and the weapons with 
 The tables under "Generated tables" below are written by `rules_fields_selftest --markdown`, and the self-test fails
 when they are out of date. Everything else on this page is written by hand.
 
+> The worms-per-team member (`teams`) is not a game style field: it is a separate member of the rules document
+> (see [rules.md](rules.md), "Teams"). The catalog below does not list it.
+
 ## What a style holds
 
 A `SchemeData` has 91 fields. The catalog covers the 29 that a rules document may set:

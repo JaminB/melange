@@ -126,16 +126,23 @@ Ack ParseAck(std::string_view v) {
     return a;
 }
 
-std::string BuildApplied(const Applied& a) { return "1;" + a.hash16 + ";" + a.fnv16; }
+std::string BuildApplied(const Applied& a) {
+    std::string s = "1;" + a.hash16 + ";" + a.fnv16;
+    if (a.hasTeams) s += ";" + a.teams16;
+    return s;
+}
 
 bool ParseApplied(std::string_view v, Applied* out) {
     const auto p = SplitSemi(v);
-    if (p.size() != 3 || p[0] != "1") return false;
+    if ((p.size() != 3 && p.size() != 4) || p[0] != "1") return false;
     if (p[1] != "-" && !IsHex16(p[1])) return false;
     if (!p[2].empty() && !IsHex16(p[2])) return false;
+    if (p.size() == 4 && (p[1] == "-" || !IsHex16(p[3]))) return false;
     if (out) {
         out->hash16.assign(p[1]);
         out->fnv16.assign(p[2]);
+        out->hasTeams = p.size() == 4;
+        out->teams16.assign(p.size() == 4 ? p[3] : std::string_view());
     }
     return true;
 }
@@ -216,6 +223,9 @@ std::string CompareApplied(const Applied& ours, const Applied& theirs) {
         return theirs.hash16 == "-" ? "applied no rules (ours " + ours.hash16 + ")"
                                     : "applied rules " + theirs.hash16 + " (ours " + ours.hash16 + ")";
     if (theirs.fnv16 != ours.fnv16) return "scheme fnv " + theirs.fnv16 + " (ours " + ours.fnv16 + ")";
+    if (theirs.hasTeams != ours.hasTeams)
+        return theirs.hasTeams ? "applied teams " + theirs.teams16 + " (ours none)" : "applied no teams (ours " + ours.teams16 + ")";
+    if (theirs.teams16 != ours.teams16) return "teams fnv " + theirs.teams16 + " (ours " + ours.teams16 + ")";
     return "";
 }
 

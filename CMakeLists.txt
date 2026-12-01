@@ -335,7 +335,7 @@ target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
 
 # The rules document (src/rules/doc.*): validation, resolution, canonical hash and schema; the registry of modes; the
 # draft file; spice.json "modes" / "matchSettings" (fixtures: tests/fixtures/rules).
-add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp
+add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp src/rules/teams_plan.cpp
     src/rules/draft.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_doc_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -633,6 +633,28 @@ target_compile_definitions(sim_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CR
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(sim_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(sim_selftest PRIVATE lua50_ref bcrypt psapi shell32 ole32)
+
+# Worms per team (src/teams/core.*): the GameInitData counts on a fake buffer (write, restore, cap, missed restores),
+# the names of worms 7-8, the teams fnv, and the melangeInitialise wrap chunk in lua50_ref over a fake lib_help.
+add_executable(teams_selftest EXCLUDE_FROM_ALL
+    tests/teams_selftest.cpp src/teams/core.cpp src/rules/teams_plan.cpp)
+target_include_directories(teams_selftest PRIVATE src src/sdk)
+target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(teams_selftest PRIVATE lua50_ref)
+
+# level.test's teams / spawns / spawnsDebug parameters (src/oasis/rpc/level_test_teams.*): 1-8 worms, the errors.
+add_executable(level_test_teams_selftest EXCLUDE_FROM_ALL
+    tests/level_test_teams_selftest.cpp src/oasis/rpc/level_test_teams.cpp src/tools/json_read.cpp)
+target_include_directories(level_test_teams_selftest PRIVATE src src/sdk)
+target_compile_definitions(level_test_teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(level_test_teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
+# Safe spawns (src/spawns/solver.*): the solver against a fake land (heightfield, solid boxes, water, AI cells, knots).
+add_executable(spawns_selftest EXCLUDE_FROM_ALL tests/spawns_selftest.cpp src/spawns/solver.cpp)
+target_include_directories(spawns_selftest PRIVATE src src/sdk)
+target_compile_definitions(spawns_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(spawns_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 # dist/Mods/mega-bazooka (component F): the spice.json weapons array parses, sim/main.lua compiles under the
 # real Lua 5.0 dialect, and the shipped icon/HUD art matches the manifest's own size and format rules.

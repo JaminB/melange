@@ -41,6 +41,7 @@ const HAND_MAP = {
   'src/lua/wum_peer.cpp:kChannel': null,
   // wum.rules (Melange 0.18) is filled by two files that each get or create the table and register into it with
   // RegisterFunctions(L, -1, ...); wum_rules_weapons.cpp also adds wum.draw.weaponIcon the same way.
+  // (Melange 0.19 adds wum.rules.teamPlan and registry().teams there.)
   'src/lua/wum_rules.cpp:kRules': 'rules',
   'src/lua/wum_rules_weapons.cpp:kRules': 'rules',
   'src/lua/wum_rules_weapons.cpp:kDraw': 'draw',

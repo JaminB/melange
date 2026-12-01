@@ -1,0 +1,70 @@
+#include "oasis/rpc/level_test_teams.h"
+
+#include "rules/teams_plan.h"
+
+namespace melange::oasis::testteams {
+
+bool Ask::wantsTeamsFeature() const {
+    for (uint8_t w : worms)
+        if (w) return true;
+    return spawns == "safe";
+}
+
+namespace {
+bool Bad(std::string* err, const char* why) {
+    *err = why;
+    return false;
+}
+}  // namespace
+
+bool Parse(const json::Value& p, bool online, Ask* out, std::string* err) {
+    Ask a;
+    if (const json::Value* s = p.Get("spawns"); s && !s->IsNull()) {
+        if (!s->IsString() || (s->string != "safe" && s->string != "engine")) return Bad(err, "spawns: \"safe\" (the solver makes every spawn valid) or \"engine\" (the game's own, the default)");
+        a.spawns = s->string;
+    }
+    if (const json::Value* d = p.Get("spawnsDebug"); d && !d->IsNull()) {
+        if (online) return Bad(err, "spawnsDebug is for offline Tests only");
+        if (!d->IsObject()) return Bad(err, "spawnsDebug: {skipPass1: [slot, ...]}");
+        for (const auto& [k, v] : d->members) {
+            if (k != "skipPass1") return Bad(err, "spawnsDebug: only skipPass1 is known");
+            if (!v.IsArray() || v.items.size() > teams::kMaxTotal) return Bad(err, "spawnsDebug.skipPass1: an array of up to 16 worm slots (0-15)");
+            for (const json::Value& e : v.items) {
+                if (!e.IsNumber() || e.number < 0 || e.number >= teams::kMaxTotal || e.number != static_cast<int>(e.number))
+                    return Bad(err, "spawnsDebug.skipPass1: worm slots are whole numbers from 0 to 15");
+                a.skipPass1 = static_cast<uint16_t>(a.skipPass1 | (1u << static_cast<int>(e.number)));
+            }
+        }
+        if (a.skipPass1 && a.spawns != "safe") return Bad(err, "spawnsDebug.skipPass1 needs spawns: \"safe\" (pass 1 only runs then)");
+    }
+    const json::Value* t = p.Get("teams");
+    if (t && !t->IsNull()) {
+        if (!t->IsArray() || t->items.size() < 2 || t->items.size() > 4)
+            return Bad(err, "teams: an array of 2 to 4 teams, each {human: true|false, worms?: 1-8}");
+        a.hasTeams = true;
+        a.n = static_cast<int>(t->items.size());
+        for (size_t i = 0; i < t->items.size(); ++i) {
+            const json::Value& e = t->items[i];
+            if (!e.IsObject()) return Bad(err, "teams: each team is an object {human, worms}");
+            bool human = true;
+            if (const json::Value* h = e.Get("human"); h && !h->IsNull()) {
+                if (!h->IsBool()) return Bad(err, "teams: human is true or false");
+                human = h->boolean;
+            }
+            a.humans += human;
+            if (i == 1 && !human) a.secondIsComputer = true;
+            if (const json::Value* w = e.Get("worms"); w && !w->IsNull()) {
+                if (!w->IsNumber() || w->number < 1 || w->number > teams::kMaxPerTeam || w->number != static_cast<int>(w->number))
+                    return Bad(err, "teams: worms is a whole number from 1 to 8 (at most 16 worms in all)");
+                a.worms[i] = static_cast<uint8_t>(w->number);
+            }
+        }
+        const bool allHuman = a.humans == a.n;
+        if (!allHuman && !(a.n == 2 && a.humans == 1 && a.secondIsComputer))
+            return Bad(err, "teams: the Quick Game starts 2-4 human teams, or a human team then a computer team");
+    }
+    *out = a;
+    return true;
+}
+
+}  // namespace melange::oasis::testteams

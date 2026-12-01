@@ -36,6 +36,8 @@
 #include "melange/postfx.h"
 #include "mods/lobby.h"
 #include "oasis/providers.h"
+#include "rules/teams_plan.h"
+#include "oasis/rpc/level_test_teams.h"
 #include "oasis/rpc/params.h"
 #include "render/keytap.h"
 #include "tools/json_mini.h"
@@ -193,32 +195,13 @@ bool ValidBaseKey(const std::string& k) {
     return true;
 }
 
-// teams: [{human: bool, worms?: 1-4}, ...]: two to four teams, every one human (QuickStartHvH ... HvHvHvH) or a human
-// and a computer team (QuickStartHvC, the default), the only starts the frontend has.
-bool ParseTeams(const json::Value& p, std::string* mode, std::array<uint8_t, 4>* worms, Result& r) {
-    const json::Value* t = p.Get("teams");
-    if (!t || t->IsNull()) return true;
-    if (!t->IsArray() || t->items.size() < 2 || t->items.size() > 4)
-        return Fail(r, rpc::kBadParams, "teams: an array of 2 to 4 teams, each {human: true|false, worms?: 1-4}");
-    int humans = 0;
-    for (size_t i = 0; i < t->items.size(); ++i) {
-        const json::Value& e = t->items[i];
-        bool human = true;
-        if (!e.IsObject()) return Fail(r, rpc::kBadParams, "teams: each team is an object {human, worms}");
-        if (!OptFlag(e, "human", &human, r)) return false;
-        humans += human;
-        if (const json::Value* w = e.Get("worms"); w && !w->IsNull()) {
-            if (!w->IsNumber() || w->number < 1 || w->number > 4 || w->number != static_cast<int>(w->number))
-                return Fail(r, rpc::kBadParams, "teams: worms is a whole number from 1 to 4");
-            (*worms)[i] = static_cast<uint8_t>(w->number);
-        }
-    }
-    const size_t n = t->items.size();
-    if (humans == static_cast<int>(n)) *mode = erg::quickstart::kModes[n - 1];
-    else if (n == 2 && humans == 1 && !(t->items[1].Get("human") && t->items[1].Get("human")->IsBool() && t->items[1].Get("human")->boolean))
-        *mode = erg::quickstart::kModes[0];
-    else
-        return Fail(r, rpc::kBadParams, "teams: the Quick Game starts 2-4 human teams, or a human team then a computer team");
+// teams: [{human: bool, worms?: 1-8}, ...]: two to four teams, every one human (QuickStartHvH ... HvHvHvH) or a human
+// and a computer team (QuickStartHvC, the default), the only starts the frontend has; spawns: "safe" | "engine";
+// spawnsDebug: {skipPass1: [slot, ...]} (level_test_teams.h).
+bool ParseTeams(const json::Value& p, std::string* mode, testteams::Ask* ask, Result& r) {
+    std::string err;
+    if (!testteams::Parse(p, g_inLobby, ask, &err)) return Fail(r, rpc::kBadParams, err);
+    if (ask->hasTeams) *mode = erg::quickstart::kModes[ask->humans == ask->n ? ask->n - 1 : 0];
     return true;
 }
 
@@ -272,8 +255,9 @@ void Test(const Call& c, Result& r, void*) {
     postfxOn = !cleanMods;
     if (!OptFlag(p, "postfx", &postfxOn, r)) return;
     std::string mode;
-    std::array<uint8_t, 4> worms{};
-    if (!ParseTeams(p, &mode, &worms, r)) return;
+    testteams::Ask ask;
+    if (!ParseTeams(p, &mode, &ask, r)) return;
+    const std::array<uint8_t, 4>& worms = ask.worms;
     // meshBanks: [{file, mod}], absolute .xom paths and the mod id their mesh names start with
     std::vector<TestBank> banks;
     if (const json::Value* mbv = p.Get("meshBanks"); mbv && !mbv->IsNull()) {
@@ -372,7 +356,7 @@ void Test(const Call& c, Result& r, void*) {
         g_clean = cleanMods || !postfxOn ? CleanRoom{key, cleanMods, postfxOn} : CleanRoom{};
         g_startMode = mode == erg::quickstart::kModes[0] ? "" : mode;
     }
-    levels::test::SetTeamWorms(worms == std::array<uint8_t, 4>{} ? "" : key, worms);
+    levels::test::SetTeamWorms(ask.wantsTeamsFeature() ? key : "", worms, ask.spawns == "safe", ask.skipPass1);
     levels::test::SetScheme(schemeLua.empty() ? "" : key, schemeName, schemeLua);
     simbridge::SetTestCleanRoom(cleanMods ? key : "");
     if (postfxOn) postfx::SetSuppressed(false);   // a clean room left over from an earlier Test that never ended
@@ -391,10 +375,27 @@ void Test(const Call& c, Result& r, void*) {
     if (!level.empty()) LOG_INFO("[erg] test: a Test of the installed pack level %s%s%s", key.c_str(), schemeName.empty() ? "" : " in the game style ", schemeName.c_str());
     jsonmini::Arr wormsOut;
     for (uint8_t w : worms) wormsOut.Raw(std::to_string(w));
+    // what teams::Plan will play (a sum over 16 is cut: the largest drops by one, ties to the highest team)
+    jsonmini::Arr plannedOut;
+    int planned[teams::kMaxTeams] = {};
+    bool clamped = false;
+    if (ask.hasTeams) {
+        int want[teams::kMaxTeams] = {}, lobby[teams::kMaxTeams] = {4, 4, 4, 4};
+        for (int i = 0; i < teams::kMaxTeams; ++i) want[i] = worms[i];
+        const teams::PlanResult pr = teams::Plan(want, lobby, ask.n);
+        clamped = pr.clamped;
+        for (int i = 0; i < teams::kMaxTeams; ++i) planned[i] = pr.counts[i];
+        if (clamped)
+            LOG_INFO("[erg] test: worms per team %d/%d/%d/%d exceed the 16-worm cap: %d/%d/%d/%d play", want[0], want[1], want[2], want[3],
+                     planned[0], planned[1], planned[2], planned[3]);
+    }
+    for (int i = 0; i < ask.n; ++i) plannedOut.Raw(std::to_string(planned[i]));
     r.json = jsonmini::Obj().Str("key", key).Str("state", quick ? "starting" : "armed").Bool("baseline", !base.empty())
                  .Bool("packLevel", !level.empty()).Str("scheme", schemeName)
                  .Str("quickStart", mode.empty() ? erg::quickstart::kModes[0] : mode.c_str())
                  .Raw("teamWorms", wormsOut.End())
+                 .Raw("plannedWorms", plannedOut.End()).Bool("clamped", clamped)
+                 .Str("spawns", ask.spawns.empty() ? "engine" : ask.spawns).Raw("spawnsDebug", ask.skipPass1 ? "{\"skipPass1\":true}" : "null")
                  .Int("meshBanks", static_cast<long long>(banks.size()))
                  .Raw("cleanRoom", jsonmini::Obj().Bool("simMods", !cleanMods).Bool("postfx", postfxOn).End())
                  .End();

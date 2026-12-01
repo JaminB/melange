@@ -201,6 +201,22 @@ void Recordings() {
         Expect(ArmRefusal(rf, ArmEnv{}).find("sim fixes (drum)") != std::string::npos,
                "a recording that ran an agreed fix is refused: a replay runs offline without it");
     }
+    {
+        // Melange 0.19: "teams-1" (worms per team) rides in the fixes so an older Melange refuses the recording; this
+        // build knows it as a core feature and replays it. An unknown one is still refused.
+        Build f = b;
+        f.head = R"({"format":1,"engineHash":1,"exeBuild":"1077","melange":"test","online":false,"fixes":["teams-1"],)"
+                 R"("contentHash":"","contributors":[],"tickMs":20})";
+        Recording rf;
+        Expect(Load(WriteWsr(f), &rf, &err) && rf.fixes.empty() && rf.features.size() == 1 && rf.features[0] == "teams-1",
+               "teams-1 is a core feature, not a sim fix");
+        Expect(ArmRefusal(rf, ArmEnv{}).find("sim fixes") == std::string::npos, "a recording with teams-1 is not refused for it");
+        Expect(IsCoreFeature("teams-1") && !IsCoreFeature("teams-2") && !IsCoreFeature("drum"), "the core feature list");
+        f.head = R"({"format":1,"engineHash":1,"exeBuild":"1077","melange":"test","online":false,"fixes":["teams-2"],)"
+                 R"("contentHash":"","contributors":[],"tickMs":20})";
+        Expect(Load(WriteWsr(f), &rf, &err) && ArmRefusal(rf, ArmEnv{}).find("sim fixes (teams-2)") != std::string::npos,
+               "a core feature this build does not know is refused");
+    }
     Expect(rec.seeds.size() == 4 && rec.draws.size() == 4 && rec.inputs.size() == 40, "record counts");
     Expect(rec.firstTick == 1 && rec.lastTick == 1600 && rec.TickCount() == 1595, "tick range and gap");
     TickHash h;

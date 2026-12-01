@@ -80,4 +80,10 @@ struct LandHit {
 constexpr int kLandRaysPerFrame = 256;       // all callers together; more in one frame: Budget
 constexpr float kLandRayMaxLength = 4096.f;  // a longer segment is searched over its first 4096 units only
 LandRayResult LandRay(const Vec3& a, const Vec3& b, LandHit* out);  // Invalid: a non-finite coordinate
+// The same sweep for deterministic sim-side callers (the spawn solver, inside the match VM's Initialise and its sim
+// ticks): no frame budget (the caller counts its own) and no in-match test. It reads only the land frames and the
+// heightmap and puts the engine's query globals back, so the simulation never sees it (docs/teams-re.md Q7). Main thread.
+LandRayResult LandRaySim(const Vec3& a, const Vec3& b, LandHit* out);
+// Entities without the in-match test, for the same callers (the mines and drums exist inside Initialise). Main thread.
+int EntitiesSim(Entity* out, int max);
 }

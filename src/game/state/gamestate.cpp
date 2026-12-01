@@ -458,5 +458,16 @@ LandRayResult LandRay(const Vec3& a, const Vec3& b, LandHit* out) {
     return r;
 }
 
+LandRayResult LandRaySim(const Vec3& a, const Vec3& b, LandHit* out) {
+    if (!out || !detail::InWorld(a) || !detail::InWorld(b)) return LandRayResult::Invalid;
+    if (!Available() || !MainThread() || !LandCheck() || g_landFaulted) return LandRayResult::Unavailable;
+    return detail::SegmentLandRay(&EngineSweep, a, b, out);
+}
+
+int EntitiesSim(Entity* out, int max) {
+    if (!out || max < 0 || !Available() || !MainThread()) return 0;
+    return detail::WalkEntities(kLayout, out, max);
+}
+
 MELANGE_MODULE(GameState);
 }  // namespace melange::gamestate
