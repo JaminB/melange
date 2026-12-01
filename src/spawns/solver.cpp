@@ -725,6 +725,15 @@ bool Solver::Watch(uint32_t tick, bool playPhase) {
         if (in[s].state == 8) why |= 1;
         if (in[s].pos.y < w_.water + p_.drownFeet) why |= 2;
         if (in[s].pos.y < placed_[s].at.y - p_.watchFell) why |= 4;
+        // hung: still exactly where pass 1 left it, well over its landing, once the spawn drop is over. A worm whose
+        // sphere touches a prop (a boat's bollard on Multi.Saboteurs, gt-lw-local-test) or one the engine itself spawned
+        // inside a mesh stays in the air with no velocity; a worm that came down onto a prop is not "exactly there".
+        {
+            const V3& at = rep_.worms[s].after;
+            if (tick - watchStart_ >= p_.hangTicks && std::fabs(in[s].pos.x - at.x) < 0.25f && std::fabs(in[s].pos.z - at.z) < 0.25f &&
+                std::fabs(in[s].pos.y - at.y) < 0.25f && in[s].pos.y - placed_[s].at.y > p_.hangAbove)
+                why |= 8;
+        }
         if (!why) continue;
         ++trips_[s];
         bad_[s].push_back(in[s].pos);
@@ -834,7 +843,7 @@ std::string ReportJson(const Report& r, double ms) {
         AppendV(&s, m.to);
         Appendf(&s, ",\"level\":\"%s\",\"why\":\"%s\"}", LevelName(m.level),
                 m.pass == 3 ? ((m.why & 1 ? std::string("drowning ") : std::string()) + (m.why & 2 ? "underwater " : "") +
-                               (m.why & 4 ? "fell" : ""))
+                               (m.why & 4 ? "fell " : "") + (m.why & 8 ? "hung" : ""))
                                   .c_str()
                             : CodesText(m.why).c_str());
     }

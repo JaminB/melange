@@ -274,7 +274,7 @@ void LogMoves() {
             continue;
         }
         LOG_INFO("[spawns] %s: slot %d moved (%s) from (%.1f, %.1f, %.1f) to (%.1f, %.1f, %.1f) by %s%s", pass, m.slot,
-                 m.pass == 3 ? (m.why & 1 ? "drowning" : m.why & 2 ? "under water" : "fell") : CodesText(m.why).c_str(), m.from.x,
+                 m.pass == 3 ? (m.why & 1 ? "drowning" : m.why & 2 ? "under water" : m.why & 4 ? "fell" : "hung") : CodesText(m.why).c_str(), m.from.x,
                  m.from.y, m.from.z, m.to.x, m.to.y, m.to.z, LevelName(m.level),
                  m.pass == 3 ? (" at tick " + std::to_string(m.tick)).c_str() : "");
         const float from[3] = {m.from.x, m.from.y, m.from.z}, to[3] = {m.to.x, m.to.y, m.to.z};

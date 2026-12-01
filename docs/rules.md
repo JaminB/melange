@@ -108,7 +108,8 @@ every worm and moves only the ones whose place is invalid, the same way on every
   re-checks the distance to the mines, drums and sentries now placed. Then `mlg.rules.applied` is written with the
   solver's digest (the teams fnv). **Pass 2**, a watchdog on a core sim tick (not behind the sim-mod gate), runs until
   the first turn's turn clock starts or for 300 ticks. It moves a worm that drowns, stands in the water (feet under
-  water + 7) or rests more than 60 under its predicted landing, at most twice per worm. Its moves go to Wormsign (the
+  water + 7), rests more than 60 under its predicted landing or, 25 ticks in, still hangs exactly where it was written
+  more than 5 over its landing (its body caught on a prop), at most twice per worm. Its moves go to Wormsign (the
   `melange.rules` contributor) and the logs.
 - A place P is valid when (world units): G1 a sweep of the whole column from P + 20 finds ground g with a drop of at
   most 600 (the engine deals no fall damage at the match start; G2-G7 are judged at the landing, so a knot in the air
@@ -116,14 +117,16 @@ every worm and moves only the ones whose place is invalid, the same way on every
   G3 g at least 40 over the water; G4 ground under 6 of 8 bearings at radius 8, no two opposite ones missing; G5 at
   least 40 from every worm accepted before it; G6 at least 40 from a mine, drum or sentry; G7 10 inside the land's
   bounds. A valid worm is never moved (knot spawns included).
-- An invalid worm takes the best candidate of the ladder: L1 the AI's walkable cells (inside the team's
+- An invalid worm takes the best candidate of the ladder: L1 the AI's walkable cells (not one more than 8 over the
+  land under it: it stands on a prop or a mesh the land sweep cannot see; inside the team's
   `RAND SPAWN VOLUME` when the level has one), L2 the level's `WORMn` knots, L3 rings of 20/40/60 around them, L1b
   the cells outside the box, L4 a column scan of the land (stepping under roofs and bridges), L5 the same with the
   spacing relaxed to 30, then 20, then a 5-of-8 ledge (the engine's own place is kept when it passes the relaxed
   rule), L6 the engine's place, reported unsolved. Candidates rank by their distance from the worms already placed (an
   ally's distance counts double; distances saturate at 250), lower when solid hangs 32-120 over the place (the turn
   camera) or when fewer than 5 of 8 bearings at radius 24 have ground (a post top), ties by the solver's own xorshift32
-  seeded from the logic seed and the rules hash; the engine's RNG is never used. Passes 1 and 1b place at g + 10 (the worm falls, as from the engine's own spawn);
+  seeded from the logic seed and the rules hash; the engine's RNG is never used. Passes 1 and 1b place a worm in the
+  spawn drop at g + 10 (it falls, as from the engine's own spawn) and one at rest at g + 1;
   the watchdog places at g + 1 (a worm written at rest does not fall).
 - The work is at most 8000 land sweeps per match, counted and never timed. Each invalid worm gets a fair share of what
   is left (at least 200), and the column scan at most 1500. The wall time is measured and logged.

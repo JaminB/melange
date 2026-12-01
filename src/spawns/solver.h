@@ -105,6 +105,8 @@ struct Params {
     float drownFeet = 7.f;     // watchdog: feet under water + this
     int watchMoves = 2;        // watchdog moves per worm
     uint32_t watchTicks = 300; // watchdog length cap (sim ticks)
+    uint32_t hangTicks = 25;   // watchdog: a worm still exactly where pass 1 left it this many ticks in, and
+    float hangAbove = 5.f;     // more than this over its landing, hangs (it never fell)
 };
 
 // Reason codes.

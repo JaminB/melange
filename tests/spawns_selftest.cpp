@@ -810,6 +810,32 @@ void BackendFailures() {
 }
 
 // ------------------------------------------------------------------------------------------------ the watchdog
+// A worm that stays exactly where pass 1 wrote it, over its landing, hangs (its sphere caught on a prop the land sweep
+// cannot see: a bollard on Multi.Saboteurs in gt-lw-local-test). The fake land never moves a worm by itself.
+void WatchdogHung() {
+    FakeLand f;
+    f.Cells(40);
+    Spread(&f, 4);
+    f.Worm(4, 1, 0, 900, 0);       // invalid: pass 1 writes it at g + 10, and it stays there
+    f.Worm(5, 1, 200, 900, 0);     // invalid: written at g + 10, then comes down onto a prop at g + 7
+    Solver s(&f, Params{}, 61);
+    s.Pass1(1);
+    s.Pass1b();
+    Check(s.Result().worms[4].moved && s.Result().worms[5].moved, "hung: both moved by pass 1");
+    const float g5 = s.Result().worms[5].g;
+    const uint32_t p0 = f.places;
+    for (uint32_t t = 1; t < 25; ++t) s.Watch(t, false);
+    Check(f.places == p0, "hung: nothing moves before the spawn drop is over (24 ticks)");
+    f.worms[5].pos.y = g5 + 7.f;
+    for (int i = 0; i < 4; ++i) f.worms[i].pos.y = 100.f;   // the kept worms came down from their spawn drop
+    s.Watch(26, false);
+    Check(f.places == p0 + 1 && s.Result().moves.back().slot == 4 && s.Result().moves.back().why == 8, "hung: the worm still at its write is moved (why = hung)");
+    Check(std::fabs(f.worms[4].pos.y - (s.Result().worms[4].g + 1.f)) < 0.01f, "hung: placed at g + 1");
+    for (uint32_t t = 27; t < 60; ++t) s.Watch(t, false);
+    Check(f.places == p0 + 1, "hung: the worm that came down onto a prop, and the moved one at g + 1, stay");
+    Check(ReportJson(s.Result(), 0).find("\"why\":\"hung\"") != std::string::npos, "hung: the report says why");
+}
+
 void WatchdogFall() {
     FakeLand f;
     f.Cells(40);
@@ -919,6 +945,7 @@ int main() {
     SkipMask();
     BackendFailures();
     WatchdogFall();
+    WatchdogHung();
     WatchdogLimits();
     WatchdogWater();
     Helpers();
