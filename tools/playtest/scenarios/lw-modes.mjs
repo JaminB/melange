@@ -132,7 +132,7 @@ async function takeLease(set, purpose) {
   if (free < 14) throw new Error(`C: has ${free} GB free (< 14): stopped before a lease`);
   for (let k = 0; !L && k < 120; k++) {
     // allowKills: Survivor keeps one worm a team alive in play, which the "side with one worm" guard would take for an end
-    const r = pt(["lease", "--inst", INST, "--guards", "on,matchStarted,allowKills", "--max-minutes", "30", "--agent", "lw-gt-lw-modes", "--purpose", purpose, "--wait", "50"], 90);
+    const r = pt(["lease", "--inst", INST, "--guards", "on,matchStarted,allowKills", "--max-minutes", "30", "--agent", A.agent || "lw-gt-lw-modes", "--purpose", purpose, "--wait", "50"], 90);
     if (r.ok && r.lease) L = r.lease.id; else { note("lease busy", String((r.reasons || [r.error]).join("; ")).slice(0, 200)); await sleep(10000); }
   }
   if (!L) throw new Error("no lease");
@@ -144,7 +144,7 @@ async function takeLease(set, purpose) {
   const mods = [`va-spawns=${DEFAULTS.spawnsMod}`, `va-probe=${DEFAULTS.probe}`, ...S.mods];
   const only = mods.map((m) => m.split("=")[0]);
   const dep = pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", mods.join(","), "--only", only.join(","), "--exempt", "va-spawns,va-probe",
-    "--ini", `Rules.Dir=Melange/rules-lw-${TAG}-${set}`, "--ini", `Erg.ProjectsDir=Melange/erg-lw-${TAG}`, ...S.ini.flatMap((x) => ["--ini", x])]);
+    "--ini", `Rules.Dir=Melange/rules-lw-${A.rules || TAG}-${set}`, "--ini", `Erg.ProjectsDir=Melange/erg-lw-${TAG}`, ...S.ini.flatMap((x) => ["--ini", x])]);
   if (!dep.ok) throw new Error(`deploy: ${JSON.stringify(dep).slice(0, 400)}`);
   leases.at(-1).build = { version: dep.build?.version, sha256: dep.build?.sha256 };
   const la = pt(["launch", "--lease", L, "--inst", INST]);

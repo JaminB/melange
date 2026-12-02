@@ -35,7 +35,7 @@ const PROBE_MOD = `${DESK}/melange-private/testmods/va-probe`;
 const INST = String(a.inst || "W").toUpperCase();
 const OUT = String(a.out || `${process.env.TEMP?.replace(/\\/g, "/") || "C:/Temp"}/lw-landsraad-teams`).replace(/\\/g, "/");
 const TESTENV = `${DESK}/WUMFix/testenv`;
-const AGENT = "lw-gt-lw-local-real";
+const AGENT = a.agent || "lw-gt-lw-local-real";
 const STEAM_MODS = "C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods";
 const SAVE_DOCS = "C:/Users/Jamin/Documents/Melange/replays";
 fs.mkdirSync(OUT, { recursive: true });
@@ -69,7 +69,7 @@ async function begin(purpose, { kills = false, extra = [] } = {}) {
   log("lease", L);
   copy = makeTestCopy(LSWT, `${OUT}/landsraad-copy-${PHASE}`);
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", [`landsraad=${copy}`, `va-spawns=${SPAWNS_MOD}`, `va-probe=${PROBE_MOD}`, ...extra.map((n) => `${n}=${STEAM_MODS}/${n}`)].join(","),
-    "--only", ["landsraad", "va-spawns", "va-probe", ...extra].join(","), "--exempt", "va-spawns,va-probe", "--ini", `Rules.Dir=Melange/rules-lw-gtB-${PHASE}`]);
+    "--only", ["landsraad", "va-spawns", "va-probe", ...extra].join(","), "--exempt", "va-spawns,va-probe", "--ini", `Rules.Dir=Melange/rules-lw-${a.rules || "gtB"}-${PHASE}`]);
   if (!c.add("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}` : d.error)) throw new Error("deploy");
   c.fact("build", d.build);
   const la = await pt(["launch", "--lease", L, "--inst", INST], { timeoutSec: 240 });

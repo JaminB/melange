@@ -122,7 +122,7 @@ async function takeLease(purpose) {
   const free = Math.round((sf.bavail * sf.bsize) / 1e9);
   if (free < 15) throw new Error(`C: has ${free} GB free (< 15): stopped before a lease`);
   for (let k = 0; !L && k < 120; k++) {
-    const r = pt(["lease", "--inst", INST, "--guards", "on,matchStarted,allowKills", "--max-minutes", "30", "--agent", "lw-gt-lw-local-test", "--purpose", purpose, "--wait", "50"], 90);
+    const r = pt(["lease", "--inst", INST, "--guards", "on,matchStarted,allowKills", "--max-minutes", "30", "--agent", A.agent || "lw-gt-lw-local-test", "--purpose", purpose, "--wait", "50"], 90);
     if (r.ok && r.lease) L = r.lease.id; else { note("lease busy", String((r.reasons || [r.error]).join("; ")).slice(0, 200)); await sleep(10000); }
   }
   if (!L) throw new Error("no lease");
@@ -131,7 +131,7 @@ async function takeLease(purpose) {
   note("lease", L, purpose);
   const mods = [`va-spawns=${DEFAULTS.spawnsMod}`, `va-probe=${DEFAULTS.probe}`, `va-kit=${DEFAULTS.kit}`, `foldspace=${DEFAULTS.foldspace}`].join(",");
   const dep = pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", mods, "--only", "va-spawns,va-probe,va-kit,foldspace", "--exempt", "va-spawns,va-probe",
-    "--ini", `Rules.Dir=Melange/rules-lw-${TAG}`, "--ini", `Erg.ProjectsDir=Melange/erg-lw-${TAG}`]);
+    "--ini", `Rules.Dir=Melange/rules-lw-${A.rules || TAG}`, "--ini", `Erg.ProjectsDir=Melange/erg-lw-${TAG}`]);
   if (!dep.ok) throw new Error(`deploy: ${JSON.stringify(dep).slice(0, 400)}`);
   const la = pt(["launch", "--lease", L, "--inst", INST]);
   if (!la.ok) throw new Error(`launch: ${JSON.stringify(la).slice(0, 300)}`);

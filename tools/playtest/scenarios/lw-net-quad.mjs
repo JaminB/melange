@@ -32,7 +32,7 @@ const SPAWNS_MOD = `${DESK}/melange-private-wt-lw/testmods/va-spawns`;
 const PROBE_MOD = `${DESK}/melange-private/testmods/va-probe`;
 const KIT_MOD = `${DESK}/melange-private/testmods/va-kit`;
 const OUT = String(a.out || `${process.env.TEMP?.replace(/\\/g, "/") || "C:/Temp"}/lw-net-quad`).replace(/\\/g, "/");
-const AGENT = "lw-gt-lw-net-quad";
+const AGENT = a.agent || "lw-gt-lw-net-quad";
 const DOCS_REPLAYS = "C:/Users/Jamin/Documents/Melange/replays";
 const TURNS = Number(a.turns || 4);
 const MAP = a.map || "Multi.DinerMight";
@@ -101,7 +101,7 @@ async function begin() {
   const mods = [`landsraad=${copy}`, `va-spawns=${SPAWNS_MOD}`, `va-probe=${PROBE_MOD}`, `va-kit=${KIT_MOD}`];
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--mods", mods.join(","), "--only", "landsraad,va-spawns,va-probe,va-kit", "--exempt", "va-spawns,va-probe,landsraad",
     "--ini", "LocalNet.BasePort=47700", "--ini", "LocalNet.MemberLobbyData=1", "--ini", "LocalNet.PeerTimeoutMs=30000",
-    "--ini", `Rules.Dir=Melange/rules-lw-gtD-${RUN}`, "--ini", "M6Test.Enabled=1", "--ini", "LuaConsole.MatchConsoleOnline=1"], { timeoutSec: 400 });
+    "--ini", `Rules.Dir=Melange/rules-lw-${a.rules || "gtD"}-${RUN}`, "--ini", "M6Test.Enabled=1", "--ini", "LuaConsole.MatchConsoleOnline=1"], { timeoutSec: 400 });
   if (!c.add("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}` : d.error)) throw new Error("deploy");
   c.fact("build", d.build);
   const iniOk = PEERS.every((i) => { const s = fs.readFileSync(`${instDir(cfg, i)}/Melange.ini`, "utf8"); return /BasePort=47700/.test(s) && /MemberLobbyData=1/.test(s) && /PeerTimeoutMs=30000/.test(s); });

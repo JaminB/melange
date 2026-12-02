@@ -46,7 +46,7 @@ const PROBE_MOD = `${DESK}/melange-private/testmods/va-probe`;
 const KIT_MOD = `${DESK}/melange-private/testmods/va-kit`;
 const FOLDSPACE = "C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace";
 const OUT = String(a.out || `${process.env.TEMP?.replace(/\\/g, "/") || "C:/Temp"}/lw-net-pair`).replace(/\\/g, "/");
-const AGENT = "lw-gt-lw-net-pair";
+const AGENT = a.agent || "lw-gt-lw-net-pair";
 const DOCS_REPLAYS = "C:/Users/Jamin/Documents/Melange/replays";
 const TURNS = Number(a.turns || 4);
 fs.mkdirSync(OUT, { recursive: true });
@@ -104,7 +104,7 @@ async function begin() {
   const mods = [`landsraad=${copy}`, `va-spawns=${SPAWNS_MOD}`, `va-probe=${PROBE_MOD}`, `va-kit=${KIT_MOD}`, ...(R.foldspace ? [`foldspace=${FOLDSPACE}`] : [])];
   const only = ["landsraad", "va-spawns", "va-probe", "va-kit", ...(R.foldspace ? ["foldspace"] : [])];
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--mods", mods.join(","), "--only", only.join(","), "--exempt", "va-spawns,va-probe,landsraad",
-    "--ini", `Rules.Dir=Melange/rules-lw-gtC-${RUN}`, "--ini", "M6Test.Enabled=1", "--ini", "LuaConsole.MatchConsoleOnline=1"]);
+    "--ini", `Rules.Dir=Melange/rules-lw-${a.rules || "gtC"}-${RUN}`, "--ini", "M6Test.Enabled=1", "--ini", "LuaConsole.MatchConsoleOnline=1"]);
   if (!c.add("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}` : d.error)) throw new Error("deploy");
   c.fact("build", d.build);
   const jdir = instDir(cfg, J);
