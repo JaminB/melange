@@ -539,6 +539,9 @@ teams: requested 8/8/8 -> 6/5/5 (16-worm cap)` line on every peer, `mlg.rules.ap
 the host's applied check ok for every member, and the team order and GameInitData `Tn_NumOfWorms` the same on every
 peer. GameInitData is read in the match VM, which runs Lua 5.0 (no `#` operator).
 
+Every `lw-*.mjs` scenario also takes `--agent <id>` (the lease's agent name) and `--rules <name>` (the run's rules
+folder becomes `Melange/rules-lw-<name>...`, so a gate run starts from a clean draft without moving the Erg projects).
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
