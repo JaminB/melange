@@ -518,6 +518,27 @@ with no mismatch, GameInitData's `Tn_NumOfWorms` per team index, 4 fired turns (
 The online start order is the game's deal, not the lobby's name order: HostA was team 1 in five of eight matches
 against JoinB, and JoinB in three. The Teams rows therefore say "Team n" and name nobody (Landsraad 1.1 e64bec8).
 
+### `lw-net-quad.mjs` (gt-lw-net-quad: worms per team on a 3- and 4-peer LocalNet match)
+
+`node lw-net-quad.mjs quad|tri [--out D]`, one exclusive A+B+C+D lease per run, taken by `scenarios/lease-quad.mjs`
+(the script calls it again with the holds it hands back on a timeout). The deploy is the pair one plus
+`LocalNet.BasePort=47700`, `LocalNet.MemberLobbyData=1` and `LocalNet.PeerTimeoutMs=30000` on every peer. A creates the
+match with Max Players 4 (the `host4` key route from holo-queue.mjs; `pt flow net-host` makes Max Players 2), and the
+joiners use `pt flow net-join` one at a time. The host's Landsraad test copy sets All teams to 8, which is over the
+16-worm cap for 3 or 4 teams, so the core cuts it down and never holds the start for it.
+
+- `quad`: 4 peers, 8/8/8/8 cut to 4/4/4/4. Spawn checks only.
+- `tri`: 3 peers (D is not launched), 8/8/8 cut to 6/5/5. The spawn checks, then 4 fired turns and `pt desync --peers
+  A,B` and `A,C`.
+
+Checks: every member agreed on the published hash; `wum.rules.teamPlan` says clamped; the Landsraad preview on every
+peer reads "With n teams: 6/5/5 (asked 8/8/8) - the game holds 16 worms."; the joiners' Teams tab is read-only with the
+host's 8s; docshots of the host's and the last joiner's Teams tab. In the match: the va-spawns checker on every peer,
+`SPAWNS.table()` equal to the host's on every joiner, `spawns.report` digests equal with 0 unsolved, the `[teams] n
+teams: requested 8/8/8 -> 6/5/5 (16-worm cap)` line on every peer, `mlg.rules.applied` equal (4 fields, after pass 1),
+the host's applied check ok for every member, and the team order and GameInitData `Tn_NumOfWorms` the same on every
+peer. GameInitData is read in the match VM, which runs Lua 5.0 (no `#` operator).
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),
