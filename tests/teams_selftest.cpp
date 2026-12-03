@@ -16,6 +16,7 @@ extern "C" {
 }
 
 #include "teams/core.h"
+#include "teams/w32/w32.h"
 
 namespace t = melange::teams;
 
@@ -680,6 +681,11 @@ end
 function QueryContainer(n) return cont[n] end
 function EditContainer(n) return n, cont[n] end
 function CloseContainer(l) end
+function CopyContainer(src, dst)
+  local t = {}
+  for k, v in pairs(cont[src]) do t[k] = v end
+  cont[dst] = t
+end
 origContainerName = lib_GetWormContainerName
 origWormName = lib_GetWormName
 origInventoryName = lib_GetWormInventoryName
@@ -755,6 +761,26 @@ void TestW32Lua() {
         // not Survivor (a level without UpdateCounter): worms are left alone
         const std::string rs = RunW32(false, true, stdvs, scn);
         Expect(rs == "32|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,|true", "a level that is not Survivor keeps every worm active: " + rs);
+    }
+    {   // Stale slots 16..31 (gt-w32-local): a 32-slot match resets Worm.Data16..31 before the set-up, so a slot this
+        // match does not fill (8/7/6/5 leaves 26..31) carries nothing of the last match; slots 0..15 are not touched
+        const std::string stale =
+            "for i = 0, 31 do cont[string_name(i)] = {Active = true, PlayedInGame = true, TeamIndex = 3, Name = 'old' .. i, Poison = 1} end\n"
+            "function lib_SetupMultiplayer() for i = 0, 25 do local l, e = EditContainer(string_name(i)) e.Active = true e.Name = 'w' .. i end end\n"
+            "function Initialise() lib_SetupMultiplayer() end\n";
+        const std::string blank = std::string("cont['") + t::w32::kBlankWorm + "'] = {Active = false, PlayedInGame = false, TeamIndex = 0, Name = ''}\n";
+        const std::string scn =
+            "local function d(i) local c = cont[string_name(i)] return c.Name .. ':' .. tostring(c.Active) .. ':' .. tostring(c.PlayedInGame) .. ':' .. tostring(c.Poison) .. ':' .. tostring(c.TeamIndex) end "
+            "out = d(15) .. '|' .. d(16) .. '|' .. d(25) .. '|' .. d(26) .. '|' .. d(31)";
+        const std::string rb = RunW32(false, true, blank + stale, scn);
+        Expect(rb == "w15:true:true:1:3|w16:true:false:nil:0|w25:true:false:nil:0|:false:false:nil:0|:false:false:nil:0",
+               "slots 32 with the boot blank: 16..31 copied from it before the set-up (26..31 blank), 0..15 untouched: " + rb);
+        const std::string rf = RunW32(false, true, stale, scn);
+        Expect(rf == "w15:true:true:1:3|w16:true:false:1:3|w25:true:false:1:3|:false:false:1:3|:false:false:1:3",
+               "slots 32 without the blank: Active, PlayedInGame and Name of 16..31 cleared field by field: " + rf);
+        const std::string r16 = RunW32(false, false, blank + stale, scn);
+        Expect(r16 == "w15:true:true:1:3|w16:true:true:1:3|w25:true:true:1:3|old26:true:true:1:3|old31:true:true:1:3",
+               "slots 16: Worm.Data16..31 are not touched: " + r16);
     }
     {   // MultiplayerDestruction: team 2 dies -> its worms 16..23 are unspawned, once
         const std::string md =

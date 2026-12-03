@@ -1,5 +1,7 @@
 #include "teams/core.h"
 
+#include "teams/w32/w32.h"
+
 #include <cstdio>
 
 namespace melange::teams {
@@ -164,11 +166,33 @@ std::string W32NameTable(const char* prefix) {
 // The 32-slot part of melangeInitialise (item 1-4 of MASTER 2.11), run once per VM before the level's Initialise.
 // The name helpers and the DoOncePerTurnFunctions wrap stay for the whole match (Worm_Died, SetupTeleportIn and the
 // unspawn wrap call them after Initialise); only lib_SetupMultiplayer is put back with the other temporary wraps.
+// Worm.Data16..31 are first reset to the blank clone made at boot (w32::kBlankWorm; without it: Active and PlayedInGame
+// false, Name ''). The level load gives slots 0..15 fresh containers every match, but 16..31 keep what the last 32-slot
+// match wrote, so a slot this match's set-up does not fill (8/7/6/5 leaves 26..31) carried an old worm's name, team and
+// flags: wum.game.worms listed it as a dead worm, and the Wormsign worm hash (every slot's bytes) depended on what the
+// process had played before (gt-w32-local, 2026-12-03: 8/8/8/8 then 8/7/6/5 listed 32 worms, 6 of them dead).
 std::string W32Install() {
     std::string c = R"LUA(  if w32mode and not w32done then
     w32done = true
     local wn = )LUA" + W32NameTable("Worm.Data") + R"LUA(
     local inv = )LUA" + W32NameTable("Inventory.Worm") + R"LUA(
+    local blank = ')LUA" + std::string(w32::kBlankWorm) + R"LUA('
+    local haveBlank = CopyContainer ~= nil and QueryContainer ~= nil and QueryContainer(blank) ~= nil
+    for i = 16, 31 do
+      if haveBlank then
+        CopyContainer(blank, wn[i + 1])
+      elseif EditContainer and CloseContainer then
+        local lock, e = EditContainer(wn[i + 1])
+        if lock then
+          if e then
+            e.Active = false
+            e.PlayedInGame = false
+            e.Name = ''
+          end
+          CloseContainer(lock)
+        end
+      end
+    end
     lib_GetWormContainerName = function(i) return wn[i + 1] end
     lib_GetWormInventoryName = function(i) return inv[i + 1] end
     lib_GetWormName = function(i)

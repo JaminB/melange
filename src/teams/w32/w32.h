@@ -7,6 +7,9 @@
 namespace melange::teams::w32 {
 
 constexpr int kMaxSlots = 32;
+// A clone of Worm.Data17 made at boot, before any match: the blank the 32-slot set-up Lua (teams/core.cpp W32Install)
+// copies into Worm.Data16..31 at every 32-slot match, because the level load renews only slots 0..15.
+constexpr char kBlankWorm[] = "Worm.Data.W32Blank";
 
 // True once the engine storage layer is installed (the engine can walk 32 worm slots).
 bool Ready();

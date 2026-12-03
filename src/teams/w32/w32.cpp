@@ -99,6 +99,7 @@ Patcher g_p(&g_mem);
 bool g_installed = false, g_off = false, g_applied = false, g_second = false;
 std::string g_why;                 // why the layer is not ready
 int g_made[3] = {}, g_handles = 0, g_secondTries = 0;
+bool g_blank = false;   // kBlankWorm made at boot (before any match, so a pristine clone of Worm.Data17)
 int g_switches = 0, g_refused = 0;
 SafetyHookMid g_zero;
 SafetyHookInline g_initPos, g_release;
@@ -316,6 +317,18 @@ int CountHandles() {
     return n;
 }
 
+// The blank worm container: made once, at boot only (OnFrame's first pass), so it holds Worm.Data17's untouched
+// defaults. A late pass (mode 32 after a failed boot pass) does not make it: the set-up Lua then clears the fields itself.
+void EnsureBlank() {
+    if (g_blank) return;
+    if (eng::Lookup(kBlankWorm)) { g_blank = true; return; }
+    const uintptr_t base = eng::Lookup("Worm.Data17");
+    if (!base) return;
+    const int hr = eng::AddResource(kBlankWorm, base, 0, 0);
+    g_blank = hr == 0 && eng::Lookup(kBlankWorm) != 0;
+    if (!g_blank) LOG_WARN("[w32] %s not made (AddResource %d): 32-slot matches clear slots 16-31 field by field", kBlankWorm, hr);
+}
+
 bool SecondPass(const char* when) {
     std::string why;
     g_made[0] += Ensure("Worm.Data%.2d", kWormTable, &why);
@@ -333,6 +346,7 @@ void OnFrame() {
     if (!g_applied || g_second) return;
     if (!eng::AppReady() || !g_inv[0] || !eng::Lookup("Worm.Data17")) return;
     if (g_secondTries > 0 && (events::FrameCount() % 60) != 0) return;
+    EnsureBlank();
     if (SecondPass(g_secondTries == 0 ? "containers" : "containers (retry)")) {
         g_second = true;
         g_why.clear();
@@ -719,7 +733,7 @@ std::string StatusJson() {
     sites.Int("s", static_cast<long long>(c.s)).Int("b", static_cast<long long>(c.b)).Int("r", static_cast<long long>(c.r))
         .Int("caves", static_cast<long long>(c.caves)).Int("checks", static_cast<long long>(c.checks));
     jsonmini::Obj made;
-    made.Int("worm", g_made[0]).Int("inventory", g_made[1]).Int("ai", g_made[2]);
+    made.Int("worm", g_made[0]).Int("inventory", g_made[1]).Int("ai", g_made[2]).Bool("blank", g_blank);
     char fnv[16];
     snprintf(fnv, sizeof fnv, "%08x", static_cast<unsigned>(g_p.Fnv()));
     // per slot: Active (mask), team digit (or '-' without a container), health
