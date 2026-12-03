@@ -243,14 +243,14 @@ struct Match {
     bool pass1 = false, after = false, ended = false;
     int tickHook = 0;
     double ms = 0;
-    uint16_t skip = 0;
+    uint32_t skip = 0;
     bool ttrKnown = false;
     float ttr = 0;
     size_t movesLogged = 0;
 };
 Match g_m;
 std::string g_last;            // the last report (kept after the VM closed)
-uint16_t g_debugSkip = 0;
+uint32_t g_debugSkip = 0;
 bool g_installed = false;
 
 double NowMs() {
@@ -393,5 +393,5 @@ void Install() {
 
 std::string ReportJson() { return g_last; }
 uint64_t WatchDigest() { return g_m.live && g_m.s ? g_m.s->Result().watchDigest : 0; }
-void SetDebugSkip(uint16_t slotMask) { g_debugSkip = slotMask; }
+void SetDebugSkip(uint32_t slotMask) { g_debugSkip = slotMask; }
 }  // namespace melange::spawns

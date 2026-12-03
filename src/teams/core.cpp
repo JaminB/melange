@@ -48,7 +48,7 @@ VmResult Machine::Apply(uintptr_t init, const Spec& s, SwapFn swap, void* user) 
         r.was[i] = cur[i];
         r.lobby[i] = i < n ? b_.orig[i] : 0;
     }
-    r.plan = Plan(s.worms, r.lobby, n);
+    r.plan = Plan(s.worms, r.lobby, n, s.slots);
     bool over6 = false;
     for (int i = 0; i < n; ++i) {
         r.counts[i] = r.plan.counts[i];
@@ -127,12 +127,16 @@ std::string WormName(int k, std::string_view w1, std::string_view w2) {
     return Utf8Cut(base, kMaxWormNameBytes - kSuffix.size()) + std::string(kSuffix);
 }
 
-uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest) {
+uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest, int slots, uint32_t patchSetFnv) {
     uint64_t h = 0xcbf29ce484222325ull;
     auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
     byte(static_cast<uint8_t>(n));
     for (int i = 0; i < kMaxTeams; ++i) byte(static_cast<uint8_t>(counts ? counts[i] : 0));
     for (int i = 0; i < 8; ++i) byte(static_cast<uint8_t>(solverDigest >> (8 * i)));
+    if (slots == 32) {
+        byte(32);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(patchSetFnv >> (8 * i)));
+    }
     return h;
 }
 

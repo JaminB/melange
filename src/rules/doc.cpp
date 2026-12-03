@@ -356,7 +356,7 @@ std::string ProblemsJson(const std::vector<Problem>& problems) {
 bool ParseTeams(const json::Value& tv, TeamsSpec* out, std::vector<Problem>* problems) {
     Out o{problems};
     if (!tv.IsObject()) {
-        o.Add("teams", "type", "teams must be an object (worms, spawns)");
+        o.Add("teams", "type", "teams must be an object (worms, spawns, slots)");
         return false;
     }
     TeamsSpec t;
@@ -404,8 +404,15 @@ bool ParseTeams(const json::Value& tv, TeamsSpec* out, std::vector<Problem>* pro
             } else {
                 t.spawns = v.string;
             }
+        } else if (k == "slots") {
+            if (v.IsInteger() && (v.number == 16 || v.number == 32)) {
+                t.slots = static_cast<int>(v.number);
+            } else {
+                o.Enum(path, path + " must be 16 or 32 (the worm slots: 32 lets four teams of 8 play)", {"16", "32"});
+                ok = false;
+            }
         } else {
-            o.Add(path, "unknown_field", "'" + k + "' is not a teams field (worms, spawns)");
+            o.Add(path, "unknown_field", "'" + k + "' is not a teams field (worms, spawns, slots)");
             ok = false;
         }
     }
@@ -579,8 +586,8 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
     std::string teamsCanon;   // the canonical member; empty = absent
     if (const Value* tv = doc.Get("teams")) {
         TeamsSpec t;
-        if (ParseTeams(*tv, &t, &problems) && !(t.spawns == "engine" && !t.anyWorms)) {   // a no-op member resolves to absent
-            teamsCanon = "{\"spawns\":" + Quote(t.spawns);
+        if (ParseTeams(*tv, &t, &problems) && !(t.spawns == "engine" && !t.anyWorms && t.slots == 16)) {   // a no-op member resolves to absent
+            teamsCanon = std::string("{") + (t.slots == 32 ? "\"slots\":32," : "") + "\"spawns\":" + Quote(t.spawns);
             if (t.anyWorms)
                 teamsCanon += ",\"worms\":[" + std::to_string(t.worms[0]) + "," + std::to_string(t.worms[1]) + "," +
                               std::to_string(t.worms[2]) + "," + std::to_string(t.worms[3]) + "]";
@@ -849,13 +856,14 @@ std::string BuildSchema(const Registry* regp) {
         .Raw("scheme", jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", scheme.End()).End())
         .Raw("weapons", jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", weapons.End()).End())
         .Raw("teams", jm::Obj()
-                          .Str("description", "worms per team (start order) and the safe-spawn solver; at most 16 worms in all (docs/rules.md)")
+                          .Str("description", "worms per team (start order) and the safe-spawn solver; at most 16 worms in all, 32 with slots 32 (docs/rules.md)")
                           .Str("type", "object")
                           .Bool("additionalProperties", false)
                           .Raw("properties",
                                jm::Obj()
                                    .Raw("worms", R"J({"description":"1..8 for every team, or up to 4 entries 0..8 (0 keeps the lobby's count)","oneOf":[{"type":"integer","minimum":1,"maximum":8},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":8}}]})J")
                                    .Raw("spawns", R"({"description":"safe (default) solves every spawn; engine keeps the game's own","enum":["safe","engine"]})")
+                                   .Raw("slots", R"J({"description":"the worm slots: 16 (default) or 32 (four teams of 8; every player needs Melange 0.20)","enum":[16,32]})J")
                                    .End())
                           .End())
         .Raw("mods", regp ? jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", mods.End()).End()

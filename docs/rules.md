@@ -48,17 +48,20 @@ Any other top-level key is an error.
 ## Teams
 
 ```json
-"teams": { "worms": 8, "spawns": "safe" }
+"teams": { "worms": 8, "spawns": "safe", "slots": 32 }
 ```
 
 - `worms` is a whole number 1 to 8 (every team) or an array of 1 to 4 whole numbers, each 0 to 8. In an array, entry `i`
   is team `i + 1`; **0 keeps the lobby's own count** for that team, and a short array is padded with 0.
 - `spawns` is `"safe"` (the default whenever `teams` is present) or `"engine"` (the game's own spawn placement).
-- Any other key is `unknown_field` at `teams.<key>`; a bad number is `range` (`min`, `max` given) at `teams.worms` or
+- `slots` (Melange 0.20) is 16 (the default) or 32: the worm slots of the match, so four teams of 8 can play. Any other value
+  is `enum` at `teams.slots`. `slots: 16` resolves to absent, so a document with it hashes exactly as in 0.19; only
+  `slots: 32` is kept, and the canonical member is then `{"slots":32,"spawns":..,"worms":[..]}`.
+- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots`); a bad number is `range` (`min`, `max` given) at `teams.worms` or
   `teams.worms[i]`; a bad `spawns` is `enum`.
-- **At most 16 worms play in a match** (the engine has 16 worm slots and 4 teams). `teams::Plan` holds every count to
-  1..8 and, while the total of the teams that start is over 16, takes one worm from the largest team (ties go to the
-  highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4. 8/8 and 8/3/3/2 are not changed. The
+- **At most 16 worms play in a match, or 32 with `slots: 32`** (the engine's worm slots; every count is 1..8 and there are
+  4 teams). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
+  highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4 (with `slots: 32`: 8/8/8 stays 8/8/8 and 8/8/8/8 stays 8/8/8/8). 8/8 and 8/3/3/2 are not changed. The
   count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
   document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
 - **Team index is start order**: T1..T4 of the match's start data. Offline that is the set-up order. Online the game
@@ -66,7 +69,13 @@ Any other top-level key is an error.
   names the players by string keys such as `ST:dbba1`): in LocalNet game tests (gt-lw-net-pair, 2026-12-01) the host
   HostA played team 1 in five of eight matches against JoinB, and JoinB in the other three. A lobby cannot tell which
   player will be team 1, so a lobby UI should label its rows "Team 1".."Team 4" and name nobody.
-- A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0) resolves to **absent**: the
+- **The 32-worm gate.** A machine acks a document with `slots: 32` only when it can hold 32 worms (Melange 0.20 with its
+  32-slot storage ready). Otherwise it acks `err:w32_unavailable` ("this machine can't hold 32 worms") and the host's
+  start is held, exactly as it is for a Melange 0.19 or vanilla player, who reject or never ack the key (`unknown_field`).
+  The applied report (`mlg.rules.applied`) keeps its 4-field form; its teams fnv also folds the slots byte and the patch-set
+  fnv, but only for `slots: 32`, so a 16-slot match reports the same bytes as 0.19. Recordings of a 32-slot match list the
+  core feature `worms-32` in their HEAD fixes.
+- A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0, and no `slots: 32`) resolves to **absent**: the
   resolved document, its hash and the lobby agreement are those of a document without `teams`. A document without
   `teams` is byte-for-byte what 0.18 resolved.
 

@@ -1388,7 +1388,7 @@
       }
     },
     "teams": {
-      "description": "worms per team (start order) and the safe-spawn solver; at most 16 worms in all (docs/rules.md)",
+      "description": "worms per team (start order) and the safe-spawn solver; at most 16 worms in all, 32 with slots 32 (docs/rules.md)",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1417,6 +1417,13 @@
           "enum": [
             "safe",
             "engine"
+          ]
+        },
+        "slots": {
+          "description": "the worm slots: 16 (default) or 32 (four teams of 8; every player needs Melange 0.20)",
+          "enum": [
+            16,
+            32
           ]
         }
       }

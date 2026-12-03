@@ -165,9 +165,9 @@ public:
     Solver(Backend* b, const Params& p, uint32_t seed);
     // Pass 1: validate every active worm where it stands and re-place the invalid ones. Slots in skipMask are left
     // alone (Test-only spawnsDebug). at: 1 mines wrap, 2 post-Initialise fallback.
-    void Pass1(int at, uint16_t skipMask = 0);
+    void Pass1(int at, uint32_t skipMask = 0);
     // Pass 1b (after Initialise, mines and drums placed): re-checks G6 only and moves a worm that fails it.
-    void Pass1b(uint16_t skipMask = 0);
+    void Pass1b(uint32_t skipMask = 0);
     // Pass 2, once per sim tick until the first turn's play phase or Params::watchTicks: moves a worm that drowns,
     // stands in the water or fell far under its predicted landing to its next candidate, at most watchMoves times.
     // Returns false once the watchdog is over (playPhase, the tick cap).

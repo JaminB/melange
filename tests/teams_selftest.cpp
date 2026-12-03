@@ -271,6 +271,20 @@ void TestFnv() {
     const uint64_t a = t::TeamsFnv(2, c, 0);
     Expect(a == t::TeamsFnv(2, c, 0), "the teams fnv is deterministic");
     Expect(a != t::TeamsFnv(2, d, 0) && a != t::TeamsFnv(3, c, 0) && a != t::TeamsFnv(2, c, 1), "counts, n and the digest all count");
+    // 0.20: slots 16 keeps the 0.19 bytes (a golden computed by hand: FNV-1a 64 over n, four counts, eight digest bytes)
+    {
+        uint64_t h = 0xcbf29ce484222325ull;
+        auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
+        byte(2);
+        for (int v : {8, 8, 0, 0}) byte(static_cast<uint8_t>(v));
+        for (int i = 0; i < 8; ++i) byte(0);
+        Expect(a == h, "slots 16 folds exactly the 0.19 bytes");
+        Expect(a == t::TeamsFnv(2, c, 0, 16) && a == t::TeamsFnv(2, c, 0, 16, 0xdeadbeefu), "slots 16 ignores the patch-set fnv");
+        byte(32);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0x11223344u >> (8 * i)));
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u) == h, "slots 32 folds the slots byte and the patch-set fnv (u32 LE)");
+        Expect(t::TeamsFnv(2, c, 0, 32, 1) != t::TeamsFnv(2, c, 0, 32, 2) && t::TeamsFnv(2, c, 0, 32, 1) != a, "a different patch set or slots changes the fnv");
+    }
     Expect(t::Hex16(a).size() == 16 && t::Hex16(0) == "0000000000000000" && t::Hex16(0xabcull) == "0000000000000abc", "hex16");
 }
 

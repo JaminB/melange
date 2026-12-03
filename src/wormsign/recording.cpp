@@ -63,7 +63,7 @@ std::string ContributorKey(const std::string& headJson) {
     return KeyOf(v.Get("contributors"));
 }
 
-bool IsCoreFeature(const std::string& name) { return name == "teams-1"; }
+bool IsCoreFeature(const std::string& name) { return name == "teams-1" || name == "worms-32"; }
 
 bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     *out = Recording{};

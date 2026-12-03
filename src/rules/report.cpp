@@ -161,6 +161,16 @@ bool DiffResolved(std::string_view a, std::string_view b, std::vector<Change>* o
             c.kind = "teams", c.key = "spawns", c.path = "teams.spawns", c.from = x, c.to = y;
             out->push_back(c);
         }
+        auto slots = [](const Value* t) {   // an absent key is 16
+            const Value* v = t ? t->Get("slots") : nullptr;
+            return v && v->IsInteger() ? Scalar(*v) : std::string("16");
+        };
+        const std::string sx = slots(ta), sy = slots(tb);
+        if (sx != sy) {
+            Change c;
+            c.kind = "teams", c.key = "slots", c.path = "teams.slots", c.from = sx, c.to = sy;
+            out->push_back(c);
+        }
     }
     const Value* ma = Obj(da, "mods");
     const Value* mb = Obj(db, "mods");
@@ -245,6 +255,10 @@ std::string ExplainResolved(std::string_view resolved, std::string_view name, co
         if (!head) t += "Teams:\n", head = true;
         if (c.key == "spawns") {
             t += std::string("- ") + (Unquote(c.to) == "safe" ? "Safe spawns on" : "Safe spawns off") + "\n";
+            continue;
+        }
+        if (c.key == "slots") {
+            t += std::string("- ") + (c.to == "32" ? "Up to 32 worms" : "Up to 16 worms") + "\n";
             continue;
         }
         auto cnt = [](const std::string& v) { return v.empty() || v == "0" ? std::string("the lobby's count") : v; };

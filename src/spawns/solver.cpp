@@ -498,7 +498,7 @@ void Solver::Fold(uint64_t* h, const Move& m) const {
 }
 
 // ------------------------------------------------------------------------------------------------ passes
-void Solver::Pass1(int at, uint16_t skipMask) {
+void Solver::Pass1(int at, uint32_t skipMask) {
     rep_.ran = true;
     rep_.pass1At = at;
     WormIn in[kMaxWorms] = {};
@@ -629,7 +629,7 @@ void Solver::Pass1(int at, uint16_t skipMask) {
     rep_.sweeps = rep_.sweepsPass1 = sweeps_;
 }
 
-void Solver::Pass1b(uint16_t skipMask) {
+void Solver::Pass1b(uint32_t skipMask) {
     if (!rep_.ran || !haveWorld_) return;
     std::vector<V3> hz;
     const bool reader = b_->Hazards(&hz);

@@ -22,6 +22,7 @@
 #include "rules/doc.h"
 #include "spawns/spawns.h"
 #include "teams/core.h"
+#include "teams/w32/w32.h"
 #include "tools/json_read.h"
 
 namespace melange::teams {
@@ -99,7 +100,24 @@ Spec ParseSpec(const std::string* canonical) {
     s.has = true;
     for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = t.worms[i];
     s.safeSpawns = t.spawns == "safe";
+    s.slots = t.slots;
     return s;
+}
+
+// Chooses the w32 mode for `want` slots (16 or 32): 32 only when the storage layer is ready. Returns what the match
+// walks. A refusal is logged; the plan then caps at 16 so no spawn is ever outside the 16 slots.
+int ChooseSlots(int want, const char* who) {
+    if (want == 32) {
+        if (w32::SetMode(32)) {
+            LOG_INFO("[teams] w32 mode 32 (ready) for %s", who);
+            jlog::Rec("teams", jlog::Level::Info, "w32_mode").Int("slots", 32).Str("who", who);
+            return 32;
+        }
+        LOG_ERROR("[teams] w32 mode 32 REFUSED for %s: the 32-worm storage layer is not ready here; the match plays with 16 slots", who);
+        jlog::Rec("teams", jlog::Level::Error, "w32_refused").Int("slots", 32).Str("who", who);
+    }
+    w32::SetMode(16);
+    return 16;
 }
 
 uintptr_t GameInitAddr() {
@@ -248,6 +266,13 @@ void OnFrozen(const std::string* canonical) {
                  s.has ? "kept on" : "left to the sim mods");
     g_frozenTeams = s.has;
     UpdateHookWanted();
+    if (!g_vm.live) {   // never change the mode under a running match
+        if (s.has && s.slots == 32) ChooseSlots(32, "the frozen rules");
+        else if (w32::Mode() != 16) {
+            w32::SetMode(16);
+            LOG_INFO("[teams] w32 mode 16 (%s)", s.has ? "the frozen rules have 16 slots" : "the frozen rules are dropped");
+        }
+    }
     if (!s.has && !g_vm.live && !g_testArmed) LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
 }
 
@@ -256,6 +281,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.live = true;
     g_vm.p.vm = l5::ContextSerial();
     Spec s = ParseSpec(canonical);
+    bool testWas = g_testArmed;
     if (g_testArmed) {
         // A Test's own teams win over a frozen rules member; never summed or mixed.
         if (s.has)
@@ -265,11 +291,14 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         s.has = true;
         for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = g_test.worms[i];
         s.safeSpawns = g_test.safeSpawns;
+        s.slots = g_test.slots;
         if (g_test.skipPass1) spawns::SetDebugSkip(g_test.skipPass1);
         g_testArmed = false;
         g_test = TestSpec{};
         UpdateHookWanted();
     }
+    s.slots = s.has ? ChooseSlots(s.slots, testWas ? "the Test" : "the applied rules") : ChooseSlots(16, "");
+    g_vm.p.slots = s.slots;
     if (!s.has) {
         // A restore that was missed (an abort path): this VM must not read our counts.
         LogRestore(g_machine.Restore(), "a match VM without teams");
@@ -292,7 +321,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.p.wrap = ctx.done;
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
-             fin.c_str(), r.plan.clamped ? " (16-worm cap)" : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? "on (mines hook only)" : "off",
+             fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? "on (mines hook only)" : "off",
              r.firstFixed ? (", " + std::to_string(r.firstFixed) + " FirstWorm moved into range").c_str() : "", s.safeSpawns ? "armed" : "off");
     if (r.needWrap && !ctx.why.empty())
         LOG_WARN("[teams] the set-up wrap is not in place (%s)%s", ctx.why.c_str(),
@@ -307,6 +336,10 @@ void OnVmClosed() {
     if (!g_vm.live) return;
     g_vm.live = false;
     LogRestore(g_machine.Restore(), "the match VM closed");
+    if (w32::Mode() != 16) {
+        w32::SetMode(16);
+        LOG_INFO("[teams] w32 mode 16 (the match VM closed)");
+    }
     g_vm.p = Policy{};
     g_vm.rep = Report{};
 }
@@ -341,7 +374,8 @@ void PublishApplied(uint64_t solverDigest) {
     g_vm.rep.n = g_vm.p.n;
     for (int i = 0; i < kMaxTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
     g_vm.rep.digest = solverDigest;
-    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest));
+    g_vm.rep.slots = g_vm.p.slots;
+    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv()));
     LOG_INFO("[teams] applied: teams fnv %s (%d teams, %s worms, solver digest %016llx)", g_vm.rep.fnv16.c_str(), g_vm.p.n,
              Counts(g_vm.p.counts, g_vm.p.n).c_str(), static_cast<unsigned long long>(solverDigest));
     jlog::Rec("teams", jlog::Level::Info, "published").Str("fnv", g_vm.rep.fnv16).Hex("digest", solverDigest);
@@ -351,5 +385,6 @@ void PublishApplied(uint64_t solverDigest) {
 Report Applied() { return g_vm.live ? g_vm.rep : Report{}; }
 void SetPublishSink(PublishFn fn) { g_sink = fn; }
 bool RecordingFeature() { return g_vm.live && g_vm.p.hasTeams; }
+bool RecordingFeature32() { return g_vm.live && g_vm.p.slots == 32; }
 
 }  // namespace melange::teams

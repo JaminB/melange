@@ -33,7 +33,8 @@ void OnVmClosed();
 struct TestSpec {
     int worms[kMaxTeams] = {0, 0, 0, 0};
     bool safeSpawns = false;
-    uint16_t skipPass1 = 0;      // spawnsDebug.skipPass1 slot mask (handed to spawns::SetDebugSkip at this VM)
+    int slots = 16;              // 16 or 32 (level.test slots); the plan cap and the w32 mode of this VM
+    uint32_t skipPass1 = 0;      // spawnsDebug.skipPass1 slot mask (slots 0..cap-1; handed to spawns::SetDebugSkip at this VM)
 };
 void SetTestOverride(const TestSpec* t);
 bool TestOverrideArmed();
@@ -41,6 +42,7 @@ bool TestOverrideArmed();
 // This VM's teams, for the spawn solver, the lobby report, the Wormsign contributor and the recorder.
 struct Policy {
     bool hasTeams = false;       // the applied document has a teams member
+    int slots = 16;              // the plan cap and the w32 mode this VM runs with (32 only when w32 is ready)
     bool safeSpawns = false;     // spawns "safe": the solver is armed
     int n = 0;                   // NumberOfTeams
     int counts[kMaxTeams] = {};  // the final counts (what plays)
@@ -65,7 +67,8 @@ struct Report {
     int n = 0;
     int counts[kMaxTeams] = {};
     uint64_t digest = 0;
-    std::string fnv16;           // TeamsFnv(n, counts, digest) once published
+    int slots = 16;
+    std::string fnv16;           // TeamsFnv(n, counts, digest[, slots, patch fnv]) once published
 };
 Report Applied();
 using PublishFn = void (*)(const std::string& teamsFnv16);
@@ -74,5 +77,8 @@ void SetPublishSink(PublishFn fn);
 // Recordings of a match with teams carry this core feature in their HEAD "fixes", so an older Melange refuses them.
 constexpr const char* kRecordingFeature = "teams-1";
 bool RecordingFeature();         // this match VM plays with teams
+// 0.20: a match that runs with 32 worm slots lists this core feature too (an older Melange refuses the recording).
+constexpr const char* kRecordingFeature32 = "worms-32";
+bool RecordingFeature32();       // this match VM plays with 32 slots (the w32 mode when the VM was created)
 
 }  // namespace melange::teams
