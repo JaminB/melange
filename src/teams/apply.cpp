@@ -190,6 +190,11 @@ bool Swap(bool wrapTeams, void* user) {
     a.pushstring(c->L, kHookName);
     a.pushcclosure(c->L, &LuaTeams, 0);
     a.settable(c->L, l5::kGlobals);
+    // melangeWormSlots (16 or 32): the worm containers the match has. A number, so the strict snapshot ignores it;
+    // Erg's generated chunks bound their worm loops by it (absent -> 16).
+    a.pushstring(c->L, "melangeWormSlots");
+    a.pushnumber(c->L, static_cast<float>(w32::Slots()));
+    a.settable(c->L, l5::kGlobals);
     const std::string chunk = WrapChunk(wrapTeams);
     bool ok = a.loadbuffer(c->L, chunk.data(), chunk.size(), "=melangeTeams") == 0 && a.pcall(c->L, 0, 0, 0) == 0;
     if (!ok) {

@@ -16,6 +16,11 @@ constexpr std::string_view kTeamTest = "if worm.Active and worm.TeamIndex < 4 th
 constexpr std::string_view kTeamLine = "if p < 4 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 4 + p) end\n";
 // Spare knots (teams): a match of at most two teams leaves the knots of teams 3 and 4 (WORM8..15) unused, so a team's
 // worms 5..8 stand on the unused group's knots, WORM<4 x team + place + 4>, where the level has them (the table).
+// A level with all 32 WORM knots (WORM0..WORM31) gives each team eight: WORM<8 x team + place> (4 teams x 8 worms).
+constexpr std::string_view kTeamLine8 = "if p < 8 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 8 + p) end\n";
+// The worm containers the match has: Melange defines melangeWormSlots (16 or 32) on the match VM; a VM without it has 16.
+constexpr std::string_view kSlotsLine = "local W = (melangeWormSlots or 16)\n";
+constexpr std::string_view kSlotsEnd = " - 1 do\n";
 constexpr std::string_view kSpareOpen = "local ergSpare = {";
 constexpr std::string_view kSpareLine =
     "if nt <= 2 and p >= 4 and p < 8 and ergSpare[worm.TeamIndex * 4 + p + 4] then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 4 + p + 4) end\n";
@@ -235,14 +240,17 @@ ChunkSpec SpecOf(const Scene& s) {
         if (!std::all_of(nm.begin() + 4, nm.end(), [](char ch) { return ch >= '0' && ch <= '9'; })) continue;
         if (nm.size() == 6 && nm[4] == '0') continue;   // WORM07 is not WORM7
         const int n = std::atoi(nm.c_str() + 4);
-        if (n < 16) have |= 1u << n;
+        if (n < 32) have |= 1u << n;
     }
     int k = 0;
-    while (k < 16 && (have >> k & 1u)) ++k;
+    while (k < 32 && (have >> k & 1u)) ++k;
     c.knots = s.spawns == SpawnMode::Knots && k > 0;
     c.knotCount = k > 0 ? k : 8;
     c.teams = s.spawns == SpawnMode::Teams;
-    if (c.teams) c.teamSpare = have & 0xFF00u;
+    if (c.teams) {
+        c.teamsFull = have == 0xFFFFFFFFu;
+        if (!c.teamsFull) c.teamSpare = have & 0xFF00u;
+    }
     if (s.spawns == SpawnMode::Areas) {
         c.areas = s.spawnAreas;
         for (auto& a : c.areas->areas) a.name.clear();
@@ -578,12 +586,12 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
     std::string& o = *out;
     o += in + "local areaFirst, areaCount = {" + first + "}, {" + count + "}\n";
     o += in + "local present, rank, n = {}, {}, 0\n";
-    o += in + "for i = 0, 15 do\n";
+    o += in + "for i = 0, W - 1 do\n";
     o += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
     o += in + "    if worm.Active then present[worm.TeamIndex + 1] = true end\n";
     o += in + "    CloseContainer(lock)\n";
     o += in + "end\n";
-    o += in + "for t = 1, 16 do\n";
+    o += in + "for t = 1, W do\n";
     o += in + "    if present[t] then\n";
     o += in + "        n = n + 1\n";
     o += in + "        rank[t] = n\n";
@@ -591,7 +599,7 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
     o += in + "end\n";
     o += in + std::string(kDealCall) + AreasSpec(a) + "\", n) or {" + fallback + "}\n";
     o += in + "local placed = {}\n";
-    o += in + "for i = 0, 15 do\n";
+    o += in + "for i = 0, W - 1 do\n";
     o += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
     o += in + "    if worm.Active then\n";
     o += in + "        local r = rank[worm.TeamIndex + 1]\n";
@@ -606,7 +614,7 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
 std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
     if (!c.knots && !c.teams && !c.areas && !c.placeObjects && c.objects.empty() && !c.water) return {};
     if (c.knots + c.teams + c.areas.has_value() > 1) return {};
-    if (c.knotCount < 1 || c.knotCount > 16 || (c.teamSpare & ~0xFF00u) || (c.teamSpare && !c.teams)) return {};
+    if (c.knotCount < 1 || c.knotCount > 32 || (c.teamsFull && (!c.teams || c.teamSpare)) || (c.teamSpare & ~0xFF00u) || (c.teamSpare && !c.teams)) return {};
     if (c.areas) {
         // the chunk carries no names: validate a copy with placeholder names
         SpawnAreas v = *c.areas;
@@ -634,8 +642,15 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
         out += deferred ? kDeferredOpen : kLegacyOpen;
         const std::string in(deferred ? 8 : 4, ' ');
         out += in + "ergSetup()\n";
+        if ((c.knots && c.knotCount > 16) || c.teams || c.areas) out += in + std::string(kSlotsLine);
         if (c.knots) {
-            out += in + std::string(kKnotLoop) + std::to_string(c.knotCount - 1) + " do\n";
+            // more than 16 knots: a 16-slot match has no worm containers past 15, so the loop stops at its slots
+            if (c.knotCount > 16) {
+                const std::string n = std::to_string(c.knotCount);
+                out += in + std::string(kKnotLoop) + "(W < " + n + " and W or " + n + ")" + std::string(kSlotsEnd);
+            } else {
+                out += in + std::string(kKnotLoop) + std::to_string(c.knotCount - 1) + " do\n";
+            }
             out += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
             out += in + "    " + std::string(kKnotLine);
             out += in + "    CloseContainer(lock)\n";
@@ -650,18 +665,18 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
                 out += in + std::string(kSpareOpen) + have + "}\n";
                 // the match's teams, counted from its worms' team indexes
                 out += in + "local nt = 0\n";
-                out += in + "for i = 0, 15 do\n";
+                out += in + "for i = 0, W - 1 do\n";
                 out += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
                 out += in + "    if worm.Active and worm.TeamIndex >= nt then nt = worm.TeamIndex + 1 end\n";
                 out += in + "    CloseContainer(lock)\n";
                 out += in + "end\n";
             }
-            out += in + "for i = 0, 15 do\n";
+            out += in + "for i = 0, W - 1 do\n";
             out += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
             out += in + "    " + std::string(kTeamTest);
             out += in + "        local p = placed[worm.TeamIndex + 1]\n";
             out += in + "        placed[worm.TeamIndex + 1] = p + 1\n";
-            out += in + "        " + std::string(kTeamLine);
+            out += in + "        " + std::string(c.teamsFull ? kTeamLine8 : kTeamLine);
             if (c.teamSpare) out += in + "        " + std::string(kSpareLine);
             out += in + "    end\n";
             out += in + "    CloseContainer(lock)\n";
@@ -708,15 +723,23 @@ bool Parse(std::string_view stem, std::string_view text, ChunkSpec* out) {
     ChunkSpec c;
     c.water = WaterIn(text);
     c.knots = text.find(kKnotLine) != std::string_view::npos;
-    c.teams = text.find(kTeamLine) != std::string_view::npos;
+    c.teamsFull = text.find(kTeamLine8) != std::string_view::npos;
+    c.teams = c.teamsFull || text.find(kTeamLine) != std::string_view::npos;
     if (const size_t at = text.find(kKnotLine); at != std::string_view::npos) {
         // the loop's upper bound sits before the knot line: "for i = 0, <n-1> do"
         const size_t loop = text.rfind(kKnotLoop, at);
         int last = 0;
         if (loop == std::string_view::npos) return false;
-        const std::string_view num = text.substr(loop + kKnotLoop.size(), 3);
-        if (!SmallInt(num.substr(0, num.find(' ')), &last) || last < 0 || last > 15) return false;
-        c.knotCount = last + 1;
+        const std::string_view num = text.substr(loop + kKnotLoop.size(), 24);
+        if (num.starts_with("(W < ")) {
+            // "(W < N and W or N) - 1": the form for more than 16 knots
+            const size_t sp = num.find(' ', 5);
+            if (sp == std::string_view::npos || !SmallInt(num.substr(5, sp - 5), &last) || last < 17 || last > 32) return false;
+            c.knotCount = last;
+        } else {
+            if (!SmallInt(num.substr(0, num.find(' ')), &last) || last < 0 || last > 15) return false;
+            c.knotCount = last + 1;
+        }
     }
     if (const size_t at = text.find(kSpareOpen); at != std::string_view::npos) {
         const size_t end = text.find("}\n", at);

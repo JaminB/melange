@@ -64,7 +64,11 @@ test("spawn knots, drop, move, rotate, scale, remove, undo", async () => {
     }
     const twice = await m.tool("place_spawn_knots", { spawns: [{ worm: 1, pos: [0, 0, 0] }, { worm: 1, pos: [1, 0, 0] }] });
     assert.ok(twice.isError && /twice/.test(twice.text), twice.text);
-    assert.ok((await m.tool("place_spawn_knots", { spawns: [{ worm: 8, pos: [0, 0, 0] }] })).isError);
+    // knots mode takes WORM0-WORM31 now (Melange 0.20: up to 32 worms); the random mode keeps no knots past WORM7, and 32 is no knot
+    assert.ok(!(await m.tool("place_spawn_knots", { spawns: [{ worm: 8, pos: [0, 0, 0] }] })).isError);
+    assert.ok(!(await m.tool("undo", {})).isError);
+    assert.ok((await m.tool("place_spawn_knots", { mode: "random", spawns: [{ worm: 9, pos: [0, 0, 0] }] })).isError);
+    assert.ok((await m.tool("place_spawn_knots", { spawns: [{ worm: 32, pos: [0, 0, 0] }] })).isError);
     // knots by team: WORM8-WORM15 are team 2's and team 3's knots (WORMn is team floor(n / 4)'s worm n % 4)
     const byTeam = await m.tool("place_spawn_knots", { mode: "teams", spawns: [{ worm: 12, pos: [10, 0, 10] }, { worm: 9, pos: [20, 0, 10] }] });
     assert.ok(!byTeam.isError, byTeam.text);
