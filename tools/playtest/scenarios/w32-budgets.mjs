@@ -2,14 +2,17 @@
 // and MRS.MaxInterests are boot-time statics, raised in every mode; this records a Quick Game on the 0.19 build and
 // replays it on this build, so the sim hash of every tick and the task handles of the match are compared across builds.
 //
-//   node w32-budgets.mjs rec      0.19 (melange-wt-019/dist-va-lw-019): Quick Game (4 humans, 16 worms), 3 fired turns,
-//                                 the worm and service task handles at the first turn, quit by the pause menu; the
+//   node w32-budgets.mjs rec      0.19 (melange-wt-019/dist-va-lw-019): an Erg Test Quick Game of Multi.DinerMight
+//                                 (level.test, 4/4/4/4 humans, engine spawns: a fixed level, unlike the menu's Quick
+//                                 Game), 3 fired turns, the worm and service task handles at the first turn, quit; the
 //                                 recording path goes to <out>/rec.json
-//   node w32-budgets.mjs replay   this build (dist-va-w32bud): the recording armed, the Quick Game started again:
+//   node w32-budgets.mjs replay   this build (dist-va-w32bud): the recording armed, the same level.test started again:
 //                                 compared == matched, the same handles at the same point, the budgets status (1600 / 8192
 //                                 / 1000) and no task past slot 799
 //
-// Flags: --inst W, --out <dir>, --build <dist>, --minutes N. pt is the integration worktree's (melange-wt-020).
+// Flags: --inst W, --out <dir>, --build <dist>, --minutes N, --from <rec tag>, --tag <name>, --ini "K=V;K2=V2" (extra deploy ini), --fires N (rec: fired
+// turns, default 3; a drive-fired shot is not replayed faithfully, even by 0.19 itself: use 0 for a full comparison),
+// --recsec S (rec with --fires 0: seconds to record). pt is the integration worktree's (melange-wt-020).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -43,6 +46,13 @@ const note = (...m) => {
 const INST = A.inst || "W";
 const BUILD = A.build || (PHASE === "rec" ? "C:/Users/Jamin/Desktop/melange-wt-019/dist-va-lw-019" : `${WT}/dist-va-w32bud`);
 const REC = { phase: PHASE, tag: TAG, inst: INST, build: BUILD, checks: {} };
+const DESKTOP = "C:/Users/Jamin/Desktop";
+const MODS = {
+  "va-probe": `${DESKTOP}/melange-private/testmods/va-probe`,
+  "va-spawns": `${DESKTOP}/melange-private-wt-w32/testmods/va-spawns`,
+  "va-kit": `${DESKTOP}/melange-private/testmods/va-kit`,
+};
+const TEST = { base: "Multi.DinerMight", teams: [4, 4, 4, 4].map((n) => ({ human: true, worms: n })), spawns: "engine" };
 
 function pt(args, timeoutSec = 300) {
   const r = spawnSync(NODE, [PT, ...args, "--timeout", String(Math.min(540, timeoutSec - 15))], { encoding: "utf8", windowsHide: true, timeout: timeoutSec * 1000, maxBuffer: 64 << 20 });
@@ -81,7 +91,9 @@ async function takeLease(purpose) {
   if (!L) throw new Error("no lease");
   note("lease", L, purpose);
   REC.lease = L;
-  const dep = pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--ini", "Rules.Dir=Melange/rules-w32-budgets", "--ini", "Erg.ProjectsDir=Melange/erg-w32-budgets"]);
+  const mods = Object.entries(MODS).map(([k, v]) => `${k}=${v}`).join(",");
+  const dep = pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", mods, "--only", Object.keys(MODS).join(","), "--exempt", "va-probe,va-spawns",
+    "--ini", "Rules.Dir=Melange/rules-w32-budgets", "--ini", "Erg.ProjectsDir=Melange/erg-w32-budgets", "--ini", "Testing.Enabled=1", ...(A.ini ? String(A.ini).split(";").flatMap((x) => ["--ini", x]) : [])]);
   if (!dep.ok) throw new Error(`deploy: ${JSON.stringify(dep).slice(0, 400)}`);
   REC.deploy = { version: dep.build?.version, sha: String(dep.build?.sha256 || "").slice(0, 16) };
   const la = pt(["launch", "--lease", L, "--inst", INST]);
@@ -106,6 +118,18 @@ async function endLease() {
   L = null;
 }
 
+async function probe() { try { return (await g.call("level.test.probe", {}))?.probe || null; } catch (e) { note("probe", e.message); return null; } }
+async function startTest() {
+  const r = await g.call("level.test", TEST, 30000);
+  note("level.test", JSON.stringify(r).slice(0, 300));
+  for (let i = 0; i < 100; i++) { await sleep(1000); const p = await probe(); if (p?.playing) return { r, p }; }
+  return { r, p: null };
+}
+async function quitTest() {
+  try { await g.call("level.test.quit", {}); } catch { /* */ }
+  for (let i = 0; i < 40; i++) { await sleep(1000); if ((await inMatch()) === false) return true; }
+  return false;
+}
 async function inMatch() { try { return String(await g.lua("return tostring(wum.game.inMatch())")) === "true"; } catch { return null; } }
 async function quitMatch() {
   // the pause menu's Quit and its confirmation (the save is sandboxed by the profile)
@@ -134,8 +158,8 @@ async function w32status() {
 async function phaseRec() {
   await takeLease("w32-budgets rec: a Quick Game recorded on 0.19");
   const m0 = g.mark();
-  const q = pt(["flow", "quick", "--lease", L, "--inst", INST], 240);
-  note("quick", JSON.stringify(q).slice(0, 300));
+  const st = await startTest();
+  check("level.test 4/4/4/4 playing", !!st.p, { slots: st.r?.slots, planned: st.r?.plannedWorms });
   const t0 = await waitPlay();
   REC.firstTurn = t0;
   REC.ents = await snapHandles();
@@ -145,7 +169,7 @@ async function phaseRec() {
   note("recording", REC.wsr);
   // three fired turns: the shots' particles and payloads are tasks
   REC.fires = [];
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < Number(A.fires ?? 3); k++) {
     const t = await waitPlay();
     if (!t) break;
     const f = pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", "up:400", "--power", "700", "--max-shots", "1"], 120);
@@ -153,8 +177,9 @@ async function phaseRec() {
     note("fire", t, f.ok, JSON.stringify(f).slice(0, 200));
     await sleep(14000);
   }
+  if (!Number(A.fires ?? 3)) await sleep(Number(A.recsec || 60) * 1000);   // turns run out on their own
   check("recording made", !!REC.wsr && REC.ents?.length > 0, { wsr: REC.wsr, ents: REC.ents?.length });
-  check("quit by the pause menu", await quitMatch(), "menu");
+  check("quit (level.test.quit)", await quitTest(), "menu");
   await sleep(3000);
   REC.recClosed = g.melange(m0, "\\[wormsign\\] recorder: session \\d+ closed", 5);
   check("recording closed", REC.recClosed.length > 0, REC.recClosed.join(" | ").slice(0, 300));
@@ -174,10 +199,8 @@ async function phaseReplay() {
   await sleep(2000);
   REC.armLines = g.melange(ml, "replay|frozen", 20);
   note("arm", REC.armLines.join(" | ").slice(0, 400));
-  const keep = setInterval(() => { keysSeq("moveto 20 740"); }, 15000);
-  const q2 = pt(["flow", "quick", "--lease", L, "--inst", INST], 240);
-  clearInterval(keep);
-  note("quick (replay)", JSON.stringify(q2).slice(0, 300));
+  const st = await startTest();
+  note("level.test (replay)", !!st.p);
   await waitPlay();
   REC.ents = await snapHandles();
   let fin = "", fail = "";
@@ -198,7 +221,7 @@ async function phaseReplay() {
   REC.statusEnd = s1;
   check("no other task past vanilla's slot 799, no double", s1?.budgets?.beyondVanilla === 0 && s1?.budgets?.doubles === 0 && s1?.budgets?.walkGuards === 0,
     { budgets: s1?.budgets });
-  await quitMatch();
+  await quitTest();
 }
 
 try {
