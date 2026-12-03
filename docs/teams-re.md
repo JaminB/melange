@@ -297,3 +297,34 @@ logging, PokeWorms, Wormsign's setup hash) are left out below.
 Harness notes: `pt guards --set off` was refused by the auto-mode classifier; `allowEnd` was enough. A decided Quick
 Game reached the results screen without a guard kill (SaveSandbox kept the real save unchanged; the lease end
 reported `save.changed: false`).
+
+## 32-slot Lua (Melange 0.20, w32-lua)
+
+With `teams.slots: 32` the engine walks 32 worm slots (docs/w32-re.md); the game's Lua still counts to 16 in a few places.
+`melangeInitialise` (the same wrap chunk, `teams::WrapChunk(wrapTeams, w32)`) is installed in a 32-slot match (it is asked
+for whenever the plan has `slots` 32, even with counts of 6 or fewer) and does this once per VM, before the level's
+`Initialise` [V selftest; in-game by gt-w32-modes]:
+
+1. `lib_GetWormContainerName` ('Worm.Data00'..'Worm.Data31', '' at index 32, nil above) and `lib_GetWormInventoryName`
+   ('Inventory.Worm00'..'Inventory.Worm31', same shape) are replaced by 32-name versions. This also ends the "until the
+   empty name" loops of stdvs `SetupTeleportIn` and Wormpot OneShotOneKill / EnergyOrEnemy / no-surrender at slot 32.
+   **They are not put back when the wrap unwinds**: Survivor's `Worm_Died` and the unspawn wrap below call them during
+   the match (the VM is per match, so nothing leaks).
+2. `lib_GetWormName`: its `LT 16.0` guard (a bytecode constant) becomes 31, by replacing the function with the same
+   body: '' below 0 and above 31, else the container's `Name`.
+3. **Survivor** (detected by `UpdateCounter` without `Land_NewShape` / `Crate_Destroyed`): `lib_SetupMultiplayer` is
+   wrapped for the duration of `Initialise`. After it returns, every active worm in slots 16..31 that is not the lowest
+   active slot of its team gets `Active = false`. The script's own `for i = 0, 15` loop handles 0..15 with the same
+   rule, and `Worm_Died` already works for any slot.
+4. **MultiplayerDestruction** (`Land_NewShape`) and **StatueDefend** (`Crate_Destroyed`): the unspawn loops (`0..15`) are in
+   the global `DoOncePerTurnFunctions`, which the engine calls by name. It is wrapped: when the original has just marked a
+   team dead (`DestructionTeamDied.t` 0 to 1; `g_TeamStatues[t+1]` to -1) the wrap sends
+   `WXWormManager.UnspawnWorm i` for the team's worms in 16..31, once (the transition is the memory). No bytecode patch
+   (Melange has no Proto access).
+5. **Wormpot `SetSpecialistTeam(NumWorms, Team)`**: its 6x6 role table raises "attempt to compare number with nil" at 7 or 8
+   worms (also in 0.19: `n = 7` and `8` fail, `6` passes [V w32-spike run C]). In **every** teams VM with a count over 6
+   (16 or 32 slots) it is wrapped to see `min(NumWorms, 6)`; the extra worms get no extra role. It is not put back
+   (Wormpot may call it again in the match). Backported to 0.19.0.
+
+Debug lines: `[teams] w32 Lua installed: ...` and `[teams] Wormpot SetSpecialistTeam clamped to 6 worms ...`. Not wrapped:
+`CommentService` jump tables (the critique: never patch 0x5e1eb7 / 0x5e2680).
