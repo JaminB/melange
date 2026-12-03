@@ -94,6 +94,9 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
 - Line of sight: worms in slots 16-31 never get the engine's "can see" bits, which only the scene camera's cast tracks
   read (no scene-camera visibility data for them). The same on every peer, so it does not desync.
 - Worms in slots 16-31 get no WormLight / WeaponLight.
+- Online every machine plays one team (the game's own rule), so a two-player LocalNet or Steam match plays at most
+  2x8 = 16 worms (in 32-mode when the host's document says `slots: 32`); worms in slots 16-31 online need three or four
+  players.
 - Sunstone, Bloodsand and Kindjal shade 16 worms: worms past 16 get no skin tone, stain or acid look.
 - When 16 or more worms die in one turn the game logs `ASSERT(m_Comments.size() < kuMaxAssert)` (its comment queue
   passes 50); the comments still play and nothing else follows.

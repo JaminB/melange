@@ -1040,3 +1040,33 @@ key route, Q6); the human team's turns are ended at once and the CPU teams fight
 per CPU level within the spread of single turns): AIPlan's 100-worm target limits were never the constraint. Both
 runs logged `address space low` (largest free block 84 MB) at the match start with Landsraad loaded, at 16 as at 32;
 no allocation failed. 0x959ac4 (the all-CPU flag that forces CPU5 on a level-0 slot) was 0 in both.
+
+## LocalNet pair and 0.19 compatibility game test (gt-w32-net-pair)
+
+Scenario `tools/playtest/scenarios/w32-net-pair.mjs` (MASTER 3.4; section 8 tests 9 and 10). Builds: 0.20 =
+`dist-va-w32ai` (091e1d02, release-0.20.0 b43ae70), 0.19 = `melange-wt-019/dist-va-lw-019` (55d5a82b). Pair runs: one
+pair lease each, `--guards on,matchStarted`, `--max-minutes 30`, va-spawns (32-slot), va-probe, va-kit and foldspace on
+both, Landsraad test copies (1.2.0 ee8727f, 1.1.0 e64bec8) per machine, `--exempt va-spawns,va-probe,landsraad`, a fresh
+`Rules.Dir` per run, Multi.DinerMight picked through `WXD.Level.LastPlayed`. The mixed builds: `pt deploy` installs one
+build and the scenario copies the other build's `melange.asi`/`Melange.pdb`/`Melange.exe` onto one instance; the
+`builds-as-planned` check reads each game's `Melange 0.x.0 starting` line. Turns: `turn select --via kit` and `turn fire
+--via press` on the active machine, 10 fired turns, then `pt desync --turns 3`.
+
+| Run | Lease | Setup | Result [V verdicts, save unchanged] |
+|---|---|---|---|
+| gate | L-20261203-132349-eb55 (A+B) | host 0.20 + Landsraad 1.2, joiner 0.19 + Landsraad 1.1 | Landsraad's All teams 8 at the menu (4 teams could start) wrote `{worms 8, spawns safe, slots 32}`. In the lobby the 0.19 joiner logged "rules 4fa109851c2f112e from HostA can't be used here (unknown_field): teams.slots: 'slots' is not a teams field"; the host's member row `ack=err:unknown_field`, start held (`holding 1`, "JoinB can't use these rules (unknown_field)") with both ready. The host's All teams 4 (2 lobby members: 8 worms) made Landsraad drop `slots`; the joiner acked a300dcff31691a26 and the held start went ahead by itself. 30/30 checks |
+| gate (match) | same | 2x4 `teams {worms 4, spawns safe}`, no key | 0.20 mode 16 (`000000ff`), checker 0 problems both, tables equal, solver digests equal, applied `1;a300dcff31691a26;0a76f4ed2a16cd74;8a5045f3151fb81d` on both, 10 fired turns, `pt desync` PASS (compared 13338 / 13320, diverged 0), the hash exchange named "Melange 0.19.0" on the host, 0 ASSERT lines, no TurnEndValFailed |
+| eq | L-20261203-133154-3813 (A+B) | host 0.19 + Landsraad 1.1, joiner 0.20 + Landsraad 1.2 | the same document by `pt flow localnet --launched`: the applied form is byte-identical to the gate run's (`...;8a5045f3151fb81d`), 0.20 mode 16, 10 fired turns, `pt desync` PASS (13775 / 13749), 0 ASSERT. 23/23 |
+| m32 | L-20261203-134059-7203 (A+B) | both 0.20; host Landsraad 1.2, joiner Landsraad 1.1 | All teams 7 at the menu wrote `slots: 32`; the host's lobby edit to 8 (slots kept, through `wum.rules.setDraft`) reached the 1.1 joiner: toast "Host changed 4 rules: Team 1 worms 8, Team 2 worms 8, Team 3 worms 8, +1 more", read-only Teams tab with 8s and "With 2 teams: 8/8 (16 worms)." (docshot `m32-ls11-peer`), no Lua error. Match: `[w32] mode 16 -> 32 (92 bounds)` on both, 16 active (`0000ffff`), checker 0 problems (slots 32), tables equal, solver digest 43026029c0eb7863 on both (1 moved), applied `1;4fa109851c2f112e;0a76f4ed2a16cd74;8d7e3eabbd2f344c` equal, 10 fired turns, `pt desync` PASS (11835 / 11828), actors low-water 67 of 125, 0 ASSERT, no TurnEndValFailed. 31/31 |
+| m32 try 1 | L-20261203-133556-caf7 (C+D) | the same | infrastructure: both games' main threads stalled at the same second 3 s after launch inside the game's CRT file I/O (MSVCR90 under 0x642c07) and wrote no more log lines; `flow boot` timed out after 4 min. The same build booted on A+B and W around it. Retried once (above) |
+| rec | L-20261203-132329-20ca (W) | 0.19 | `teams`: level.test 6/3 safe, TurnTime 15 s, 6 turns, 7612 ticks, feature `teams-1`; `plain`: 2 human teams with no counts, engine spawns, 3 turns, 6034 ticks, no feature. Both left by the pause menu's Quit |
+| replay | L-20261203-132957-9161 (W) | 0.20 | `teams`: compared 7612, matched 7612; `plain`: compared 6034, matched 6034; mode 16 throughout (no `-> 32` line), the teams recording's spawns digest equal, 0 ASSERT |
+
+Notes:
+- With equal counts and the lobby's own spacing, the 16-slot solver kept every worm (moved 0, digest 0000000000000000)
+  on both versions; the 2x8 run in 32-mode moved one worm and both peers agreed on the digest.
+- Phase 6 of the task (one machine fielding two teams so slots 16+ play on a pair) is not possible: Q6, each NetPlayer
+  owns one team. Slots 16..31 online remain covered by the quad only.
+- A Landsraad 1.1 player on 0.20 sees a `slots: 32` document's counts read-only; its preview line still says "The game
+  holds 16 worms in all" (true for 2 players), and it shows no worm-limit row. The edit 7 -> 8 changed 4 rules (the
+  four team counts; `slots` stayed 32), so its toast had no raw `slots` key to show.
