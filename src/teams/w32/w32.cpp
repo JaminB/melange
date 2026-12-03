@@ -7,6 +7,9 @@
 //   and slots 16..31 their resource handles.
 // - B (bounds, per match): SetMode(16|32) switches every loop and guard between the vanilla 16 and 32, on the main
 //   thread, before the match loads (teams::OnFrozen, the level.test arm).
+// - Entities (S + B, tools/w32/gen_entities.py, entities_patches.inc): the per-worm arrays of BubbleTrouble,
+//   ParticleEmitter (poison) and NewSentryGun grow to 32, NewSentryGun's stack candidate list moves to g_sentry[32],
+//   and the 0x5cc9d0 "no worm" sentinel follows the mode. [Teams] W32Trace=1 adds four logging mid hooks on them.
 // [Teams] Worms32=0 installs nothing: Ready() stays false and a slots-32 document is acked w32_unavailable.
 #include <windows.h>
 
@@ -34,6 +37,7 @@
 namespace melange::teams::w32 {
 namespace {
 #include "teams/w32/engine_patches.inc"
+#include "teams/w32/entities_patches.inc"
 
 namespace eng = melange::weapons::engine;
 
@@ -49,6 +53,14 @@ alignas(16) uint32_t g_inv[kMaxSlots] = {};
 alignas(16) uint32_t g_aip[kMaxSlots] = {};
 alignas(16) uint32_t g_aiw[kMaxSlots] = {};
 alignas(16) uint8_t g_aib[kMaxSlots] = {};
+alignas(16) uint32_t g_sentry[kMaxSlots] = {};   // NewSentryGun 0x56c440's candidate list (was a stack u32[16])
+
+// Entity offsets after the entities set (docs/w32-re.md "Entities layer").
+constexpr uintptr_t kBubbleArr = 0xa8;        // BubbleTroubleLogicEntity: u8[32] "worm is in the bubble"
+constexpr uintptr_t kEmitterArr = 0x188;      // ParticleEmitterLogicEntity: u32[32] poison cool-down end
+constexpr uintptr_t kSentryPos = 0xbc;        // NewSentryGunLogicEntity: vec3[32] last seen worm positions
+constexpr uintptr_t kWormFlags = 0xec;        // WormDataContainer: flags (8 = inside a bubble)
+constexpr uintptr_t kPoison = 0x10c, kPendingPoison = 0x110;   // WormDataContainer: Poison, PendingPoison (bytes)
 
 struct GameMem final : CodeMem {
     bool Read(uintptr_t a, void* out, size_t n) override { return mem::SafeRead(a, out, n); }
@@ -81,6 +93,104 @@ uintptr_t RawAcc(uint32_t i) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
+}
+
+// ---- [Teams] W32Trace=1: logging mid hooks on the entity sites (test evidence; off by default)
+struct Trace {
+    int bubble = 0, bubbleHigh = 0;              // in-bubble array changes; changes with a slot 16+ inside
+    int poison = 0, poisonHigh = 0, clobber = 0; // poison writes; to slots 16+; ones that changed the emitter's +0x180/+0x184
+    int sentry = 0, sentryHigh = 0;              // target picks; picks with a slot 16+ among the candidates
+    int lastBubbleSlot = -1, lastPoisonSlot = -1, lastSentryPick = -1;
+} g_tr;
+bool g_trace = false;
+SafetyHookMid g_trHooks[4];
+struct {
+    uintptr_t self;
+    uint32_t slot, m180, m184;
+} g_trPre;
+uint8_t g_trBubbleLast[kMaxSlots] = {};
+
+std::string SlotList(const uint8_t* on, int n) {
+    std::string s;
+    for (int i = 0; i < n; ++i)
+        if (on[i]) s += (s.empty() ? "" : ",") + std::to_string(i);
+    return s;
+}
+
+void TraceBubble(SafetyHookContext& c) {
+    uint8_t in[kMaxSlots] = {};
+    if (!mem::SafeRead(c.edi + kBubbleArr, in, sizeof in) || std::memcmp(in, g_trBubbleLast, sizeof in) == 0) return;
+    std::memcpy(g_trBubbleLast, in, sizeof in);
+    ++g_tr.bubble;
+    bool high = false;
+    for (int i = 16; i < kMaxSlots; ++i)
+        if (in[i]) {
+            high = true;
+            g_tr.lastBubbleSlot = i;
+        }
+    g_tr.bubbleHigh += high ? 1 : 0;
+    LOG_INFO("[w32] trace bubble %08x in=[%s]", static_cast<unsigned>(c.edi), SlotList(in, kMaxSlots).c_str());
+}
+
+void TracePoisonPre(SafetyHookContext& c) {
+    g_trPre = {c.ebp, c.edx, Rd<uint32_t>(c.ebp + 0x180), Rd<uint32_t>(c.ebp + 0x184)};
+}
+
+void TracePoisonPost(SafetyHookContext& c) {
+    if (c.ebp != g_trPre.self) return;
+    const uint32_t slot = g_trPre.slot, m180 = Rd<uint32_t>(c.ebp + 0x180), m184 = Rd<uint32_t>(c.ebp + 0x184);
+    const bool clob = m180 != g_trPre.m180 || m184 != g_trPre.m184;
+    ++g_tr.poison;
+    g_tr.poisonHigh += slot >= 16 ? 1 : 0;
+    g_tr.clobber += clob ? 1 : 0;
+    g_tr.lastPoisonSlot = static_cast<int>(slot);
+    LOG_INFO("[w32] trace poison emitter %08x slot %u cooldown %u; +0x180 %08x -> %08x, +0x184 %08x -> %08x%s",
+             static_cast<unsigned>(c.ebp), slot, slot < 32 ? Rd<uint32_t>(c.ebp + kEmitterArr + 4 * slot) : 0, g_trPre.m180, m180,
+             g_trPre.m184, m184, clob ? " CLOBBERED" : "");
+}
+
+void TraceSentry(SafetyHookContext& c) {
+    const uint32_t n = c.esi;
+    if (n == 0 || n > static_cast<uint32_t>(kMaxSlots)) return;
+    std::string cand;
+    bool high = false;
+    for (uint32_t i = 0; i < n; ++i) {
+        cand += (i ? "," : "") + std::to_string(g_sentry[i]);
+        high = high || g_sentry[i] >= 16;
+    }
+    const uint32_t pick = g_sentry[(c.eax >> 17) % n];
+    int known = 0;   // slots 16..31 with a stored position
+    for (int i = 16; i < kMaxSlots; ++i) {
+        float v[3] = {};
+        mem::SafeRead(c.ebx + kSentryPos + 12 * i, v, sizeof v);
+        known += (v[0] != 0.0f || v[1] != 0.0f || v[2] != 0.0f) ? 1 : 0;
+    }
+    ++g_tr.sentry;
+    g_tr.sentryHigh += high ? 1 : 0;
+    g_tr.lastSentryPick = static_cast<int>(pick);
+    LOG_INFO("[w32] trace sentry %08x candidates=[%s] pick %u; positions known for %d of slots 16-31", static_cast<unsigned>(c.ebx),
+             cand.c_str(), pick, known);
+}
+
+void InstallTrace() {
+    struct Site {
+        uintptr_t a;
+        void (*fn)(SafetyHookContext&);
+        const char* name;
+    } sites[] = {{0x54f547, &TraceBubble, "bubble"}, {0x5beefe, &TracePoisonPre, "poison-pre"}, {0x5bef13, &TracePoisonPost, "poison-post"},
+                 {0x56c51f, &TraceSentry, "sentry"}};
+    int ok = 0;
+    for (size_t i = 0; i < std::size(sites); ++i) {
+        auto h = safetyhook::MidHook::create(reinterpret_cast<void*>(sites[i].a), sites[i].fn);
+        if (h) {
+            g_trHooks[i] = std::move(*h);
+            ++ok;
+        } else {
+            LOG_ERROR("[w32] trace hook %s at %08x failed", sites[i].name, static_cast<unsigned>(sites[i].a));
+        }
+    }
+    g_trace = ok > 0;
+    LOG_INFO("[w32] trace on ([Teams] W32Trace=1): %d of 4 entity hooks", ok);
 }
 
 // ---- InitialiseWormPositions 0x5b4db0 (__thiscall, no arguments). 32-mode: the same calls over 32 slots, in the
@@ -275,7 +385,7 @@ std::string StatusJson() {
     // per slot: Active (mask), team digit (or '-' without a container), health
     int active16 = 0, active = 0;
     uint32_t mask = 0;
-    std::string teams, health;
+    std::string teams, health, poison, bubble;
     for (uint32_t i = 0; i < static_cast<uint32_t>(kMaxSlots); ++i) {
         const uintptr_t w = Rd<uint32_t>(kWormTable + 4 * i) ? RawAcc(i) : 0;
         const bool on = w && Rd<uint8_t>(w + kActive);
@@ -287,15 +397,24 @@ std::string StatusJson() {
         teams += w ? static_cast<char>('0' + (Rd<uint8_t>(w + 0x127) & 7)) : '-';
         if (i) health += ',';
         health += std::to_string(w ? Rd<uint16_t>(w + 0x11e) : 0);
+        // per slot: '-' none, 'P' poisoned, 'p' poison pending; bubble: 'B' inside a bubble
+        poison += !w ? '-' : Rd<uint8_t>(w + kPoison) ? 'P' : Rd<uint8_t>(w + kPendingPoison) ? 'p' : '.';
+        bubble += !w ? '-' : (Rd<uint32_t>(w + kWormFlags) & 8) ? 'B' : '.';
     }
     char maskTxt[16];
     snprintf(maskTxt, sizeof maskTxt, "%08x", static_cast<unsigned>(mask));
     const uintptr_t mgr = Rd<uintptr_t>(kMgr);
+    jsonmini::Obj tr;
+    tr.Bool("on", g_trace).Int("bubble", g_tr.bubble).Int("bubbleHigh", g_tr.bubbleHigh).Int("lastBubbleSlot", g_tr.lastBubbleSlot)
+        .Int("poison", g_tr.poison).Int("poisonHigh", g_tr.poisonHigh).Int("clobber", g_tr.clobber).Int("lastPoisonSlot", g_tr.lastPoisonSlot)
+        .Int("sentry", g_tr.sentry).Int("sentryHigh", g_tr.sentryHigh).Int("lastSentryPick", g_tr.lastSentryPick);
     jsonmini::Obj o;
     o.Bool("ready", Ready()).Int("mode", Mode()).Bool("installed", g_applied).Bool("off", g_off).Str("why", g_why)
         .Raw("sites", sites.End()).Str("fnv", fnv).Raw("containers", made.End()).Int("handles", CountHandles())
         .Int("active", active).Int("active16plus", active16).Str("activeMask", maskTxt).Str("teams", teams).Raw("health", "[" + health + "]")
-        .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0);
+        .Str("poison", poison).Str("bubble", bubble)
+        .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0)
+        .Raw("trace", tr.End());
     return o.End();
 }
 
@@ -375,6 +494,21 @@ void Install() {
     e.tables = {reinterpret_cast<uintptr_t>(g_inv), reinterpret_cast<uintptr_t>(g_aip), reinterpret_cast<uintptr_t>(g_aib),
                 reinterpret_cast<uintptr_t>(g_aiw)};
     g_p.Add(std::move(e));
+    PatchSet en;
+    en.name = "entities";
+    en.checks = kEntitiesChecks;
+    en.nChecks = std::size(kEntitiesChecks);
+    en.puts = kEntitiesPuts;
+    en.nPuts = kEntitiesNumPuts;
+    en.caves = kEntitiesCaves;
+    en.nCaves = kEntitiesNumCaves;
+    en.bounds = kEntitiesBounds;
+    en.nBounds = kEntitiesNumBounds;
+    en.relocs = kEntitiesRelocs;
+    en.nRelocs = kEntitiesNumRelocs;
+    // entities_patches.inc tables: 0 = sentry
+    en.tables = {reinterpret_cast<uintptr_t>(g_sentry)};
+    g_p.Add(std::move(en));
     // Tables the game may have filled before the install (it normally has not): copied now, the old ones zeroed after.
     const bool hadInv = Take<uint32_t>(kInvOld, g_inv, false), hadAip = Take<uint32_t>(kAipOld, g_aip, false);
     const bool hadAiw = Take<uint32_t>(kAiwOld, g_aiw, false), hadAib = Take<uint8_t>(kAibOld, g_aib, false);
@@ -402,13 +536,15 @@ void Install() {
     if (hadAiw) Take<uint32_t>(kAiwOld, g_aiw, true);
     if (hadAib) Take<uint8_t>(kAibOld, g_aib, true);
     g_applied = true;
+    if (config::GetBool("Teams", "W32Trace", false)) InstallTrace();
     g_why = "waiting for the game's containers (boot)";
     internal::SetPatchSetFnv(g_p.Fnv());
     internal::SetBackend(&BackendSetMode);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     const Counts c = g_p.Count();
-    LOG_INFO("[w32] installed: S %zu (%zu caves), B %zu, R %zu, %zu checked ranges, fnv %08x; WormManager 0x1f0 -> 0x270; hooks: "
-             "zeroing, InitialiseWormPositions, Rm release%s",
+    LOG_INFO("[w32] installed: S %zu (%zu caves), B %zu, R %zu, %zu checked ranges, fnv %08x; WormManager 0x1f0 -> 0x270; entities "
+             "BubbleTrouble 0xa8 -> 0xc8, ParticleEmitter 0x188 -> 0x208, NewSentryGun 0x17c -> 0x23c; hooks: zeroing, "
+             "InitialiseWormPositions, Rm release%s",
              c.s, c.caves, c.b, c.r, c.checks, static_cast<unsigned>(g_p.Fnv()),
              hadInv || hadAip || hadAiw || hadAib ? "; tables the game had filled were moved" : "");
     jlog::Rec("w32", jlog::Level::Info, "installed").Uint("s", c.s).Uint("b", c.b).Uint("r", c.r).Uint("caves", c.caves)

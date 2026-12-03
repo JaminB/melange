@@ -3,6 +3,10 @@
 // - the generated engine table (engine_patches.inc): internal consistency (no overlap, every bound two-valued, caves
 //   fit), and the Patcher over a fake image of #1077's bytes: verify, apply, the cave jumps and fix-ups, both modes,
 //   the relocations, a tampered byte, rollback, the fnv.
+// - the generated entities table (entities_patches.inc) next to the engine's: no shared byte, the new object sizes and
+//   array places (BubbleTrouble, ParticleEmitter, NewSentryGun), the zeroing covers 32 slots, the sentry candidate list
+//   points at Melange's table, both modes.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -16,6 +20,7 @@
 namespace melange::teams::w32 {
 namespace {
 #include "teams/w32/engine_patches.inc"
+#include "teams/w32/entities_patches.inc"
 }
 }  // namespace melange::teams::w32
 
@@ -263,10 +268,135 @@ static void TestApply() {
     Expect(a.Fnv() == b.Fnv() && a.Fnv() != 0, "the fnv depends on the tables, not on where Melange's tables live");
 }
 
+static w::PatchSet EntitiesSet(uintptr_t sentry) {
+    using namespace w;
+    PatchSet e;
+    e.name = "entities";
+    e.checks = kEntitiesChecks;
+    e.nChecks = std::size(kEntitiesChecks);
+    e.puts = kEntitiesPuts;
+    e.nPuts = kEntitiesNumPuts;
+    e.caves = kEntitiesCaves;
+    e.nCaves = kEntitiesNumCaves;
+    e.bounds = kEntitiesBounds;
+    e.nBounds = kEntitiesNumBounds;
+    e.relocs = kEntitiesRelocs;
+    e.nRelocs = kEntitiesNumRelocs;
+    e.tables = {sentry};
+    return e;
+}
+
+// The new bytes the entities set writes at `a` (a put, or a cave body whose site is `a`), empty when none.
+static std::vector<uint8_t> NewBytesAt(uint32_t a) {
+    using namespace w;
+    for (size_t i = 0; i < kEntitiesNumPuts; ++i)
+        if (kEntitiesPuts[i].addr == a) return {kEntitiesPuts[i].neu, kEntitiesPuts[i].neu + kEntitiesPuts[i].n};
+    for (size_t i = 0; i < kEntitiesNumCaves; ++i)
+        if (kEntitiesCaves[i].site == a) return {kEntitiesCaves[i].body, kEntitiesCaves[i].body + kEntitiesCaves[i].len};
+    return {};
+}
+
+// Every `mov [esi+disp32],eax` (89 86 disp32) / `mov [esp+disp8],eax` (89 44 24 disp8) displacement in a byte run.
+static std::vector<uint32_t> StoreDisps(const std::vector<uint8_t>& b, bool esp8) {
+    std::vector<uint32_t> d;
+    for (size_t i = 0; i + 3 <= b.size(); ++i) {
+        if (!esp8 && i + 6 <= b.size() && b[i] == 0x89 && b[i + 1] == 0x86) d.push_back(U32(&b[i + 2])), i += 5;
+        else if (esp8 && i + 4 <= b.size() && b[i] == 0x89 && b[i + 1] == 0x44 && b[i + 2] == 0x24) d.push_back(b[i + 3]), i += 3;
+    }
+    return d;
+}
+
+static void TestEntities() {
+    using namespace w;
+    bool ok = true;
+    for (size_t i = 0; i < kEntitiesNumBounds; ++i) {
+        const auto& b = kEntitiesBounds[i];
+        ok = ok && (b.n == 1 || b.n == 4) && std::memcmp(b.v16, b.v32, b.n) != 0 && b.v16[0] == 0x10 && b.v32[0] == 0x20;
+    }
+    Expect(ok && kEntitiesNumBounds == 8, "entities: 8 bounds, each 0x10 / 0x20");
+    // object sizes: array end <= allocation
+    auto push = [](uint32_t a) {
+        const auto b = NewBytesAt(a);
+        return b.size() == 5 && b[0] == 0x68 ? U32(&b[1]) : 0u;
+    };
+    Expect(push(0x54f659) == 0xc8 && 0xa8 + 32 <= 0xc8, "BubbleTrouble 0xa8 -> 0xc8 holds u8[32] at +0xa8");
+    Expect(push(0x5bf379) == 0x208 && 0x188 + 4 * 32 <= 0x208, "ParticleEmitter 0x188 -> 0x208 holds u32[32] at +0x188");
+    Expect(push(0x56c789) == 0x23c && 0xbc + 12 * 32 == 0x23c, "NewSentryGun 0x17c -> 0x23c holds vec3[32] at +0xbc");
+    // BubbleTrouble init zeroes exactly +0xa8..+0xc7
+    std::vector<uint32_t> z;
+    for (uint32_t a : {0x54f9a8u, 0x54f9aeu, 0x54f9b4u})
+        for (uint32_t d : StoreDisps(NewBytesAt(a), false)) z.push_back(d);
+    std::sort(z.begin(), z.end());
+    std::vector<uint32_t> want;
+    for (uint32_t d = 0xa8; d < 0xc8; d += 4) want.push_back(d);
+    Expect(z == want, "BubbleTrouble init zeroes the 32 bytes at +0xa8 (8 dwords)");
+    // BubbleTrouble update's stack u8[32] at [esp+0x20]: [esp+0x20..0x3f] zeroed
+    auto st = StoreDisps(NewBytesAt(0x54f3bb), true);
+    std::sort(st.begin(), st.end());
+    Expect((st == std::vector<uint32_t>{0x20, 0x24, 0x30, 0x34, 0x38, 0x3c}), "BubbleTrouble stack: the cave adds [esp+0x30..0x3f]; 0x28/0x2c stay in place");
+    // ParticleEmitter: rep stosd of 32 dwords at +0x188, eax untouched
+    const auto pe = NewBytesAt(0x5bf746);
+    const uint8_t peWant[] = {0x57, 0x51, 0x8d, 0xbe, 0x88, 0x01, 0x00, 0x00, 0xb9, 0x20, 0x00, 0x00, 0x00, 0xf3, 0xab, 0x59, 0x5f};
+    Expect(pe.size() == sizeof peWant && std::memcmp(pe.data(), peWant, sizeof peWant) == 0, "ParticleEmitter zeroing: rep stosd 32 dwords at +0x188");
+    // every ParticleEmitter access moved: no new byte run still names disp32 +0x140
+    ok = true;
+    const uint8_t old140[4] = {0x40, 0x01, 0x00, 0x00};
+    for (size_t i = 0; i < kEntitiesNumPuts; ++i)
+        ok = ok && std::search(kEntitiesPuts[i].neu, kEntitiesPuts[i].neu + kEntitiesPuts[i].n, old140, old140 + 4) == kEntitiesPuts[i].neu + kEntitiesPuts[i].n;
+    for (size_t i = 0; i < kEntitiesNumCaves; ++i)
+        ok = ok && std::search(kEntitiesCaves[i].body, kEntitiesCaves[i].body + kEntitiesCaves[i].len, old140, old140 + 4) ==
+                       kEntitiesCaves[i].body + kEntitiesCaves[i].len;
+    Expect(ok, "no new byte run keeps ParticleEmitter +0x140");
+    // never-patch: the scanner draw (16 compass marks, spike Q4.6)
+    ok = true;
+    for (const auto& c : kEntitiesChecks) ok = ok && !(c.addr >= 0x5f77e0 && c.addr < 0x5f7cf0);
+    Expect(ok, "the scanner draw 0x5f77e0 is not touched");
+
+    uint32_t inv[32] = {}, aip[32] = {}, aiw[32] = {}, sentry[32] = {};
+    uint8_t aib[32] = {};
+    FakeMem m;
+    Load(m);
+    for (const auto& c : kEntitiesChecks)
+        for (int i = 0; i < c.n; ++i) m.img[c.addr + i] = c.orig[i];
+    Patcher p(&m);
+    p.Add(EngineSet(reinterpret_cast<uintptr_t>(inv), reinterpret_cast<uintptr_t>(aip), reinterpret_cast<uintptr_t>(aib),
+                    reinterpret_cast<uintptr_t>(aiw)));
+    p.Add(EntitiesSet(reinterpret_cast<uintptr_t>(sentry)));
+    std::string why;
+    Expect(p.Validate(&why), ("engine + entities validate (no shared byte): " + why).c_str());
+    Patcher eng(&m);
+    eng.Add(EngineSet(1, 2, 3, 4));
+    Expect(p.Fnv() != eng.Fnv(), "the entities set changes the patch-set fnv");
+    Expect(p.Apply(&why) && p.Applied(), ("apply engine + entities: " + why).c_str());
+    ok = kEntitiesNumRelocs == 2;
+    for (size_t i = 0; i < kEntitiesNumRelocs; ++i) {
+        const auto& r = kEntitiesRelocs[i];
+        uint8_t b[4];
+        m.Read(reinterpret_cast<uintptr_t>(p.CaveAddr(1, r.cave)) + r.off, b, 4);
+        ok = ok && r.cave >= 0 && U32(b) == reinterpret_cast<uintptr_t>(sentry);
+    }
+    Expect(ok, "NewSentryGun: both candidate accesses use Melange's u32[32]");
+    auto boundsAre = [&](int mode) {
+        for (size_t i = 0; i < kEntitiesNumBounds; ++i) {
+            const auto& b = kEntitiesBounds[i];
+            uint8_t cur[4];
+            m.Read(b.field, cur, b.n);
+            if (std::memcmp(cur, mode == 32 ? b.v32 : b.v16, b.n) != 0) return false;
+        }
+        return true;
+    };
+    Expect(boundsAre(16), "entities bounds hold 0x10 after apply");
+    Expect(p.SetMode(32, &why) && boundsAre(32), "SetMode(32) switches the entities bounds");
+    Expect(p.SetMode(16, &why) && boundsAre(16), "SetMode(16) puts them back");
+    const Counts c = p.Count();
+    printf("engine + entities: S %zu, B %zu, R %zu, caves %zu, checks %zu, fnv %08x\n", c.s, c.b, c.r, c.caves, c.checks, p.Fnv());
+}
+
 int main() {
     TestState();
     TestTables();
     TestApply();
+    TestEntities();
     printf("w32_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
