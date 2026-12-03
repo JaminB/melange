@@ -13,7 +13,8 @@
 //   thread, before the match loads (teams::OnFrozen, the level.test arm).
 // - Entities (S + B, tools/w32/gen_entities.py, entities_patches.inc): the per-worm arrays of BubbleTrouble,
 //   ParticleEmitter (poison) and NewSentryGun grow to 32, NewSentryGun's stack candidate list moves to g_sentry[32],
-//   and the 0x5cc9d0 "no worm" sentinel follows the mode. [Teams] W32Trace=1 adds four logging mid hooks on them.
+//   and the 0x5cc9d0 "no worm" sentinel follows the mode. [Teams] W32Trace=1 adds four logging mid hooks on them, and
+//   three on AIService (each slot's CPU level, each CPU turn's thinking time).
 // - Budgets (S + B, tools/w32/gen_budgets.py, budgets_patches.inc): Core.MaxTasks 800 -> 1600 (the task table's
 //   "other" range; its free list stays vanilla's until vanilla would hand out a live slot), MRS.MaxInterests 4096 -> 8192
 //   (vanilla's pop order first), GRM.MaxSpriteSets 300 -> 1000, and the StoredStats rows of RoundStats / MatchStats
@@ -126,9 +127,19 @@ struct Trace {
     int poison = 0, poisonHigh = 0, clobber = 0; // poison writes; to slots 16+; ones that changed the emitter's +0x180/+0x184
     int sentry = 0, sentryHigh = 0;              // target picks; picks with a slot 16+ among the candidates
     int lastBubbleSlot = -1, lastPoisonSlot = -1, lastSentryPick = -1;
+    // AIService (gt-w32-ai): the AIParams loop of 0x4b3820 (slots visited, set to a CPU level, of them 16+), the CPU
+    // turns' thinking (started, finished, of them 16+) and the last / longest thinking time
+    int aiSlots = 0, aiSet = 0, aiSetHigh = 0, aiThink = 0, aiDone = 0, aiDoneHigh = 0;
+    int aiLastWorm = -1;
+    double aiLastMs = -1, aiMaxMs = -1;
 } g_tr;
 bool g_trace = false;
-SafetyHookMid g_trHooks[4];
+SafetyHookMid g_trHooks[7];
+struct {
+    int worm = -1, team = -1;
+    LARGE_INTEGER t0{};
+    bool open = false;
+} g_trAi;
 struct {
     uintptr_t self;
     uint32_t slot, m180, m184;
@@ -197,15 +208,76 @@ void TraceSentry(SafetyHookContext& c) {
              cand.c_str(), pick, known);
 }
 
+// AIService 0x4b3820, the AIParams loop (at 0x4b39b4, before the 0x959ac4 test): edi = slot, esi = its team, bl = the
+// team's CPU level (0 = human). The game formats "Worm '%s' (index %u, team %u) set to CPU%u" for a slot it gives a
+// level (retail writes it to AIPlanLog.txt only under /AITEST), so the same fact is logged here, for every slot visited.
+void TraceAiSlot(SafetyHookContext& c) {
+    const uint32_t slot = c.edi, team = c.esi, level = c.ebx & 0xff;
+    const bool forced = Rd<uint8_t>(0x959ac4) != 0 && level == 0;   // the all-CPU flag makes a level-0 slot CPU5
+    const bool set = level != 0 || forced;
+    ++g_tr.aiSlots;
+    g_tr.aiSet += set ? 1 : 0;
+    g_tr.aiSetHigh += set && slot >= 16 ? 1 : 0;
+    if (set)
+        LOG_INFO("[w32] trace ai: worm %u (team %u) set to CPU%u%s", slot, team, forced ? 5u : level, forced ? " (forced)" : "");
+    else
+        LOG_INFO("[w32] trace ai: worm %u (team %u) human", slot, team);
+}
+
+// FUN_004b2fe0 (thiscall, worm, team; the "Start a Default AI Turn" message), after its reset of the thinking state
+// (at 0x4b2feb): [esp] = saved esi, [esp+4] = return, [esp+8] = worm, [esp+0xc] = team.
+void TraceAiStart(SafetyHookContext& c) {
+    g_trAi.worm = static_cast<int>(Rd<uint32_t>(c.esp + 8));
+    g_trAi.team = static_cast<int>(Rd<uint32_t>(c.esp + 0xc));
+    QueryPerformanceCounter(&g_trAi.t0);
+    g_trAi.open = true;
+    ++g_tr.aiThink;
+    LOG_INFO("[w32] trace ai: think start worm %d (team %d)", g_trAi.worm, g_trAi.team);
+}
+
+// 0x4b3da0 at 0x4b3edc: the first frame the thinking state reads finished (+0x28 was 0, now 1; retail's "AIService:
+// Thinking process has finished").
+void TraceAiDone(SafetyHookContext&) {
+    if (!g_trAi.open) return;
+    g_trAi.open = false;
+    LARGE_INTEGER t1{}, f{};
+    QueryPerformanceCounter(&t1);
+    QueryPerformanceFrequency(&f);
+    const double ms = f.QuadPart ? 1000.0 * static_cast<double>(t1.QuadPart - g_trAi.t0.QuadPart) / static_cast<double>(f.QuadPart) : -1;
+    ++g_tr.aiDone;
+    g_tr.aiDoneHigh += g_trAi.worm >= 16 ? 1 : 0;
+    g_tr.aiLastWorm = g_trAi.worm;
+    g_tr.aiLastMs = ms;
+    g_tr.aiMaxMs = ms > g_tr.aiMaxMs ? ms : g_tr.aiMaxMs;
+    LOG_INFO("[w32] trace ai: think done worm %d (team %d) in %.1f ms", g_trAi.worm, g_trAi.team, ms);
+}
+
 void InstallTrace() {
     struct Site {
         uintptr_t a;
         void (*fn)(SafetyHookContext&);
         const char* name;
     } sites[] = {{0x54f547, &TraceBubble, "bubble"}, {0x5beefe, &TracePoisonPre, "poison-pre"}, {0x5bef13, &TracePoisonPost, "poison-post"},
-                 {0x56c51f, &TraceSentry, "sentry"}};
+                 {0x56c51f, &TraceSentry, "sentry"}, {0x4b39b4, &TraceAiSlot, "ai-slot"}, {0x4b2feb, &TraceAiStart, "ai-start"},
+                 {0x4b3edc, &TraceAiDone, "ai-done"}};
+    // The AI sites are not in any patch set's checked ranges (adding them would change the patch-set fnv): their bytes
+    // are checked here, and a site that differs gets no hook.
+    const struct {
+        uintptr_t a;
+        uint8_t n, b[7];
+    } aiBytes[] = {{0x4b39b4, 7, {0x80, 0x3d, 0xc4, 0x9a, 0x95, 0x00, 0x00}}, {0x4b2feb, 5, {0x32, 0xc0, 0x88, 0x46, 0x28}},
+                   {0x4b3edc, 7, {0x83, 0x3d, 0xc0, 0x9a, 0x95, 0x00, 0x02}}};
     int ok = 0;
     for (size_t i = 0; i < std::size(sites); ++i) {
+        bool bytesOk = true;
+        for (const auto& e : aiBytes) {
+            uint8_t now[7] = {};
+            if (e.a == sites[i].a) bytesOk = mem::SafeRead(e.a, now, e.n) && std::memcmp(now, e.b, e.n) == 0;
+        }
+        if (!bytesOk) {
+            LOG_ERROR("[w32] trace hook %s at %08x: unexpected bytes, not hooked", sites[i].name, static_cast<unsigned>(sites[i].a));
+            continue;
+        }
         auto h = safetyhook::MidHook::create(reinterpret_cast<void*>(sites[i].a), sites[i].fn);
         if (h) {
             g_trHooks[i] = std::move(*h);
@@ -215,7 +287,7 @@ void InstallTrace() {
         }
     }
     g_trace = ok > 0;
-    LOG_INFO("[w32] trace on ([Teams] W32Trace=1): %d of 4 entity hooks", ok);
+    LOG_INFO("[w32] trace on ([Teams] W32Trace=1): %d of %d hooks (entities, AI)", ok, static_cast<int>(std::size(sites)));
 }
 
 // ---- InitialiseWormPositions 0x5b4db0 (__thiscall, no arguments). 32-mode: the same calls over 32 slots, in the
@@ -761,7 +833,10 @@ std::string StatusJson() {
     jsonmini::Obj tr;
     tr.Bool("on", g_trace).Int("bubble", g_tr.bubble).Int("bubbleHigh", g_tr.bubbleHigh).Int("lastBubbleSlot", g_tr.lastBubbleSlot)
         .Int("poison", g_tr.poison).Int("poisonHigh", g_tr.poisonHigh).Int("clobber", g_tr.clobber).Int("lastPoisonSlot", g_tr.lastPoisonSlot)
-        .Int("sentry", g_tr.sentry).Int("sentryHigh", g_tr.sentryHigh).Int("lastSentryPick", g_tr.lastSentryPick);
+        .Int("sentry", g_tr.sentry).Int("sentryHigh", g_tr.sentryHigh).Int("lastSentryPick", g_tr.lastSentryPick)
+        .Int("aiSlots", g_tr.aiSlots).Int("aiSet", g_tr.aiSet).Int("aiSetHigh", g_tr.aiSetHigh).Int("aiThink", g_tr.aiThink)
+        .Int("aiDone", g_tr.aiDone).Int("aiDoneHigh", g_tr.aiDoneHigh).Int("aiLastWorm", g_tr.aiLastWorm)
+        .Int("aiLastMs", static_cast<long long>(g_tr.aiLastMs)).Int("aiMaxMs", static_cast<long long>(g_tr.aiMaxMs));
     jsonmini::Obj o;
     o.Bool("ready", Ready()).Int("mode", Mode()).Bool("installed", g_applied).Bool("off", g_off).Str("why", g_why)
         .Raw("sites", sites.End()).Str("fnv", fnv).Raw("containers", made.End()).Int("handles", CountHandles())

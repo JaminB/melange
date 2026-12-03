@@ -736,6 +736,20 @@ candidates=[..] pick <n>; positions known for <k> of slots 16-31` at each target
 compares at 0x689913 / 0x689945), `bubble` (`B` = Worm.Data +0xec bit 8, which the bubble sets at 0x54f4d0) and the
 trace counters.
 
+The same switch adds three AIService hooks (gt-w32-ai), not in any patch set's checked ranges (that would change the
+patch-set fnv), so `InstallTrace` checks their bytes itself and skips a site that differs:
+- 0x4b39b4 (`cmp byte [0x959ac4],0` in 0x4b3820's AIParams loop; edi = slot, esi = team, bl = the team's CPU level):
+  `[w32] trace ai: worm <n> (team <t>) set to CPU<l>` or `... human` for every slot the loop visits. Retail formats
+  its own "Worm '%s' (index %u, team %u) set to CPU%u" only into AIPlanLog.txt under the command-line switch `/AITEST`
+  (0x959ac0 = 2, set at 0x4dac84), which the harness cannot pass [V dis].
+- 0x4b2feb (FUN_004b2fe0, the "Start a Default AI Turn" handler, after its reset of the thinking state; [esp+8] worm,
+  [esp+0xc] team): `[w32] trace ai: think start worm <n> (team <t>)`.
+- 0x4b3edc (0x4b3da0, the first frame the thinking state reads finished, retail's "AIService: Thinking process has
+  finished"): `[w32] trace ai: think done worm <n> (team <t>) in <ms> ms` (QueryPerformanceCounter). A turn can plan
+  more than once (a move or a weapon that does not end the turn).
+`teams.w32`'s `trace` adds `aiSlots`, `aiSet`, `aiSetHigh`, `aiThink`, `aiDone`, `aiDoneHigh`, `aiLastWorm`, `aiLastMs`,
+`aiMaxMs`.
+
 ### In game (task w32-entities, W, `tools/playtest/scenarios/w32-entities.mjs`, `[Teams] W32Trace=1`)
 
 Level.test Quick Game on DinerMight, human teams, safe spawns; weapons given with `level.test.lua` (BubbleTrouble,
@@ -998,3 +1012,31 @@ Limits found:
   in gt-w32-local without content mods). No allocation failed in these runs [V].
 - A worm on a knot over DinerMight's diner roof (y about 310) slid off within seconds in some runs (600-1000 away, the
   watchdog's "fell"): the Erg spots are on the main floor.
+
+
+## AI game test (gt-w32-ai)
+
+Scenario `tools/playtest/scenarios/w32-ai.mjs` (`ai32`, `ai16`, `compare`), one solo lease on W per phase, `--guards
+on,matchStarted` (the default "a side down to 1 worm" kill bounds the CPU fight), `--max-minutes 20`, rules folder
+`rules-w32-gtai-<phase>-<lease>`, `[Teams] W32Trace=1`. Build `dist-va-w32ai` (091e1d02, release-0.20.0 with the AI
+trace hooks above). Plugins: Landsraad 1.2.0 (landsraad-1.2 ee8727f, its test copy), va-spawns (32-slot), va-probe and
+va-aiwatch, a test-only client mod the scenario writes into its output folder (each turn's start position and weapon,
+first move, first weapon change, retreat phase, damage dealt). Landsraad sets all teams to N in its Teams tab; the
+game's own Versus screens start Deathmatch with Funky Dudes (human), CPU Easy, CPU Normal and CPU Hard (the `versus4`
+key route, Q6); the human team's turns are ended at once and the CPU teams fight until each had 3 turns.
+
+| Check | 8/8/8/8 (L-20261203-125443-e155) | 4/4/4/4 (L-20261203-130513-aaaf) |
+|---|---|---|
+| Landsraad draft and preview | `{worms 8, spawns safe, slots 32}` (also in `wum.rules.draft()`), "With 4 teams: 8/8/8/8 - 32 worms (every player needs Melange 0.20)." | `{worms 4, spawns safe}`, no `slots`; "With 4 teams: 4/4/4/4 (16 worms)." |
+| Match | 1 human + 3 CPU; `[teams] 4 teams: requested 8/8/8/8 -> 8/8/8/8`; mode 32, 32 active (ffffffff), `wum.game.slots()` 32 | mode 16, 16 active (0000ffff) |
+| Checker / solver | 32 worms, counts 8/8/8/8, 0 problems; report 32 active, 9 moved, 0 unsolved | 16 worms, 0 problems; 0 unsolved |
+| AIParams loop (0x4b3820) | visits slots 0..31; slots 8..31 set (24: CPU1, CPU3, CPU5 by team), 0..7 human | visits 0..15; 4..15 set (12) |
+| CPU turns | 10 judged: team 1 slots 8, 9, 10; team 2 slots 16, 17, 18; team 3 slots 24..27. Every one moved or changed weapon and fired (retreat phase), damage 20-86 a turn | 9 judged, slots 4..6, 8..10, 12..14, all acted |
+| Thinking (first plan, ms) | median 3539, max 4755; by team (Easy/Normal/Hard) 4206 / 3473 / 3127 | median 3219, max 11636; 4981 / 3395 / 3183 |
+| Asserts | 1 (`WXFE_LandscapeEntity.cpp`, the frontend's, seen before); no AITurnAction, kMaxWorms or m_nFreeActorListIndex | the same one |
+| Layer at the end | mode 32, actors low-water 39 of 125, 0 overflows; 14 think start / 14 done (10 on slots 16+) | mode 16, low-water 74 |
+
+[V both verdicts pass, save unchanged.] The CPU planning time at 32 worms is about the same as at 16 (median 1.10x;
+per CPU level within the spread of single turns): AIPlan's 100-worm target limits were never the constraint. Both
+runs logged `address space low` (largest free block 84 MB) at the match start with Landsraad loaded, at 16 as at 32;
+no allocation failed. 0x959ac4 (the all-CPU flag that forces CPU5 on a level-0 slot) was 0 in both.

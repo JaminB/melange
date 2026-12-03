@@ -26,6 +26,8 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
   grows from 300 to 1000. If a task is missing from its parent's list, the removal now stops and logs instead of
   looping. In a 32-slot match the per-worm round and match stats hold 32 worms, so worms 16-31 no longer raise
   PersistStatsStorage asserts. `teams.w32` reports the task counts and peaks. docs/w32-re.md "Budgets".
+- CPU teams play in slots 16-31: the AI gives each of the 32 worms its CPU level and plans their turns. A test
+  switch, `[Teams] W32Trace=1`, now also logs each worm's CPU level and each CPU turn's thinking time.
 
 ### Rules, the 32-worm gate and spawns
 
