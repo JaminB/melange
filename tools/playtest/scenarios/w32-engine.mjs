@@ -126,6 +126,8 @@ async function endLease() {
   if (!L) return;
   try { await g.call("level.test.quit", {}); } catch { /* */ }
   try { g?.conn?.close?.(); } catch { /* */ }
+  const col = pt(["collect", "--lease", L, "--scenario", `w32-engine-${TAG}`, "--worktree", `${DESKTOP}/melange-wt-w32-engine`], 200);
+  note("collect", col.ok, col.error || "");
   const r = pt(["release", "--id", L], 240);
   note("release", L, r.ok, "endReason", r.endReason || r.lease?.endReason, "save changed:", r.save?.changed);
   REC.release = { ok: r.ok, save: r.save, endReason: r.endReason || r.lease?.endReason };
@@ -175,7 +177,7 @@ async function shot(label) {
 }
 
 // Ends turns with level.test.endTurn until `want` turns were seen; reads teams.w32 at each new turn.
-async function turns(want, shotsAt = []) {
+async function turns(want, shotsAt = [], onTurn = null) {
   const seen = [];
   let last = null, sentFor = null, sentAt = 0, seenAt = Date.now();
   const t0 = Date.now();
@@ -188,6 +190,7 @@ async function turns(want, shotsAt = []) {
       const row = { i: t.i, team: t.team, phase: t.phase, activeWorm: st?.activeWorm, active: st?.active, mode: st?.mode };
       seen.push(row);
       note("turn", row);
+      if (onTurn) await onTurn(row);
       if (shotsAt.length && st && st.activeWorm >= 16 && shots.length < shotsAt.length && st.activeWorm >= shotsAt[shots.length]) {
         await sleep(2500);
         const f = await shot(`${TAG}-slot${st.activeWorm}`);
@@ -233,13 +236,17 @@ async function phaseA() {
   check("no late switch", !REC.startLines.some((l) => /late switch/.test(l)), REC.startLines.filter((l) => /w32/.test(l)).slice(0, 6).join(" | "));
   REC.checker = await spawnsCheck([8, 8, 8, 8]);
   note("checker", JSON.stringify(REC.checker).slice(0, 600));
-  REC.testState32 = await testState();
-  const inv = REC.testState32?.inventory;
-  check("test_state ammo 32-mode", Array.isArray(inv) && inv.length > 0,
-    { inventory: Array.isArray(inv) ? inv.length : inv, err: REC.testState32?.error || REC.testState32?.raw });
   await shot(`${TAG}-start`);
   const want = Number(A.turns || 34);
-  const T = await turns(want, [16, 24]);
+  // the test_state ammo read needs an active worm the snapshot knows (slots 0..15 on a core without the w32 sim layer)
+  const T = await turns(want, [16, 24], async (row) => {
+    if (REC.testState32 || !(row.activeWorm >= 0 && row.activeWorm < 16)) return;
+    await sleep(1500);
+    REC.testState32 = await testState();
+    const inv = REC.testState32?.inventory;
+    check("test_state ammo 32-mode", Array.isArray(inv) && inv.length > 0,
+      { worm: row.activeWorm, inventory: Array.isArray(inv) ? inv.length : inv, err: REC.testState32?.error || REC.testState32?.raw });
+  });
   REC.turns = T.seen;
   REC.shots = T.shots;
   const workers = new Set(T.seen.map((x) => x.activeWorm).filter((x) => typeof x === "number" && x >= 0));
@@ -293,7 +300,7 @@ async function phaseC() {
   check("mode 32, 16 active", s?.mode === 32 && s?.active === 16, { mode: s?.mode, active: s?.active, mask: s?.activeMask, teams: s?.teams });
   REC.checker = await spawnsCheck([8, 8]);
   note("checker", JSON.stringify(REC.checker).slice(0, 600));
-  check("checker 0 invalid", REC.checker?.ok === true, { ok: REC.checker?.ok, problems: (REC.checker?.problems || []).slice(0, 4) });
+  check("checker 0 invalid", REC.checker?.ok === true, { ok: REC.checker?.ok, problems: Array.isArray(REC.checker?.problems) ? REC.checker.problems.slice(0, 4) : [] });
   const T = await turns(Number(A.turns || 12));
   REC.turns = T.seen;
   check("12 turns", T.seen.length >= 12, { turns: T.seen.length, workers: [...new Set(T.seen.map((x) => x.activeWorm))] });

@@ -486,6 +486,21 @@ Lints run over every B site [V generator]: no loop counter of a B loop indexes a
 Not in this layer: the scene actor table (2.7, task w32-actors), BubbleTrouble, NewSentryGun, ParticleEmitter and the
 0x5cc9d0 sentinel (task w32-entities), the game's Lua (task w32-lua).
 
+### In game (task w32-engine, W, `tools/playtest/scenarios/w32-engine.mjs`)
+
+- 8/8/8/8 with `slots: 32` (level.test, DinerMight, safe spawns): the mode switched at the Test arm (no late switch),
+  32 active (`activeMask` ffffffff, teams 0-7 / 8-15 / 16-23 / 24-31), ActiveWormIndex covered 0..31 in 34 turns, the
+  camera followed slots 16 and 24 (shots), no kMaxWorms, CommentService or actor assert; after the quit mode 16 and no
+  Active in 16..31 [V lease L-20261203-041218-a3ef].
+- 32 active needs the game's Lua name helpers for slots 18..31 (task w32-lua, merged into `w32/engine` for these runs).
+  Without them the level's Initialise fails ("attempt to index a nil value"), only slots 0..17 are active, and a
+  WormManager getter then reads a null logical worm (crash in the 0x5b287b cave after `ASSERT(m_pLogicalWorm[nIndex])`)
+  [V lease L-20261203-040046-8e51].
+- 4/4/4/4 without `slots`: mode 16, and the `[teams]` lines, the jlog `applied` record and the teams fnv
+  (63e462eed2962193) equal the 0.19 build's and this build's with `[Teams] Worms32=0` [V leases L-20261203-035512-b35c,
+  -035659-e45b, -035857-46c4, -042658-85e8]. A level.test has no rules document, so no scheme fnv is logged on any build.
+- 2x8 with `slots: 32`: mode 32, 16 active in slots 0..15, the checker 0 invalid, 12 turns [V L-20261203-042244-b949].
+
 ### Melange code that reads the patched bytes
 
 - `gamestate::Check()` expects 0x50be0e, 0x50bf7e (unchanged) [V].
