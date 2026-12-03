@@ -202,9 +202,9 @@ target_compile_definitions(oasis_auth_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMIN
 target_compile_options(oasis_auth_selftest PRIVATE /W4 /utf-8 /permissive- /Zi)
 target_link_libraries(oasis_auth_selftest PRIVATE oasis_core bcrypt)
 
-# The 32-worm storage layer (src/teams/w32) as the offline self-tests link it: the stub, whose ForTestsForce sets the
+# The 32-worm storage layer (src/teams/w32) as the offline self-tests link it: w32_state.cpp, whose ForTestsForce sets the
 # mode. Self-tests that walk Slots() (sim API, game state, Wormsign) take it from here, so one line repoints them all.
-set(W32_TEST_SOURCES src/teams/w32/w32_stub.cpp)
+set(W32_TEST_SOURCES src/teams/w32/w32_state.cpp)
 
 # Game-state readers without the game: fake containers, descriptors, RTTI and task table; JSON and Oasis parameters.
 add_executable(gamestate_selftest tests/gamestate_selftest.cpp src/game/state/gamestate_logic.cpp
@@ -647,8 +647,9 @@ target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _
 target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(teams_selftest PRIVATE lua50_ref)
 
-# The 32-worm storage layer interface (src/teams/w32; the stub contract until the engine task replaces w32_stub.cpp).
-add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp ${W32_TEST_SOURCES})
+# The 32-worm layer without the game (src/teams/w32): the state contract (w32_state.cpp, what other self-tests link for
+# Slots()), the generated engine table's consistency and the Patcher over a fake image of #1077's bytes.
+add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp src/teams/w32/w32_state.cpp src/teams/w32/patcher.cpp)
 target_include_directories(w32_selftest PRIVATE src src/sdk)
 target_compile_definitions(w32_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(w32_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)

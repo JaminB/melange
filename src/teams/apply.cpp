@@ -67,6 +67,7 @@ Vm g_vm;
 bool g_installed = false;
 const void* g_lastFrozen = nullptr;
 bool g_frozenTeams = false;
+int g_frozenSlots = 16;
 bool g_testArmed = false;
 TestSpec g_test;
 
@@ -241,6 +242,9 @@ void OnFrame() {
         g_lastFrozen = f.get();
         OnFrozen(f ? &f->canonical : nullptr);
     }
+    // Mode 32 is kept only for a Test that is armed or frozen rules that ask for it (a disarmed Test goes back to 16).
+    if (!g_vm.live && !g_testArmed && w32::Mode() != 16 && !(g_frozenTeams && g_frozenSlots == 32) && w32::SetMode(16))
+        LOG_INFO("[teams] w32 mode 16 (nothing asks for 32 slots any more)");
     if (g_vm.live && g_vm.p.hasTeams && !g_vm.rep.published && ++g_vm.frames > 120) {
         LOG_WARN("[teams] the applied report did not follow Initialise (the Init hook did not run for this VM): reported now");
         PublishApplied(0);
@@ -265,6 +269,7 @@ void Install() {
     simbridge::SetAfterInit(&AfterInit);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     testcmd::Register("teams.status", &VerbStatus);
+    w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
 }
 
 void OnFrozen(const std::string* canonical) {
@@ -273,8 +278,9 @@ void OnFrozen(const std::string* canonical) {
         LOG_INFO("[teams] the frozen rules %s a teams member: the Init hook is %s", s.has ? "have" : "no longer have",
                  s.has ? "kept on" : "left to the sim mods");
     g_frozenTeams = s.has;
+    g_frozenSlots = s.has ? s.slots : 16;
     UpdateHookWanted();
-    if (!g_vm.live) {   // never change the mode under a running match
+    if (!g_vm.live && !g_testArmed) {   // never change the mode under a running match; an armed Test's slots win   // never change the mode under a running match
         if (s.has && s.slots == 32) ChooseSlots(32, "the frozen rules");
         else if (w32::Mode() != 16) {
             w32::SetMode(16);
@@ -305,6 +311,12 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         g_test = TestSpec{};
         UpdateHookWanted();
     }
+    // The mode is normally set before the load (OnFrozen, the Test arm): the HUD and the WormManager are built in the load
+    // frame, before this VM (docs/w32-re.md Q1). A switch here is late: memory-safe (S sizes everything for 32), but the
+    // first HUD pass walked the old mode.
+    const int want = s.has ? s.slots : 16;
+    if (w32::Mode() != want && (want == 32 ? w32::Ready() : true))
+        LOG_WARN("[teams] w32 late switch %d -> %d at the match VM (%s)", w32::Mode(), want, testWas ? "the Test" : s.has ? "the applied rules" : "no teams");
     s.slots = s.has ? ChooseSlots(s.slots, testWas ? "the Test" : "the applied rules") : ChooseSlots(16, "");
     g_vm.p.slots = s.slots;
     if (!s.has) {
@@ -358,8 +370,13 @@ void SetTestOverride(const TestSpec* t) {
     g_testArmed = t != nullptr;
     g_test = t ? *t : TestSpec{};
     UpdateHookWanted();
-    if (t) LOG_INFO("[teams] a Test's teams are armed for the next match VM: worms %d/%d/%d/%d, spawns %s", t->worms[0], t->worms[1], t->worms[2],
-                    t->worms[3], t->safeSpawns ? "safe" : "engine");
+    if (t) LOG_INFO("[teams] a Test's teams are armed for the next match VM: worms %d/%d/%d/%d, spawns %s, slots %d", t->worms[0], t->worms[1],
+                    t->worms[2], t->worms[3], t->safeSpawns ? "safe" : "engine", t->slots);
+    // The w32 mode is chosen here, on the main thread, before the load frame (docs/w32-re.md Q1.4); OnVmCreated only
+    // re-asserts it.
+    if (g_vm.live) return;
+    // A disarm (any thread) is undone by OnFrame on the main thread.
+    if (t && (t->slots == 32 || w32::Mode() != 16)) ChooseSlots(t->slots == 32 ? 32 : 16, "the Test (armed)");
 }
 bool TestOverrideArmed() { return g_testArmed; }
 

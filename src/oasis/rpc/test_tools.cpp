@@ -53,6 +53,7 @@
 #include "net/net.h"
 #include "oasis/providers.h"
 #include "oasis/rpc/test_tools_logic.h"
+#include "teams/w32/w32.h"
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
 #include "weapons/engine.h"
@@ -96,8 +97,14 @@ int CallAmmo(int worm, int weapon) {
     }
 }
 int Ammo(int worm, int weapon) {
-    if (worm < 0 || worm > 15 || weapon < 1 || weapon >= weapons::engine::kEnumCount || weapon == 0x43) return INT_MIN;
-    if (!CodeOk(kWormAmmo, {0x83, 0xec, 0x1c, 0x83, 0x7c, 0x24, 0x20, 0x10, 0x53, 0x8b, 0x5c, 0x24})) return INT_MIN;
+    if (worm < 0 || worm >= teams::w32::Slots() || weapon < 1 || weapon >= weapons::engine::kEnumCount || weapon == 0x43) return INT_MIN;
+    // The worm bound at 0x50d643 is 0x10 in #1077 and 0x20 once the 32-worm layer is installed (in every mode).
+    static const bool ok = mem::Expect(kWormAmmo, {0x83, 0xec, 0x1c, 0x83, 0x7c, 0x24, 0x20, -1, 0x53, 0x8b, 0x5c, 0x24}) &&
+                           (mem::Expect(kWormAmmo + 7, {0x10}) || mem::Expect(kWormAmmo + 7, {0x20}));
+    if (!ok) {
+        CodeOk(kWormAmmo, {0x83, 0xec, 0x1c, 0x83, 0x7c, 0x24, 0x20, 0x10, 0x53, 0x8b, 0x5c, 0x24});   // logs once
+        return INT_MIN;
+    }
     return CallAmmo(worm, weapon);
 }
 

@@ -1,0 +1,418 @@
+// The 32-worm engine layer (Melange 0.20; docs/w32-re.md "Engine layer"): raises WormsMayhem.exe #1077's worm ceiling
+// from 16 to 32 slots.
+// - S (storage, always on from ASI start): the generated tables of tools/w32/gen_engine.py (engine_patches.inc) plus
+//   three hooks: the WormManager's zeroing of its grown array, InitialiseWormPositions (the original in 16-mode, a
+//   32-slot loop in 32-mode) and the Rm release (our Inventory/AIParams tables). At the first frame where the game's
+//   containers are loaded, slots 18..31 get Worm.Data / Inventory.Worm / AIParams.Worm containers cloned from slot 17,
+//   and slots 16..31 their resource handles.
+// - B (bounds, per match): SetMode(16|32) switches every loop and guard between the vanilla 16 and 32, on the main
+//   thread, before the match loads (teams::OnFrozen, the level.test arm).
+// [Teams] Worms32=0 installs nothing: Ready() stays false and a slots-32 document is acked w32_unavailable.
+#include <windows.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <string>
+
+#include <safetyhook.hpp>
+
+#include "core/config.h"
+#include "core/events.h"
+#include "core/game.h"
+#include "core/log.h"
+#include "core/mem.h"
+#include "melange/jlog.h"
+#include "melange/testcmd.h"
+#include "teams/w32/patcher.h"
+#include "teams/w32/w32.h"
+#include "teams/w32/w32_internal.h"
+#include "tools/json_mini.h"
+#include "weapons/engine.h"
+
+namespace melange::teams::w32 {
+namespace {
+#include "teams/w32/engine_patches.inc"
+
+namespace eng = melange::weapons::engine;
+
+constexpr uintptr_t kWormTable = 0x95b4a8;               // Worm.Data handles [16], grown in place into 0x95b4e8[16]
+constexpr uintptr_t kInvOld = 0x95b548, kAipOld = 0x95b5a8;   // Inventory.Worm / AIParams.Worm handles [16]
+constexpr uintptr_t kAiwOld = 0x956048, kAibOld = 0x956088;   // AI u32[16] / u8[16]
+constexpr uintptr_t kMgr = 0x95fe18;                      // WXWormManagerService*
+constexpr uintptr_t kMgrArr = 0x1f0;                      // m_pLogicalWorm's new place
+constexpr uintptr_t kAccessor = 0x50bdf0;                 // cdecl Worm.Data accessor (slot) -> WormDataContainer*
+constexpr uintptr_t kActive = 0x124;                      // WormDataContainer: Active (byte)
+
+alignas(16) uint32_t g_inv[kMaxSlots] = {};
+alignas(16) uint32_t g_aip[kMaxSlots] = {};
+alignas(16) uint32_t g_aiw[kMaxSlots] = {};
+alignas(16) uint8_t g_aib[kMaxSlots] = {};
+
+struct GameMem final : CodeMem {
+    bool Read(uintptr_t a, void* out, size_t n) override { return mem::SafeRead(a, out, n); }
+    bool Write(uintptr_t a, const void* d, size_t n) override { return mem::Write(a, d, n); }
+    uint8_t* AllocExec(size_t n) override {
+        return static_cast<uint8_t*>(VirtualAlloc(nullptr, n, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    }
+    void Flush() override { FlushInstructionCache(GetCurrentProcess(), nullptr, 0); }
+};
+GameMem g_mem;
+Patcher g_p(&g_mem);
+
+bool g_installed = false, g_off = false, g_applied = false, g_second = false;
+std::string g_why;                 // why the layer is not ready
+int g_made[3] = {}, g_handles = 0, g_secondTries = 0;
+int g_switches = 0, g_refused = 0;
+SafetyHookMid g_zero;
+SafetyHookInline g_initPos, g_release;
+
+template <class T>
+T Rd(uintptr_t a) {
+    T v{};
+    mem::SafeRead(a, &v, sizeof(T));
+    return v;
+}
+
+uintptr_t RawAcc(uint32_t i) {
+    __try {
+        return reinterpret_cast<uintptr_t(__cdecl*)(uint32_t)>(kAccessor)(i);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+// ---- InitialiseWormPositions 0x5b4db0 (__thiscall, no arguments). 32-mode: the same calls over 32 slots, in the
+// original's order: 32 colliders built (eh-vector ctor 0x519c60), then per slot PlaceWormAtSpawnPoint 0x5b4180, the
+// accessor, one sim RNG draw 0x68c015 (the original's debug value), the collider set-up d70(0), d30(1), cf0(radius),
+// d10(pos+0x38), then the 32 dtors 0x519cc0.
+using PlaceFn = void(__thiscall*)(uintptr_t, uint32_t);
+using RngFn = uint32_t(__cdecl*)();
+using ColFn = void(__thiscall*)(void*);
+using ColI = void(__thiscall*)(void*, int);
+using ColF = void(__thiscall*)(void*, float);
+using ColP = void(__thiscall*)(void*, uintptr_t);
+
+void __fastcall InitPositions(uintptr_t self, uintptr_t) {
+    if (Mode() != 32) {
+        g_initPos.thiscall<void>(self);
+        return;
+    }
+    alignas(8) uint8_t col[kMaxSlots][8];
+    for (auto& c : col) reinterpret_cast<ColFn>(0x519c60)(c);
+    const float r = Rd<float>(0x85fdbc);
+    for (uint32_t i = 0; i < static_cast<uint32_t>(kMaxSlots); ++i) {
+        reinterpret_cast<PlaceFn>(0x5b4180)(self, i);
+        const uintptr_t w = reinterpret_cast<uintptr_t(__cdecl*)(uint32_t)>(kAccessor)(i);
+        reinterpret_cast<RngFn>(0x68c015)();
+        reinterpret_cast<ColI>(0x519d70)(col[i], 0);
+        reinterpret_cast<ColI>(0x519d30)(col[i], 1);
+        reinterpret_cast<ColF>(0x519cf0)(col[i], r);
+        reinterpret_cast<ColP>(0x519d10)(col[i], w + 0x38);
+    }
+    for (auto& c : col) reinterpret_cast<ColFn>(0x519cc0)(c);
+}
+
+// ---- Rm release 0x50b1f0 (cdecl, at shutdown): our Inventory/AIParams handle tables first, then the original (Worm.Data
+// 0..31 in 0x95b4a8/0x95b4e8, the old tables, now all zero, and the rest).
+void ReleaseTable(uint32_t* t) {
+    for (int i = 0; i < kMaxSlots; ++i) {
+        const uintptr_t h = t[i];
+        t[i] = 0;
+        if (!h) continue;
+        __try {
+            const uintptr_t vt = *reinterpret_cast<const uintptr_t*>(h);
+            reinterpret_cast<void(__stdcall*)(uintptr_t)>(*reinterpret_cast<const uintptr_t*>(vt + 8))(h);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+}
+void __cdecl Release() {
+    ReleaseTable(g_inv);
+    ReleaseTable(g_aip);
+    g_release.call<void>();
+}
+
+// ---- the second pass: containers 18..31 (clones of slot 17) and the handles of slots 16..31
+bool RawResolve(uintptr_t drm, uintptr_t fn, uintptr_t* xs, uintptr_t* out) {
+    __try {
+        reinterpret_cast<void(__stdcall*)(uintptr_t, uintptr_t*, uintptr_t*)>(fn)(drm, xs, out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+int Ensure(const char* fmt, uintptr_t table, std::string* why) {
+    char tmpl[40];
+    snprintf(tmpl, sizeof tmpl, fmt, 17);
+    const uintptr_t base = eng::Lookup(tmpl);
+    if (!base) {
+        *why += std::string(tmpl) + " not found; ";
+        return 0;
+    }
+    const uintptr_t drm = eng::Drm();
+    const uintptr_t fn = drm ? Rd<uintptr_t>(Rd<uintptr_t>(drm) + 0x74) : 0;
+    int made = 0;
+    for (int i = 16; i < kMaxSlots; ++i) {
+        char n[40];
+        snprintf(n, sizeof n, fmt, i);
+        if (!eng::Lookup(n)) {
+            const int hr = eng::AddResource(n, base, 0, 0);
+            if (hr != 0 || !eng::Lookup(n)) {
+                *why += std::string(n) + " AddResource " + std::to_string(hr) + "; ";
+                continue;
+            }
+            ++made;
+        }
+        auto* slot = reinterpret_cast<uintptr_t*>(table + 4 * i);
+        if (*slot == 0 && fn) {
+            eng::XStr s(n);
+            if (!RawResolve(drm, fn, &s.p, slot) || !*slot) *why += std::string(n) + " no handle; ";
+        }
+    }
+    return made;
+}
+
+int CountHandles() {
+    int n = 0;
+    for (int i = 16; i < kMaxSlots; ++i)
+        n += (Rd<uint32_t>(kWormTable + 4 * i) ? 1 : 0) + (g_inv[i] ? 1 : 0) + (g_aip[i] ? 1 : 0);
+    return n;
+}
+
+bool SecondPass(const char* when) {
+    std::string why;
+    g_made[0] += Ensure("Worm.Data%.2d", kWormTable, &why);
+    g_made[1] += Ensure("Inventory.Worm%.2d", reinterpret_cast<uintptr_t>(g_inv), &why);
+    g_made[2] += Ensure("AIParams.Worm%.2d", reinterpret_cast<uintptr_t>(g_aip), &why);
+    g_handles = CountHandles();
+    const bool ok = g_handles == 3 * (kMaxSlots - 16);
+    if (ok || g_secondTries == 0 || !why.empty())
+        LOG_INFO("[w32] %s: containers made %d/%d/%d, handles for slots 16-31: %d of 48%s%s", when, g_made[0], g_made[1], g_made[2],
+                 g_handles, why.empty() ? "" : "; ", why.c_str());
+    return ok;
+}
+
+void OnFrame() {
+    if (!g_applied || g_second) return;
+    if (!eng::AppReady() || !g_inv[0] || !eng::Lookup("Worm.Data17")) return;
+    if (g_secondTries > 0 && (events::FrameCount() % 60) != 0) return;
+    if (SecondPass(g_secondTries == 0 ? "containers" : "containers (retry)")) {
+        g_second = true;
+        g_why.clear();
+        internal::SetReady(true);
+        LOG_INFO("[w32] ready: the engine can walk 32 worm slots (mode 16 until a match asks for 32)");
+        jlog::Rec("w32", jlog::Level::Info, "ready").Int("handles", g_handles).Int("madeWorm", g_made[0]).Int("madeInv", g_made[1]).Int("madeAi", g_made[2]);
+        return;
+    }
+    if (++g_secondTries >= 10) {
+        g_second = true;   // give up
+        g_why = "the containers or handles of slots 16-31 could not be made";
+        LOG_ERROR("[w32] NOT ready: %s (%d of 48 handles): slots 32 is refused (w32_unavailable)", g_why.c_str(), g_handles);
+        jlog::Rec("w32", jlog::Level::Error, "not_ready").Str("why", g_why).Int("handles", g_handles);
+    }
+}
+
+// Active (+0x124) of Worm.Data 16..31 to 0: InitWorms (0x59afe1) resets only the slots of the mode it runs in.
+int ClearHighActive() {
+    int n = 0;
+    for (uint32_t i = 16; i < static_cast<uint32_t>(kMaxSlots); ++i) {
+        if (!Rd<uint32_t>(kWormTable + 4 * i)) continue;
+        const uintptr_t w = RawAcc(i);
+        if (w && Rd<uint8_t>(w + kActive)) {
+            const uint8_t z = 0;
+            if (mem::Write(w + kActive, &z, 1)) ++n;
+        }
+    }
+    return n;
+}
+
+bool BackendSetMode(int slots) {
+    const unsigned long mt = events::MainThreadId();
+    if (mt && GetCurrentThreadId() != mt) {
+        ++g_refused;
+        LOG_ERROR("[w32] mode %d refused: called off the main thread (tid %lu)", slots, GetCurrentThreadId());
+        return false;
+    }
+    if (slots == 32 && CountHandles() != 3 * (kMaxSlots - 16) && !SecondPass("containers (mode 32)")) {
+        ++g_refused;
+        LOG_ERROR("[w32] mode 32 refused: slots 16-31 have %d of 48 handles", g_handles);
+        return false;
+    }
+    const int was = g_p.Mode();
+    std::string why;
+    if (!g_p.SetMode(slots, &why)) {
+        ++g_refused;
+        LOG_ERROR("[w32] mode %d refused: %s", slots, why.c_str());
+        jlog::Rec("w32", jlog::Level::Error, "mode_refused").Int("slots", slots).Str("why", why);
+        return false;
+    }
+    const int cleared = slots == 16 ? ClearHighActive() : 0;
+    if (was != slots) {
+        ++g_switches;
+        const uintptr_t mgr = Rd<uintptr_t>(kMgr);
+        LOG_INFO("[w32] mode %d -> %d (%zu bounds)%s%s", was, slots, static_cast<size_t>(g_p.Count().b),
+                 cleared ? (", Active cleared on " + std::to_string(cleared) + " of slots 16-31").c_str() : "",
+                 mgr ? " (a WormManager is live)" : "");
+        jlog::Rec("w32", jlog::Level::Info, "mode").Int("from", was).Int("to", slots).Int("cleared", cleared).Bool("managerLive", mgr != 0);
+    }
+    return true;
+}
+
+int32_t ActiveWormIndex();
+
+std::string StatusJson() {
+    const Counts c = g_p.Count();
+    jsonmini::Obj sites;
+    sites.Int("s", static_cast<long long>(c.s)).Int("b", static_cast<long long>(c.b)).Int("r", static_cast<long long>(c.r))
+        .Int("caves", static_cast<long long>(c.caves)).Int("checks", static_cast<long long>(c.checks));
+    jsonmini::Obj made;
+    made.Int("worm", g_made[0]).Int("inventory", g_made[1]).Int("ai", g_made[2]);
+    char fnv[16];
+    snprintf(fnv, sizeof fnv, "%08x", static_cast<unsigned>(g_p.Fnv()));
+    // per slot: Active (mask), team digit (or '-' without a container), health
+    int active16 = 0, active = 0;
+    uint32_t mask = 0;
+    std::string teams, health;
+    for (uint32_t i = 0; i < static_cast<uint32_t>(kMaxSlots); ++i) {
+        const uintptr_t w = Rd<uint32_t>(kWormTable + 4 * i) ? RawAcc(i) : 0;
+        const bool on = w && Rd<uint8_t>(w + kActive);
+        if (on) {
+            mask |= 1u << i;
+            ++active;
+            active16 += i >= 16 ? 1 : 0;
+        }
+        teams += w ? static_cast<char>('0' + (Rd<uint8_t>(w + 0x127) & 7)) : '-';
+        if (i) health += ',';
+        health += std::to_string(w ? Rd<uint16_t>(w + 0x11e) : 0);
+    }
+    char maskTxt[16];
+    snprintf(maskTxt, sizeof maskTxt, "%08x", static_cast<unsigned>(mask));
+    const uintptr_t mgr = Rd<uintptr_t>(kMgr);
+    jsonmini::Obj o;
+    o.Bool("ready", Ready()).Int("mode", Mode()).Bool("installed", g_applied).Bool("off", g_off).Str("why", g_why)
+        .Raw("sites", sites.End()).Str("fnv", fnv).Raw("containers", made.End()).Int("handles", CountHandles())
+        .Int("active", active).Int("active16plus", active16).Str("activeMask", maskTxt).Str("teams", teams).Raw("health", "[" + health + "]")
+        .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0);
+    return o.End();
+}
+
+// The game's "ActiveWormIndex" data value (get-int-by-name 0x50b790, as gameplay/worm_anchor.cpp reads it); -1 outside a match.
+int32_t ActiveWormIndex() {
+    const char* n = "ActiveWormIndex";
+    int32_t v = -1;
+    __try {
+        reinterpret_cast<void(__cdecl*)(const char**, int32_t*)>(0x50b790)(&n, &v);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return v;
+}
+
+bool VerbStatus(std::string_view, void*) {
+    LOG_INFO("[w32] status %s", StatusJson().c_str());
+    return true;
+}
+
+void Refuse(const std::string& why) {
+    g_why = why;
+    LOG_ERROR("[w32] NOT installed: %s; slots 32 is refused here (w32_unavailable)", why.c_str());
+    jlog::Rec("w32", jlog::Level::Error, "not_installed").Str("why", why);
+}
+
+// Moves 16 entries of an old table into ours (the Rm init or the AI init ran before the install) and zeroes the old.
+template <class T>
+bool Take(uintptr_t old, T* ours, bool zeroOld) {
+    bool any = false;
+    for (int i = 0; i < 16; ++i) {
+        T v{};
+        mem::SafeRead(old + sizeof(T) * i, &v, sizeof v);
+        if (!zeroOld) ours[i] = v;
+        any = any || v != 0;
+    }
+    if (zeroOld && any) {
+        T z[16] = {};
+        mem::Write(old, z, sizeof z);
+    }
+    return any;
+}
+}  // namespace
+
+void Install() {
+    if (g_installed) return;
+    g_installed = true;
+    testcmd::Register("teams.w32", &VerbStatus);
+    config::EnsureKey("Teams", "Worms32", "1");
+    if (!config::GetBool("Teams", "Worms32", true)) {
+        g_off = true;
+        g_why = "off ([Teams] Worms32=0)";
+        LOG_INFO("[w32] off ([Teams] Worms32=0): nothing installed; a slots-32 document is acked w32_unavailable");
+        return;
+    }
+    if (!game::IsKnownBuild()) {
+        Refuse("not build #1077");
+        return;
+    }
+    if (Rd<uintptr_t>(kMgr) != 0) {
+        Refuse("a WormManager already exists (the ASI loaded late)");
+        return;
+    }
+    PatchSet e;
+    e.name = "engine";
+    e.checks = kEngineChecks;
+    e.nChecks = std::size(kEngineChecks);
+    e.puts = kEnginePuts;
+    e.nPuts = kEngineNumPuts;
+    e.caves = kEngineCaves;
+    e.nCaves = kEngineNumCaves;
+    e.bounds = kEngineBounds;
+    e.nBounds = kEngineNumBounds;
+    e.relocs = kEngineRelocs;
+    e.nRelocs = kEngineNumRelocs;
+    // engine_patches.inc tables: 0 = inv, 1 = aip, 2 = aib, 3 = aiw
+    e.tables = {reinterpret_cast<uintptr_t>(g_inv), reinterpret_cast<uintptr_t>(g_aip), reinterpret_cast<uintptr_t>(g_aib),
+                reinterpret_cast<uintptr_t>(g_aiw)};
+    g_p.Add(std::move(e));
+    // Tables the game may have filled before the install (it normally has not): copied now, the old ones zeroed after.
+    const bool hadInv = Take<uint32_t>(kInvOld, g_inv, false), hadAip = Take<uint32_t>(kAipOld, g_aip, false);
+    const bool hadAiw = Take<uint32_t>(kAiwOld, g_aiw, false), hadAib = Take<uint8_t>(kAibOld, g_aib, false);
+    std::string why;
+    if (!g_p.Apply(&why)) {
+        Refuse(why);
+        return;
+    }
+    auto z = safetyhook::MidHook::create(reinterpret_cast<void*>(0x5b51db), [](SafetyHookContext& c) {
+        std::memset(reinterpret_cast<void*>(c.esi + kMgrArr), 0, 4 * kMaxSlots);
+    });
+    auto ip = safetyhook::InlineHook::create(reinterpret_cast<void*>(0x5b4db0), reinterpret_cast<void*>(&InitPositions));
+    auto rl = safetyhook::InlineHook::create(reinterpret_cast<void*>(0x50b1f0), reinterpret_cast<void*>(&Release));
+    if (!z || !ip || !rl) {
+        g_p.Rollback();
+        Refuse(std::string("a hook failed (zero ") + (z ? "ok" : "failed") + ", positions " + (ip ? "ok" : "failed") + ", release " +
+               (rl ? "ok" : "failed") + "); every patch was put back");
+        return;
+    }
+    g_zero = std::move(*z);
+    g_initPos = std::move(*ip);
+    g_release = std::move(*rl);
+    if (hadInv) Take<uint32_t>(kInvOld, g_inv, true);
+    if (hadAip) Take<uint32_t>(kAipOld, g_aip, true);
+    if (hadAiw) Take<uint32_t>(kAiwOld, g_aiw, true);
+    if (hadAib) Take<uint8_t>(kAibOld, g_aib, true);
+    g_applied = true;
+    g_why = "waiting for the game's containers (boot)";
+    internal::SetPatchSetFnv(g_p.Fnv());
+    internal::SetBackend(&BackendSetMode);
+    events::Subscribe(events::Event::Frame, [] { OnFrame(); });
+    const Counts c = g_p.Count();
+    LOG_INFO("[w32] installed: S %zu (%zu caves), B %zu, R %zu, %zu checked ranges, fnv %08x; WormManager 0x1f0 -> 0x270; hooks: "
+             "zeroing, InitialiseWormPositions, Rm release%s",
+             c.s, c.caves, c.b, c.r, c.checks, static_cast<unsigned>(g_p.Fnv()),
+             hadInv || hadAip || hadAiw || hadAib ? "; tables the game had filled were moved" : "");
+    jlog::Rec("w32", jlog::Level::Info, "installed").Uint("s", c.s).Uint("b", c.b).Uint("r", c.r).Uint("caves", c.caves)
+        .Hex("fnv", g_p.Fnv());
+}
+
+}  // namespace melange::teams::w32
