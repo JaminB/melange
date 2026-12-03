@@ -113,6 +113,11 @@ def sites(p):
     p.bound(0x5e245b, 0x10, 0x20, 0x10, note='CommentService worm search')
     for a in (0x5e2641, 0x5e2aad, 0x5e3cf3):
         p.bound(a, 0xf, 0x1f, 0xf, note='CommentService guard')
+    # 0x5e2a40 (the turn's kill comments): `lea eax,[esi-1]; cmp eax,0xe; ja default` switches on the kills of the turn,
+    # cases 1..15. 16 or more (only possible with 32 worms) take the default: ASSERT(0) @ CommentService.cpp:1402,
+    # then strstr(NULL) at 0x5e2b81 (crash seen in gt-w32-local: 24 worms drowned in one turn). In 32-mode the ja
+    # goes to the 15-kill case (table entry 14, 0x5e38e3) instead: rel32 0xec2 -> 0x5e38e3 - 0x5e2ae4.
+    p.bound(0x5e2ade, 0xec2, 0x5e38e3 - 0x5e2ae4, 0xec2, note='kill comments: 16+ kills take the 15-kill case')
     # never 0x5e1eb7 / 0x5e2680: comment-variant switches after div 0x11
     for a in (0x60ddb7, 0x60de7a, 0x60df36, 0x60dfc7, 0x60e045, 0x60e0e4):
         p.bound(a, 0x10, 0x20, 0x10, note='scene cast list')

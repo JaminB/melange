@@ -35,13 +35,14 @@ the merge all four print OK, EXIT 0 [V merge].
 
 | Set | S | B | R | Caves | Checked ranges |
 |---|---|---|---|---|---|
-| engine | 53 | 82 | 16 | 41 | 151 |
+| engine | 53 | 83 | 16 | 41 | 152 |
 | actors | 62 | 0 | 0 | 4 | 66 |
 | entities | 23 | 8 | 2 | 13 | 33 |
 | budgets | 1 | 1 | 3 | 1 | 8 |
 
-The status verb of the merged build reports `sites {s: 140, b: 91, r: 21, caves: 59, checks: 258}` and the patch-set
-fnv **8640e970** (`w32::PatchSetFnv()`, folded into the teams fnv of a `slots: 32` match) [V w32-merge smoke]. The fnv
+The status verb of the merged build reported `sites {s: 140, b: 91, r: 21, caves: 59, checks: 258}` and the patch-set
+fnv 8640e970 [V w32-merge smoke]; with gt-w32-local's kill-comment bound (0x5e2ade) it reports `b: 92, checks: 259` and
+fnv **ecc89b10** (`w32::PatchSetFnv()`, folded into the teams fnv of a `slots: 32` match) [V gt-w32-local]. The fnv
 changes with any table row, so every peer of a 32-slot match must run the same tables; a peer with other tables shows as
 a `rules.mismatch`.
 
@@ -509,9 +510,9 @@ leaves known on its fall-through path (a constant the compiler may have folded):
 
 ### Counts (engine_patches.inc)
 
-53 S edits (15 written in place, 38 inside caves), 82 B fields (6 inside caves), 16 R relocations, 41 caves (3 of them
-only widen a walk end to imm32), 151 checked ranges (3 of them hook sites) [V generator, selftest]. (83 / 152 until
-w32-budgets dropped 0x618b80, RoundStatsSummary's 4 award lines: see "Budgets".)
+53 S edits (15 written in place, 38 inside caves), 83 B fields (6 inside caves), 16 R relocations, 41 caves (3 of them
+only widen a walk end to imm32), 152 checked ranges (3 of them hook sites) [V generator, selftest]. (w32-budgets dropped
+0x618b80, RoundStatsSummary's 4 award lines: see "Budgets"; gt-w32-local added the kill-comment bound 0x5e2ade.)
 
 ### Site table (every address in #1077)
 
@@ -552,6 +553,7 @@ Kinds: **S** storage, always on; **B** bound, 16-value / 32-value; **R** relocat
 | scanner update | 0x5f7e55 (active guard), 0x5f817f (stride end `cmp eax,0xc0`) | B | 0x10 / 0x20; 0xc0 / 0x180 | [V sweep-render] |
 | scanner draw 0x5f77e0 | — | — | not per worm (16 compass marks; spike Q4.6) | [V spike] |
 | CommentService | 0x5e2066 (assert), 0x5e245b (search) / 0x5e207f, 0x5e2641, 0x5e2aad, 0x5e3cf3 (`cmp r,0xf; ja` + `push; call 0x50bdf0`) | B | 0x10 / 0x20; 0xf / 0x1f | [V review] |
+| Kill comments 0x5e2a40 | 0x5e2ade `ja` (rel32) after `lea eax,[esi-1]; cmp eax,0xe`: the turn's kill count picks cases 1..15; the default asserts (CommentService.cpp:1402) and calls `strstr(NULL)` at 0x5e2b81 | B | rel 0xec2 (default) / 0xdff (the 15-kill case 0x5e38e3) | [V crash in gt-w32-local rd1, fixed rd2 / masskill] |
 | CommentService switches | 0x5e1eb7, 0x5e2680 | — | **never**: comment-variant jump tables after `div 0x11` | [V review] |
 | scene cast lists | 0x60ddb7, 0x60de7a, 0x60df36, 0x60dfc7, 0x60e045, 0x60e0e4 | B | 0x10 / 0x20 | [V sweep-constants] |
 | stats, accolades, ranked | 0x60ffd4, 0x619413, 0x61977a, 0x61986d, 0x6198b8, 0x6198fa, 0x619937, 0x61a0bf, 0x61a192, 0x61a265, 0x61a3cb, 0x61a4a5, 0x61a575, 0x61a645, 0x6334e7 | B | 0x10 / 0x20 | [V sweep-constants; results screen ?] |
@@ -928,3 +930,28 @@ Verdict pass, lease `released`, save unchanged [V verdict.json, the lease's ende
 The 32-slot start shot (`shots/va-L-20261203-075509-d63a-W-w32-merge-s2-32-start.png` in the run dir) shows the four
 team colours in the team panel and scanner dots in four colours. The first try (L-20261203-075154-688d) stopped on a scenario bug after
 its first four checks passed (the checker's empty `problems` table encodes as `{}`), and was rerun.
+
+## Offline game test (gt-w32-local)
+
+Scenario `tools/playtest/scenarios/w32-local.mjs` (phases in docs/playtest.md), solo leases on W, `--guards
+on,matchStarted` (plus `allowKills` for stress, bubble, mixed and masskill), rules folder `rules-w32-gtlocal-<tag>`.
+Every lease ended `released` with `save.changed: false`. Builds: dist-va-w32 7a8e25ea (the merge), 5772176b (+ the
+slot reset), 21535757 (+ the kill-comment bound; `teams.w32` fnv ecc89b10, sites b 92 / checks 259, containers.blank true).
+
+| Test | Lease | Build | Result |
+|---|---|---|---|
+| Checker controls on slots 16+ at 8/8/8/8 | L-20261203-100311-b6e2 (also 081402-6c2c) | 2153 | unmoved table: 32 worms, 0 codes; slot 17 placed 8 inside the floor: SOLID (+HEAD); slot 25 hung 10 over the sea: DRY (+NOGROUND); slot 30 parked on open ground: no code; the table passes again after the restores [V] |
+| 4x8 rotation | 100311-b6e2 | 2153 | mode 32, 32 active, checker 0 of 32, spawns.report 32 / 0 unsolved (2 moved, 12.9 ms), `wum.game.worms()` 32 entries, 34 turns with ActiveWormIndex 0..31, `wum.game.turn().worm` = the slot on 16..26, 0 ASSERT lines, actors low-water 24 of 125. Shots of slots 16, 24 and 31 in the intro (name banners) and in play: scanner dots in four colours, the four team bars, name labels with health [V shots] |
+| Weapons stress 8/8/8/8 | 101851-5443 (also 082324-8083) | 2153 | gas thrown by slot 8 poisoned slots 8, 16, 17 and 30; the sentry gun placed by slot 24; 15 single mines, 4 groups of 4, 6 crates, a cluster grenade, an air strike (6 explosions); 1 ASSERT (`m_bCanChangeWeapon`, also in 0.19), no hang; actors low-water 13; tasks other peak 659 of 1327 (586 past vanilla's slot 799, 0 doubles); interests low 3903 of 8192; sprite sets low 618 of 1000; address space free 641-649 MB, largest block 139 MB [V] |
+| Weapons stress 4/4/4/4 (control) | 082831-3799 | 7a8e | actors low-water 49; tasks other peak 497 (0 past vanilla); interests low 4731; sprite sets low 735; address space as at 32 [V] |
+| Bubble Trouble | 101851-5443 (also 083530-14f4) | 2153 | fired by slot 16 on flat open ground: BubbleTroubleLogicEntity + GraphicEntity, slot 16 inside the bubble (status `bubble`). Its fire check 0x5504b0 wants the worm at rest, five down-rays 16-36 ahead hitting ground with a normal over 0.707 and a clear 16-unit sphere: w32-entities fired it in the diner, where that fails [V dis, run] |
+| 21 kills in one turn | 100311-b6e2 | 2153 | 7 worms of each of three teams drowned in one turn: the next turn plays, no CommentService.cpp:1402; 13 `kuMaxAssert` asserts (the comment queue passes 50; harmless); one `address space low` warning (largest block 102 MB) [V] |
+| Mixed counts, slots 32 | 085437-de61, 092150-d28b | 5772 | 8/7/6/5, 8/8/8, 1/8/1/8, 8/8: planned counts, no clamp, mode 32, active = the sum, checker 0 invalid, 0 unsolved, turns go on (1/8/1/8 needs `allowKills`: the harness's one-worm-side guard) [V] |
+| Wormsign record / replay | 093214-152a | 5772 | 8/8/8/8 with a 15 s turn time, 7 turns, recording header fixes `teams-1, worms-32`; replayed: compared 8340, matched 8340, the same spawns digest f793a806868bcd3d, `[w32] mode 16 -> 32` in the replay. With `level.test.quit` as the end (092432-cce7) only the last tick (the quit) differs, as in w32-budgets; the pause menu's Quit gives a clean stream [V] |
+| The 0.19 build refuses it | 093920-4ce8 | 0.19 lw-019 | "replay arm refused: recorded with online sim fixes (worms-32) that a replay cannot apply" [V] |
+| Busy ms, the same camera | 094017-b938 | 5772 | 4/4/4/4 then 8/8/8/8 twice, 60 s each: busy p95 31.78 / 31.88 / 31.83 / 31.89 ms (ratio 1.002), fps 35.6-36.0, solver 1-14 ms, 0 HANG lines. The box paces W at about 36 fps, so busy ms tracks the frame pace; the 32-worm cost is inside it [V] |
+| Multi-round and the results screen | 094636-90cc (rd1), 095523-db72 (rd2) | 7a8e / 2153 | rd1: drowning 24 worms in one turn crashed (the kill-comment default) -> fixed. rd2: a Test with `scheme` Wins 2 still played one round: the match ended and the results screen showed (Team Red, 24 kills) for 5 minutes with no crash; the save went to the sandbox (`W\Melange\save`, written at the VM close) and the real SaveGame.xom kept sha c648364e and its 2026-11-24 time. This was the owner's one allowed results-screen run. A real two-round match is untested (the round count comes from the front end) [V] |
+
+Product fixes from this test (release-0.20.0): the slot reset (6bf33e2: `wum.game.worms()` listed 6 stale dead worms in
+an 8/7/6/5 after an 8/8/8/8 in the same process, and the Wormsign worm hash read their bytes) and the kill-comment bound.
+

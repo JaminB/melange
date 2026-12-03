@@ -73,6 +73,13 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
 
 - Wormpot Specialist Worms with 7 or 8 worms per team (also fixed in 0.19.0): `SetSpecialistTeam` sees at most 6 worms
   in every match with a count over 6, 16 or 32 slots; the extra worms get no extra role.
+- A turn that kills 16 or more worms (possible only with 32 worms) no longer crashes the game: the turn's kill comment
+  had cases for 1 to 15 kills, and its default read a null string. In a 32-slot match 16+ kills take the 15-kill
+  comments.
+- A 32-slot match with fewer than 32 worms (8/7/6/5, 8/8/8, 1/8/1/8) no longer shows worms of an earlier 32-slot match
+  in its unused slots: the level load renews only slots 0..15, so slots 16..31 are now reset to a clean copy made at
+  boot before every 32-slot set-up. Before, `wum.game.worms()` listed them as dead worms and the Wormsign worm hash
+  depended on what the game had played before.
 
 ### Known limitations
 
@@ -80,6 +87,10 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
   read (no scene-camera visibility data for them). The same on every peer, so it does not desync.
 - Worms in slots 16-31 get no WormLight / WeaponLight.
 - Sunstone, Bloodsand and Kindjal shade 16 worms: worms past 16 get no skin tone, stain or acid look.
+- When 16 or more worms die in one turn the game logs `ASSERT(m_Comments.size() < kuMaxAssert)` (its comment queue
+  passes 50); the comments still play and nothing else follows.
+- A Test (`level.test`) plays one round: its `scheme` `Wins` does not make a multi-round match (the Quick Game's round
+  count comes from the front end). Multi-round 32-worm matches are untested.
 - A cramped map may not hold 32 worms at spacing 20: the solver leaves the rest `unsolved` (L6) and reports them, a map
   limit as in 0.19.
 - 32 worms need the game build #1077 that the patches were made for; with any other build, or with
