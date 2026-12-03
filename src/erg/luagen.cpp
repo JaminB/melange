@@ -575,7 +575,8 @@ bool ParseFactoryTweak(std::string_view text, FactorySpec* f) {
 }
 
 // The area deal's lines (spawns.mode areas): rank the match's teams, ask for the deal, put each worm on its area's knots.
-void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
+void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out, bool form16) {
+    const std::string slotLoop = form16 ? "for i = 0, 15 do\n" : "for i = 0, W - 1 do\n";
     std::string first, count, fallback;
     for (size_t i = 0; i < a.areas.size(); ++i) {
         first += (i ? ", " : "") + std::to_string(a.First(i));
@@ -586,12 +587,12 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
     std::string& o = *out;
     o += in + "local areaFirst, areaCount = {" + first + "}, {" + count + "}\n";
     o += in + "local present, rank, n = {}, {}, 0\n";
-    o += in + "for i = 0, W - 1 do\n";
+    o += in + slotLoop;
     o += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
     o += in + "    if worm.Active then present[worm.TeamIndex + 1] = true end\n";
     o += in + "    CloseContainer(lock)\n";
     o += in + "end\n";
-    o += in + "for t = 1, W do\n";
+    o += in + (form16 ? "for t = 1, 16 do\n" : "for t = 1, W do\n");
     o += in + "    if present[t] then\n";
     o += in + "        n = n + 1\n";
     o += in + "        rank[t] = n\n";
@@ -599,7 +600,7 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
     o += in + "end\n";
     o += in + std::string(kDealCall) + AreasSpec(a) + "\", n) or {" + fallback + "}\n";
     o += in + "local placed = {}\n";
-    o += in + "for i = 0, W - 1 do\n";
+    o += in + slotLoop;
     o += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
     o += in + "    if worm.Active then\n";
     o += in + "        local r = rank[worm.TeamIndex + 1]\n";
@@ -611,7 +612,10 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out) {
     o += in + "end\n";
 }
 
-std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
+// form16: the text Melange 0.19 and older generated (no W, the worm loops over slots 0..15), which levels and packs
+// built before 0.20 carry; only a spec of at most 16 knots has one.
+std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred, bool form16 = false) {
+    if (form16 && (c.knotCount > 16 || c.teamsFull)) return {};
     if (!c.knots && !c.teams && !c.areas && !c.placeObjects && c.objects.empty() && !c.water) return {};
     if (c.knots + c.teams + c.areas.has_value() > 1) return {};
     if (c.knotCount < 1 || c.knotCount > 32 || (c.teamsFull && (!c.teams || c.teamSpare)) || (c.teamSpare & ~0xFF00u) || (c.teamSpare && !c.teams)) return {};
@@ -642,7 +646,8 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
         out += deferred ? kDeferredOpen : kLegacyOpen;
         const std::string in(deferred ? 8 : 4, ' ');
         out += in + "ergSetup()\n";
-        if ((c.knots && c.knotCount > 16) || c.teams || c.areas) out += in + std::string(kSlotsLine);
+        if (!form16 && ((c.knots && c.knotCount > 16) || c.teams || c.areas)) out += in + std::string(kSlotsLine);
+        const std::string slotLoop = form16 ? "for i = 0, 15 do\n" : "for i = 0, W - 1 do\n";
         if (c.knots) {
             // more than 16 knots: a 16-slot match has no worm containers past 15, so the loop stops at its slots
             if (c.knotCount > 16) {
@@ -665,13 +670,13 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
                 out += in + std::string(kSpareOpen) + have + "}\n";
                 // the match's teams, counted from its worms' team indexes
                 out += in + "local nt = 0\n";
-                out += in + "for i = 0, W - 1 do\n";
+                out += in + slotLoop;
                 out += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
                 out += in + "    if worm.Active and worm.TeamIndex >= nt then nt = worm.TeamIndex + 1 end\n";
                 out += in + "    CloseContainer(lock)\n";
                 out += in + "end\n";
             }
-            out += in + "for i = 0, W - 1 do\n";
+            out += in + slotLoop;
             out += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
             out += in + "    " + std::string(kTeamTest);
             out += in + "        local p = placed[worm.TeamIndex + 1]\n";
@@ -682,7 +687,7 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred) {
             out += in + "    CloseContainer(lock)\n";
             out += in + "end\n";
         }
-        if (c.areas) AreaLines(*c.areas, in, &out);
+        if (c.areas) AreaLines(*c.areas, in, &out, form16);
         if (factory) {
             out += in + std::string(kFactoryLines[0]) + in + std::string(kFactoryLines[1]);
             if (!factory->schemeMines) out += in + std::string(kNoMinesLine);
@@ -806,7 +811,9 @@ bool Upgrade(std::string_view stem, std::string_view text, std::string* out, std
     ChunkSpec c;
     if (Parse(stem, text, &c)) {
         std::string want = Text(stem, c);
-        if (!want.empty() && (want == text || LegacyText(stem, c) == text)) {
+        // the 0.19 forms (loops over slots 0..15, no W) upgrade too: a level or pack built before 0.20 still runs
+        if (!want.empty() && (want == text || LegacyText(stem, c) == text || Emit(stem, c, true, true) == text ||
+                              Emit(stem, c, false, true) == text)) {
             *out = std::move(want);
             return true;
         }

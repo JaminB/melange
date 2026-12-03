@@ -889,6 +889,33 @@ void TestChunkGrammar() {
         Expect(!needsWrap || !luagen::IsGenerated(stem, old, &why), "legacy chunk branch " + std::to_string(branch) + " is not the current form");
         ++branch;
     }
+    // Melange 0.19's forms (no W, worm loops over slots 0..15): a level or pack built before 0.20 (foldspace's Caldera, teams
+    // mode, and Dustcrown, areas) still loads, upgraded to the current form (gt-w32-modes found 0.20 refusing them)
+    branch = 0;
+    for (const auto& c : ChunkBranches()) {
+        const std::string t = luagen::Text(stem, c);
+        auto to019 = [](std::string x) {
+            for (const char* sl : {"        local W = (melangeWormSlots or 16)\n", "    local W = (melangeWormSlots or 16)\n"})
+                for (size_t p; (p = x.find(sl)) != std::string::npos;) x.erase(p, std::strlen(sl));
+            for (size_t p; (p = x.find("for i = 0, W - 1 do")) != std::string::npos;) x.replace(p, 19, "for i = 0, 15 do");
+            for (size_t p; (p = x.find("for t = 1, W do")) != std::string::npos;) x.replace(p, 15, "for t = 1, 16 do");
+            return x;
+        };
+        const std::string f19 = to019(t), f19old = to019(luagen::LegacyText(stem, c));
+        const bool slotted = t.find("melangeWormSlots") != std::string::npos && c.knotCount <= 16 && !c.teamsFull;
+        std::string run;
+        Expect(!slotted || (f19 != t && luagen::Upgrade(stem, f19, &run, &why) && run == t),
+               "the 0.19 form of chunk branch " + std::to_string(branch) + " is upgraded: " + why);
+        Expect(!slotted || (luagen::Upgrade(stem, f19old, &run, &why) && run == t),
+               "the 0.19 legacy form of chunk branch " + std::to_string(branch) + " is upgraded: " + why);
+        if (slotted) {
+            std::string bad = f19;
+            const size_t p = bad.find("for i = 0, 15 do");
+            if (p != std::string::npos) bad.replace(p, 16, "for i = 0, 14 do");
+            Expect(p == std::string::npos || !luagen::Upgrade(stem, bad, &run, &why), "a 0.19 form with an edited loop bound is refused");
+        }
+        ++branch;
+    }
     {
         std::string run;
         Expect(luagen::Upgrade(stem, luagen::Stub(stem), &run, &why) && run == luagen::Stub(stem), "the stub is run as is");
