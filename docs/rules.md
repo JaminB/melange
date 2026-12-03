@@ -96,6 +96,12 @@ right after the scheme apply (on every machine, and in a Wormsign replay of a re
   "Worm 7"/"Worm 8", at most 31 bytes; Energy of the team's 6th worm), and `lib_SetupMinesAndOildrums` (the spawn
   solver's first pass runs just before it), calls the level's `Initialise` and unwraps. The Erg deferred chunk still
   composes (it wraps the outer set-up). Modes that set worms up without `lib_SetupMultiplayerTeam` keep 6 or fewer.
+- **Modes covered.** With a count over 6 the wrap also clamps Wormpot's `SetSpecialistTeam` to 6 worms (its role table
+  breaks at 7 and 8; the extra worms get no extra role). With `slots: 32` (Melange 0.20) it installs the 32-slot Lua:
+  worm and inventory container names for 0..31 and `lib_GetWormName`, Survivor (one active worm per team past slot 15),
+  and MultiplayerDestruction / StatueDefend (a dead team's worms in 16..31 are unspawned too). Deathmatch-style modes
+  (stdvs) need nothing else. Other missions that count `0..15` themselves are not covered. See
+  [teams-re.md](teams-re.md#32-slot-lua-melange-020-w32-lua).
 - When the wrap cannot be put in place (the Init hook was off when the VM was created, for example a `rules.test demo`
   document frozen at that VM, or SimBridge is off), every count is held to 6 and the log says so.
 - The counts go back at **every match VM close** (the next round's VM writes them again), at a match VM without teams

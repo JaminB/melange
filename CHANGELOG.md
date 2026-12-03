@@ -35,6 +35,12 @@ makes every worm spawn valid.
   mode uses WORM8 to WORM15 as spares. A level with exactly WORM0 to WORM7 gets the same chunk as before.
 - `mlg.rules.applied` carries a fourth field, the teams hash, when the rules have a `teams` member.
 
+### Fixed
+
+- Wormpot Specialist Worms with 7 or 8 worms per team: the mode's 6x6 role table raised "attempt to compare number with
+  nil" at 7 and 8 and ended the level's Initialise. A match with a count over 6 now makes it see 6 (the extra worms get
+  no extra role).
+
 ### Known limitations
 
 - At most 16 worms per match; a larger total is cut down deterministically (the largest team loses one at a time, ties
