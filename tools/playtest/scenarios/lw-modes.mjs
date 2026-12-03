@@ -141,7 +141,7 @@ async function takeLease(set, purpose) {
   leases.push({ id: L, purpose, set, checks: [] });
   note("lease", L, set, purpose);
   const S = SETS[set];
-  const mods = [`va-spawns=${DEFAULTS.spawnsMod}`, `va-probe=${DEFAULTS.probe}`, ...S.mods];
+  const mods = [`va-spawns=${(A.spawns || DEFAULTS.spawnsMod)}`, `va-probe=${DEFAULTS.probe}`, ...S.mods];
   const only = mods.map((m) => m.split("=")[0]);
   const dep = pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", mods.join(","), "--only", only.join(","), "--exempt", "va-spawns,va-probe",
     "--ini", `Rules.Dir=Melange/rules-lw-${A.rules || TAG}-${set}`, "--ini", `Erg.ProjectsDir=Melange/erg-lw-${TAG}`, ...S.ini.flatMap((x) => ["--ini", x])]);

@@ -541,6 +541,13 @@ peer. GameInitData is read in the match VM, which runs Lua 5.0 (no `#` operator)
 
 Every `lw-*.mjs` scenario also takes `--agent <id>` (the lease's agent name) and `--rules <name>` (the run's rules
 folder becomes `Melange/rules-lw-<name>...`, so a gate run starts from a clean draft without moving the Erg projects).
+On Melange 0.20 they also take `--spawns <va-spawns folder>` (the 32-slot checker,
+`melange-private-wt-w32/testmods/va-spawns`, reads 16-slot matches the same way). `lw-landsraad-teams.mjs` takes
+`--shots <label prefix>` and reads Landsraad's `TEAMS.cap32()`: with Landsraad 1.2 on a 32-slot core, All teams 8 is
+`{worms 8, spawns safe, slots 32}`, the preview reads "8/8/8/8 - 32 worms" and the 4-team Quick Game plays 8/8/8/8 in
+32-mode (checked with `teams.w32`); with Landsraad 1.1 the 0.19 expectations hold. `lw-net-quad.mjs` expects the
+16-worm cut, so on 0.20 it runs with Landsraad 1.1 (`w32-net-quad.mjs` is the Landsraad 1.2 quad). `lw-net-pair.mjs
+old` needs `<out>/../ls100`: `git archive origin/main plugins/landsraad/mod | tar -x -C <out>/../ls100`.
 
 ### `w32-*.mjs` (Melange 0.20: 32 worms, 4 teams x 8)
 

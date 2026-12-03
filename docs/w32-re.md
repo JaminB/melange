@@ -1096,3 +1096,54 @@ Notes:
 - The core's notice line read "Host rules: Standard, 0 changes (4fa10985), agreed 4/4" while Landsraad said
   "6 changes": the core's count leaves out the `teams` member (as in 0.19, cosmetic).
 - 4-peer LocalNet was stable: lease to release took about 9 minutes, no retry was needed, no lobby drop.
+
+## Final gate (gt-w32-final)
+
+MASTER section 8 test 14, on the final branches: release-0.20.0 (this commit's parent cff8923 for the code), Landsraad
+1.2.0 `landsraad-1.2` ee8727f, Sandtide 1.1.1 `sandtide-1.1.1` 5813095, the 32-slot va-spawns (`melange-private-wt-w32`
+de93679). One build for every run: `pt build --out va-w32-final`, Melange 0.20.0, melange.asi sha256
+80907dee39c9c4d74178b1ee535da1b452b3da84410b2900f92bd09977ef5e1e. Old peers: 0.19 `melange-wt-019/dist-va-lw-019`
+(55d5a82b), 0.18 `melange-wt-018/dist-va-gate3`, 0.17 `melange-wt-playtest/dist-va-017`, Landsraad 1.0.0 (git archive of
+origin/main) and 1.1.0 (`landsraad-1.1` e64bec8).
+
+Offline [V]: `scripts/selftest.ps1` EXIT=0 (teams 117, w32 101, spawns 262, level_test_teams 49, rules_doc 261,
+erg_scene 511, ...); Landsraad 1.2 `run_tests.py` 15/15 (with the 0.20 `lua54_cli`); Sandtide 1.1.1 `tools/validate.ps1`
+ok and 95 unit tests ok; erg-mcp `test.ps1` 453/453.
+
+The lw-* scenarios take `--spawns` (the 32-slot checker) for this gate, and `lw-landsraad-teams.mjs` follows Landsraad
+1.2 on a 32-slot core (`TEAMS.cap32()`): All teams 8 is `{worms 8, spawns safe, slots 32}`, the preview reads "8/8/8/8 -
+32 worms", and the 4-team Quick Game plays 8/8/8/8 in 32-mode instead of the 0.19 cut. `lw-net-quad.mjs` keeps the
+16-worm cut, so it ran with Landsraad 1.1 on 0.20 (the 16-slot behaviour of a 1.1 lobby); `w32-net-quad.mjs` is the
+Landsraad 1.2 quad.
+
+| Scenario | Lease | Checks | Verdict |
+|---|---|---|---|
+| lw-landsraad-teams A (LS 1.2, W) | L-20261203-151143-2838 (retry) | 50/50 | PASS: preview 8/8 - 16, 8/8/8 - 24, 8/8/8/8 - 32 worms; Quick 4 teams 8/8/8/8 mode 32, 32 active, checker 0 problems, 0 unsolved; rules off: scheme fnv 676e0b67e0ebe469 = vanilla |
+| lw-landsraad-teams B (W) | L-20261203-142649-58f0 | 22/22 | PASS: 1 human + 3 CPU 8/3/3/2, presets, mode switches keep `slots: 32` |
+| lw-landsraad-teams C (W) | L-20261203-143203-a001 | 21/21 | PASS: 2x8 with `slots: 32` recorded and replayed, compared 2129 = matched, same digest and teams fnv |
+| lw-spawns-test matrix (reduced, W) | L-20261203-153122-9bbe | 4/4 runs | PASS: DinerMight 2x8 16 kept, 8/8/8/8 (no key: 4/4/4/4) 16 kept; CrateEscape 2x8 1 moved, 4/4/4/4 4 moved; 0 invalid, 0 unsolved |
+| lw-modes survivor+knots (W) | L-20261203-145829-ddc5 | 32 | PASS: engine and safe each |
+| lw-net-pair diner (LS 1.2) | L-20261203-143051-b2d3 | 24/24 | PASS |
+| lw-net-pair old (0.18 joiner) | L-20261203-151932-96c6 (retry) | 19/19 | PASS |
+| lw-net-quad quad (LS 1.1) | L-20261203-155713-4cc6 | 21/21 | PASS: 8/8/8/8 cut to 4/4/4/4 on every peer, mode 16 |
+| landsraad-config local / net / compat | 144436-59ef / 143553-c7e5 / 151014-1da2 | 30 / 22 / 10 | PASS |
+| landsraad-presets net / local | 151426-823e / 152505-e987 | 31/31, 21/22 | PASS except the known `net.replay-localnet-recording` (drum) limitation |
+| sandtide-clock net (C+D) / scaled (W) | 152514-1166 (retry) / 153320-d437 | 11/11, 7/7 | PASS |
+| w32-local rotation,stress (A) | L-20261203-151921-3ca1 | 20/20 | PASS: 34 turns over 0..31, gas poisons 16-18, actors low-water 15, no pool exhausted |
+| w32-modes cramped (NoRoomForError, CrateEscape, Caldera), survivor, wormpot (A) | L-20261203-154157-a6b0 | 18/18 | PASS |
+| w32-ai ai32 (W) | L-20261203-143519-1213 | 23/23 | PASS |
+| w32-net-pair gate / eq / m32 / replay | 144819-af95 / 145533-a9e1 / 150254-10c8 / 151906-6e64 | 30 / 23 / 31 / 13 | PASS |
+| w32-net-quad quad (LS 1.2) | L-20261203-154748-7e4a | 37/37 | PASS: 32 active on all four, digest 017a549c24b80d7e x4, 12 fired turns (round 1 slots 0, 8, 16, 24), desync per pair clean, actors low-water 31 |
+
+First tries that failed, each retried once (none a product bug):
+- lw-landsraad-teams A (L-20261203-141627-992b): ran while the selftest build loaded the box. The Versus key route lost
+  the main menu's RETURN twice (it ended in Help & Options > Control), and `1.mcp-propose` failed without detail (the
+  check then recorded only the status). The retry, with the MCP answers in the check's detail, passed 50/50.
+- lw-net-pair old (L-20261203-143545-955e): the run's `<out>/../ls100` (Landsraad 1.0.0) was missing (harness set-up).
+- sandtide-clock net (L-20261203-144251-2ccb): `water-at-roundtime` saw the first rise 34 ticks after the second turn
+  start past the crossing; the probe samples once a second. The retry saw it 1 tick before that start.
+
+Every lease ended `released` with the save unchanged; Documents/Melange/replays unchanged (111 files); no
+`kMaxWorms`, `m_nFreeActorListIndex`, `CommentService` or `TurnEndValFailed` line in any run. The ASSERT lines seen are
+the known ones: DeterminismChecker (match-console turn ends), HRESULT in ParticleEmitter/PayloadGraphic (Sandtide runs,
+the same counts as the 0.19 gate), `m_bCanChangeWeapon`, `WXFE_LandscapeEntity.cpp`.
