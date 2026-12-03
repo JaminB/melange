@@ -148,12 +148,27 @@ std::string WrapChunk(bool wrapTeams) {
     std::string c = wrapTeams ? "local wrapTeams = true\n" : "local wrapTeams = false\n";
     c += R"LUA(local hook = melangeTeams
 local busy = false
+local clampDone = false
 function melangeInitialise()
   local init = Initialise
   if init == nil then hook("noinit") return end
   if busy or init == melangeInitialise then return end
   busy = true
-  local origTeam = lib_SetupMultiplayerTeam
+)LUA";
+    // Wormpot's SetSpecialistTeam(NumWorms, Team) reads a 6x6 table: 7 or 8 worms index past it and raise "attempt to
+    // compare number with nil", which ended the level's Initialise. With a count over 6 it is wrapped to see at most 6.
+    if (wrapTeams)
+        c += R"LUA(  if SetSpecialistTeam and not clampDone then
+    clampDone = true
+    local origSpecialist = SetSpecialistTeam
+    SetSpecialistTeam = function(n, team)
+      if n ~= nil and n > 6 then n = 6 end
+      return origSpecialist(n, team)
+    end
+    hook("clamp")
+  end
+)LUA";
+    c += R"LUA(  local origTeam = lib_SetupMultiplayerTeam
   local origMines = lib_SetupMinesAndOildrums
   local teamWrap = nil
   local minesWrap = nil

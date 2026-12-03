@@ -136,6 +136,8 @@ int LuaTeams(l5::State* L) {
             LOG_INFO("[teams] melangeInitialise: the level's Initialise returned %s (%s); mines hook %s; %d team(s) given worms 7-8",
                      g_vm.leftOk ? "ok" : "an ERROR (raised again for the engine)", g_vm.hasPcall ? "under pcall" : "no pcall in this VM",
                      g_vm.minesFired ? "ran" : "did not run", g_vm.teamsWrapped);
+        } else if (std::strcmp(op, "clamp") == 0) {
+            LOG_INFO("[teams] Wormpot SetSpecialistTeam clamped to 6 worms (7-8 worms per team)");
         } else if (std::strcmp(op, "noinit") == 0) {
             LOG_WARN("[teams] melangeInitialise: this match VM has no Initialise");
         } else if (std::strcmp(op, "noteam") == 0) {
