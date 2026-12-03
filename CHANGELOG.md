@@ -102,6 +102,9 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
   passes 50); the comments still play and nothing else follows.
 - A Test (`level.test`) plays one round: its `scheme` `Wins` does not make a multi-round match (the Quick Game's round
   count comes from the front end). Multi-round 32-worm matches are untested.
+- An online (LocalNet or Steam) match always plays one round, whatever `Wins` (Number of Rounds) says: the game's end
+  of round uses 1 whenever the match is not local (vanilla behaviour, `GameLogicService::HandleEndOfGame`). So there is
+  no multi-round 32-worm match online.
 - A cramped map may not hold 32 worms at spacing 20: the solver leaves the rest `unsolved` (L6) and reports them, a map
   limit as in 0.19. In the game test NoRoomForError, The Windy Wizard, The Crate Escape, Caldera and the random
   Destruction and Statue Defend landscapes all held 32 worms with 0 unsolved.

@@ -1070,3 +1070,29 @@ Notes:
 - A Landsraad 1.1 player on 0.20 sees a `slots: 32` document's counts read-only; its preview line still says "The game
   holds 16 worms in all" (true for 2 players), and it shows no worm-limit row. The edit 7 -> 8 changed 4 rules (the
   four team counts; `slots` stayed 32), so its toast had no raw `slots` key to show.
+
+## LocalNet quad game test (gt-w32-net-quad)
+
+Scenario `tools/playtest/scenarios/w32-net-quad.mjs` (MASTER section 8 tests 11 and 12, the net half), based on
+lw-net-quad.mjs. One exclusive A+B+C+D lease (`lease-quad.mjs`, `--guards on,matchStarted`, `--max-minutes 45`), all
+four on `dist-va-w32ai` (091e1d02, release-0.20.0 b43ae70) with the Landsraad 1.2.0 test copy (ee8727f), va-spawns
+(32-slot), va-probe, va-kit and foldspace, `--exempt va-spawns,va-probe,landsraad`, a fresh `Rules.Dir`, LocalNet
+BasePort 47700 / MemberLobbyData 1 / PeerTimeoutMs 30000, Multi.DinerMight. A creates the match with Max Players 4
+(host4), B, C and D join one at a time.
+
+| Run | Lease | Result [V verdict, 37/37 checks, save unchanged, Documents replays unchanged (111)] |
+|---|---|---|
+| quad | L-20261203-135446-1178 (A,B,C,D) | **Lobby:** with 4 members Landsraad 1.2's All teams 8 wrote `{worms 8, spawns safe, slots 32}` by itself; every member acked 4fa109851c2f112e ("every member (4) agreed"); `teamPlan` = 8/8/8/8, total 32, cap 32, not clamped; the preview on every peer "With 4 teams: 8/8/8/8 - 32 worms (every player needs Melange 0.20)." and every peer's view carries `slots: 32` (joiners read-only; docshots `quad-teams-A`, `quad-teams-D`); the start was not held (no `[starthold]` line). **Match:** `[w32] mode 16 -> 32 (92 bounds)` on every peer, 32 active (`ffffffff`, 16 in slots 16+), patch set ecc89b10 on all four; checker 0 problems of 32 on every peer, tables equal (slots 0..31); spawns digest 1edf176478f5e14d on all four (28 kept, 4 moved, 0 unsolved); applied `1;4fa109851c2f112e;0a76f4ed2a16cd74;3ed6268edbb8d96d` equal and the host's check ok for JoinB, HostC, JoinD; team order JoinD, HostC, HostA, JoinB on every peer, GameInitData 8 each. **Play:** 12 of 12 turns fired (bazooka, `va.press` on the active machine only, no other machine local at the time): worms 16, 24, 0, 8, 17, 25, 1, 9, 18, 26, 2, 10 on A, B, D, C, so round 1 was slots 0, 8, 16, 24. `pt desync` per pair (A-B, A-C, A-D) PASS: each peer compared 15717..15775 ticks with each of the other three, diverged 0, the same turn-end ticks, content hash 7ed1497cd9dcdbb4. Actors low-water 31 of 125 (36 free at the start), 0 overflows; 0 ASSERT lines on all four; no TurnEndValFailed |
+
+Multi-round online (MASTER test 12, net half) is **not possible** [V disassembly]: `GameLogicService::HandleEndOfGame`
+(0x4fb880) reads `Wins` from GM.SchemeData (0x4fbfdf `mov ebp, [esi+0x114]`), bumps the winner's rounds won (0x4f51f0,
+`inc [team+0x14]`), and when `AppDataService::IsLocalGame` (0x4d3ed0) is false sets `ebp = 1` (0x4fc10d) before
+`cmp ebx, ebp; jb <next round>` (0x4fc157). A decided round online therefore always ends the match on its results screen
+(the `WXNET.WinMatch` text), whatever the scheme or a rules document says, so the run was not attempted (it could only
+reach the results screen). Melange does not touch this code. CHANGELOG 0.20.0 lists it as a known limitation;
+docs/rules-fields.md notes it under `Wins`.
+
+Notes:
+- The core's notice line read "Host rules: Standard, 0 changes (4fa10985), agreed 4/4" while Landsraad said
+  "6 changes": the core's count leaves out the `teams` member (as in 0.19, cosmetic).
+- 4-peer LocalNet was stable: lease to release took about 9 minutes, no retry was needed, no lobby drop.
