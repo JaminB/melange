@@ -66,6 +66,12 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
   all 32 knots puts each team's worm p on WORM(8 x team + p). The generated worm loops are bounded by the match's slots,
   so a 32-knot level plays in a 16-slot match too. Levels with 16 knots or fewer get the same chunk as before.
   `wum.level.knots` lists all 32 knots of such a level.
+- Levels and map packs built by Melange 0.19 or older still load: their teams- or areas-mode chunk (loops over slots
+  0..15) is upgraded to the 0.20 form when it is read, which plays the same at 16 slots. foldspace's Caldera at 4x8:
+  each team's first four worms stand on that team's four knots.
+- Oasis `level.test`: `base` takes the game's mode levels with an inner dot (`Multi.StormTheCastle.S` runs the
+  Survivor list), and a `scheme` field's whole number is written in full (a RoundTime of 1800000 was written as
+  `1.8e+06`, which the engine's Lua refuses, so the style was dropped).
 - erg-mcp: Test runs take up to 32 worms (`slots: 32` is sent when a Test has more than 16), `place_spawn_knots` places
   WORM0-31 and `inspect` shows 32 first turns. docs/erg.md, docs/erg-mcp.md.
 
@@ -92,7 +98,12 @@ layers, every patched address and the in-game evidence are in docs/w32-re.md.
 - A Test (`level.test`) plays one round: its `scheme` `Wins` does not make a multi-round match (the Quick Game's round
   count comes from the front end). Multi-round 32-worm matches are untested.
 - A cramped map may not hold 32 worms at spacing 20: the solver leaves the rest `unsolved` (L6) and reports them, a map
-  limit as in 0.19.
+  limit as in 0.19. In the game test NoRoomForError, The Windy Wizard, The Crate Escape, Caldera and the random
+  Destruction and Statue Defend landscapes all held 32 worms with 0 unsolved.
+- A Test (`level.test`) cannot play the game's random-landscape levels: `Multi.Statue.ARABIAN` (also at 2x4
+  with 16 slots) and `Multi.Destruction.ARABIAN` crash the engine in the landscape set-up, and the other levels
+  built on a random landscape (`Multi.Fort.*`, `Multi.Multi.*`, `Multi.Survivor.*`) are expected to do the same. Those
+  modes are played from Local Game > Versus.
 - 32 worms need the game build #1077 that the patches were made for; with any other build, or with
   `[Teams] Worms32=0`, the machine plays 16 slots and refuses `slots: 32`.
 
