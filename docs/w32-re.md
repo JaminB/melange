@@ -574,7 +574,7 @@ Every lease ended with the save unchanged and no survivor.
   -061102-518c].
 - **(c) 4/4/4/4 control, the same load**: free 68 at the start, low-water 48, no assert [V L-20261203-055330-7ad9].
 - **Not the actor table: a hang at 32 worms under that load** (3 of 7 (b) runs: L-20261203-054547-2057 before the
-  entities merge, -055543-9201, -061303-51e9; 0 of 9 runs at 16 worms). The main thread loops in the task table's chain
+  entities merge, -055543-9201, -061303-51e9; 0 of 7 runs at 16 worms). The main thread loops in the task table's chain
   walk 0x68e2d8 (0x5bc005 ParticleEmitterEffectEntity -> 0x68b927 -> 0x68e18f), sometimes after
   `ASSERT(hRes == S_OK)` at ParticleEmitterGraphicEntity.cpp:311 (0x4827b0 -> CreateObject 0x6f3d95 fails). The pool
   trail of -061303-51e9 shows the cause [V]: the "other" task slots (Core.MaxTasks 800: [273, 800) = 527) rose 463 ->
