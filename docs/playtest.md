@@ -542,6 +542,28 @@ peer. GameInitData is read in the match VM, which runs Lua 5.0 (no `#` operator)
 Every `lw-*.mjs` scenario also takes `--agent <id>` (the lease's agent name) and `--rules <name>` (the run's rules
 folder becomes `Melange/rules-lw-<name>...`, so a gate run starts from a clean draft without moving the Erg projects).
 
+### `w32-*.mjs` (Melange 0.20: 32 worms, 4 teams x 8)
+
+The 32-worm scenarios drive an Erg Test Quick Game (`level.test`, human teams, `slots: 32` for 32 worms) on
+Multi.DinerMight from one solo lease on W, with va-probe, va-spawns (the 32-slot checker, `melange-private-wt-w32`) and
+va-kit. Their default build is the integration build `melange-wt-020/dist-va-w32` (`pt build --out va-w32`); `--build`
+takes another. The layer's state comes from the automation verb `teams.w32` (`[w32] status {...}`: ready, mode, active,
+actors, budgets); every run counts the new `ASSERT` lines and fails on `kMaxWorms`, `m_nFreeActorListIndex` or
+`CommentService`. Each writes `<out>/<tag>.json` and `progress-<tag>.log`. What each found is in docs/w32-re.md.
+
+| Scenario | Phases | Proves |
+|---|---|---|
+| `w32-merge.mjs` | `smoke` | the integration smoke: 8/8/8/8 `slots: 32` starts with 32 active worms, mode 32 and 0 invalid spawns; quit: mode 16; then 4/4/4/4 without `slots` plays in mode 16 |
+| `w32-engine.mjs` | `a`, `b`, `c` | (a) 8/8/8/8 rotation: every slot 0..31 gets a turn, shots of slots 16+; (b) 4/4/4/4 without `slots` (the 16-slot identity, `--build` a 0.19 dist or `--worms32 0` for the baselines); (c) 2x8 in 32-mode |
+| `w32-actors.mjs` | `a`, `b`, `c`, `compare` | the 125-id actor table: the id stream against the vanilla allocator model (a, with `[Teams] W32ActorLog=1`), 8/8/8/8 under heavy fire (b: mines, cluster, air strike; also the budgets checks), the 4/4/4/4 control (c) |
+| `w32-budgets.mjs` | `rec`, `replay` | a 0.19 recording (`melange-wt-019/dist-va-lw-019`) replayed tick for tick on the 0.20 build |
+| `w32-entities.mjs` | step commands (`lease`, `give`, `place`, `fire`, `watch`, `release`, ...) | poison, the sentry gun and Bubble Trouble with worms in slots 16+ (`[Teams] W32Trace=1`) |
+| `w32-spike.mjs` | `A`, `B`, `C`, `D` | the spike's evidence on the scratch probe build (not a regression test) |
+
+The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowEnd` / `allowWater` only where a test
+needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
+`w32-<task>-`, and the match never reaches its results screen (the lease is released after the last check).
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),

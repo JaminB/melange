@@ -8,6 +8,9 @@ production.
 Tags: **[V]** verified (disassembly, or a log line from a real game run), **[I]** inferred from strong evidence,
 **[?]** open.
 
+Melange 0.20 raises the 16-worm ceiling to 32 with `teams.slots: 32`: the engine side is in [w32-re.md](w32-re.md), the
+game's Lua side in ["32-slot Lua"](#32-slot-lua-melange-020-w32-lua) below, the rules key in [rules.md](rules.md).
+
 Evidence runs (offline Erg Test on instance A, private build `dist-va-lw-spike`):
 - Run 1, lease `L-20261201-154810-e16f`: `level.test {base: Multi.DinerMight, teams: [{human, worms 8}, {CPU, worms 8}]}`,
   list `stdvs,wormpot`, strict loader off. Log: `scratchpad/lw/spike/logs/run1-Melange.log`. Shots in
@@ -300,7 +303,7 @@ reported `save.changed: false`).
 
 ## 32-slot Lua (Melange 0.20, w32-lua)
 
-With `teams.slots: 32` the engine walks 32 worm slots (docs/w32-re.md); the game's Lua still counts to 16 in a few places.
+With `teams.slots: 32` the engine walks 32 worm slots ([w32-re.md](w32-re.md)); the game's Lua still counts to 16 in a few places.
 `melangeInitialise` (the same wrap chunk, `teams::WrapChunk(wrapTeams, w32)`) is installed in a 32-slot match (it is asked
 for whenever the plan has `slots` 32, even with counts of 6 or fewer) and does this once per VM, before the level's
 `Initialise` [V selftest; in-game by gt-w32-modes]:

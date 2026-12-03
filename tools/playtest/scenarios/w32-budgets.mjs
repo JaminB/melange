@@ -6,7 +6,7 @@
 //                                 (level.test, 4/4/4/4 humans, engine spawns: a fixed level, unlike the menu's Quick
 //                                 Game), 3 fired turns, the worm and service task handles at the first turn, quit; the
 //                                 recording path goes to <out>/rec.json
-//   node w32-budgets.mjs replay   this build (dist-va-w32bud): the recording armed, the same level.test started again:
+//   node w32-budgets.mjs replay   this build (default dist-va-w32; w32-budgets ran dist-va-w32bud): the recording armed, the same level.test started again:
 //                                 compared == matched, the same handles at the same point, the budgets status (1600 / 8192
 //                                 / 1000) and no task past slot 799
 //
@@ -44,7 +44,7 @@ const note = (...m) => {
   fs.appendFileSync(LOGF, line + "\n");
 };
 const INST = A.inst || "W";
-const BUILD = A.build || (PHASE === "rec" ? "C:/Users/Jamin/Desktop/melange-wt-019/dist-va-lw-019" : `${WT}/dist-va-w32bud`);
+const BUILD = A.build || (PHASE === "rec" ? "C:/Users/Jamin/Desktop/melange-wt-019/dist-va-lw-019" : `${WT}/dist-va-w32`);
 const REC = { phase: PHASE, tag: TAG, inst: INST, build: BUILD, checks: {} };
 const DESKTOP = "C:/Users/Jamin/Desktop";
 const MODS = {

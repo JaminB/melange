@@ -1,10 +1,86 @@
-# 32 worms: RE spike notes (w32-spike)
+# 32 worms (Melange 0.20): engine RE, patch layers and evidence
+
+Melange 0.20 raises the game's worm ceiling from 16 to 32, so four teams of 8 play, offline and online, with every spawn
+still checked. A match plays 32 slots only when its rules document says `teams.slots: 32` ([rules.md](rules.md)); without
+the key every count, hash and byte is 0.19's. This page is the engine side: what was found in build #1077, what Melange
+patches, how it switches per match, and the in-game evidence. The game's Lua side is in
+[teams-re.md "32-slot Lua"](teams-re.md#32-slot-lua-melange-020-w32-lua); the 0.19 base (worms per team, the safe-spawn
+solver) is the rest of [teams-re.md](teams-re.md).
+
+Tags: **[V]** verified in the bytes, the disassembly, the source or a live run; **[I]** inferred from strong evidence;
+**[?]** still open.
+
+## Overview (release-0.20.0, the w32 branches merged)
+
+### Where each part lives
+
+| Part | Code | Doc | Branch (task) |
+|---|---|---|---|
+| Rules key `teams.slots`, plan cap, registry, the ack gate (`w32_unavailable`), `level.test` `slots`, recording feature `worms-32` | `src/rules/`, `src/teams/teams_plan.*`, `src/teams/apply.cpp`, `src/levels/test.*` | [rules.md](rules.md), rules-fields.md, oasis.md | w32/rules |
+| Engine layer: S storage at start, B bounds per match, the kill switch `[Teams] Worms32`, `teams.w32` | `src/teams/w32/` (`w32.cpp`, `patcher.*`, `w32_state.cpp`, `engine_patches.inc`), `tools/w32/gen_engine.py`, `x86patch.py` | "Engine layer" below | w32/engine |
+| Scene actor table 100 -> 125 ids | `actors.*`, `actors_patches.inc`, `tools/w32/gen_actors.py` | "Scene actor table" below | w32/actors |
+| Per-worm arrays in sim entities (Bubble Trouble, poison cloud, sentry gun) | `entities_patches.inc`, `tools/w32/gen_entities.py` | "Entities layer" below | w32/entities |
+| Budgets: task table, interests, sprite sets, stats rows | `budgets.*`, `budgets_patches.inc`, `tools/w32/gen_budgets.py` | "Budgets" below | w32/actors (task w32-budgets) |
+| Sim API, SDK game state, Wormsign (hashes, detail records, replays) | `src/lua/sim/sim_worms.*`, `src/sdk/gamestate.h`, `src/wormsign/` | lua-api.md, developer-guide.md, wormsign.md | w32/sim |
+| Safe-spawn solver over 32 slots, budget 8000 per 16 slots | `src/spawns/` | [rules.md](rules.md) "Safe spawns" | w32/solver |
+| The game's Lua: 32-slot name helpers, Survivor, MultiplayerDestruction / StatueDefend, Wormpot clamp | `src/teams/core.cpp` (`WrapChunk`, `W32Install`) | [teams-re.md](teams-re.md#32-slot-lua-melange-020-w32-lua) | w32/lua |
+| Erg 32 knots (`melangeWormSlots`), erg-mcp | `src/erg/luagen.*`, `tools/erg-mcp/` | erg.md, erg-mcp.md | w32/erg |
+| The spike: switch point, actor ceiling, unknown sites, pools | — | "Spike notes" below | w32/spike |
+
+### The four patch sets (one Patcher)
+
+`w32::Install` validates and applies all four sets together, all or nothing; Validate refuses any byte two sets touch
+[V selftest]. Each generator's `--check` reads every checked range from the exe and confirms its `.inc` is current; after
+the merge all four print OK, EXIT 0 [V merge].
+
+| Set | S | B | R | Caves | Checked ranges |
+|---|---|---|---|---|---|
+| engine | 53 | 82 | 16 | 41 | 151 |
+| actors | 62 | 0 | 0 | 4 | 66 |
+| entities | 23 | 8 | 2 | 13 | 33 |
+| budgets | 1 | 1 | 3 | 1 | 8 |
+
+The status verb of the merged build reports `sites {s: 140, b: 91, r: 21, caves: 59, checks: 258}` and the patch-set
+fnv **8640e970** (`w32::PatchSetFnv()`, folded into the teams fnv of a `slots: 32` match) [V w32-merge smoke]. The fnv
+changes with any table row, so every peer of a 32-slot match must run the same tables; a peer with other tables shows as
+a `rules.mismatch`.
+
+### Known limitations (accepted for 0.20)
+
+- **Line of sight** (MASTER 2.4, the LOS pair matrix `u16[16]` at 0x95fdf8): worms 16..31 never get "can see" bits.
+  The reader 0x5b29c0 returns "cannot see" for an index of 16 or more and the scheduler 0x5b3280 keeps its cursor in
+  0..15 [V]; only the scene camera's cast tracks read the matrix, so slots 16+ have no scene-camera visibility data.
+  The same on every peer [I]: no desync.
+- **WormLight / WeaponLight** (0x5b371d, 0x5b379c): worms 16+ get no light (cosmetic).
+- **Render plugins**: Sunstone, Bloodsand and Kindjal shade 16 worms; worms 16+ get no skin tone, stain or acid look.
+- **Cramped maps**: a map that cannot hold 32 worms at spacing 20 leaves the rest `unsolved` (L6), reported.
+- **Build #1077 only**: any other exe fails a checked range, the layer is not installed, `Ready()` is false and the
+  machine plays 16 slots (and acks `slots: 32` with `err:w32_unavailable`).
+
+### The spike's open items after the merge
+
+- Q2.5, the teardown cascade after a scripted strike: the actors runs hung in the task table, not the actor table;
+  w32-budgets found the cause (AddTask hands out a live slot when the "other" list runs dry) and fixed it [V]. Whether
+  Q2.5's quit was the same exhaustion is [I].
+- Air strike actor cost: w32-actors (b) and w32-budgets (b) ran scripted air strikes at 8/8/8/8; the actor low-water
+  stayed at 9 or more of 125 [V].
+- A real Wormpot Specialist match at 7-8 worms: the function-level failure and the clamp are proven [V selftest, run C];
+  the in-game match is gt-w32-modes'.
+- The results screen at 32 worms: not reached yet (harness rule 5); the one guarded offline run is gt-w32-local's.
+- The renderer's per-pass light limit (WormLight 16+): accepted gap, see above.
+- Bubble Trouble in game: its fire check refused every try, with the layer on or off; its sites are proven by the
+  generator and the selftest only (see "Entities layer").
+
+### Game tests
+
+The scenarios are `tools/playtest/scenarios/w32-*.mjs` ([playtest.md](playtest.md) lists them). The integration smoke
+(`w32-merge.mjs smoke`) is in "Integration smoke (w32-merge)" at the end of this page.
+
+## Spike notes (w32-spike)
 
 Date 2026-12-02. Build #1077 (`WormsMayhem.exe`, image base 0x400000). Branch `w32/spike` off `release-0.20.0` (c79c63d).
-This page closes the open points (**[?]**) of the w32 design (the 32-worm MASTER plan and its adversarial review) and
+This part closes the open points (**[?]**) of the w32 design (the 32-worm MASTER plan and its adversarial review) and
 records the decisions the engine, actors, entities and Lua tasks build on.
-
-Tags: **[V]** verified in the bytes, the disassembly or a live run; **[I]** inferred from strong evidence; **[?]** still open.
 
 Evidence:
 - Static: capstone instruction index of #1077 (`ins.tsv`), the Ghidra export (`functions.tsv`, `vtables.tsv`, `strings.tsv`),
@@ -829,3 +905,26 @@ reset to 16 [V].
     ("worms"): a fired shot by `input.drive` is not replayed faithfully by any build; up to it all four match [V].
   - Raw task handles of a match differ between processes (generations depend on the boot's task churn), so the handle
     lists of the recording and the replay are not comparable across processes; the per-tick hash is the evidence.
+
+## Integration smoke (w32-merge)
+
+Task w32-merge merged release-0.19.0 (the Wormpot clamp a0cd4c3) and then w32/spike, w32/rules, w32/erg, w32/sim,
+w32/solver, w32/lua, w32/engine, w32/actors (with the w32-budgets fixes) and w32/entities (already in w32/actors) into
+`release-0.20.0`. Build `dist-va-w32` (`pt build --out va-w32`); scenario `tools/playtest/scenarios/w32-merge.mjs smoke`,
+one solo lease on W (L-20261203-075509-d63a), `--guards on,matchStarted`, rules folder `rules-w32-merge-s2`.
+Verdict pass, lease `released`, save unchanged [V verdict.json, the lease's ended record]:
+
+| Check | Result |
+|---|---|
+| boot: `teams.w32` | ready, mode 16, 48 handles, actors cap 125, fnv 8640e970, sites s 140 / b 91 / r 21 / caves 59 / checks 258 |
+| 8/8/8/8 `slots: 32` (level.test, safe spawns, DinerMight) | playing; mode 32, 32 active (mask ffffffff), no late switch (`[w32] mode 16 -> 32 (91 bounds)` at the arm), stats rows reset to 32 |
+| checker (va-spawns 0.2.0) | 32 worms, slots 32, counts 8/8/8/8, 0 problems |
+| turns | 6 turns on slots 16, 24, 0, 8, 17, 25 (level.test.endTurn) |
+| asserts | 0 ASSERT lines in the 32-slot match |
+| actors / budgets | free 36 at start, low-water 34 of 125, 0 overflows; tasks peak 48 / 78 / 259, 0 beyond vanilla, 0 doubles, 0 walk guards |
+| quit | mode 16, Active 16..31 cleared (2 switches) |
+| 4/4/4/4 without `slots` (engine spawns) | playing, `slots` 16; mode 16, 16 active (mask 0000ffff), checker 16 worms in 16 slots; 1 ASSERT (`m_bCanChangeWeapon`, which 0.19 also shows), no fatal assert |
+
+The 32-slot start shot (`shots/va-L-20261203-075509-d63a-W-w32-merge-s2-32-start.png` in the run dir) shows the four
+team colours in the team panel and scanner dots in four colours. The first try (L-20261203-075154-688d) stopped on a scenario bug after
+its first four checks passed (the checker's empty `problems` table encodes as `{}`), and was rerun.

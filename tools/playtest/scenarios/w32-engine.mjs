@@ -11,7 +11,7 @@
 //                           the test_state ammo read in 16-mode
 //   node w32-engine.mjs c   2x8 with slots 32: mode 32, 16 active, 12 turns
 //
-// Flags: --build <dist> (default the engine worktree's dist-va-w32eng), --inst W, --worms32 0|1, --tag <name>,
+// Flags: --build <dist> (default melange-wt-020's dist-va-w32, the integration build; w32-engine ran dist-va-w32eng), --inst W, --worms32 0|1, --tag <name>,
 // --out <dir>, --turns N, --minutes N, --spawns safe|engine. pt is the integration worktree's (melange-wt-020).
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -42,7 +42,7 @@ const note = (...m) => {
 };
 const INST = String(A.inst || "W");
 const DESKTOP = "C:/Users/Jamin/Desktop";
-const BUILD = String(A.build || `${DESKTOP}/melange-wt-w32-engine/dist-va-w32eng`);
+const BUILD = String(A.build || `${DESKTOP}/melange-wt-020/dist-va-w32`);
 const MODS = {
   "va-probe": `${DESKTOP}/melange-private/testmods/va-probe`,
   "va-spawns": `${DESKTOP}/melange-private-wt-w32/testmods/va-spawns`,
@@ -126,7 +126,7 @@ async function endLease() {
   if (!L) return;
   try { await g.call("level.test.quit", {}); } catch { /* */ }
   try { g?.conn?.close?.(); } catch { /* */ }
-  const col = pt(["collect", "--lease", L, "--scenario", `w32-engine-${TAG}`, "--worktree", `${DESKTOP}/melange-wt-w32-engine`], 200);
+  const col = pt(["collect", "--lease", L, "--scenario", `w32-engine-${TAG}`, "--worktree", `${DESKTOP}/melange-wt-020`], 200);
   note("collect", col.ok, col.error || "");
   const r = pt(["release", "--id", L], 240);
   note("release", L, r.ok, "endReason", r.endReason || r.lease?.endReason, "save changed:", r.save?.changed);

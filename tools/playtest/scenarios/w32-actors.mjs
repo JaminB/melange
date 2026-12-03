@@ -16,7 +16,7 @@
 // or ParticleEmitterGraphicEntity assert, no task-table double hand-out or walk guard, no pool exhausted, the stats
 // rows reset to 32 (b) / 16 (c), and record every low-water mark (REC.lowWater).
 //
-// Flags: --build <dist> (default this worktree's dist-va-w32act), --inst W, --worms32 0|1, --tag <name>, --out <dir>,
+// Flags: --build <dist> (default this worktree's dist-va-w32, the integration build; w32-actors ran dist-va-w32act), --inst W, --worms32 0|1, --tag <name>, --out <dir>,
 // --minutes N. pt is the integration worktree's (melange-wt-020).
 import fs from "node:fs";
 import path from "node:path";
@@ -124,7 +124,7 @@ if (PHASE === "compare") {
 const cfg = loadConfig();
 const INST = String(A.inst || "W");
 const DESKTOP = "C:/Users/Jamin/Desktop";
-const BUILD = String(A.build || `${WT}/dist-va-w32act`);
+const BUILD = String(A.build || `${WT}/dist-va-w32`);
 const MODS = {
   "va-probe": `${DESKTOP}/melange-private/testmods/va-probe`,
   "va-spawns": `${DESKTOP}/melange-private-wt-w32/testmods/va-spawns`,

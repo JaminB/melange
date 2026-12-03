@@ -1,5 +1,6 @@
-// The 32-worm engine storage layer, the interface (Melange 0.20). Every other 0.20 task builds on this header; the
-// engine task replaces w32_stub.cpp with the real patches. Until then Ready() is false and the engine walks 16 slots.
+// The 32-worm engine layer, the interface (Melange 0.20; docs/w32-re.md). w32.cpp installs the four patch sets (engine,
+// actors, entities, budgets) at ASI start; w32_state.cpp holds the state the offline self-tests link. Until the layer is
+// ready (or with [Teams] Worms32=0) Ready() is false and the engine walks 16 slots.
 #pragma once
 #include <cstdint>
 
@@ -17,7 +18,7 @@ bool SetMode(int slots);
 int Slots();
 // Fnv of the installed patch set (0 when nothing is installed), for the agreed-rules check.
 uint32_t PatchSetFnv();
-// Installs the storage layer (idempotent). The stub does nothing.
+// Installs the storage layer at ASI start (idempotent; w32.cpp only: the self-tests link w32_state.cpp and never call it).
 void Install();
 // Selftests only: forces Ready() and Mode().
 void ForTestsForce(bool ready, int mode);

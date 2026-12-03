@@ -17,7 +17,7 @@
 //   node w32-entities.mjs check --tag t --name n --pass 1 --detail "..."         record a check
 //   node w32-entities.mjs release --tag t                                        asserts, quit, collect, release, verdict
 //
-// pt is the integration worktree's (melange-wt-020). Build default: this worktree's dist-va-w32ent.
+// pt is the integration worktree's (melange-wt-020). Build default: melange-wt-020's dist-va-w32 (the integration build; w32-entities ran dist-va-w32ent).
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "../lib/config.mjs";
@@ -47,8 +47,8 @@ const note = (...m) => {
   fs.appendFileSync(LOGF, line + "\n");
 };
 const DESKTOP = "C:/Users/Jamin/Desktop";
-const WT = `${DESKTOP}/melange-wt-w32-entities`;
-const BUILD = String(A.build || `${WT}/dist-va-w32ent`);
+const WT = `${DESKTOP}/melange-wt-020`;
+const BUILD = String(A.build || `${WT}/dist-va-w32`);
 const MODS = {
   "va-probe": `${DESKTOP}/melange-private/testmods/va-probe`,
   "va-spawns": `${DESKTOP}/melange-private-wt-w32/testmods/va-spawns`,
