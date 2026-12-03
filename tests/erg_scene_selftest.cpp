@@ -905,7 +905,8 @@ void TestChunkGrammar() {
         luagen::ChunkSpec t;
         t.teams = true;
         const std::string text = luagen::Text(stem, t);
-        Expect(text.find("for i = 0, 15 do\n") != std::string::npos &&
+        Expect(text.find("local W = (melangeWormSlots or 16)\n") != std::string::npos &&
+                   text.find("for i = 0, W - 1 do\n") != std::string::npos && text.find("for i = 0, 15 do") == std::string::npos &&
                    text.find("if p < 4 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 4 + p) end\n") != std::string::npos &&
                    text.find("worm.Spawn = \"WORM\" .. i\n") == std::string::npos,
                "team spawns put each worm on WORM<4 x team + place>, not WORMi");
@@ -944,10 +945,50 @@ void TestChunkGrammar() {
         const std::string c3 = luagen::Chunk(scene(erg::SpawnMode::Knots, {0, 1, 2, 4, 5}));
         Expect(c3.find("for i = 0, 2 do\n") != std::string::npos && luagen::IsGenerated(stem, c3, &why),
                "a level missing WORM3 loops only over the knots before the gap, never naming one it lacks");
+        {
+            // w32: more than 16 knots; the loop stops at the match's slots so a 16-slot match never names a missing container
+            std::initializer_list<int> all32 = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+                                                24, 25, 26, 27, 28, 29, 30, 31};
+            const std::string k16 = luagen::Chunk(scene(erg::SpawnMode::Knots, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
+            Expect(k16.find("melangeWormSlots") == std::string::npos && k16.find("local W") == std::string::npos,
+                   "sixteen knots: the loop stays 0..15 and the chunk names no slot count");
+            const std::string c32 = luagen::Chunk(scene(erg::SpawnMode::Knots, all32));
+            Expect(c32.find("local W = (melangeWormSlots or 16)\n") != std::string::npos &&
+                       c32.find("for i = 0, (W < 32 and W or 32) - 1 do\n") != std::string::npos && luagen::IsGenerated(stem, c32, &why) &&
+                       c32.size() < luagen::kMaxChunkBytes,
+                   "thirty-two knots loop over the slots the match has, at most 32");
+            luagen::ChunkSpec back32;
+            Expect(luagen::Parse(stem, c32, &back32) && back32.knots && back32.knotCount == 32 && luagen::Text(stem, back32) == c32,
+                   "the 32-knot chunk parses and emits byte for byte");
+            const std::string c20 = luagen::Chunk(scene(erg::SpawnMode::Knots, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}));
+            Expect(c20.find("(W < 20 and W or 20) - 1 do\n") != std::string::npos && luagen::IsGenerated(stem, c20, &why),
+                   "twenty knots loop over min(slots, 20)");
+            const std::string t32 = luagen::Chunk(scene(erg::SpawnMode::Teams, all32));
+            Expect(t32.find("if p < 8 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 8 + p) end\n") != std::string::npos &&
+                       t32.find("ergSpare") == std::string::npos && t32.find("for i = 0, W - 1 do\n") != std::string::npos &&
+                       luagen::IsGenerated(stem, t32, &why),
+                   "32 team knots: each team's worm p stands on WORM<8 x team + p>, no spare table");
+            luagen::ChunkSpec tb;
+            Expect(luagen::Parse(stem, t32, &tb) && tb.teams && tb.teamsFull && !tb.teamSpare && luagen::Text(stem, tb) == t32,
+                   "the 32-team chunk parses and emits byte for byte");
+            luagen::ChunkSpec forged32;
+            forged32.teams = true;
+            forged32.teamsFull = true;
+            forged32.teamSpare = 0xFF00u;
+            Expect(luagen::Text(stem, forged32).empty(), "full team knots with a spare set are refused");
+            forged32.teamSpare = 0;
+            forged32.teams = false;
+            forged32.knots = true;
+            Expect(luagen::Text(stem, forged32).empty(), "full team knots without teams are refused");
+            const std::string t31 = luagen::Chunk(scene(erg::SpawnMode::Teams, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+                                                                                 21, 22, 23, 24, 25, 26, 27, 28, 29, 30}));
+            Expect(t31.find("TeamIndex * 8") == std::string::npos && t31.find("ergSpare") != std::string::npos,
+                   "31 team knots keep the 0.19 behaviour (four per team, spare table)");
+        }
         Expect(luagen::Chunk(scene(erg::SpawnMode::Knots, {3, 4})).empty(), "a level without WORM0 in knots mode needs no spawn chunk");
         luagen::ChunkSpec bad = k8;
-        bad.knotCount = 17;
-        Expect(luagen::Text(stem, bad).empty(), "17 knots are refused");
+        bad.knotCount = 33;
+        Expect(luagen::Text(stem, bad).empty(), "33 knots are refused");
         bad.knotCount = 0;
         Expect(luagen::Text(stem, bad).empty(), "0 knots are refused");
         // teams

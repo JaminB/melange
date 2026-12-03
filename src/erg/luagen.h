@@ -15,8 +15,9 @@ constexpr size_t kMaxChunkBytes = 32768;
 // Everything the chunk encodes: knot spawns, PlaceObjects, the level objects (in order) and the water level.
 struct ChunkSpec {
     bool knots = false;
-    int knotCount = 8;                                     // knots: the WORM knots WORM0..WORM<n-1> the level has, 1..16
+    int knotCount = 8;                                     // knots: the WORM knots WORM0..WORM<n-1> the level has, 1..32
     bool teams = false;                                    // knots by team: WORM<4 x team + place> (spawns.mode teams)
+    bool teamsFull = false;                                // teams: the level has all 32 WORM knots: WORM<8 x team + place>
     uint32_t teamSpare = 0;                                // teams: bit n set = WORMn (8..15) exists; with a match of at most
                                                            // two teams a team's worms 5..8 stand on the unused team's knots
     std::optional<SpawnAreas> areas;                       // spawns.mode areas (the names are the scene's: "" here)
