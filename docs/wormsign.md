@@ -25,8 +25,15 @@ of the match setup. A replay plays the match again with those inputs and compare
 Arming is refused while you are in a lobby or online, during a match, for a recording of an online match (or one
 that ran an agreed online sim fix such as `FixDrumFuse`, which its `HEAD` lists under `fixes`: a replay runs offline,
 without them), for a recording made with match rules on a build that cannot apply them (the Rules module is off or the exe is not build 1077: the reason names the rules hash), for a recording made with another game build, and for one made with different mod content (unless
-`[Wormsign] ReplayAnyContent=1`). A recording whose hash version differs from this build's plays without being
-compared.
+`[Wormsign] ReplayAnyContent=1`). A recording of a 32-slot match (its `HEAD` lists `worms-32`, Melange 0.20) is refused
+on a machine that cannot hold 32 worms ("recorded with 32 worm slots, and this machine can't hold 32 worms"). A
+recording whose hash version differs from this build's plays without being compared.
+
+**32 worm slots (Melange 0.20).** In a match whose rules say `teams.slots: 32` the engine hash's `worms` component,
+the detail records and the worm contributors (`melange.wormanchor`, `melange.wormkill`, `melange.wormdamage`,
+`melange.wormmove`) cover slots 0 to 31. A 16-slot match hashes exactly the bytes of Melange 0.19, so the hash version
+stays 1 and 0.19 and 0.20 peers compare. A detail record holds up to 32 worms (`u8 n` of the packed form is at most
+32). The detail ring has the same 1.15 MB arena, so with 32 worms it keeps about the last 360 ticks instead of 512.
 
 **Known limitation (Melange 0.18).** A LocalNet recording that ran an agreed online sim fix (`FixDrumFuse`) cannot be
 replayed: arming it is refused with the fixes named, and replaying it offline is not planned for this

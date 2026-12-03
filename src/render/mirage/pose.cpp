@@ -61,10 +61,13 @@
 #include "render/mirage/hub.h"
 #include "render/mirage/pose.h"
 #include "render/mirage/shaders_internal.h"
+#include "teams/w32/w32.h"
 
 namespace melange::mirage::pose {
 namespace {
 namespace lg = logic;
+// Worm slots MiragePose tracks: 32 (Melange 0.20), whatever the match uses; a 16-slot match never has a worm past 15.
+constexpr int kSlots = teams::w32::kMaxSlots;
 constexpr GLenum kVertexProgramArb = 0x8620;
 constexpr int kRegs = lg::kBones * 4;
 
@@ -137,7 +140,7 @@ struct Slot {
     uint64_t headFrame = 0;
     lg::M4 headDelta = lg::Identity();
 };
-Slot g_slots[16];
+Slot g_slots[kSlots];
 int g_live = 0;        // slots with a live pose or copy (recounted every frame)
 int g_attachLive = 0;  // live poses with an attachment rule
 int g_clipLive = 0;    // live poses with clip edits
@@ -153,15 +156,15 @@ struct Rec {
     float drawn[3] = {};     // the origin drawn (after a body move)
     bool hidden = false;     // the accessories are hidden by us
 };
-Rec g_rec[16];
+Rec g_rec[kSlots];
 lg::SkinKeys g_keys;
 
 struct Worms {
     uint64_t frame = ~0ull;
     int n = 0;
-    float feet[16][3];
-    float centre[16][3];  // CPU route: the expected main pivot (the drawn origin when A saw the worm this frame)
-    int slot[16];
+    float feet[kSlots][3];
+    float centre[kSlots][3];  // CPU route: the expected main pivot (the drawn origin when A saw the worm this frame)
+    int slot[kSlots];
 } g_worms;
 
 uint64_t Now() { return events::FrameCount(); }
@@ -208,7 +211,7 @@ void RefreshWorms() {
     g_worms.n = 0;
     gamestate::Snapshot snap;
     if (!gamestate::Read(&snap)) return;
-    for (int i = 0; i < snap.wormCount && g_worms.n < 16; ++i) {
+    for (int i = 0; i < snap.wormCount && g_worms.n < kSlots; ++i) {
         const gamestate::Worm& w = snap.worms[i];
         if (!w.active) continue;
         const int k = g_worms.n++;
@@ -217,7 +220,7 @@ void RefreshWorms() {
         g_worms.feet[k][2] = w.pos.z;
         g_worms.slot[k] = w.slot;
         // The CPU route: where the main pivot is expected. A's drawn origin follows a body move; without it the feet.
-        const Rec* r = (w.slot >= 0 && w.slot < 16 && RecFresh(g_rec[w.slot])) ? &g_rec[w.slot] : nullptr;
+        const Rec* r = (w.slot < kSlots && RecFresh(g_rec[w.slot])) ? &g_rec[w.slot] : nullptr;
         if (r) {
             g_worms.centre[k][0] = r->drawn[0];
             g_worms.centre[k][1] = r->drawn[1] - lg::kDrawLift + g_centre.y;
@@ -248,7 +251,7 @@ void Accessories(uintptr_t gfx, bool hide) {
 
 void GfxPost(uintptr_t gfx) {
     const unsigned slot = *reinterpret_cast<uint8_t*>(gfx + 0x64);
-    if (slot >= 16) return;
+    if (slot >= kSlots) return;
     const uintptr_t mesh = *reinterpret_cast<uintptr_t*>(gfx + 0x24);
     if (!mesh) return;
     Rec& r = g_rec[slot];
@@ -301,7 +304,7 @@ float g_saved[kMaxEntries * 3];
 int __stdcall HkEval(uintptr_t anim) {
     if (!g_clipLive || !anim) return g_hEval.stdcall<int>(anim);
     int slot = -1;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < kSlots; ++i)
         if (g_rec[i].anim == anim && RecFresh(g_rec[i]) && PoseOn(g_slots[i]) && g_slots[i].clips.On()) slot = i;
     if (slot < 0) return g_hEval.stdcall<int>(anim);
     float* b = *reinterpret_cast<float**>(anim + 0x54);
@@ -361,7 +364,7 @@ int __cdecl HkSkinShape(uintptr_t iface, uintptr_t node) {
     const int i = g_keys.Resolve(static_cast<unsigned>(bone[0]), main0, g_worms.centre, g_worms.slot, g_worms.n, Now());
     if (i < 0) return g_hSkin.ccall<int>(iface, node);
     const int slot = g_worms.slot[i];
-    if (slot < 0 || slot >= 16) return g_hSkin.ccall<int>(iface, node);
+    if (slot < 0 || slot >= kSlots) return g_hSkin.ccall<int>(iface, node);
     Slot& s = g_slots[slot];
     const bool pose = PoseOn(s), copy = CopyOn(s), stump = AnyStump(s);
     if (!pose && !copy && !stump) return g_hSkin.ccall<int>(iface, node);
@@ -624,7 +627,7 @@ bool Chain(const char* name, T hook, T* next) {
     return hub::Interpose(name, reinterpret_cast<void*>(hook), reinterpret_cast<void**>(next));
 }
 
-bool ValidSlot(int slot) { return slot >= 0 && slot < 16; }
+bool ValidSlot(int slot) { return slot >= 0 && slot < kSlots; }
 int Frames(int frames) { return frames <= 0 ? 3 : (frames > kMaxFrames ? kMaxFrames : frames); }
 
 bool VerbTest(std::string_view args, void*) {
@@ -768,7 +771,7 @@ Result Set(const void* owner, int slot, const lg::Spec& s, const lg::Body* body,
 
 bool Clear(const void* owner, int slot) {
     bool any = false;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < kSlots; ++i)
         if ((slot < 0 || slot == i) && g_slots[i].owner && (!owner || g_slots[i].owner == owner)) {
             g_slots[i].owner = nullptr;
             any = true;
@@ -791,7 +794,7 @@ Result SetCopy(const void* owner, int slot, const lg::M4& head, int frames) {
 
 bool ClearCopy(const void* owner, int slot) {
     bool any = false;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < kSlots; ++i)
         if ((slot < 0 || slot == i) && g_slots[i].copyOwner && (!owner || g_slots[i].copyOwner == owner)) {
             g_slots[i].copyOwner = nullptr;
             any = true;
@@ -814,7 +817,7 @@ Result SetStump(const void* owner, int slot, int part, const float bind[3], int 
 
 bool ClearStump(const void* owner, int slot, int part) {
     bool any = false;
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < kSlots; ++i) {
         if (slot >= 0 && slot != i) continue;
         for (int p = 0; p < kStumpParts; ++p) {
             Slot::Stump& d = g_slots[i].stump[p];

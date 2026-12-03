@@ -29,7 +29,7 @@ struct AnchorState {
     bool pinned = false;     // the pin is still applied (false once the water reached it or the worm died)
     float pin[3] = {0, 0, 0};
 };
-AnchorState g_anchors[kMaxWorms];
+AnchorState g_anchors[kMaxSlots];
 
 // Scripted kills: 0 none, 1 posted (Worm.KillNow sent), 2 dying (the engine's TimeToDie ran for it), 3 completed
 // (sim.wormKilled raised). A posted kill the engine never confirms within kKillConfirmTicks is dropped (stage 0).
@@ -38,7 +38,7 @@ struct KillState {
     KillOpts opts;
     uint32_t tick = 0;
 };
-KillState g_kills[kMaxWorms];
+KillState g_kills[kMaxSlots];
 KillFn g_killObserver = nullptr;
 void* g_killUser = nullptr;
 
@@ -59,16 +59,17 @@ void FoldInput(const QueuedInput& q) {
     for (uint8_t c : b) g_inputFold = (g_inputFold ^ c) * 16777619u;
 }
 // Scripted damage per slot (worm:damage), cleared with the match.
-DamageLedger g_damage[kMaxWorms];
+DamageLedger g_damage[kMaxSlots];
 // WormDataContainer +0xec bit 4: "waiting to die" (0x5a70e0, set with health 0 when damage or Worm.KillNow kills it).
 constexpr uint32_t kWaitingToDie = 0x4;
 // Move scales in permille (0.18): sim state, changed only by sim-script calls.
 struct MoveState {
     uint16_t walk = kMoveMax, jump = kMoveMax;
 };
-MoveState g_moves[kMaxWorms];
+MoveState g_moves[kMaxSlots];
 
-bool ValidSlot(int slot) { return slot >= 0 && slot < kMaxWorms; }
+// A slot of this match: 0 to Slots() - 1 (15, or 31 in a 32-slot match).
+bool ValidSlot(int slot) { return slot >= 0 && slot < Slots(); }
 
 int Raise(l5::State* L) {
     l5::A().pushstring(L, g_err);
@@ -96,13 +97,13 @@ int SlotOf(l5::State* L) {
     int slot = -1;
     if (a.isnumber(L, -1)) {
         const float f = a.tonumber(L, -1);
-        if (std::floor(f) == f && f >= 0 && f < kMaxWorms) slot = static_cast<int>(f);
+        if (std::floor(f) == f && f >= 0 && f < Slots()) slot = static_cast<int>(f);
     }
     a.settop(L, top);
     return slot;
 }
 
-// For w.fn() (no self) or a self whose slot is not 0..15.
+// For w.fn() (no self) or a self whose slot is not 0..Slots()-1.
 int BadSelf(l5::State* L) {
     snprintf(g_err, sizeof g_err, "worm methods take the worm table: call them as w:name()");
     return Raise(L);
@@ -473,7 +474,7 @@ void Repin(int slot) {
 }
 
 void RepinAll() {
-    for (int i = 0; i < kMaxWorms; ++i)
+    for (int i = 0, n = Slots(); i < n; ++i)
         if (g_anchors[i].anchored && g_anchors[i].pinned) Repin(i);
 }
 
@@ -600,8 +601,8 @@ bool KillDying(int slot, KillOpts* out) {
 }
 
 bool AnyKillPending() {
-    for (const auto& k : g_kills)
-        if (k.stage == 1 || k.stage == 2) return true;
+    for (int i = 0, n = Slots(); i < n; ++i)
+        if (g_kills[i].stage == 1 || g_kills[i].stage == 2) return true;
     return false;
 }
 
@@ -613,7 +614,7 @@ void SetKillObserver(KillFn fn, void* user) {
 int PollKills() {
     int pending = 0;
     const uint32_t now = sim::Tick();
-    for (int i = 0; i < kMaxWorms; ++i) {
+    for (int i = 0, n = Slots(); i < n; ++i) {
         KillState& k = g_kills[i];
         if (k.stage != 1 && k.stage != 2) continue;
         WormInfo w{};
@@ -641,9 +642,11 @@ int PollKills() {
 }
 
 size_t KillHashBytes(uint8_t* out, size_t cap) {
-    if (cap < kKillHashBytes) return 0;
+    const int slots = Slots();
+    if (cap < KillHashLen(slots)) return 0;
     size_t n = 0;
-    for (const auto& k : g_kills) {
+    for (int i = 0; i < slots; ++i) {
+        const KillState& k = g_kills[i];
         out[n++] = k.stage;
         out[n++] = static_cast<uint8_t>((k.opts.explode ? 1 : 0) | (k.opts.grave ? 2 : 0));
         memcpy(out + n, &k.opts.throes, 4);
@@ -685,9 +688,11 @@ bool Damage(int slot, uint32_t points, bool show, uint16_t* newHealth, const cha
 DamageLedger DamageOf(int slot) { return ValidSlot(slot) ? g_damage[slot] : DamageLedger{}; }
 
 size_t DamageHashBytes(uint8_t* out, size_t cap) {
-    if (cap < kDamageHashBytes) return 0;
+    const int slots = Slots();
+    if (cap < DamageHashLen(slots)) return 0;
     size_t n = 0;
-    for (const auto& d : g_damage) {
+    for (int i = 0; i < slots; ++i) {
+        const DamageLedger& d = g_damage[i];
         memcpy(out + n, &d.points, 4);
         memcpy(out + n + 4, &d.calls, 4);
         memcpy(out + n + 8, &d.lastTick, 4);
@@ -723,7 +728,7 @@ bool MoveScaleOf(int slot, uint16_t* walk, uint16_t* jump) {
 }
 
 bool AnyMoveScaled() {
-    for (int i = 0; i < kMaxWorms; ++i)
+    for (int i = 0, n = Slots(); i < n; ++i)
         if (MoveScaleOf(i, nullptr, nullptr)) return true;
     return false;
 }
@@ -734,9 +739,11 @@ float JumpSpeedFactor(uint16_t jump) {
 }
 
 size_t MoveHashBytes(uint8_t* out, size_t cap) {
-    if (cap < kMoveHashBytes) return 0;
+    const int slots = Slots();
+    if (cap < MoveHashLen(slots)) return 0;
     size_t n = 0;
-    for (const auto& m : g_moves) {
+    for (int i = 0; i < slots; ++i) {
+        const MoveState& m = g_moves[i];
         out[n++] = static_cast<uint8_t>(m.walk & 0xff);
         out[n++] = static_cast<uint8_t>(m.walk >> 8);
         out[n++] = static_cast<uint8_t>(m.jump & 0xff);
@@ -747,14 +754,16 @@ size_t MoveHashBytes(uint8_t* out, size_t cap) {
 
 int AnchoredCount() {
     int n = 0;
-    for (const auto& s : g_anchors) n += s.anchored;
+    for (int i = 0, slots = Slots(); i < slots; ++i) n += g_anchors[i].anchored;
     return n;
 }
 
 size_t HashBytes(uint8_t* out, size_t cap) {
-    if (cap < kHashBytes) return 0;
+    const int slots = Slots();
+    if (cap < HashLen(slots)) return 0;
     size_t n = 0;
-    for (const auto& s : g_anchors) {
+    for (int i = 0; i < slots; ++i) {
+        const AnchorState& s = g_anchors[i];
         out[n++] = s.anchored;
         out[n++] = s.pinned;
         memcpy(out + n, s.pin, 12);
@@ -774,11 +783,11 @@ size_t HashBytes(uint8_t* out, size_t cap) {
 int __cdecl LWorm(l5::State* L) {
     const auto& a = l5::A();
     if (a.type(L, 1) != l5::kTNumber) {  // a number, not a numeric string ("1" raises like any other non-number)
-        snprintf(g_err, sizeof g_err, "wum.sim.worm(slot): slot must be a number (0 to 15)");
+        snprintf(g_err, sizeof g_err, "wum.sim.worm(slot): slot must be a number (0 to %d)", Slots() - 1);
         return Raise(L);
     }
     const float f = a.tonumber(L, 1);
-    if (!(std::floor(f) == f) || f < 0 || f >= kMaxWorms) return NilReason(L, "no worm");
+    if (!(std::floor(f) == f) || f < 0 || f >= Slots()) return NilReason(L, "no worm");
     const int slot = static_cast<int>(f);
     WormInfo w;
     if (!ReadSlot(slot, &w)) return NilReason(L, g_backend ? "no worm" : "unavailable");
@@ -799,7 +808,7 @@ int __cdecl LWorms(l5::State* L) {
     const int t = a.gettop(L);
     int n = 0;
     WormInfo w;
-    for (int i = 0; i < kMaxWorms; ++i) {
+    for (int i = 0, slots = Slots(); i < slots; ++i) {
         if (!ReadSlot(i, &w)) continue;
         a.pushnumber(L, static_cast<float>(i));
         a.rawseti(L, t, ++n);
@@ -816,10 +825,18 @@ int __cdecl LLand(l5::State* L) {
     return 6;
 }
 
+// wum.sim.slots() -> 16 or 32: the worm slots of this match (Melange 0.20). Set before the match VM runs any script and
+// the same on every machine (the agreed rules' teams.slots), so a sim script may loop over it.
+int __cdecl LSlots(l5::State* L) {
+    l5::A().pushnumber(L, static_cast<float>(Slots()));
+    return 1;
+}
+
 bool AddSimFunctions() {
     bool ok = simbridge::AddSimFunction("worm", &LWorm);
     ok = simbridge::AddSimFunction("worms", &LWorms) && ok;
     ok = simbridge::AddSimFunction("land", &LLand) && ok;
+    ok = simbridge::AddSimFunction("slots", &LSlots) && ok;
     return ok;
 }
 }  // namespace melange::simworms

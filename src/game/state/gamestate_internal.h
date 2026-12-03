@@ -10,7 +10,7 @@
 // self-test runs them against memory it builds itself.
 namespace melange::gamestate::detail {
 struct Layout {
-    uintptr_t wormHandles, teamHandles;  // 16 and 4 resource handles: container = *(*(*(h+4i)+4)+0x1c)
+    uintptr_t wormHandles, teamHandles;  // 16 (32 in a 32-slot match) and 4 resource handles: container = *(*(*(h+4i)+4)+0x1c)
     uintptr_t wormVt, teamVt;            // WormDataContainer, TeamDataContainer
     uintptr_t taskManager;               // table = *(*(*taskManager+0x1c))
 };

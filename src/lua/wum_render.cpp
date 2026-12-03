@@ -1701,7 +1701,8 @@ int PoseFrames(lua_State* L, int t) {
 int PoseSlot(lua_State* L) {
     int isInt = 0;
     const lua_Integer n = lua_tointegerx(L, 1, &isInt);
-    if (!isInt || n < 0 || n > 15) return luaL_argerror(L, 1, "slot must be an integer 0..15");
+    // 0..31 since Melange 0.20 (32-slot matches); a slot past the match's worms poses nothing.
+    if (!isInt || n < 0 || n > 31) return luaL_argerror(L, 1, "slot must be an integer 0..31");
     return static_cast<int>(n);
 }
 

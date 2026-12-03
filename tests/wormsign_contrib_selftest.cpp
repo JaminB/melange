@@ -394,13 +394,20 @@ void TestDetail(int fuzzSeconds) {
     dt::DetailRec big = Random(r, 1, 16, 64);
     big.teams[2] = {2, 1, 5};
     big.teams[3] = {3, 0, 6};
-    Expect(Packed(big).size() == dt::kMaxPacked, "largest record is kMaxPacked");
+    Expect(Packed(big).size() == dt::kMaxPacked - 16 * (1 + dt::kWormBytes), "largest 16-worm record");
+    {
+        std::mt19937 r2(5);
+        dt::DetailRec big32 = Random(r2, 1, 32, 64);
+        big32.teams[2] = {2, 1, 5};
+        big32.teams[3] = {3, 0, 6};
+        Expect(Packed(big32).size() == dt::kMaxPacked, "largest record (32 worms) is kMaxPacked");
+    }
     uint8_t small[16];
     Expect(dt::Pack(a, small, sizeof small) == 0, "pack refuses a short buffer");
     Expect(!dt::Unpack(pa.data(), pa.size() - 1, &b), "truncated record refused");
     auto bad = pa;
-    bad[20] = 17;
-    Expect(!dt::Unpack(bad.data(), bad.size(), &b), "17 worms refused");
+    bad[20] = 33;
+    Expect(!dt::Unpack(bad.data(), bad.size(), &b), "33 worms refused");
 
     // Recompute follows the engine hash formulas.
     uint64_t c[ws::kEngineComps] = {};
@@ -437,6 +444,15 @@ void TestDetail(int fuzzSeconds) {
     for (uint32_t t = 1; t <= 512; ++t) kept += dt::GetPacked(t, &got) ? 1 : 0;
     Expect(dt::GetPacked(512, &got) && kept >= 300 && kept < 512,
            "largest records: the arena keeps the newest " + std::to_string(kept));
+    dt::Reset();
+    {  // 32-worm records with a few projectiles (a 32-slot match): the fixed arena keeps fewer of them
+        std::mt19937 r3(6);
+        for (uint32_t t = 1; t <= 512; ++t) dt::Commit(Random(r3, t, 32, 5));
+        int kept32 = 0;
+        for (uint32_t t = 1; t <= 512; ++t) kept32 += dt::GetPacked(t, &got) ? 1 : 0;
+        Expect(dt::GetPacked(512, &got) && kept32 >= 300, "32-worm records: the arena keeps the newest " + std::to_string(kept32));
+        printf("  ring keeps %d of 512 typical 32-worm records\n", kept32);
+    }
     dt::Reset();
     Expect(!dt::GetPacked(512, &got), "reset empties the ring");
 
@@ -519,6 +535,103 @@ void TestDetail(int fuzzSeconds) {
     Expect(runs > 0, "fuzz ran " + std::to_string(runs) + " cases");
 }
 
+// ------------------------------------------------------------------ 16-slot golden (Melange 0.19 bytes)
+// A fixed 16-worm record: its pack, JSON, a diff and the recomputed worms component, captured from the 0.19 code
+// (release-0.19.0 @ 70e00f4) before the 32-slot change.
+dt::DetailRec GoldenRec(int worms) {
+    std::mt19937 r(4242);
+    dt::DetailRec d = Random(r, 500, worms, 5);
+    for (int i = 0; i < 4; ++i) d.teams[i] = {static_cast<uint8_t>(i), static_cast<uint8_t>(i & 1), 100u * (i + 1)};
+    d.activeWorm = worms - 1;
+    return d;
+}
+
+void TestDetailGolden() {
+    const dt::DetailRec a = GoldenRec(16);
+    dt::DetailRec b = a;
+    SetF(b.worms[9], 20, 123.5f);
+    SetU16(b.worms[15], 89, 42);
+    b.worms[12].slot |= dt::kSlotUnreadable;
+    const std::vector<uint8_t> pa = Packed(a);
+    const std::string js = dt::ToJson(a), df = dt::Diff(a, b);
+    uint64_t c[ws::kEngineComps] = {}, cb[ws::kEngineComps] = {};
+    dt::Recompute(a, c);
+    dt::Recompute(b, cb);
+    const uint64_t fp = ws::Fnv(pa.data(), pa.size()), fj = ws::Fnv(js.data(), js.size()), fd = ws::Fnv(df.data(), df.size());
+    if (getenv("W32_GOLDEN_PRINT"))
+        printf("GOLDEN detail %zu %016llx %zu %016llx %zu %016llx %016llx %016llx\n", pa.size(),
+               static_cast<unsigned long long>(fp), js.size(), static_cast<unsigned long long>(fj), df.size(),
+               static_cast<unsigned long long>(fd), static_cast<unsigned long long>(c[ws::kWorms]),
+               static_cast<unsigned long long>(cb[ws::kWorms]));
+    Expect(pa.size() == 1766 && fp == 0xfb0458b4e71138e0ULL, "16 worms: the packed detail record is Melange 0.19's");
+    Expect(js.size() == 9273 && fj == 0x0cc421a8fc60df55ULL, "16 worms: the detail JSON is Melange 0.19's");
+    Expect(df.size() == 104 && fd == 0x3828699cdb6a6650ULL, "16 worms: the detail diff is Melange 0.19's");
+    Expect(c[ws::kWorms] == 0x7cb9c80bf6091a02ULL && cb[ws::kWorms] == 0x6f98ba1020c7f6deULL,
+           "16 worms: the recomputed worms component is Melange 0.19's");
+
+    // 32 worms (Melange 0.20): a full record packs, unpacks and recomputes; 33 are refused.
+    const dt::DetailRec w = GoldenRec(32);
+    const std::vector<uint8_t> pw = Packed(w);
+    Expect(pw.size() == pa.size() + 16 * (1 + dt::kWormBytes) && pw[20] == 32, "32 worms pack: u8 32 + 32 records");
+    dt::DetailRec u;
+    Expect(dt::Unpack(pw.data(), pw.size(), &u) && u.wormCount == 32 && u.worms[31].slot == 31 &&
+               memcmp(u.worms[31].bytes, w.worms[31].bytes, dt::kWormBytes) == 0 && Packed(u) == pw,
+           "32 worms: pack and unpack round-trip");
+    dt::DetailRec w2 = w;
+    SetU16(w2.worms[30], 89, 7);
+    Expect(dt::Diff(w, w2).find("worm[30].energy ") != std::string::npos, "32 worms: a diff names worm 30");
+    Expect(dt::ToJson(w).find("\"slot\":31") != std::string::npos, "32 worms: the JSON lists slot 31");
+    uint64_t c32[ws::kEngineComps] = {};
+    dt::Recompute(w, c32);
+    uint64_t hw = ws::kFnvBasis;
+    for (int i = 0; i < 32; ++i) hw = ws::Fnv(w.worms[i].bytes, dt::kWormBytes, ws::FnvV(i, hw));
+    Expect(c32[ws::kWorms] == hw, "32 worms: the recomputed worms component covers slots 16-31");
+    auto over = pw;
+    over[20] = 33;
+    Expect(!dt::Unpack(over.data(), over.size(), &u), "33 worms are refused");
+    dt::DetailRec more = w;
+    more.wormCount = 40;
+    Expect(Packed(more).size() == pw.size() && Packed(more)[20] == 32, "a record claiming 40 worms packs 32");
+}
+
+// The engine worms component (HashWorms, the loop ComputeEngine runs) over a fake handle table of 32 containers: 16
+// slots hash only slots 0-15 and equal the 0.19 recompute of the record they fill; 32 slots cover 16-31.
+void TestHashWorms() {
+    constexpr uintptr_t kVt = 0x8747d4;
+    static uint8_t containers[32][0x130];
+    static uintptr_t inner[32][8], handle[32][2], table[32];
+    std::mt19937 r(99);
+    for (int i = 0; i < 32; ++i) {
+        for (auto& b : containers[i]) b = static_cast<uint8_t>(r());
+        const uintptr_t c = reinterpret_cast<uintptr_t>(containers[i]);
+        memcpy(containers[i], &kVt, 4);
+        inner[i][7] = c;  // +0x1c
+        handle[i][1] = reinterpret_cast<uintptr_t>(inner[i]);
+        table[i] = reinterpret_cast<uintptr_t>(handle[i]);
+    }
+    table[5] = 0;  // an empty slot is skipped
+    const uintptr_t t = reinterpret_cast<uintptr_t>(table);
+    for (int slots : {16, 32}) {
+        dt::DetailRec rec;
+        dt::Clear(&rec);
+        const uint64_t h = ws::HashWorms(t, kVt, slots, &rec);
+        uint64_t c[ws::kEngineComps] = {};
+        dt::Recompute(rec, c);
+        const std::string n = std::to_string(slots);
+        Expect(rec.wormCount == slots - 1 && rec.worms[rec.wormCount - 1].slot == slots - 1 && !(rec.worms[4].slot & 0x80) &&
+                   rec.worms[5].slot == 6,
+               n + " slots: every container but the empty one is recorded");
+        Expect(h == c[ws::kWorms], n + " slots: the hash equals the record's recompute (0.19's formula)");
+        const uint8_t pos0 = containers[0][0x8c];
+        Expect(memcmp(rec.worms[0].bytes, containers[0] + 0x20, 0x24) == 0 && rec.worms[0].bytes[0x24 + 0x0c] == pos0,
+               n + " slots: the hashed bytes are the container's");
+    }
+    dt::DetailRec rec;
+    dt::Clear(&rec);
+    Expect(ws::HashWorms(t, kVt, 99, &rec) == ws::HashWorms(t, kVt, 32, nullptr) && rec.wormCount == 31,
+           "more than 32 slots is 32");
+}
+
 // ------------------------------------------------------------------ FPU watch
 void TestFpu() {
     namespace fp = melange::wormsign::fpu;
@@ -558,6 +671,8 @@ int main(int argc, char** argv) {
     melange::log::SetTap(&Tap);
     TestContrib();
     TestDetail(fuzz);
+    TestDetailGolden();
+    TestHashWorms();
     TestFpu();
     printf("wormsign_contrib_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

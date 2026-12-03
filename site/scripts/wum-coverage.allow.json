@@ -35,6 +35,10 @@
       "reason": "Sim VM (Lua 5.0) API (Melange 0.11), mentioned in the intro and the client events; the client sandbox scan does not cover src/lua/sim."
     },
     {
+      "name": "wum.sim.slots",
+      "reason": "Sim VM (Lua 5.0) API (Melange 0.20), mentioned in the intro next to wum.game.slots; the client sandbox scan does not cover src/lua/sim."
+    },
+    {
       "name": "wum.sim.holdTurn",
       "reason": "Sim VM (Lua 5.0) API (Melange 0.11), mentioned in the intro and the client events; the client sandbox scan does not cover src/lua/sim."
     },
