@@ -1,6 +1,7 @@
 // The spawn solver (src/spawns/solver.*) against a fake land: a heightfield plus solid boxes, water, fake AI cells
 // and knots: the core cases (AllValid..Watchdog) and the broad suite (every check code, the ladder levels, the budget,
-// determinism, team spread, the spawn box, knots, hazards, the watchdog and the pass-1 fallback).
+// determinism, team spread, the spawn box, knots, hazards, the watchdog and the pass-1 fallback), the 16-slot goldens
+// of 0.19 and the 32-slot cases of Melange 0.20 (w32).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -579,7 +580,8 @@ void NoCandidatesL6() {
     s.Pass1(1);
     const Report& r = s.Result();
     bool all = true;
-    for (const WormOut& w : r.worms) all = all && w.level == Level::L6 && !w.moved && w.after.x == w.before.x;
+    for (const WormOut& w : r.worms)
+        if (w.level != Level::Absent) all = all && w.level == Level::L6 && !w.moved && w.after.x == w.before.x;
     Check(all && r.unsolved == 16 && f.places == 0, "no land: L6 for every worm, nothing written");
     Check(r.moves.size() == 16 && s.Sweeps() == f.sweeps && s.Sweeps() <= 8000, "no land: 16 L6 records, counted, within budget");
 }
@@ -910,6 +912,335 @@ void Helpers() {
     const std::string j = ReportJson(s.Result(), 1.5);
     Check(j.size() > 100 && j.front() == '{' && j.back() == '}' && j.find("\"worms\":[") != std::string::npos && j.find("\"digest\"") != std::string::npos, "report json: one object with worms and digest");
 }
+
+// ------------------------------------------------------------------------------------------------ 16-slot goldens (w32)
+// Melange 0.20 grows the solver to 32 slots. A match with 16 slots must give the same report, digest, watchdog digest,
+// sweep count and PRNG draws as 0.19 for the same inputs. These values were captured from the 0.19 solver
+// (release-0.19.0 70e00f4, tests/spawns_selftest.cpp with this block only, x86 RelWithDebInfo flags) before any w32
+// change. Params{} and ParamsFor(16) must both give them.
+struct GoldenOut {
+    uint64_t json = 0, digest = 0, watch = 0;
+    uint32_t sweeps = 0, draws = 0;
+};
+GoldenOut GoldenRun(int which, const Params& params = Params{}) {
+    FakeLand f;
+    uint32_t seed = 1;
+    bool watch = false;
+    switch (which) {
+        case 0:   // mixed: valid, inside solid, over the sea, stacked, a mine, a knot, air worms; passes 1, 1b, watchdog
+            f.Cells(30);
+            f.hazardReader = true;
+            f.hazards.push_back({100, 100, 100});
+            f.knots.push_back({"WORM1", {-150, 130, -150}});
+            Spread(&f, 8);
+            for (int i = 8; i < 16; ++i) f.Worm(i, 1, 0, 900, 0);
+            f.Worm(7, 1, 100, 110, 100);
+            seed = 4321;
+            watch = true;
+            break;
+        case 1:   // 4 teams x 4 in boxes, every worm in the air
+            f.Cells(40);
+            for (int t = 0; t < 4; ++t) {
+                f.haveBox[t] = true;
+                f.box[t] = {{t % 2 ? 200.f : -200.f, 100, t / 2 ? 200.f : -200.f}, {120, 0, 120}};
+            }
+            for (int i = 0; i < 16; ++i) f.Worm(i, i / 4, 0, 900, 0);
+            seed = 0x5eed;
+            break;
+        case 2:   // cramped: the ladder reaches L5
+            f.islandMin = -90;
+            f.islandMax = 90;
+            f.world = {{-120, -50, -120}, {120, 300, 120}, 20.f, 300.f};
+            f.Cells(10);
+            for (int i = 0; i < 16; ++i) f.Worm(i, i / 8, 0, 110, 0);
+            seed = 11;
+            break;
+        case 3:   // hopeless island: L6
+            f.islandMin = -30;
+            f.islandMax = 30;
+            f.world = {{-60, -50, -60}, {60, 300, 60}, 20.f, 300.f};
+            f.Cells(5);
+            for (int i = 0; i < 16; ++i) f.Worm(i, i / 8, 0, 110, 0);
+            seed = 13;
+            break;
+        case 4:   // L4 on a big land with no cells or knots
+            f.islandMin = -2000;
+            f.islandMax = 2000;
+            f.world = {{-2000, -50, -2000}, {2000, 300, 2000}, 20.f, 300.f};
+            AirWorms(&f, 16);
+            seed = 17;
+            break;
+        default:  // fair share against phantom cells
+            f.hole = [](float x, float z) { return x > 0.f && z > 0.f; };
+            for (float z = -380; z <= 380; z += 40)
+                for (float x = -380; x <= -20; x += 40) f.cells.push_back({x, 100, z});
+            {
+                int phantoms = 0;
+                for (float z = 2; z < 400 && phantoms < 4000; z += 6)
+                    for (float x = 2; x < 400 && phantoms < 4000; x += 6, ++phantoms) f.cells.push_back({x, 100, z});
+            }
+            for (int t = 0; t < 2; ++t) {
+                f.haveBox[t] = true;
+                f.box[t] = {{200, 100, 200}, {200, 0, 200}};
+            }
+            for (int i = 0; i < 16; ++i) f.Worm(i, i / 8, 200, 110, 200);
+            seed = 41;
+            break;
+    }
+    Solver s(&f, params, seed);
+    s.Pass1(1);
+    s.Pass1b();
+    if (watch) {
+        f.worms[3].state = 8;
+        f.worms[3].pos.y = 10;
+        for (uint32_t t = 1; t <= 4; ++t) s.Watch(t, false);
+    }
+    const std::string j = ReportJson(s.Result(), 0);
+    GoldenOut o;
+    o.json = Fnv64(j.data(), j.size(), kFnvBasis);
+    o.digest = s.Result().digest;
+    o.watch = s.Result().watchDigest;
+    o.sweeps = s.Sweeps();
+    o.draws = s.RandomDraws();
+    return o;
+}
+void Goldens16() {
+    static const GoldenOut kWant[6] = {
+        {0x63c51d298ea5807eull, 0x45d4f68283658feaull, 0x17f5b16dc46a8749ull, 369, 7176},   // 0
+        {0x04e12c76b88dfc47ull, 0x252c253150860d71ull, 0x0000000000000000ull, 464, 552},   // 1
+        {0xf86fee405da3a2f9ull, 0x5ccd4608591edf24ull, 0x0000000000000000ull, 1502, 2420},   // 2
+        {0x2e3994cd598a4668ull, 0x4117e16f9a88ca43ull, 0x0000000000000000ull, 597, 688},   // 3
+        {0x7e145f141ce9843bull, 0x77be5f4ea4ffd77aull, 0x0000000000000000ull, 1892, 5656},   // 4
+        {0xdd55cc9c737cf7fdull, 0xb706a651f927fdc7ull, 0x0000000000000000ull, 4143, 19484},   // 5
+    };
+    for (int i = 0; i < 6; ++i) {
+        const GoldenOut g = GoldenRun(i);
+        std::printf("golden16 %d: json %016llx digest %016llx watch %016llx sweeps %u draws %u\n", i, static_cast<unsigned long long>(g.json),
+                    static_cast<unsigned long long>(g.digest), static_cast<unsigned long long>(g.watch), g.sweeps, g.draws);
+        const GoldenOut& w = kWant[i];
+        Check(g.json == w.json && g.digest == w.digest && g.watch == w.watch && g.sweeps == w.sweeps && g.draws == w.draws,
+              "16-slot golden: the report, digests, sweeps and draws equal 0.19's");
+        const GoldenOut p = GoldenRun(i, ParamsFor(16));
+        Check(p.json == w.json && p.digest == w.digest && p.sweeps == w.sweeps && p.draws == w.draws, "16-slot golden: ParamsFor(16) is Params{}");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ 32 slots (w32)
+void Budget32() {
+    Check(kMaxWorms == 32 && BudgetFor(16) == 8000 && BudgetFor(32) == 16000, "w32: the budget is 8000 per 16 slots (exactly 8000 at 16)");
+    const Params p16 = ParamsFor(16), p32 = ParamsFor(32), d{};
+    Check(p16.slots == 16 && p16.budget == d.budget && d.slots == 16 && d.budget == 8000, "w32: ParamsFor(16) is the 0.19 default");
+    Check(p32.slots == 32 && p32.budget == 16000 && p32.minShare == 200 && p32.l4Max == 1500, "w32: 32 slots: 16000, fair share 200 and l4Max 1500 unchanged");
+    Check(ParamsFor(40).slots == 32 && ParamsFor(0).slots == 1, "w32: ParamsFor clamps to 1..32");
+}
+
+// 32 worms, 4 teams x 8, valid and 80 apart on the open island.
+void Spread32(FakeLand* f) {
+    for (int i = 0; i < 32; ++i) f->Worm(i, i / 8, -340.f + 80.f * static_cast<float>(i % 8), 110.f, -300.f + 200.f * static_cast<float>(i / 8));
+}
+
+void Slots16Ignores16Plus() {
+    // A 16-slot match never looks at slots 16..31, even when the backend says they are active: the report, digest and
+    // sweeps are those of the same world without them.
+    std::string j[2];
+    uint32_t sw[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        FakeLand f;
+        f.Cells(40);
+        AirWorms(&f, 16);
+        if (k)
+            for (int i = 16; i < 32; ++i) f.Worm(i, i / 8, 0, 900, 0);
+        Solver s(&f, Params{}, 202);
+        s.Pass1(1);
+        s.Pass1b();
+        j[k] = ReportJson(s.Result(), 0);
+        sw[k] = s.Sweeps();
+        if (k) Check(f.worms[20].pos.y == 900.f && s.Result().worms[20].level == Level::Absent, "w32 16-mode: slot 20 is never written or reported");
+    }
+    Check(j[0] == j[1] && sw[0] == sw[1], "w32 16-mode: active slots past 15 change nothing");
+}
+
+void AllValid32() {
+    FakeLand f;
+    f.Cells(40);
+    Spread32(&f);
+    Solver s(&f, ParamsFor(32), 1234);
+    s.Pass1(1);
+    s.Pass1b();
+    const Report& r = s.Result();
+    Check(r.active == 32 && r.kept == 32 && r.moved == 0 && r.unsolved == 0 && f.places == 0 && r.digest == 0, "w32 all valid: 32 kept, nothing written, digest 0");
+}
+
+void Open32() {
+    // Open map: 32 worms (4 x 8) all in the air over one spot, every one invalid (G1): all placed, 0 unsolved.
+    for (uint32_t seed : {7u, 70001u}) {
+        FakeLand f;
+        f.Cells(40);
+        f.knots.clear();
+        for (int i = 0; i < 32; ++i) f.knots.push_back({"WORM" + std::to_string(i), {-300.f + 20.f * static_cast<float>(i), 130, 0}});
+        AirWorms(&f, 32, 4);
+        Solver s(&f, ParamsFor(32), seed);
+        s.Pass1(1);
+        s.Pass1b();
+        const Report& r = s.Result();
+        int teamOk = 0;
+        for (int i = 0; i < 32; ++i) teamOk += r.worms[i].team == i / 8 && r.worms[i].slot == i;
+        std::printf("w32 open (seed %u): %d moved, %d unsolved, %u sweeps\n", seed, r.moved, r.unsolved, s.Sweeps());
+        Check(r.active == 32 && r.moved == 32 && r.unsolved == 0, "w32 open: all 32 placed, 0 unsolved");
+        Check(teamOk == 32, "w32 open: slots 0..31 reported with their teams");
+        Check(Valid(f, r, 40.f), "w32 open: every final place is valid and 40 apart");
+        Check(s.Sweeps() <= 16000 && s.Sweeps() == f.sweeps, "w32 open: counted, within 16000");
+        const std::string j = ReportJson(r, 0);
+        Check(j.find("\"slot\":31,") != std::string::npos && j.find("\"slot\":32,") == std::string::npos, "w32 open: the report lists slot 31 (same format)");
+    }
+}
+
+void Skip32() {
+    FakeLand f;
+    f.Cells(40);
+    Spread32(&f);
+    f.boxes.push_back({{-20, 100, -20}, {20, 200, 20}});
+    f.Worm(31, 3, 0, 150, 0);      // inside solid
+    f.Worm(30, 3, 0, 150, 0);
+    Solver s(&f, ParamsFor(32), 91);
+    s.Pass1(1, 1u << 31);
+    const Report& r = s.Result();
+    Check(r.worms[31].level == Level::Skipped && f.worms[31].pos.y == 150.f, "w32 skip: slot 31 (bit 31) is left alone");
+    Check(r.worms[30].moved, "w32 skip: slot 30 is solved");
+}
+
+void Determinism32() {
+    std::string a, b;
+    for (int k = 0; k < 2; ++k) {
+        FakeLand f;
+        f.Cells(30);
+        f.hazardReader = true;
+        f.hazards.push_back({100, 100, 100});
+        AirWorms(&f, 32, 4);
+        Solver s(&f, ParamsFor(32), 4321);
+        s.Pass1(1);
+        s.Pass1b();
+        f.worms[27].state = 8;
+        f.worms[27].pos.y = 10;
+        s.Watch(1, false);
+        (k ? b : a) = ReportJson(s.Result(), 0);
+        if (!k) Check(s.Result().watchDigest != 0 && f.worms[27].pos.y > 90.f, "w32 watchdog: slot 27 drowning is moved");
+    }
+    Check(a == b, "w32 determinism: 32 slots, passes 1, 1b and the watchdog are byte-identical for the same inputs");
+}
+
+// Cramped and starving: 32 worms in a hole, phantom cells in the team boxes (1 sweep each to refute), the real cells
+// outside the boxes. The first workers burn their share on phantoms; the fair share keeps budget for the later ones.
+void FairShare32(double* ms) {
+    FakeLand f;
+    f.hole = [](float x, float z) { return x > 0.f && z > 0.f; };
+    for (float z = -380; z <= 380; z += 40)
+        for (float x = -380; x <= -20; x += 40) f.cells.push_back({x, 100, z});   // real
+    int phantoms = 0;
+    for (float z = 2; z < 400 && phantoms < 8000; z += 4)
+        for (float x = 2; x < 400 && phantoms < 8000; x += 4, ++phantoms) f.cells.push_back({x, 100, z});
+    for (int t = 0; t < 4; ++t) {
+        f.haveBox[t] = true;
+        f.box[t] = {{200, 100, 200}, {200, 0, 200}};
+    }
+    for (int i = 0; i < 32; ++i) f.Worm(i, i / 8, 200, 110, 200);
+    const auto t0 = std::chrono::steady_clock::now();
+    Solver s(&f, ParamsFor(32), 41);
+    s.Pass1(1);
+    s.Pass1b();
+    *ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const Report& r = s.Result();
+    int firstUnsolved = 0, lastPlaced = 0, placed = 0;
+    for (int i = 0; i < 8; ++i) firstUnsolved += r.worms[i].level == Level::L6;
+    for (int i = 24; i < 32; ++i) lastPlaced += Placed(r.worms[i]);
+    for (int i = 0; i < 32; ++i) placed += Placed(r.worms[i]);
+    std::printf("w32 fair share: %d of the first 8 unsolved, %d of the last 8 placed, %d of 32 placed, %d unsolved, %u sweeps, %.1f ms\n",
+                firstUnsolved, lastPlaced, placed, r.unsolved, s.Sweeps(), *ms);
+    Check(firstUnsolved >= 6, "w32 fair share: the first workers could not finish inside their share");
+    Check(lastPlaced == 8, "w32 fair share: the last 8 (slots 24-31) are placed: no starvation");
+    Check(placed + r.unsolved == 32, "w32 fair share: every worm placed or reported unsolved");
+    Check(s.Sweeps() <= 16000 && s.Sweeps() == f.sweeps, "w32 fair share: counted, within 16000");
+    Check(Valid(f, r), "w32 fair share: whoever was placed is valid");
+}
+
+void Cramped32() {
+    // 32 worms on one spot of a 180 x 180 island: the ladder relaxes to L5, and what cannot fit is L6, reported.
+    FakeLand f;
+    f.islandMin = -90;
+    f.islandMax = 90;
+    f.world = {{-120, -50, -120}, {120, 300, 120}, 20.f, 300.f};
+    f.Cells(10);
+    for (int i = 0; i < 32; ++i) f.Worm(i, i / 8, 0, 110, 0);
+    Solver s(&f, ParamsFor(32), 11);
+    s.Pass1(1);
+    s.Pass1b();
+    const Report& r = s.Result();
+    int l5 = 0, placed = 0, l6 = 0;
+    for (const WormOut& w : r.worms) {
+        l5 += w.level == Level::L5;
+        l6 += w.level == Level::L6;
+        placed += Placed(w);
+    }
+    std::printf("w32 cramped: %d placed, %d at L5, %d L6, %u sweeps\n", placed, l5, l6, s.Sweeps());
+    Check(r.active == 32 && placed + r.unsolved == 32 && l6 == r.unsolved, "w32 cramped: every worm placed or L6");
+    Check(l5 > 0, "w32 cramped: the ladder reached L5");
+    Check(Valid(f, r, 20.f), "w32 cramped: every placed pair at least 20 apart");
+    Check(s.Sweeps() <= 16000 && s.Sweeps() == f.sweeps, "w32 cramped: counted, within 16000");
+}
+
+void Hopeless32() {
+    // A map that cannot hold 32 worms at spacing 20: the rest end in L6 "unsolved", reported (a map limit, as in 0.19).
+    FakeLand f;
+    f.islandMin = -40;
+    f.islandMax = 40;
+    f.world = {{-70, -50, -70}, {70, 300, 70}, 20.f, 300.f};
+    f.Cells(5);
+    for (int i = 0; i < 32; ++i) f.Worm(i, i / 8, 0, 110, 0);
+    Solver s(&f, ParamsFor(32), 13);
+    s.Pass1(1);
+    s.Pass1b();
+    const Report& r = s.Result();
+    int placed = 0;
+    for (const WormOut& w : r.worms) placed += Placed(w);
+    const std::string j = ReportJson(r, 0);
+    std::printf("w32 hopeless: %d placed, %d unsolved, %u sweeps\n", placed, r.unsolved, s.Sweeps());
+    Check(placed + r.unsolved == 32 && r.unsolved > 0, "w32 hopeless: L6 unsolved is reported, every worm accounted for");
+    Check(j.find("\"level\":\"L6\"") != std::string::npos && j.find("\"unsolved\":" + std::to_string(r.unsolved)) != std::string::npos,
+          "w32 hopeless: the report carries the L6 worms");
+    Check(Valid(f, r), "w32 hopeless: whoever was placed is valid");
+    Check(s.Sweeps() <= 16000 && s.Sweeps() == f.sweeps, "w32 hopeless: the budget holds");
+}
+
+void Timing32(double fairMs) {
+    // The worst case: the whole 16000-sweep budget spent. 32 worms in a hole, 25600 phantom cells in the team boxes
+    // (every worker burns its full share refuting them, and ranks all of them on every pick), the few real cells far
+    // off. Wall time of passes 1 and 1b on the synthetic sweep backend (each sweep a 1001-step march).
+    FakeLand f;
+    f.hole = [](float x, float z) { return x > -360.f || z > -360.f; };   // ground only in the corner x, z < -360
+    for (float z = -380; z <= -362; z += 9)
+        for (float x = -380; x <= -362; x += 9) f.cells.push_back({x, 100, z});   // real, room for few
+    for (float z = 0; z < 400; z += 2.5f)
+        for (float x = 0; x < 400; x += 2.5f) f.cells.push_back({x, 100, z});      // phantoms
+    for (int t = 0; t < 4; ++t) {
+        f.haveBox[t] = true;
+        f.box[t] = {{200, 100, 200}, {200, 0, 200}};
+    }
+    for (int i = 0; i < 32; ++i) f.Worm(i, i / 8, 200, 110, 200);
+    const auto t0 = std::chrono::steady_clock::now();
+    Solver s(&f, ParamsFor(32), 99);
+    s.Pass1(1);
+    s.Pass1b();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const Report& r = s.Result();
+    int placed = 0;
+    for (const WormOut& w : r.worms) placed += Placed(w);
+    const double worst = std::max(ms, fairMs);
+    std::printf("w32 timing: worst case %u of 16000 sweeps (%zu cells, %d placed, %d unsolved) in %.1f ms; fair share case %.1f ms; "
+                "target < 300 ms: %s\n",
+                s.Sweeps(), f.cells.size(), placed, r.unsolved, ms, fairMs, worst < 300.0 ? "met" : "MISSED");
+    Check(placed + r.unsolved == 32 && s.Sweeps() <= 16000 && s.Sweeps() == f.sweeps, "w32 timing: every worm accounted for within 16000 sweeps");
+    Check(s.Sweeps() > 15000, "w32 timing: the worst case spends (nearly) the whole budget");
+}
 }  // namespace
 
 int main() {
@@ -949,6 +1280,18 @@ int main() {
     WatchdogLimits();
     WatchdogWater();
     Helpers();
+    Goldens16();
+    Budget32();
+    Slots16Ignores16Plus();
+    AllValid32();
+    Open32();
+    Skip32();
+    Determinism32();
+    double fairMs = 0;
+    FairShare32(&fairMs);
+    Cramped32();
+    Hopeless32();
+    Timing32(fairMs);
     std::printf("spawns_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

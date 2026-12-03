@@ -54,7 +54,9 @@ VmResult Machine::Apply(uintptr_t init, const Spec& s, SwapFn swap, void* user) 
         r.counts[i] = r.plan.counts[i];
         over6 = over6 || r.counts[i] > kVanillaPerTeam;
     }
-    r.needWrap = over6 || s.safeSpawns;
+    // 0.20 (w32): a 32-slot match always takes the melangeInitialise entry (it installs the 32-mode Lua fixes there);
+    // the team wrap (worms 7..8) is still asked only for a count over 6.
+    r.needWrap = over6 || s.safeSpawns || s.slots == kMaxSlots;
     const bool wrapped = r.needWrap && swap && swap(over6, user);
     r.wrapTeams = over6 && wrapped;
     if (over6 && !wrapped) {

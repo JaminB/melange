@@ -96,13 +96,15 @@ public:
         return true;
     }
 
+    // The slots this match walks (sw::Slots(): 16, or 32 in a 32-worm match); the rest stay inactive.
     void Worms(WormIn out[kMaxWorms]) override {
         sw::Backend* b = sw::GetBackend();
         int perTeam[8] = {};
+        const int slots = sw::Slots();
         for (int s = 0; s < kMaxWorms; ++s) {
             out[s] = WormIn{};
             sw::WormInfo w{};
-            if (!b || !b->Read(s, &w) || !w.active) continue;
+            if (s >= slots || !b || !b->Read(s, &w) || !w.active) continue;
             out[s].active = true;
             out[s].team = w.team;
             // PositionInTeam is filled in by the engine later; until then, the worm's place in its team by slot
@@ -312,16 +314,18 @@ void RunPass1(int at) {
     const uint32_t seed = Seed(l5::LogicSeed(), a ? a->hash16 : std::string());
     g_m.skip = g_debugSkip;
     g_debugSkip = 0;
-    g_m.s = std::make_unique<Solver>(&g_backend, Params{}, seed);
+    // 0.20 (w32): the slots and the counted budget follow the match's slot count (8000 at 16, exactly as 0.19).
+    const Params params = ParamsFor(sw::Slots());
+    g_m.s = std::make_unique<Solver>(&g_backend, params, seed);
     const double t0 = NowMs();
     g_m.s->Pass1(at, g_m.skip);
     g_m.ms += NowMs() - t0;
     const Report& r = g_m.s->Result();
     LOG_INFO("[spawns] pass 1 (%s; seed %08x%s): %d worms, %d kept, %d moved, %d unsolved; %u grid cells, %u WORM knots%s; "
-             "%u sweeps, %.1f ms",
+             "%u sweeps of %u (%d slots), %.1f ms",
              at == 1 ? "inside lib_SetupMinesAndOildrums" : "at HkInit's post-call", seed,
              g_m.skip ? (", skipping slots mask " + std::to_string(g_m.skip)).c_str() : "", r.active, r.kept, r.moved, r.unsolved,
-             r.gridCells, r.knots, r.box ? ", a spawn box" : "", r.sweeps, g_m.ms);
+             r.gridCells, r.knots, r.box ? ", a spawn box" : "", r.sweeps, params.budget, params.slots, g_m.ms);
     LogMoves();
 }
 

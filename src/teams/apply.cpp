@@ -319,11 +319,13 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.p.wrap = ctx.done;
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
-             fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? "on (mines hook only)" : "off",
+             fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? (s.slots == kMaxSlots ? "on (32 slots)" : "on (mines hook only)") : "off",
              r.firstFixed ? (", " + std::to_string(r.firstFixed) + " FirstWorm moved into range").c_str() : "", s.safeSpawns ? "armed" : "off");
     if (r.needWrap && !ctx.why.empty())
         LOG_WARN("[teams] the set-up wrap is not in place (%s)%s", ctx.why.c_str(),
-                 r.capped6 ? ": every team keeps at most 6 worms in this match" : ": the spawn solver falls back to after Initialise");
+                 r.capped6                ? ": every team keeps at most 6 worms in this match"
+                 : s.slots == kMaxSlots ? ": the 32-slot set-up fixes are not installed; the spawn solver falls back to after Initialise"
+                                          : ": the spawn solver falls back to after Initialise");
     jlog::Rec("teams", r.capped6 ? jlog::Level::Warn : jlog::Level::Info, "applied")
         .Uint("n", static_cast<uint64_t>(r.n)).Str("requested", req).Str("final", fin).Str("was", was)
         .Bool("clamped", r.plan.clamped).Bool("wrap", g_vm.p.wrap).Bool("wrapTeams", r.wrapTeams).Bool("capped6", r.capped6)

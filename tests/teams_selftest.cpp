@@ -124,6 +124,44 @@ void TestCounts() {
         m.Restore();
         Expect(f.Counts() == "1/2/3/4", "restored 1/2/3/4");
     }
+    {   // 0.20 (w32): 32 slots always ask for the entry swap; the team wrap only for a count over 6. 16 slots as 0.19.
+        Fake f;
+        f.Frontend(4, {4, 4, 4, 4});
+        t::Machine m(&f);
+        g_swaps = 0;
+        t::Spec s32 = Worms({8, 8, 8, 8});
+        s32.slots = 32;
+        t::VmResult r = m.Apply(f.Base(), s32, &SwapOk, nullptr);
+        Expect(r.ok && !r.plan.clamped && f.Counts() == "8/8/8/8" && r.needWrap && g_swaps == 1 && g_swapWrapTeams && r.wrapTeams,
+               "32 slots: 8/8/8/8 plays with the team wrap: " + f.Counts());
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s6 = Worms({6, 6, 6, 6});
+        s6.slots = 32;
+        r = m.Apply(f.Base(), s6, &SwapOk, nullptr);
+        Expect(r.ok && f.Counts() == "6/6/6/6" && r.needWrap && g_swaps == 1 && !g_swapWrapTeams && !r.wrapTeams && !r.capped6,
+               "32 slots: 6/6/6/6 asks for the swap without the team wrap (engine spawns)");
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s2 = Worms({2, 2});
+        s2.slots = 32;
+        f.Frontend(2, {4, 4});
+        r = m.Apply(f.Base(), s2, &SwapOk, nullptr);
+        Expect(r.ok && r.needWrap && g_swaps == 1 && !r.wrapTeams, "32 slots: even 2/2 asks for the swap");
+        m.Restore();
+        g_swaps = 0;
+        f.Frontend(4, {4, 4, 4, 4});
+        r = m.Apply(f.Base(), Worms({4, 4, 4, 4}), &SwapOk, nullptr);
+        Expect(r.ok && !r.needWrap && g_swaps == 0, "16 slots, 4/4/4/4, engine spawns: no swap (0.19)");
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s8 = Worms({8, 8, 8, 8});
+        s8.slots = 32;
+        r = m.Apply(f.Base(), s8, &SwapNo, nullptr);
+        Expect(r.ok && r.needWrap && g_swaps == 1 && r.capped6 && f.Counts() == "6/6/6/6",
+               "32 slots, the swap refused: every team is held to 6 (" + f.Counts() + ")");
+        m.Restore();
+    }
     {   // 0 keeps the lobby's count
         Fake f;
         f.Frontend(2, {5, 3});

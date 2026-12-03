@@ -13,6 +13,10 @@
   New `wum.game.slots()` and `wum.sim.slots()` (16 or 32). The worm contributors, the engine `worms` component and the
   detail records cover 32 slots; a 16-slot match hashes exactly 0.19's bytes (engine hash version 1). A 32-slot
   recording is refused on a machine that cannot hold 32 worms. `wum.render.wormPose` and its siblings take slots 0-31.
+- Safe spawns walk the match's slots: the solver checks and places up to 32 worms with a counted budget of 8000 sweeps
+  per 16 slots (16000 at 32; fair share 200 and the column scan's 1500 unchanged). A 16-slot match gets exactly 0.19's
+  moves, digest and report. `spawnsDebug.skipPass1` takes slots 0-31 in a 32-slot Test. A 32-slot match always runs
+  the set-up wrap (`melangeInitialise`), whatever its counts.
 
 ## 0.19.0
 
