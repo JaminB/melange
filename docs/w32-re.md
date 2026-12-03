@@ -501,6 +501,54 @@ Not in this layer: the scene actor table (2.7, task w32-actors), BubbleTrouble, 
   -035659-e45b, -035857-46c4, -042658-85e8]. A level.test has no rules document, so no scheme fnv is logged on any build.
 - 2x8 with `slots: 32`: mode 32, 16 active in slots 0..15, the checker 0 invalid, 12 turns [V L-20261203-042244-b949].
 
+## Scene actor table (w32-actors): 100 -> 125 ids
+
+Task w32-actors, branch `w32/actors` (on `w32/engine`). Generator `tools/w32/gen_actors.py` -> `src/teams/w32/actors_patches.inc`
+(S, always on, applied with the engine set by one `Patcher`: all or nothing, one fnv); game-free part
+`src/teams/w32/actors.{h,cpp}` (the stack fill, the low-water telemetry); hooks in `w32.cpp`; self-test `tests/w32_selftest.cpp`.
+
+**125, not 127** [V Q2.2]: 0x7d and 0x7e are camera-director sentinels next to 0x7f, so ids 0..124 are the safe ones.
+The plan's "127 ids" (MASTER 2.7, the w32-actors spec) reads 125 here. 0x7d..0x7f are never produced [V selftest].
+
+**Layout** (size 0x3084 -> 0x3c74): records 0..124 at +0x84..+0x3928; the members +0x2e38..+0x3084 moved by D = +0xAF0
+(count +0x3928, alliance byte +0x3929, the ActiveWormIndex binding +0x392c, the message interest +0x3930, 48 event
+vectors +0x3934..+0x3b74); free stack u8[128] at +0x3b74; in-use flags u8[128] at +0x3bf4. The old flags +0x20..+0x84
+are dead (the vanilla ctor loop still zeroes them).
+
+**Table** (`gen_actors.py`): 62 S edits (58 in place, 4 caves for the disp8 -> disp32 flag sites 0x60c05c, 0x60c0bb,
+0x60e952, 0x60de99), 66 checked ranges (3 hook sites and the kept ctor loop bound 0x60e8dc). The site list is Q2.4's.
+The count init 0x60e8e7 is one raw edit (`c6 86 28 39 00 00 7c`: the new offset and 0x7c).
+
+**Completeness scans** (the generator fails on any unclassified hit, in `--check` too):
+- every dword 0x2db4..0x3084 in the whole image (data sections and the EH funclets included), each hit decoded from a
+  known instruction start (the Ghidra functions, the callback 0x60e100, the class range swept linearly, `--index`) or,
+  with no known start, from every decode that makes it a field: 40 patched, 85 rel32, 54 not a field, 199 the CRT LCG's
+  `+0x3039`, 7 `test x,0x3000`, 4 foreign (0x4480f0's buffer layout, 0x708a7a `push 0x2ee0`), 662 in data [V];
+- dwords 0xb8e..0xc21 in the class, the scaled `(3*type+0xb91)*4` form: the 8 leas of 0x60e2e0 [V];
+- in the class and the funclets, every imm8 0x63/0x64 (not a branch) and every disp8 0x20 with an index or an lea (not
+  esp/ebp): all patched except the kept ctor loop (0x60e8c5, 0x60e8dc) and 0x60d667 (another container) [V].
+
+**Order preserving** [V selftest]: the ctor loop (100 rounds, kept) writes stack[i] = i at the new place; the mid hook at
+0x60e8e0 then fills stack[0..24] = 100..124, stack[25..124] = 0..99, zeroes the flags, and the count starts at 0x7c.
+Ids pop 99, 98, ... 0 (vanilla), then 124..100. While 100 or fewer are live the stack above index 25 is vanilla's stack
+shifted by 25, so every allocation returns vanilla's id: 100 random alloc/free runs against a model of 0x60c020/0x60c0a0
+agree id for id, and 100 runs up to 125 live never hand out a duplicate or an id >= 125.
+
+**Telemetry**: mid hooks at the allocator's return 0x60c08b (bl = id, esi = this + id*0x74, type at [esp+0x10]) and in
+the free after its flag clear 0x60c0c0 (eax = id, ecx = this). `teams.w32` gains `actors {cap, free, lowWater
+(since the last WormManager appeared), bootLowWater, allocs, frees, overflows, grown, hooks, log}`; the jlog warning
+`w32/actors_low` (and a `[w32] actors low` line) the first time fewer than 8 ids are free (re-armed at 16), and the error
+`w32/actors_exhausted` (`[w32] actors EXHAUSTED`) for every allocation made with none free. The game's ASSERT
+(`m_nFreeActorListIndex >= 0`) path is unchanged. `[w32] actors at the match load: N of 125 free` is logged when a
+WormManager appears.
+
+**Id log** (for the A/B test): `[Teams] W32ActorLog=1` logs every allocation and free as `[w32] actors log <seq>:
++id/type -id ...` (24 per line, flushed each frame). With `[Teams] Worms32=0` it installs only the two telemetry hooks
+(over #1077's bytes, checked first) on the vanilla table, so the same build gives both streams.
+
+**Install guard**: `w32::Install` refuses the whole layer when `[0x961870]` (the scene service) already exists (the ASI
+loaded late: the table cannot grow under a live object), as it does for the WormManager.
+
 ### Melange code that reads the patched bytes
 
 - `gamestate::Check()` expects 0x50be0e, 0x50bf7e (unchanged) [V].

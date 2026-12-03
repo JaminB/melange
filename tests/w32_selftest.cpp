@@ -2,20 +2,26 @@
 // - the state contract (w32_state.cpp): not ready, 16 slots, SetMode refuses until ready; ForTestsForce;
 // - the generated engine table (engine_patches.inc): internal consistency (no overlap, every bound two-valued, caves
 //   fit), and the Patcher over a fake image of #1077's bytes: verify, apply, the cave jumps and fix-ups, both modes,
-//   the relocations, a tampered byte, rollback, the fnv.
+//   the relocations, a tampered byte, rollback, the fnv;
+// - the generated scene actor table (actors_patches.inc) with the engine table (no shared byte, both applied), the
+//   ctor fill order against a model of the vanilla allocator (the same ids while 100 or fewer are live, 125 in all,
+//   never a camera sentinel), and the low-water telemetry.
 #include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <random>
 #include <string>
 #include <vector>
 
+#include "teams/w32/actors.h"
 #include "teams/w32/patcher.h"
 #include "teams/w32/w32.h"
 
 namespace melange::teams::w32 {
 namespace {
 #include "teams/w32/engine_patches.inc"
+#include "teams/w32/actors_patches.inc"
 }
 }  // namespace melange::teams::w32
 
@@ -97,8 +103,27 @@ static w::PatchSet EngineSet(uintptr_t inv, uintptr_t aip, uintptr_t aib, uintpt
     return e;
 }
 
+static w::PatchSet ActorsSet() {
+    using namespace w;
+    PatchSet a;
+    a.name = "actors";
+    a.checks = kActorsChecks;
+    a.nChecks = std::size(kActorsChecks);
+    a.puts = kActorsPuts;
+    a.nPuts = kActorsNumPuts;
+    a.caves = kActorsCaves;
+    a.nCaves = kActorsNumCaves;
+    a.bounds = kActorsBounds;
+    a.nBounds = kActorsNumBounds;
+    a.relocs = kActorsRelocs;
+    a.nRelocs = kActorsNumRelocs;
+    return a;
+}
+
 static void Load(FakeMem& m) {
     for (const auto& c : w::kEngineChecks)
+        for (int i = 0; i < c.n; ++i) m.img[c.addr + i] = c.orig[i];
+    for (const auto& c : w::kActorsChecks)
         for (int i = 0; i < c.n; ++i) m.img[c.addr + i] = c.orig[i];
 }
 
@@ -263,10 +288,153 @@ static void TestApply() {
     Expect(a.Fnv() == b.Fnv() && a.Fnv() != 0, "the fnv depends on the tables, not on where Melange's tables live");
 }
 
+// The scene allocator 0x60c020 / free 0x60c0a0 over a stack and a signed count byte (the top index).
+struct SceneModel {
+    uint8_t stack[128] = {}, flags[128] = {};
+    int count = 0;
+    int Alloc() {
+        if (count < 0) return -1;   // the game asserts here
+        const int id = stack[count--];
+        flags[id] = 1;
+        return id;
+    }
+    void Free(int id) {
+        stack[++count] = static_cast<uint8_t>(id);
+        flags[id] = 0;
+    }
+};
+
+static void TestActors() {
+    using namespace w;
+    namespace a = w::actors;
+    // the table: every edit is S, the size and the count start, no never-patch site, no shared byte with the engine set
+    Expect(kActorsNumBounds == 0 && kActorsNumRelocs == 0, "actors: S only");
+    bool sizeOk = false, countOk = false, never = true;
+    for (size_t i = 0; i < kActorsNumPuts; ++i) {
+        const auto& q = kActorsPuts[i];
+        if (q.addr == 0x60d3e9) sizeOk = q.n == 5 && q.neu[0] == 0x68 && U32(q.neu + 1) == a::kSize;
+        if (q.addr == 0x60e8e7) countOk = q.n == 7 && U32(q.neu + 2) == a::kCount && q.neu[6] == a::kIds - 1;
+    }
+    for (const auto& c : kActorsChecks) never = never && !(0x60d667 >= c.addr && 0x60d667 < c.addr + c.n);
+    Expect(sizeOk, "actors: allocation 0x3084 -> 0x3c74");
+    Expect(countOk, "actors: count at +0x3928 starts at 0x7c");
+    Expect(never, "actors: 0x60d667 (another container) is not touched");
+    Expect(a::kRecords + a::kIds * a::kRecordSize == a::kCount && a::kStack + 128 == a::kFlags && a::kFlags + 128 == a::kSize,
+           "actors: layout (records 0..124, count, the moved members, stack, flags)");
+    FakeMem m;
+    Patcher p(&m);
+    p.Add(EngineSet(0x10000, 0x20000, 0x30000, 0x40000));
+    p.Add(ActorsSet());
+    std::string why;
+    Expect(p.Validate(&why), ("engine + actors validate (no shared byte): " + why).c_str());
+    Patcher e(&m);
+    e.Add(EngineSet(0x10000, 0x20000, 0x30000, 0x40000));
+    Expect(p.Fnv() != e.Fnv(), "actors: the fnv covers the actor table");
+    printf("actors table: puts %zu, caves %zu, checks %zu; engine+actors fnv %08x\n", static_cast<size_t>(kActorsNumPuts),
+           static_cast<size_t>(kActorsNumCaves), std::size(kActorsChecks), p.Fnv());
+    {   // applied over the fake image, with the engine set; the 16/32 switch leaves every actor byte alone
+        FakeMem f;
+        Load(f);
+        uint32_t inv[32] = {}, aip[32] = {}, aiw[32] = {};
+        uint8_t aib[32] = {};
+        Patcher q(&f);
+        q.Add(EngineSet(reinterpret_cast<uintptr_t>(inv), reinterpret_cast<uintptr_t>(aip), reinterpret_cast<uintptr_t>(aib),
+                        reinterpret_cast<uintptr_t>(aiw)));
+        q.Add(ActorsSet());
+        Expect(q.Apply(&why), ("engine + actors apply: " + why).c_str());
+        bool ok = true;
+        for (size_t i = 0; i < kActorsNumPuts; ++i)
+            for (int k = 0; k < kActorsPuts[i].n; ++k) ok = ok && f.img[kActorsPuts[i].addr + k] == kActorsPuts[i].neu[k];
+        for (size_t i = 0; i < kActorsNumCaves; ++i) ok = ok && f.img[kActorsCaves[i].site] == 0xe9;
+        Expect(ok, "actors: every put and cave jump written");
+        const auto after = f.img;
+        Expect(q.SetMode(32, &why) && q.SetMode(16, &why), "mode switch with the actor set in");
+        ok = true;
+        for (size_t i = 0; i < kActorsNumPuts; ++i)
+            for (int k = 0; k < kActorsPuts[i].n; ++k) ok = ok && f.img[kActorsPuts[i].addr + k] == after.at(kActorsPuts[i].addr + k);
+        Expect(ok, "actors: S bytes are the same in both modes");
+        q.Rollback();
+        ok = true;
+        for (const auto& c : kActorsChecks)
+            for (int k = 0; k < c.n; ++k) ok = ok && f.img[c.addr + k] == c.orig[k];
+        Expect(ok, "actors: rollback puts #1077's bytes back");
+    }
+    // the fill order
+    SceneModel van, grown;
+    for (int i = 0; i < 100; ++i) van.stack[i] = static_cast<uint8_t>(i);
+    van.count = 99;
+    grown.count = a::FillStack(grown.stack, grown.flags);
+    Expect(grown.count == 124, "fill: count 0x7c");
+    bool ok = true;
+    for (int i = 0; i < 25; ++i) ok = ok && grown.stack[i] == 100 + i;
+    for (int i = 25; i < 125; ++i) ok = ok && grown.stack[i] == i - 25;
+    for (int i = 125; i < 128; ++i) ok = ok && grown.stack[i] == 0;
+    for (int i = 0; i < 128; ++i) ok = ok && grown.flags[i] == 0;
+    Expect(ok, "fill: stack[0..24] = 100..124, stack[25..124] = 0..99, flags 0");
+    {   // straight pops: 99..0, then 124..100, then exhausted
+        SceneModel g = grown;
+        std::vector<int> ids;
+        for (int i = 0; i < 125; ++i) ids.push_back(g.Alloc());
+        ok = true;
+        for (int i = 0; i < 100; ++i) ok = ok && ids[i] == 99 - i;
+        for (int i = 0; i < 25; ++i) ok = ok && ids[100 + i] == 124 - i;
+        Expect(ok, "fill: pops 99..0 then 124..100");
+        Expect(g.Alloc() == -1, "fill: 125 ids, then exhausted");
+    }
+    {   // random alloc/free mixes: the same ids as vanilla while <= 100 live; the ids stay distinct and below 0x7d
+        std::mt19937 rng(1077);
+        int same = 0, runs = 0;
+        bool distinct = true, below = true;
+        for (int run = 0; run < 200; ++run) {
+            SceneModel v = van, g = grown;
+            std::vector<int> live;
+            const int maxLive = run < 100 ? 100 : 125;
+            bool eq = true;
+            for (int step = 0; step < 2000; ++step) {
+                const bool alloc = live.empty() || (static_cast<int>(live.size()) < maxLive && rng() % 100 < 55);
+                if (alloc) {
+                    const int gi = g.Alloc();
+                    if (run < 100) eq = eq && v.Alloc() == gi;
+                    for (int x : live) distinct = distinct && x != gi;
+                    below = below && gi >= 0 && gi < 0x7d;
+                    live.push_back(gi);
+                } else {
+                    const size_t k = rng() % live.size();
+                    const int id = live[k];
+                    live.erase(live.begin() + static_cast<long>(k));
+                    g.Free(id);
+                    if (run < 100) v.Free(id);
+                }
+            }
+            if (run < 100) {
+                ++runs;
+                same += eq ? 1 : 0;
+            }
+        }
+        Expect(same == runs, "order: the same ids as vanilla in 100 random runs with <= 100 live");
+        Expect(distinct && below, "order: ids distinct and 0..124 in 100 runs up to 125 live");
+    }
+    {   // telemetry
+        a::Stats s;
+        Expect(a::OnAlloc(s, 40) == a::Event::None && s.lowWater == 40 && s.freeNow == 40, "stats: first alloc");
+        Expect(a::OnAlloc(s, 7) == a::Event::Low && s.lowWater == 7, "stats: warn under 8");
+        Expect(a::OnAlloc(s, 6) == a::Event::None, "stats: one warning per low phase");
+        a::OnFree(s, 15);
+        Expect(a::OnAlloc(s, 7) == a::Event::None, "stats: not re-armed below 16");
+        a::OnFree(s, 16);
+        Expect(a::OnAlloc(s, 7) == a::Event::Low, "stats: re-armed at 16");
+        Expect(a::OnAlloc(s, -1) == a::Event::Overflow && s.overflows == 1 && s.lowWater == 0, "stats: overflow");
+        a::OnFree(s, 30);
+        a::ResetLowWater(s);
+        Expect(s.lowWater == 30 && !s.warned && s.allocs == 6 && s.frees == 3, "stats: reset for a match");
+    }
+}
+
 int main() {
     TestState();
     TestTables();
     TestApply();
+    TestActors();
     printf("w32_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -7,6 +7,9 @@
 - Engine: the worm ceiling rises from 16 to 32 (4 teams of 8). The storage (the Rm handle tables, Inventory and AIParams,
   the WormManager, the AI tables, containers for slots 18..31) is patched at start; the slot loops and guards switch per
   match, so a 16-slot match runs 0.19's exact bounds. `[Teams] Worms32=0` turns the layer off. docs/w32-re.md.
+- Engine: the scene actor table grows from 100 to 125 ids (the camera keeps 125..127 as markers), in vanilla id order while
+  100 or fewer are live, so a 32-worm start has about 36 free ids instead of 10. `teams.w32` reports the free ids and
+  the low-water, with a warning under 8 free.
 - Rules: the `teams.slots` key (16 or 32). `teams::Plan` takes a cap (16 by default, 32 with the key); the registry gains
   `teams.maxSlots` and `teams.slots`; `wum.rules.teamPlan` returns `cap`. A machine that cannot hold 32 worms acks
   `w32_unavailable` and the start is held. `level.test` takes `slots`; recordings of a 32-slot match carry `worms-32`.

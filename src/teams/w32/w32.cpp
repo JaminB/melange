@@ -5,6 +5,10 @@
 //   32-slot loop in 32-mode) and the Rm release (our Inventory/AIParams tables). At the first frame where the game's
 //   containers are loaded, slots 18..31 get Worm.Data / Inventory.Worm / AIParams.Worm containers cloned from slot 17,
 //   and slots 16..31 their resource handles.
+// - S, the scene actor table (tools/w32/gen_actors.py, actors_patches.inc): WXSceneManagerService grows from 100 to
+//   125 actor ids, order preserving, with three mid hooks: the ctor's stack fill (vanilla pop order), and the allocator
+//   and free returns (free-id low-water, a warning under 8 free, an error at overflow; `[Teams] W32ActorLog=1` logs
+//   every id, and installs only those two hooks when the layer is off, for the A/B comparison).
 // - B (bounds, per match): SetMode(16|32) switches every loop and guard between the vanilla 16 and 32, on the main
 //   thread, before the match loads (teams::OnFrozen, the level.test arm).
 // [Teams] Worms32=0 installs nothing: Ready() stays false and a slots-32 document is acked w32_unavailable.
@@ -25,6 +29,7 @@
 #include "core/mem.h"
 #include "melange/jlog.h"
 #include "melange/testcmd.h"
+#include "teams/w32/actors.h"
 #include "teams/w32/patcher.h"
 #include "teams/w32/w32.h"
 #include "teams/w32/w32_internal.h"
@@ -34,6 +39,7 @@
 namespace melange::teams::w32 {
 namespace {
 #include "teams/w32/engine_patches.inc"
+#include "teams/w32/actors_patches.inc"
 
 namespace eng = melange::weapons::engine;
 
@@ -44,6 +50,8 @@ constexpr uintptr_t kMgr = 0x95fe18;                      // WXWormManagerServic
 constexpr uintptr_t kMgrArr = 0x1f0;                      // m_pLogicalWorm's new place
 constexpr uintptr_t kAccessor = 0x50bdf0;                 // cdecl Worm.Data accessor (slot) -> WormDataContainer*
 constexpr uintptr_t kActive = 0x124;                      // WormDataContainer: Active (byte)
+constexpr uintptr_t kScene = 0x961870;                    // WXSceneManagerService*
+constexpr uintptr_t kActCtorHook = 0x60e8e0, kActAllocHook = 0x60c08b, kActFreeHook = 0x60c0c0;
 
 alignas(16) uint32_t g_inv[kMaxSlots] = {};
 alignas(16) uint32_t g_aip[kMaxSlots] = {};
@@ -67,6 +75,7 @@ int g_made[3] = {}, g_handles = 0, g_secondTries = 0;
 int g_switches = 0, g_refused = 0;
 SafetyHookMid g_zero;
 SafetyHookInline g_initPos, g_release;
+SafetyHookMid g_actCtor, g_actAlloc, g_actFree;
 
 template <class T>
 T Rd(uintptr_t a) {
@@ -261,6 +270,127 @@ bool BackendSetMode(int slots) {
     return true;
 }
 
+// ---- the scene actor table: telemetry and the optional id log
+actors::Stats g_act, g_actMatch;
+bool g_actGrown = false;          // the actors set is applied (the grown layout)
+bool g_actHooks = false;          // the alloc/free hooks are in
+bool g_actLog = false;            // [Teams] W32ActorLog=1
+uintptr_t g_actMgrSeen = 0;       // the WormManager the match low-water was reset for
+uint64_t g_actSeq = 0;            // log events so far
+int g_actBufN = 0;
+std::string g_actBuf;
+
+uintptr_t ActCountOff() { return g_actGrown ? actors::kCount : actors::kCountVanilla; }
+int ActFreeIds(uintptr_t self) { return self ? static_cast<int>(Rd<int8_t>(self + ActCountOff())) + 1 : -1; }
+int ActCap() { return g_actGrown ? actors::kIds : actors::kVanillaIds; }
+
+void ActFlush() {
+    if (!g_actBufN) return;
+    LOG_INFO("[w32] actors log %llu:%s", static_cast<unsigned long long>(g_actSeq - g_actBufN), g_actBuf.c_str());
+    g_actBuf.clear();
+    g_actBufN = 0;
+}
+void ActLogEvent(const char* tok) {
+    g_actBuf += ' ';
+    g_actBuf += tok;
+    ++g_actSeq;
+    if (++g_actBufN >= 24) ActFlush();
+}
+
+void ActOnAlloc(uintptr_t self, int id, uint32_t type) {
+    const int fr = ActFreeIds(self);
+    const auto e1 = actors::OnAlloc(g_act, fr);
+    const auto e2 = actors::OnAlloc(g_actMatch, fr);
+    if (g_actLog) {
+        char t[24];
+        snprintf(t, sizeof t, "+%d/%u", id, type & 0xff);
+        ActLogEvent(t);
+    }
+    if (e1 == actors::Event::Overflow || e2 == actors::Event::Overflow) {
+        ActFlush();
+        LOG_ERROR("[w32] actors EXHAUSTED: an actor (type %u) was allocated with no free id of %d (the game asserts; id %d is a "
+                  "stray byte); overflows %d", type & 0xff, ActCap(), id, g_act.overflows);
+        jlog::Rec("w32", jlog::Level::Error, "actors_exhausted").Int("cap", ActCap()).Int("id", id).Int("type", type & 0xff).Int("overflows", g_act.overflows);
+    } else if (e2 == actors::Event::Low) {
+        LOG_WARN("[w32] actors low: %d of %d ids free (match low-water %d)", fr, ActCap(), g_actMatch.lowWater);
+        jlog::Rec("w32", jlog::Level::Warn, "actors_low").Int("free", fr).Int("cap", ActCap()).Int("lowWater", g_actMatch.lowWater);
+    }
+}
+
+void ActOnFree(uintptr_t self, int id) {
+    const int fr = ActFreeIds(self);
+    actors::OnFree(g_act, fr);
+    actors::OnFree(g_actMatch, fr);
+    if (g_actLog) {
+        char t[16];
+        snprintf(t, sizeof t, "-%d", id);
+        ActLogEvent(t);
+    }
+}
+
+// 0x60c08b (the allocator's `pop esi; mov al,bl; pop ebx; ret 8`): bl = the id, esi = this + id*0x74, the arguments
+// (name, type) at [esp+0xc] / [esp+0x10].
+void ActAllocHook(SafetyHookContext& c) {
+    const int id = static_cast<int8_t>(c.ebx & 0xff);
+    const uintptr_t self = c.esi - static_cast<uintptr_t>(id * static_cast<int>(actors::kRecordSize));
+    ActOnAlloc(self, id, Rd<uint32_t>(c.esp + 0x10));
+}
+// 0x60c0c0 (the free, after the flag clear): eax = the id (movsx), ecx = this.
+void ActFreeHook(SafetyHookContext& c) { ActOnFree(c.ecx, static_cast<int8_t>(c.eax & 0xff)); }
+// 0x60e8e0 (the ctor, after its 100-round stack loop): esi = this. The 125-id stack in vanilla pop order.
+void ActCtorHook(SafetyHookContext& c) {
+    auto* self = reinterpret_cast<uint8_t*>(c.esi);
+    self[actors::kCount] = static_cast<uint8_t>(actors::FillStack(self + actors::kStack, self + actors::kFlags));
+    LOG_INFO("[w32] scene actor table built: %d ids (stack in vanilla pop order: 99..0, then 124..100)", actors::kIds);
+}
+
+// Once per frame: the log flush, and the match low-water reset when a new WormManager appears.
+void ActFrame() {
+    if (!g_actHooks) return;
+    ActFlush();
+    const uintptr_t mgr = Rd<uintptr_t>(kMgr);
+    if (mgr && mgr != g_actMgrSeen) {
+        g_actMgrSeen = mgr;
+        g_actMatch.freeNow = ActFreeIds(Rd<uintptr_t>(kScene));
+        actors::ResetLowWater(g_actMatch);
+        LOG_INFO("[w32] actors at the match load: %d of %d free (boot low-water %d)", g_actMatch.freeNow, ActCap(), g_act.lowWater);
+    } else if (!mgr) {
+        g_actMgrSeen = 0;
+    }
+}
+
+std::string ActorsJson() {
+    const uintptr_t sc = Rd<uintptr_t>(kScene);
+    jsonmini::Obj a;
+    a.Int("cap", ActCap()).Int("free", ActFreeIds(sc)).Int("lowWater", g_actMatch.lowWater).Int("bootLowWater", g_act.lowWater)
+        .Int("allocs", g_act.allocs).Int("frees", g_act.frees).Int("overflows", g_act.overflows).Bool("grown", g_actGrown)
+        .Bool("hooks", g_actHooks).Bool("log", g_actLog);
+    return a.End();
+}
+
+// The two telemetry hooks alone (the layer is off): only when [Teams] W32ActorLog=1, and only over #1077's bytes.
+void InstallActorLogOnly() {
+    for (const auto& ck : kActorsChecks) {
+        if (ck.addr != kActAllocHook && ck.addr != kActFreeHook) continue;
+        uint8_t cur[kW32MaxOrig] = {};
+        if (!mem::SafeRead(ck.addr, cur, ck.n) || std::memcmp(cur, ck.orig, ck.n) != 0) {
+            LOG_ERROR("[w32] actor log: bytes at %08x differ from #1077; not installed", static_cast<unsigned>(ck.addr));
+            return;
+        }
+    }
+    auto al = safetyhook::MidHook::create(reinterpret_cast<void*>(kActAllocHook), &ActAllocHook);
+    auto fr = safetyhook::MidHook::create(reinterpret_cast<void*>(kActFreeHook), &ActFreeHook);
+    if (!al || !fr) {
+        LOG_ERROR("[w32] actor log: a hook failed; not installed");
+        return;
+    }
+    g_actAlloc = std::move(*al);
+    g_actFree = std::move(*fr);
+    g_actHooks = true;
+    events::Subscribe(events::Event::Frame, [] { ActFrame(); });
+    LOG_INFO("[w32] actor log on ([Teams] W32ActorLog=1), vanilla table (%d ids)", actors::kVanillaIds);
+}
+
 int32_t ActiveWormIndex();
 
 std::string StatusJson() {
@@ -295,7 +425,8 @@ std::string StatusJson() {
     o.Bool("ready", Ready()).Int("mode", Mode()).Bool("installed", g_applied).Bool("off", g_off).Str("why", g_why)
         .Raw("sites", sites.End()).Str("fnv", fnv).Raw("containers", made.End()).Int("handles", CountHandles())
         .Int("active", active).Int("active16plus", active16).Str("activeMask", maskTxt).Str("teams", teams).Raw("health", "[" + health + "]")
-        .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0);
+        .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0)
+        .Raw("actors", ActorsJson());
     return o.End();
 }
 
@@ -345,10 +476,12 @@ void Install() {
     g_installed = true;
     testcmd::Register("teams.w32", &VerbStatus);
     config::EnsureKey("Teams", "Worms32", "1");
+    g_actLog = config::GetBool("Teams", "W32ActorLog", false);
     if (!config::GetBool("Teams", "Worms32", true)) {
         g_off = true;
         g_why = "off ([Teams] Worms32=0)";
         LOG_INFO("[w32] off ([Teams] Worms32=0): nothing installed; a slots-32 document is acked w32_unavailable");
+        if (g_actLog && game::IsKnownBuild()) InstallActorLogOnly();
         return;
     }
     if (!game::IsKnownBuild()) {
@@ -357,6 +490,10 @@ void Install() {
     }
     if (Rd<uintptr_t>(kMgr) != 0) {
         Refuse("a WormManager already exists (the ASI loaded late)");
+        return;
+    }
+    if (Rd<uintptr_t>(kScene) != 0) {
+        Refuse("the scene manager already exists (the ASI loaded late): its actor table cannot grow");
         return;
     }
     PatchSet e;
@@ -375,6 +512,19 @@ void Install() {
     e.tables = {reinterpret_cast<uintptr_t>(g_inv), reinterpret_cast<uintptr_t>(g_aip), reinterpret_cast<uintptr_t>(g_aib),
                 reinterpret_cast<uintptr_t>(g_aiw)};
     g_p.Add(std::move(e));
+    PatchSet a;
+    a.name = "actors";
+    a.checks = kActorsChecks;
+    a.nChecks = std::size(kActorsChecks);
+    a.puts = kActorsPuts;
+    a.nPuts = kActorsNumPuts;
+    a.caves = kActorsCaves;
+    a.nCaves = kActorsNumCaves;
+    a.bounds = kActorsBounds;
+    a.nBounds = kActorsNumBounds;
+    a.relocs = kActorsRelocs;
+    a.nRelocs = kActorsNumRelocs;
+    g_p.Add(std::move(a));
     // Tables the game may have filled before the install (it normally has not): copied now, the old ones zeroed after.
     const bool hadInv = Take<uint32_t>(kInvOld, g_inv, false), hadAip = Take<uint32_t>(kAipOld, g_aip, false);
     const bool hadAiw = Take<uint32_t>(kAiwOld, g_aiw, false), hadAib = Take<uint8_t>(kAibOld, g_aib, false);
@@ -388,15 +538,25 @@ void Install() {
     });
     auto ip = safetyhook::InlineHook::create(reinterpret_cast<void*>(0x5b4db0), reinterpret_cast<void*>(&InitPositions));
     auto rl = safetyhook::InlineHook::create(reinterpret_cast<void*>(0x50b1f0), reinterpret_cast<void*>(&Release));
-    if (!z || !ip || !rl) {
-        g_p.Rollback();
-        Refuse(std::string("a hook failed (zero ") + (z ? "ok" : "failed") + ", positions " + (ip ? "ok" : "failed") + ", release " +
-               (rl ? "ok" : "failed") + "); every patch was put back");
+    auto ac = safetyhook::MidHook::create(reinterpret_cast<void*>(kActCtorHook), &ActCtorHook);
+    auto aa = safetyhook::MidHook::create(reinterpret_cast<void*>(kActAllocHook), &ActAllocHook);
+    auto af = safetyhook::MidHook::create(reinterpret_cast<void*>(kActFreeHook), &ActFreeHook);
+    if (!z || !ip || !rl || !ac || !aa || !af) {
+        const std::string what = std::string("a hook failed (zero ") + (z ? "ok" : "failed") + ", positions " + (ip ? "ok" : "failed") +
+                                 ", release " + (rl ? "ok" : "failed") + ", actor ctor " + (ac ? "ok" : "failed") + ", actor alloc " +
+                                 (aa ? "ok" : "failed") + ", actor free " + (af ? "ok" : "failed") + "); every patch was put back";
+        g_p.Rollback();   // the hooks that were made unhook themselves when they go out of scope (no shared bytes)
+        Refuse(what);
         return;
     }
     g_zero = std::move(*z);
     g_initPos = std::move(*ip);
     g_release = std::move(*rl);
+    g_actCtor = std::move(*ac);
+    g_actAlloc = std::move(*aa);
+    g_actFree = std::move(*af);
+    g_actGrown = true;
+    g_actHooks = true;
     if (hadInv) Take<uint32_t>(kInvOld, g_inv, true);
     if (hadAip) Take<uint32_t>(kAipOld, g_aip, true);
     if (hadAiw) Take<uint32_t>(kAiwOld, g_aiw, true);
@@ -405,12 +565,15 @@ void Install() {
     g_why = "waiting for the game's containers (boot)";
     internal::SetPatchSetFnv(g_p.Fnv());
     internal::SetBackend(&BackendSetMode);
-    events::Subscribe(events::Event::Frame, [] { OnFrame(); });
+    events::Subscribe(events::Event::Frame, [] {
+        OnFrame();
+        ActFrame();
+    });
     const Counts c = g_p.Count();
-    LOG_INFO("[w32] installed: S %zu (%zu caves), B %zu, R %zu, %zu checked ranges, fnv %08x; WormManager 0x1f0 -> 0x270; hooks: "
-             "zeroing, InitialiseWormPositions, Rm release%s",
-             c.s, c.caves, c.b, c.r, c.checks, static_cast<unsigned>(g_p.Fnv()),
-             hadInv || hadAip || hadAiw || hadAib ? "; tables the game had filled were moved" : "");
+    LOG_INFO("[w32] installed: S %zu (%zu caves), B %zu, R %zu, %zu checked ranges, fnv %08x; WormManager 0x1f0 -> 0x270; scene actor "
+             "table %d -> %d ids (0x3084 -> 0x3c74)%s; hooks: zeroing, InitialiseWormPositions, Rm release, actor ctor/alloc/free%s",
+             c.s, c.caves, c.b, c.r, c.checks, static_cast<unsigned>(g_p.Fnv()), actors::kVanillaIds, actors::kIds,
+             g_actLog ? ", actor log on" : "", hadInv || hadAip || hadAiw || hadAib ? "; tables the game had filled were moved" : "");
     jlog::Rec("w32", jlog::Level::Info, "installed").Uint("s", c.s).Uint("b", c.b).Uint("r", c.r).Uint("caves", c.caves)
         .Hex("fnv", g_p.Fnv());
 }
