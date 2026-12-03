@@ -31,6 +31,7 @@ extern "C" {
 #include "lua/sim/sim_worms.h"
 #include "lua/sim/turnhold.h"
 #include "lua/sim/endturn.h"
+#include "teams/w32/w32.h"
 #include "melange/sim.h"
 #include "melange/wormsign.h"
 #include "weapons/behaviour.h"
@@ -1326,7 +1327,7 @@ struct FakeWorms final : sw::Backend {
         bool valid = false;
         sw::WormInfo w{};
     };
-    Slot slots[sw::kMaxWorms];
+    Slot slots[sw::kMaxSlots];
     float land[6] = {-100, 0, -50, 100, 60, 50};
     int writes = 0;
     bool Read(int slot, sw::WormInfo* out) override {
@@ -1423,6 +1424,173 @@ wum.events.on("tick", function(t)
 end)
 )";
 
+// Golden bytes of the four worm contributors (melange.wormanchor, wormkill, wormdamage, wormmove) for one fixed 16-slot
+// state, captured from the Melange 0.19 code (release-0.19.0 @ 70e00f4) before the 32-slot change. Runs first in main,
+// at sim tick 0, so the ticks the ledgers keep are fixed.
+uint64_t GoldenFnv(const uint8_t* p, size_t n) {
+    uint64_t h = 1469598103934665603ULL;
+    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ULL;
+    return h;
+}
+struct GoldenBytes {
+    size_t anchor, kill, damage, move;
+    uint64_t fAnchor, fKill, fDamage, fMove;
+};
+void GoldenState(FakeWorms& fake, int slots) {
+    for (int s = 0; s < slots; ++s) {
+        char name[16];
+        snprintf(name, sizeof name, "W%d", s);
+        fake.Set(s, 10.f * s, 5.f + s, -3.f * s, static_cast<uint8_t>(s / 4), static_cast<uint16_t>(100 + s), sw::kAmbulatory, name);
+    }
+    sw::SetBackend(&fake);
+    sw::ResetMatch();
+    const char* why = nullptr;
+    sw::KillOpts quiet;
+    quiet.explode = false;
+    quiet.throes = 40;
+    uint16_t hp = 0;
+    bool ok = sw::Anchor(0, true, &why) && sw::Anchor(7, true, &why) && sw::Anchor(15, true, &why) &&
+              sw::QueueAnchorInput(7, sw::AnchorInput::Jump) && sw::QueueAnchorInput(15, sw::AnchorInput::Fire) &&
+              sw::Kill(3, quiet, &why) && sw::Kill(12, sw::KillOpts{}, &why) && sw::Damage(1, 30, true, &hp, &why) &&
+              sw::Damage(15, 5, false, &hp, &why) && sw::Damage(1, 2, false, &hp, &why) && sw::SetMoveScale(4, 500, 700, &why) &&
+              sw::SetMoveScale(15, 100, 1000, &why);
+    Expect(ok, "golden state set");
+}
+GoldenBytes GoldenCapture(uint8_t (*buf)[2048]) {
+    GoldenBytes g{};
+    g.anchor = sw::HashBytes(buf[0], sizeof buf[0]);
+    g.kill = sw::KillHashBytes(buf[1], sizeof buf[1]);
+    g.damage = sw::DamageHashBytes(buf[2], sizeof buf[2]);
+    g.move = sw::MoveHashBytes(buf[3], sizeof buf[3]);
+    g.fAnchor = GoldenFnv(buf[0], g.anchor);
+    g.fKill = GoldenFnv(buf[1], g.kill);
+    g.fDamage = GoldenFnv(buf[2], g.damage);
+    g.fMove = GoldenFnv(buf[3], g.move);
+    return g;
+}
+
+void TestWormsGolden() {
+    namespace w32 = melange::teams::w32;
+    // The 0.19 bytes: 16 x 14 + 10 (anchors and the input queue), 16 x 10 (kills), 16 x 14 (damage), 16 x 4 (moves).
+    const GoldenBytes k19{234, 160, 224, 64, 0x10b354f479f98f2cULL, 0xbfce38c7b2577476ULL, 0x992690cd5b48e16aULL,
+                          0x26110aba50ca8f27ULL};
+    auto same = [](const GoldenBytes& a, const GoldenBytes& b) {
+        return a.anchor == b.anchor && a.kill == b.kill && a.damage == b.damage && a.move == b.move && a.fAnchor == b.fAnchor &&
+               a.fKill == b.fKill && a.fDamage == b.fDamage && a.fMove == b.fMove;
+    };
+    static uint8_t b16[4][2048], f16[4][2048], b32[4][2048];
+    for (int pass = 0; pass < 2; ++pass) {
+        // pass 0: the stub as the game starts (no 32-worm layer, 16 slots); pass 1: the layer ready, a 16-slot match.
+        w32::ForTestsForce(pass == 1, 16);
+        FakeWorms fake;
+        GoldenState(fake, 32);  // containers in all 32 slots: a 16-slot match must not see 16-31
+        const GoldenBytes g = GoldenCapture(pass ? f16 : b16);
+        if (getenv("W32_GOLDEN_PRINT"))
+            printf("GOLDEN sim %zu %zu %zu %zu %016llx %016llx %016llx %016llx\n", g.anchor, g.kill, g.damage, g.move,
+                   static_cast<unsigned long long>(g.fAnchor), static_cast<unsigned long long>(g.fKill),
+                   static_cast<unsigned long long>(g.fDamage), static_cast<unsigned long long>(g.fMove));
+        Expect(same(g, k19), pass ? "16-slot match with the 32-worm layer ready: the four worm contributors hash 0.19's bytes"
+                                  : "16 slots: the four worm contributors hash exactly Melange 0.19's bytes");
+        const char* why = nullptr;
+        Expect(!sw::Anchor(16, true, &why) && std::string(why) == "no worm" && !sw::Anchored(16) && !sw::Pinned(31),
+               "a 16-slot match: slot 16 is no worm, even with a container there");
+        sw::ResetMatch();
+        sw::SetBackend(nullptr);
+    }
+
+    // A 32-slot match: every producer gives 32 records, the first 16 the same bytes as the 16-slot match.
+    w32::ForTestsForce(true, 32);
+    FakeWorms fake;
+    GoldenState(fake, 32);
+    const char* why = nullptr;
+    sw::KillOpts big;
+    big.grave = false;
+    big.throes = 300;
+    uint16_t hp = 0;
+    const bool ok = sw::Anchor(20, true, &why) && sw::Anchor(31, true, &why) && sw::Kill(25, big, &why) &&
+                    sw::Damage(31, 7, true, &hp, &why) && hp == 124 && sw::SetMoveScale(16, 250, 900, &why);
+    Expect(ok, "slots 16-31 take anchors, kills, damage and move scales in a 32-slot match");
+    const GoldenBytes g = GoldenCapture(b32);
+    Expect(g.anchor == sw::HashLen(32) && g.kill == sw::KillHashLen(32) && g.damage == sw::DamageHashLen(32) &&
+               g.move == sw::MoveHashLen(32) && g.anchor == 458 && g.kill == 320 && g.damage == 448 && g.move == 128,
+           "32 slots: 32 records each");
+    Expect(memcmp(b32[0], b16[0], 16 * 14) == 0 && memcmp(b32[0] + 32 * 14, b16[0] + 16 * 14, 10) == 0 &&
+               memcmp(b32[1], b16[1], 160) == 0 && memcmp(b32[2], b16[2], 224) == 0 && memcmp(b32[3], b16[3], 64) == 0,
+           "32 slots: slots 0-15 hash as in the 16-slot match, the input queue tail too");
+    uint32_t th = 0, pts = 0;
+    uint16_t walk = 0;
+    memcpy(&th, b32[1] + 25 * 10 + 2, 4);
+    memcpy(&pts, b32[2] + 31 * 14, 4);
+    memcpy(&walk, b32[3] + 16 * 4, 2);
+    Expect(b32[0][20 * 14] == 1 && b32[0][31 * 14 + 1] == 1 && b32[1][25 * 10] == 1 && b32[1][25 * 10 + 1] == 1 && th == 300 &&
+               pts == 7 && walk == 250,
+           "32 slots: slots 16-31 are hashed (anchor 20 and 31, kill 25, damage 31, move 16)");
+    Expect(sw::HashBytes(b32[0], sw::HashLen(16)) == 0 && sw::KillHashBytes(b32[1], sw::KillHashLen(16)) == 0 &&
+               sw::DamageHashBytes(b32[2], sw::DamageHashLen(31)) == 0 && sw::MoveHashBytes(b32[3], sw::MoveHashLen(32) - 1) == 0,
+           "32 slots: a buffer sized for 16 is refused");
+    Expect(sw::AnchoredCount() == 5 && sw::AnyKillPending() && sw::AnyMoveScaled(), "32 slots: the counters see 16-31");
+    Expect(!sw::Anchor(32, true, &why) && std::string(why) == "no worm", "slot 32 is no worm");
+    sw::ResetMatch();
+    Expect(sw::AnchoredCount() == 0 && !sw::Anchored(31) && !sw::KillPending(25, nullptr) && !sw::AnyMoveScaled(),
+           "ResetMatch clears slots 16-31 too");
+    sw::SetBackend(nullptr);
+    w32::ForTestsForce(false, 16);
+}
+
+// wum.sim.slots(), wum.sim.worm and wum.sim.worms over 16 and 32 slots (Melange 0.20).
+const char kSlotsMod[] = R"(
+local s = wum.sim.storage
+local function r(...) local t = {} for i = 1, arg.n do t[i] = tostring(arg[i]) end return table.concat(t, ",") end
+s.slots = r(wum.sim.slots())
+local w = wum.sim.worm(31)
+s.w31 = w and (w.slot .. ":" .. w:name() .. ":" .. r(w:team())) or r(wum.sim.worm(31))
+s.w32 = r(wum.sim.worm(32))
+local list, n = wum.sim.worms()
+s.count = n .. ":" .. list[n]
+s.anch = w and r(w:anchor(true), w:anchored()) or "-"
+local ok, e = pcall(wum.sim.worm, "x")
+s.err = tostring(e)
+)";
+
+void TestWormSlots() {
+    namespace w32 = melange::teams::w32;
+    for (int slots : {16, 32}) {
+        w32::ForTestsForce(true, slots);
+        FakeWorms fake;
+        for (int i = 0; i < 32; ++i) fake.Set(i, 1.f * i, 2, 3, static_cast<uint8_t>(i / 8), 100, sw::kAmbulatory, ("S" + std::to_string(i)).c_str());
+        sw::SetBackend(&fake);
+        sw::AddSimFunctions();  // already added by TestWorms: refused as a duplicate, still registered
+        g_modLog.clear();
+        fake::runState = 1;
+        fake::allowAll = false;
+        fake::L = fake::NewMatchVM();
+        core::SetSources({{"slots", "1.0.0", "@slots/sim.lua", kSlotsMod}});
+        core::ContextCreated(fake::L);
+        Expect(core::Init({"GameLogic.Turn.Ended"}, true), "slots mod loaded");
+        const std::string tag = " (" + std::to_string(slots) + " slots)";
+        if (slots == 16) {
+            Expect(Storage("slots", "slots") == "16", "wum.sim.slots() is 16" + tag);
+            Expect(Storage("slots", "w31") == "nil,no worm" && Storage("slots", "w32") == "nil,no worm", "worm 31 is no worm" + tag);
+            Expect(Storage("slots", "count") == "16:15", "wum.sim.worms lists 0-15: " + Storage("slots", "count"));
+            Expect(Storage("slots", "err").find("(0 to 15)") != std::string::npos, "the error names 0 to 15: " + Storage("slots", "err"));
+        } else {
+            Expect(Storage("slots", "slots") == "32", "wum.sim.slots() is 32" + tag);
+            Expect(Storage("slots", "w31") == "31:S31:3,3", "worm 31 reads its container: " + Storage("slots", "w31"));
+            Expect(Storage("slots", "w32") == "nil,no worm", "worm 32 is no worm" + tag);
+            Expect(Storage("slots", "count") == "32:31", "wum.sim.worms lists 0-31: " + Storage("slots", "count"));
+            Expect(Storage("slots", "anch") == "true,true,true" && sw::Anchored(31), "worm 31 anchors: " + Storage("slots", "anch"));
+            Expect(Storage("slots", "err").find("(0 to 31)") != std::string::npos, "the error names 0 to 31: " + Storage("slots", "err"));
+        }
+        core::ContextClosing(fake::L);
+        lua_close(fake::L);
+        fake::L = nullptr;
+        sw::ResetMatch();
+        sw::SetBackend(nullptr);
+        core::SetSources({});
+    }
+    w32::ForTestsForce(false, 16);
+}
+
 void TestWorms() {
     FakeWorms fake;
     fake.Set(0, 10, 20, 30, 0, 100, sw::kAmbulatory, "Zero");
@@ -1473,10 +1641,10 @@ void TestWorms() {
     Expect(events == std::vector<std::string>({"1:on"}), "observer: one anchor");
 
     uint8_t h1[sw::kHashBytes], h2[sw::kHashBytes];
-    Expect(sw::HashBytes(h1, sizeof h1) == sw::kAnchorHashBytes && sw::HashBytes(h2, sizeof h2) == sw::kAnchorHashBytes &&
-               memcmp(h1, h2, sw::kAnchorHashBytes) == 0 && h1[14 * 1] == 1 && h1[14 * 1 + 1] == 1 && h1[0] == 0,
+    Expect(sw::HashBytes(h1, sizeof h1) == sw::AnchorHashLen(16) && sw::HashBytes(h2, sizeof h2) == sw::AnchorHashLen(16) &&
+               memcmp(h1, h2, sw::AnchorHashLen(16)) == 0 && h1[14 * 1] == 1 && h1[14 * 1 + 1] == 1 && h1[0] == 0,
            "hash bytes: per slot anchored, pinned and the pin, deterministic; no anchor input yet: the 0.17 length");
-    Expect(sw::HashBytes(h1, 10) == 0 && sw::HashBytes(h1, sw::kAnchorHashBytes) == 0, "hash bytes refuse a short buffer");
+    Expect(sw::HashBytes(h1, 10) == 0 && sw::HashBytes(h1, sw::HashLen(16) - 1) == 0, "hash bytes refuse a short buffer");
 
     // Each tick: the engine's physics step, the entity hook's post-step re-pin, then the script service's Update
     // (where the mod's tick handler reads) with the sim tick hook's RepinAll after it.
@@ -1505,9 +1673,9 @@ void TestWorms() {
         const size_t n = sw::HashBytes(q1, sizeof q1);
         uint16_t pending = 0;
         uint32_t total = 0;
-        memcpy(&pending, q1 + sw::kAnchorHashBytes, 2);
-        memcpy(&total, q1 + sw::kAnchorHashBytes + 2, 4);
-        Expect(n == sw::kHashBytes && pending == 1 && total == 1 && memcmp(q1, h1, sw::kAnchorHashBytes) == 0,
+        memcpy(&pending, q1 + sw::AnchorHashLen(16), 2);
+        memcpy(&total, q1 + sw::AnchorHashLen(16) + 2, 4);
+        Expect(n == sw::HashLen(16) && pending == 1 && total == 1 && memcmp(q1, h1, sw::AnchorHashLen(16)) == 0,
                "hash bytes: once an input is queued the queue follows the anchor set (1 pending, 1 this match)");
     }
     Expect(Storage("worms", "inputs") == "", "nothing raised inside the input hook");
@@ -1539,10 +1707,10 @@ void TestWorms() {
         uint16_t pending = 9;
         uint32_t total = 0, got = 0;
         const size_t n = sw::HashBytes(f1, sizeof f1);
-        memcpy(&pending, f1 + sw::kAnchorHashBytes, 2);
-        memcpy(&total, f1 + sw::kAnchorHashBytes + 2, 4);
-        memcpy(&got, f1 + sw::kAnchorHashBytes + 6, 4);
-        Expect(n == sw::kHashBytes && pending == 0 && total == 4 && got == fold,
+        memcpy(&pending, f1 + sw::AnchorHashLen(16), 2);
+        memcpy(&total, f1 + sw::AnchorHashLen(16) + 2, 4);
+        memcpy(&got, f1 + sw::AnchorHashLen(16) + 6, 4);
+        Expect(n == sw::HashLen(16) && pending == 0 && total == 4 && got == fold,
                "hash bytes: 0 pending, 4 this match, the FNV-1a fold of slot, input and tick");
     }
     // A fire press the anchor lets through (the worm attacks) is raised as "fire" (fx-st: Weapon.Fired comes only once a
@@ -1586,7 +1754,7 @@ void TestWorms() {
     Expect(sw::QueueAnchorInput(0, sw::AnchorInput::Back), "an input queued just before the match closes");
     sw::ResetMatch();
     Expect(sw::AnchoredCount() == 0 && !sw::Anchored(0), "ResetMatch forgets the anchors");
-    Expect(sw::AnchorInputCount() == 0 && sw::DispatchAnchorInputs() == 0 && sw::HashBytes(h1, sizeof h1) == sw::kAnchorHashBytes,
+    Expect(sw::AnchorInputCount() == 0 && sw::DispatchAnchorInputs() == 0 && sw::HashBytes(h1, sizeof h1) == sw::AnchorHashLen(16),
            "ResetMatch forgets the queued inputs and the count: the 0.17 hash length again");
     melange::sim::RemoveTickHook(th);
     Expect(lua_gettop(fake::L) == 0 && fake::runState == 1 && fake::halts.empty(), "stack balanced, match running");
@@ -1675,8 +1843,8 @@ void TestMoveScale() {
     Expect(!sw::MoveScaleOf(-1, &wk, &jp) && !sw::MoveScaleOf(16, &wk, &jp) && sw::AnyMoveScaled(), "bad slots are vanilla");
 
     uint8_t h1[sw::kMoveHashBytes], h2[sw::kMoveHashBytes];
-    Expect(sw::MoveHashBytes(h1, sizeof h1) == sw::kMoveHashBytes && sw::MoveHashBytes(h2, sizeof h2) == sw::kMoveHashBytes &&
-               memcmp(h1, h2, sizeof h1) == 0 && h1[4] == (500 & 0xff) && h1[5] == (500 >> 8) && h1[6] == (300 & 0xff) &&
+    Expect(sw::MoveHashBytes(h1, sizeof h1) == sw::MoveHashLen(16) && sw::MoveHashBytes(h2, sizeof h2) == sw::MoveHashLen(16) &&
+               memcmp(h1, h2, sw::MoveHashLen(16)) == 0 && h1[4] == (500 & 0xff) && h1[5] == (500 >> 8) && h1[6] == (300 & 0xff) &&
                h1[7] == (300 >> 8) && h1[0] == (1000 & 0xff) && h1[1] == (1000 >> 8),
            "hash bytes: per slot walk and jump, little-endian, deterministic");
     Expect(sw::MoveHashBytes(h1, 10) == 0, "hash bytes refuse a short buffer");
@@ -1945,6 +2113,7 @@ int main() {
     cfg.instrPerCall = 200000;
     core::Configure(cfg);
 
+    TestWormsGolden();  // first: at sim tick 0
     TestRegistration();
     {
         const auto sp = melange::mem::QueryAddressSpace();
@@ -1990,6 +2159,7 @@ int main() {
     TestLevelSims();
     TestTurnsAndWater();
     TestWorms();
+    TestWormSlots();
     TestMoveScale();
     TestTurnHold();
     TestSpade();

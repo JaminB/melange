@@ -85,7 +85,7 @@ melange::bus::MsgId g_press[2], g_release[2], g_delete = melange::bus::kInvalidI
 int SlotOfEntity(uintptr_t e) {
     if (!e) return -1;
     const uint8_t s = Rd<uint8_t>(e + 0x30);
-    return s < sw::kMaxWorms && Rd<uint8_t>(e + 0x45) ? s : -1;
+    return s < sw::Slots() && Rd<uint8_t>(e + 0x45) ? s : -1;
 }
 
 void ResolveIds() {

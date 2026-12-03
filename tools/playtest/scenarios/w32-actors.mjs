@@ -262,7 +262,8 @@ async function cluster() {
     s = await g.call("level.test.selectWeapon", { weapon: "kWeaponClusterGrenade" });
     note("select", JSON.stringify(s).slice(0, 200));
     await sleep(1500);
-    f = pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", "up:500", "--power", "900", "--max-shots", "1"], 120);
+    // the probe sees slots 0..15 only (before w32/sim): for a worm of slot 16+ it reads no weapon, so the retry forces
+    f = pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", "up:500", "--power", "900", "--max-shots", "1", ...(k ? ["--force"] : [])], 120);
     note("fire", JSON.stringify(f).slice(0, 300));
   }
   return { ok: !!f?.ok, select: s, fire: f };
