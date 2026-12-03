@@ -643,8 +643,9 @@ target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _
 target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(teams_selftest PRIVATE lua50_ref)
 
-# The 32-worm storage layer interface (src/teams/w32; the stub contract until the engine task replaces w32_stub.cpp).
-add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp src/teams/w32/w32_stub.cpp)
+# The 32-worm layer without the game (src/teams/w32): the state contract (w32_state.cpp, what other self-tests link for
+# Slots()), the generated engine table's consistency and the Patcher over a fake image of #1077's bytes.
+add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp src/teams/w32/w32_state.cpp src/teams/w32/patcher.cpp)
 target_include_directories(w32_selftest PRIVATE src src/sdk)
 target_compile_definitions(w32_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(w32_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)

@@ -381,3 +381,115 @@ sized at 0x5f7389 (S). **No change, no hook.**
 - [?] The renderer's per-pass light limit (WormLight 16+, accepted gap).
 - [?] A real Specialist match at 7-8 (Q5.2): the function-level failure is proven.
 - [?] Air strike actor cost measured live (6 bombs from the Erg run, +6 Payload actors inferred).
+
+## Engine layer (w32-engine): what Melange 0.20 patches, and how
+
+Task w32-engine, branch `w32/engine`. Code: `src/teams/w32/` (`w32.cpp` the game glue, `patcher.{h,cpp}` the game-free
+applier, `w32_state.cpp` the state the self-tests link, `patch_types.h`, the generated `engine_patches.inc`); generator
+`tools/w32/gen_engine.py` on the shared library `tools/w32/x86patch.py`; self-test `tests/w32_selftest.cpp`.
+
+### The layers
+
+| Layer | When | What |
+|---|---|---|
+| **S** (storage) | at ASI start (`teams::Install` -> `w32::Install`), before frame 1 | every S row below, the relocation of four tables into Melange (`g_inv`, `g_aip` u32[32]; `g_aiw` u32[32], `g_aib` u8[32]) and three hooks: the WormManager ctor's zeroing (mid hook 0x5b51db), InitialiseWormPositions (inline 0x5b4db0) and the Rm release (inline 0x50b1f0). Every checked range is verified first: one byte that is not #1077's and nothing is written, `Ready()` stays false, one `[w32] NOT installed: ...` line. A failed write or hook puts every byte back |
+| **S, second pass** | the first frame where the game's containers are loaded (`AppReady`, `g_inv[0]` set, `Worm.Data17` found) | containers `Worm.Data18..31`, `Inventory.Worm18..31`, `AIParams.Worm18..31` cloned from slot 17 (DRM AddResource 0x6a5a70) and the 48 handles of slots 16..31 (DRM vtable +0x74, as the Rm init loop 0x50d350 does). `Ready()` turns true only when all 48 are there (`[w32] ready: ...`); 10 failed tries end in `[w32] NOT ready` |
+| **B** (bounds) | `w32::SetMode(16\|32)`, main thread only, between matches | every B field to its 16 or 32 value, in place or inside a cave. The current bytes are checked first (each field must hold one of the two modes' values) or nothing is written. `SetMode(16)` also clears Active (+0x124) of Worm.Data 16..31 |
+
+**Switch points** [V source]: `teams::OnFrozen` (offline StartGame, the lobby's "left the lobby", FreezeReplay; skipped
+while a Test is armed), `teams::SetTestOverride` (the level.test arm, on the main thread about 2 s before the load
+frame), `OnVmCreated` (re-asserts; a switch there logs `[teams] w32 late switch`), `OnVmClosed` (back to 16) and the
+teams frame poll (back to 16 when nothing asks for 32: a disarmed Test, dropped rules). A SetMode from another thread is
+refused (`[w32] mode N refused: called off the main thread`).
+
+**Kill switch:** `[Teams] Worms32=0` in Melange.ini (default 1) installs nothing: `Ready()` is false, `teams.w32`
+says `off`, and a `slots: 32` document is acked `err:w32_unavailable`.
+
+**Status verb** `teams.w32` (automation; `pt verb ... teams.w32`) logs `[w32] status {json}`:
+`{ready, mode, installed, off, why, sites:{s, b, r, caves, checks}, fnv, containers:{worm, inventory, ai}, handles,
+active16plus, switches, refused, managerLive}`. `handles` counts the 48 handles of slots 16..31; `active16plus` the
+Worm.Data 16..31 with Active set (0 in a 16-slot match).
+
+**Patch-set fnv** (`w32::PatchSetFnv()`, folded into the teams fnv of a `slots: 32` match): FNV-1a over every row of
+every table (addresses, original bytes, new bytes, bound values, relocation offsets), not over where Melange's tables
+live, so equal tables give an equal fnv on every peer [V selftest].
+
+### Regenerating the table
+
+```sh
+python tools/w32/gen_engine.py           # writes src/teams/w32/engine_patches.inc and prints every site
+python tools/w32/gen_engine.py --check   # OK per checked range against the exe, and that the .inc is current
+```
+
+It needs Python 3 with capstone 5 and #1077's `WormsMayhem.exe`: `--exe <path>`, else `$MELANGE_EXE`, else
+`../melange-private/re/WormsMayhem.exe` next to the repo. The direct branch targets come from `--index <ins.tsv>` (a
+capstone instruction index) or, by default, a disassembly of every function in `re/out/functions.tsv` (both give the
+same table [V]). Each edit names the value it expects to find, so a wrong address fails the generator. A cave refuses a
+stolen range that holds a direct branch target or an aligned pointer into it (jump tables, callbacks); 0x5b5bc6's cave
+starts at 0x5b5bc3 because 0x5b5bca is a branch target. The generator also lists every register a B site's compare
+leaves known on its fall-through path (a constant the compiler may have folded): that is how 0x498ebb was found.
+
+### Counts (engine_patches.inc)
+
+53 S edits (15 written in place, 38 inside caves), 83 B fields (6 inside caves), 16 R relocations, 41 caves (3 of them
+only widen a walk end to imm32), 152 checked ranges (3 of them hook sites) [V generator, selftest].
+
+### Site table (every address in #1077)
+
+Kinds: **S** storage, always on; **B** bound, 16-value / 32-value; **R** relocation into a Melange table; **H** hook.
+
+| Area | Sites | Kind | Change | Tag |
+|---|---|---|---|---|
+| Rm Worm.Data accessor bounds | 0x50bdf5, 0x50be9c, 0x50d825 | S | `cmp esi,0x10` -> 0x20 (the handle table grows in place into 0x95b4e8[16]) | [V probe] |
+| Inventory / AIParams accessor bounds | 0x50c245, 0x50c2ec / 0x50c3b5, 0x50c45c | S | 0x10 -> 0x20 | [V probe] |
+| worm ammo bound | 0x50d643 `83 7c 24 20 10` | S | 0x20 (test_tools.cpp's `Ammo()` accepts both forms) | [V probe, review] |
+| Inventory.Worm table 0x95b548 | loads 0x50c25e, 0x50c30f; Rm init lea 0x50d431 | R | -> `g_inv[32]`. The init lea too, so the game itself resolves slots 0..15 into it (the probe copied them a frame later) | [V] |
+| AIParams.Worm table 0x95b5a8 | loads 0x50c3ce, 0x50c47f; init lea 0x50d473 | R | -> `g_aip[32]` | [V] |
+| Rm init loop bound | 0x50d487 | — | unchanged: slots 16..31 come from the second pass | [V probe] |
+| Rm release | 0x50b1f0 | H | releases `g_inv`/`g_aip` [0..31], then the original | [I] |
+| WormManager allocation | 0x5b4a69 | S | `push 0x1f0` -> 0x270 | [V probe] |
+| m_pLogicalWorm +0x24 -> +0x1f0 | 0x5b267f, 0x5b2762, 0x5b2813, 0x5b2837, 0x5b285a, 0x5b287b, 0x5b28a2, 0x5b28cd, 0x5b28d4, 0x5b28fd, 0x5b31d3, 0x5b322f, 0x5b3246, 0x5b3383, 0x5b33a1, 0x5b33c3, 0x5b3406, 0x5b3424, 0x5b3432, 0x5b4123, 0x5b4147, 0x5b4b11, 0x5b4b72, 0x5b4bad, 0x5b4bb4, 0x5b4fa9, 0x5b5a06, 0x5b5bc6 (cave from 0x5b5bc3), 0x5b5f1a, 0x5b5f2b, 0x5b6393, 0x5b658f | S (caves) | disp8 0x24 -> disp32 0x1f0 | [V probe] |
+| pointer walks: start | 0x5b2567, 0x5b2595, 0x5b293a, 0x5b29f7, 0x5b2a47, 0x5b640e, 0x5b6466, 0x5b6502 | S | 0x24 -> 0x1f0 | [V probe] |
+| pointer walks: count / end | 0x5b256a, 0x5b2598, 0x5b6411 (`mov r,0x10`, in caves); 0x5b64c5, 0x5b6565 (`cmp esi,0x10`); 0x5b2998, 0x5b2a26, 0x5b2a72 (`cmp esi,0x64`, in caves) | B | 0x10 / 0x20; end 0x230 / 0x270 | [V probe; B new] |
+| WormManager getters | 0x5b2808, 0x5b4118 (`cmp eax,0x10; ja`) | S | 0x1f (vanilla let index 16 read +0x64) | [V sweep-storage] |
+| WormManager loops | 0x5b4f8d, 0x5b5de3, 0x5b3d1a, 0x5b3dda, 0x5b3ea7, 0x5b4098 | B | 0x10 / 0x20 | [V probe] |
+| WormManager ctor zeroing | 0x5b51db | H (mid) | zeroes +0x1f0..+0x26f | [V probe] |
+| InitialiseWormPositions | 0x5b4db0 | H | 16-mode: the original. 32-mode: 32 colliders, then per slot PlaceWormAtSpawnPoint 0x5b4180, the accessor, **one sim RNG draw 0x68c015** (the original draws one per slot for a debug print; the probe's loop skipped it), the collider set-up, then the 32 dtors | [V dis; RNG draw new] |
+| AI u8[16] 0x956088 | 0x4933ea, 0x4933f3, 0x498e38, 0x498e57, 0x498e99 | R | -> `g_aib[32]` | [V review] |
+| AI u32[16] 0x956048 | 0x4933f9, 0x498e3e; walk starts 0x498ebe (`mov edx,0x95604c`), 0x499109 | R | -> `g_aiw[32]` (+4 kept) | [V review] |
+| AI release walk end | 0x499124 `cmp esi,0x956088` | R+B | `g_aiw` + 0x40 / + 0x80 | [V] |
+| AI loops | 0x493401, 0x498ea0, 0x498f6e, 0x4a9b4f, 0x4ac50b, 0x4b02fb, 0x4b3794, 0x4b3c41 | B | 0x10 / 0x20 | [V sweep-storage] |
+| AI "none found" | 0x498ea5 | B | 0x10 / 0x20 | [V sweep-storage] |
+| **AI walk index (new)** | 0x498ebb `lea ecx,[esi-0xe]` | B | disp -0xe / -0x1e. On the path after 0x498ea5 esi equals the slot count, and the compiler folded `ecx = 2` into `esi - 14`; at 32 it would start the best-target walk at 18 and name the wrong worm | [V dis] |
+| AITurnAction asserts | 0x4b5607, 0x4b5627 | B | 0x10 / 0x20 | [V sweep-constants] |
+| game loops | 0x59afe1 InitWorms, 0x4f6075, 0x4f6700, 0x4ff6d1, 0x4fff17, 0x59a532, 0x5aa60a, 0x5cb241, 0x5cb2be (crates), 0x548a38 (Alien Abduction), 0x5d69e4, 0x5d6a60 (Wormpot), 0x5841f8 (payload) | B | 0x10 / 0x20 | [V probe] |
+| PlaceMines | 0x5d0686 | B | 0x10 / 0x20 | [V review] |
+| guards | 0x58ee6f, 0x5c52de, 0x5dbf5f, 0x5ee9bf | B | 0xf / 0x1f | [V probe] |
+| InitWormsLogicEntity names | 0x59aaf2 | — | **not patched**: the char*[18] default-name table is read only for slots 0..5 (spike Q4.1); at 0x20 it would read past its end | [V spike] |
+| energy bars, health preview | 0x5e9884, 0x5e9aa6, 0x5ea001; 0x5eb7c0 | B | 0x10 / 0x20 | [V probe] |
+| speech banks | 0x607c98 | B | 0x10 / 0x20 | [V sweep-render] |
+| cameras | 0x528dab, 0x52e6f1 (`cmp r,0x10; ja`) | B | 0x10 / 0x1f | [V probe] |
+| scanner init (sizing) | 0x5f7389 `push 0x10`, loop 0x5f73ee | S | 0x20: 32 dot sprites always; 16..31 start invisible and only the 32-mode update shows them | [V dis] |
+| scanner update | 0x5f7e55 (active guard), 0x5f817f (stride end `cmp eax,0xc0`) | B | 0x10 / 0x20; 0xc0 / 0x180 | [V sweep-render] |
+| scanner draw 0x5f77e0 | — | — | not per worm (16 compass marks; spike Q4.6) | [V spike] |
+| CommentService | 0x5e2066 (assert), 0x5e245b (search) / 0x5e207f, 0x5e2641, 0x5e2aad, 0x5e3cf3 (`cmp r,0xf; ja` + `push; call 0x50bdf0`) | B | 0x10 / 0x20; 0xf / 0x1f | [V review] |
+| CommentService switches | 0x5e1eb7, 0x5e2680 | — | **never**: comment-variant jump tables after `div 0x11` | [V review] |
+| scene cast lists | 0x60ddb7, 0x60de7a, 0x60df36, 0x60dfc7, 0x60e045, 0x60e0e4 | B | 0x10 / 0x20 | [V sweep-constants] |
+| stats, accolades, ranked | 0x60ffd4, 0x618b80, 0x619413, 0x61977a, 0x61986d, 0x6198b8, 0x6198fa, 0x619937, 0x61a0bf, 0x61a192, 0x61a265, 0x61a3cb, 0x61a4a5, 0x61a575, 0x61a645, 0x6334e7 | B | 0x10 / 0x20 | [V sweep-constants; results screen ?] |
+| GameStateValidationMsg | 0x68a118 (Initialise), 0x68a827 (ValidateNow) | B | 0x10 / 0x20 | [V me] |
+| WormLight / WeaponLight | 0x5b371d, 0x5b379c | D | accepted gap: worms 16+ get no light | [V spike] |
+
+Lints run over every B site [V generator]: no loop counter of a B loop indexes a stack or static array in its function
+(the hits are team-indexed: 0x5ea0da in 0x5e9f10, the crate stack 0x5cb1b3 on another path, the weapon-name table
+0x90c924), and the only register a bound leaves known on its fall-through path is 0x498ebb's.
+
+Not in this layer: the scene actor table (2.7, task w32-actors), BubbleTrouble, NewSentryGun, ParticleEmitter and the
+0x5cc9d0 sentinel (task w32-entities), the game's Lua (task w32-lua).
+
+### Melange code that reads the patched bytes
+
+- `gamestate::Check()` expects 0x50be0e, 0x50bf7e (unchanged) [V].
+- `src/oasis/rpc/test_tools.cpp` `Ammo()`: accepts `.. 20 10 ..` and `.. 20 20 ..` at 0x50d640 and takes worms below
+  `w32::Slots()`.
+- Wormsign's enginecheck hooks 0x68a027/0x68a335 (inline) and 0x68a813 (mid, 5 bytes): no overlap with 0x68a118 or
+  0x68a827 [V].

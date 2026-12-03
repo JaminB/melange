@@ -75,6 +75,9 @@ Any other top-level key is an error.
   The applied report (`mlg.rules.applied`) keeps its 4-field form; its teams fnv also folds the slots byte and the patch-set
   fnv, but only for `slots: 32`, so a 16-slot match reports the same bytes as 0.19. Recordings of a 32-slot match list the
   core feature `worms-32` in their HEAD fixes.
+- **Turning the 32-worm layer off.** `[Teams] Worms32=0` in `Melange.ini` (default 1) installs none of the engine
+  patches (docs/w32-re.md "Engine layer"): the machine then plays exactly as 0.19 does and acks a `slots: 32` document
+  `err:w32_unavailable`. The automation verb `teams.w32` logs the layer's state (`[w32] status {...}`).
 - A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0, and no `slots: 32`) resolves to **absent**: the
   resolved document, its hash and the lobby agreement are those of a document without `teams`. A document without
   `teams` is byte-for-byte what 0.18 resolved.
