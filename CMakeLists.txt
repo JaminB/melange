@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Melange VERSION 0.19.0 LANGUAGES C CXX)
+project(Melange VERSION 0.20.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "Melange must be built for 32-bit x86 (WormsMayhem.exe is a 32-bit process). Use build.ps1.")
@@ -642,6 +642,12 @@ target_include_directories(teams_selftest PRIVATE src src/sdk)
 target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(teams_selftest PRIVATE lua50_ref)
+
+# The 32-worm storage layer interface (src/teams/w32; the stub contract until the engine task replaces w32_stub.cpp).
+add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp src/teams/w32/w32_stub.cpp)
+target_include_directories(w32_selftest PRIVATE src src/sdk)
+target_compile_definitions(w32_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(w32_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 # level.test's teams / spawns / spawnsDebug parameters (src/oasis/rpc/level_test_teams.*): 1-8 worms, the errors.
 add_executable(level_test_teams_selftest EXCLUDE_FROM_ALL

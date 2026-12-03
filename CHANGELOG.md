@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 (unreleased)
+
+32 worms
+
+- Placeholder: the engine worm ceiling rises from 16 to 32 (4 teams of 8).
+
 ## 0.19.0
 
 Worms per team and safe spawns
