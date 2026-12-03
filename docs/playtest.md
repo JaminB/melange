@@ -559,6 +559,7 @@ actors, budgets); every run counts the new `ASSERT` lines and fails on `kMaxWorm
 | `w32-budgets.mjs` | `rec`, `replay` | a 0.19 recording (`melange-wt-019/dist-va-lw-019`) replayed tick for tick on the 0.20 build |
 | `w32-entities.mjs` | step commands (`lease`, `give`, `place`, `fire`, `watch`, `release`, ...) | poison, the sentry gun and Bubble Trouble with worms in slots 16+ (`[Teams] W32Trace=1`) |
 | `w32-spike.mjs` | `A`, `B`, `C`, `D` | the spike's evidence on the scratch probe build (not a regression test) |
+| `w32-local.mjs` | `calib`, `rotation`, `stress`, `bubble`, `masskill`, `mixed`, `rec`, `refuse`, `perf`, `listing` (comma-separated share a lease); `rounds` and `results` only with `--mayEnd` | the offline game test (gt-w32-local): checker controls on slots 16+, a 34-turn 4x8 rotation, weapons stress with pools and address space (`--counts 4,4,4,4` for the control), Bubble Trouble from slot 16+, 21 kills in one turn, mixed counts, Wormsign record/replay (`--recQuit menu`) and the 0.19 refusal (`--build` the 0.19 dist), busy ms at 16 and 32 |
 
 The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowEnd` / `allowWater` only where a test
 needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
