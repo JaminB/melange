@@ -7,6 +7,9 @@
 - Engine: the worm ceiling rises from 16 to 32 (4 teams of 8). The storage (the Rm handle tables, Inventory and AIParams,
   the WormManager, the AI tables, containers for slots 18..31) is patched at start; the slot loops and guards switch per
   match, so a 16-slot match runs 0.19's exact bounds. `[Teams] Worms32=0` turns the layer off. docs/w32-re.md.
+- Engine, sim entities: Bubble Trouble, the poison cloud (ParticleEmitterLogicEntity) and the sentry gun keep a slot for
+  each of 32 worms (the objects grow; the sentry's target list moves off the stack), and a worm spawned by name can be in
+  slots 16-31. Before, a poison cloud touching a worm in slot 16 or more wrote past its object. docs/w32-re.md.
 - Rules: the `teams.slots` key (16 or 32). `teams::Plan` takes a cap (16 by default, 32 with the key); the registry gains
   `teams.maxSlots` and `teams.slots`; `wum.rules.teamPlan` returns `cap`. A machine that cannot hold 32 worms acks
   `w32_unavailable` and the start is held. `level.test` takes `slots`; recordings of a 32-slot match carry `worms-32`.

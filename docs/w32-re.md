@@ -508,3 +508,98 @@ Not in this layer: the scene actor table (2.7, task w32-actors), BubbleTrouble, 
   `w32::Slots()`.
 - Wormsign's enginecheck hooks 0x68a027/0x68a335 (inline) and 0x68a813 (mid, 5 bytes): no overlap with 0x68a118 or
   0x68a827 [V].
+
+## Entities layer (w32-entities): the per-worm arrays inside sim entities
+
+Task w32-entities, branch `w32/entities`. Generator `tools/w32/gen_entities.py` (same library and options as
+`gen_engine.py`) writes `src/teams/w32/entities_patches.inc`; `w32.cpp` applies it as a second `PatchSet` ("entities")
+next to the engine's, so the verify-first, all-or-nothing apply, the per-match B switch, the kill switch and the
+patch-set fnv cover it too. `python tools/w32/gen_entities.py --check` verifies every range against #1077, that the .inc
+is current and that no byte is shared with the engine set.
+
+**Counts:** 23 S edits (8 in place, 15 in 13 caves), 8 B fields (all in place, 0x10 / 0x20), 2 relocations (into
+Melange's `g_sentry[32]`), 33 checked ranges (4 of them the trace hook sites) [V generator, selftest]. Engine + entities:
+185 checked ranges.
+
+`x86patch.py` gained one edit kind, `code(a, new, old, table=None, roff=0)`: one instruction replaced by any
+position-independent sequence (refused if it holds a relative branch or an eip-relative operand), in place when the
+length is the same, else in a cave; with `table` the 4 bytes at `roff` are a relocation to a Melange table.
+
+### Site table (every address in #1077)
+
+| Entity | Site | Kind | Change | Tag |
+|---|---|---|---|---|
+| BubbleTroubleLogicEntity (factory 0x54f640) | 0x54f659 `push 0xa8` | S | 0xc8: room for u8[32] at +0xa8 | [V dis, review 1.5] |
+| | accessor 0x54eb50: 0x54eb74, 0x54eb80 (`mov al,[r+esi+0x7b]`) | S (caves) | disp 0x7b -> 0xa8 | [V] |
+| | update 0x54f350: 0x54f3e2, 0x54f514, 0x54f525; release 0x54f5b0: 0x54f5f3, 0x54f608 | S (caves) | disp 0x7b -> 0xa8 | [V] |
+| | init 0x54f6e0: 0x54f9a8/0x54f9ab (`mov [esi+0x7b/0x7f],eax`), 0x54f9ae, 0x54f9b4 | S | 8 dword stores zero +0xa8..+0xc7 (a cave for the first two, disp edits for the last two) | [V selftest] |
+| | update 0x54f350's stack u8[16] at [esp+0x20] (zeroed 0x54f3bb..0x54f3c7) | S (cave on 0x54f3bb) | also zeroes [esp+0x30..0x3f]: the frame's [esp+0x30..0x73] is unused (spike Q4.2); the writer 0x54f4df and the reader 0x54f510 stay | [V] |
+| | 0x54eb58 `cmp bl,0x10` (accessor bound), loops 0x54f3f9, 0x54f542, 0x54f60d | B | 0x10 / 0x20 | [V] |
+| ParticleEmitterLogicEntity (factory 0x5bf360) | 0x5bf379 `push 0x188` | S | 0x208: room for u32[32] at +0x188 | [V review 1.2] |
+| | writer 0x5beb70: 0x5beeec (test), 0x5bef0c (store), indexed by the touched worm's slot (+0x30) | S | disp 0x140 -> 0x188 | [V] |
+| | init 0x5be2e0: memset 0x5be66d `push 0x40` / 0x5be66f `lea eax,[esi+0x140]` | S (cave) | 0x80 bytes at +0x188 | [V] |
+| | 0x5bf500's 16 zero stores 0x5bf746..0x5bf7a0 | S (cave on 0x5bf746) | `push edi; push ecx; lea edi,[esi+0x188]; mov ecx,0x20; rep stosd; pop ecx; pop edi` (stores eax, as the originals did); the other 15 stores now write the unused +0x144..+0x17f | [V] |
+| | **0x5bf800's expiry walk (new, missed by the sweeps and the review):** 0x5bfc15 `lea eax,[esi+0x140]`, 0x5bfc1b `mov edx,0x10` (`sub edx,1; jne`) | S + B | base +0x188; count 0x10 / 0x20. At 16 a worm in slot 16+ would be poisoned by an emitter once and never again (its cool-down entry would never expire) | [V dis] |
+| NewSentryGunLogicEntity (factory 0x56c770) | 0x56c789 `push 0x17c` | S | 0x23c: the vec3[16] at +0xbc is the object's tail, so it grows in place to [32] | [V spike Q4.3] |
+| | fill 0x56c3f0, loop 0x56c41e | B | 0x10 / 0x20 | [V] |
+| | target pick 0x56c440: candidate list u32[16] at [esp+0x38] (it ends at the return address) | S (2 caves + R) | the store 0x56c4f6 `mov [esp+eax*4+0x38],ebp` -> `mov [eax*4+g_sentry],ebp`, the pick 0x56c526 `mov ecx,[esp+edx*4+0x30]` -> `mov ecx,[edx*4+g_sentry]`; `g_sentry` is u32[32] in Melange (the sim is single-threaded and 0x56c440 does not recurse) | [V] |
+| | loop 0x56c503 | B | 0x10 / 0x20 | [V] |
+| 0x5cc9d0 (a worm number parsed from a name; 16 = none) | 0x5cca3d `mov edi,0x10` | B | 0x10 / 0x20; the only test 0x5ccab0 `cmp [esi+0x50],edi` uses the register | [V review 1.6] |
+| scanner draw 0x5f77e0 | — | — | not per worm: its vec2[16] are the 16 compass marks (spike Q4.6); the dots are the engine set's 0x5f7389 / 0x5f73ee / 0x5f7e55 / 0x5f817f | [V spike] |
+
+**The sentry is a relocation, not a C++ hook.** The plan (MASTER 2.6, spike Q4.3) asked for a C++ version of 0x56c440
+in 32-mode. Moving only the candidate list keeps the engine's own code, its x87 distance tests and its one RNG draw
+(`(rng >> 17) % count`) byte for byte, so 16-mode is the original algorithm and 32-mode is the same algorithm over 32
+slots, with nothing to reproduce. The list is written before it is read in the same call, so a stale entry is never read.
+
+**Offsets other code reads:** BubbleTrouble +0xa8 (u8[32]), ParticleEmitter +0x188 (u32[32]), NewSentryGun +0xbc
+(vec3[32]); the old BubbleTrouble +0x7b..+0x8a and ParticleEmitter +0x140..+0x17f are unused. The emitter's live members
++0x180 / +0x184, which a poison write to slot 16 / 17 used to overwrite, are no longer in reach.
+
+**Data-flow re-check for this layer** [V]: every reference to the moved ranges inside each class's functions (BubbleTrouble
+0x54e400..0x550000 for +0x7b..+0x8b; ParticleEmitter 0x5bd000..0x5c0000 for +0x140..+0x187, which is how 0x5bfc15 was
+found; NewSentryGun 0x56bda0..0x56e200 for +0xbc..+0x17b) is either patched above or belongs to another object (a data
+container in `esi`, the sentry's helper object at +0x90, an argument).
+
+**Trace** (`[Teams] W32Trace=1`, off by default; test evidence): four safetyhook mid hooks, their bytes checked by the
+entities set so they never land on a patched byte. `[w32] trace bubble <this> in=[slots]` when a bubble's in-bubble array
+changes (0x54f547, edi = this); `[w32] trace poison emitter <this> slot <n> cooldown <t>; +0x180 a -> b, +0x184 c -> d`
+around each poison write (0x5beefe / 0x5bef13; `CLOBBERED` when either member changed); `[w32] trace sentry <this>
+candidates=[..] pick <n>; positions known for <k> of slots 16-31` at each target pick (0x56c51f). `teams.w32` adds
+`poison` (per slot: `P` poisoned, `p` pending, from Worm.Data +0x10c / +0x110, the two fields GameStateValidation
+compares at 0x689913 / 0x689945), `bubble` (`B` = Worm.Data +0xec bit 8, which the bubble sets at 0x54f4d0) and the
+trace counters.
+
+### In game (task w32-entities, W, `tools/playtest/scenarios/w32-entities.mjs`, `[Teams] W32Trace=1`)
+
+Level.test Quick Game on DinerMight, human teams, safe spawns; weapons given with `level.test.lua` (BubbleTrouble,
+SentryGun, GasCanister x9), worms parked with `level.test.placeWorm`, weapons taken with `level.test.selectWeapon` and
+fired with `input.drive`.
+
+| Run | Lease | What | Result |
+|---|---|---|---|
+| a1 | L-20261203-045648-ea5f | 8/8/8/8 `slots: 32` | boot ready, 185 checked ranges, fnv 88f4912c; mode 32, 32 active. **Poison:** a gas canister thrown by slot 16 with slots 17, 18, 24, 25 parked beside it: `poison` P on 8, 16, 17, 18, 24, 25; 1206 traced writes, 1005 of them to slots 16+, **+0x180 / +0x184 unchanged in every one** (0 -> 0, 1 -> 1, clobber 0). **Sentry:** placed by worm 10 on the diner floor; `trace sentry candidates=[21] pick 21; positions known for 16 of slots 16-31`; worm 21 knocked back. **Scanner:** red, blue, yellow and green dots (shots `a1-scanner`, `a1-sentry`, `a1-bubbleB`). No kMaxWorms / actor / CommentService assert; quit -> mode 16, Active 16..31 cleared [V] |
+| a2 | L-20261203-051243-7435 | 8/8/8/8 `slots: 32` | **Sentry** by worm 1 with nothing parked on the gun: `candidates=[16] pick 16`, worm 16 knocked back, turns go on, no non-finite position or PersistStatsStorage assert [V] |
+| b1 | L-20261203-052250-c9c6 | 4/4/4/4 without `slots` (control) | mode 16, mask 0000ffff; gas: slot 6 poisoned, 201 writes, clobber 0; sentry by worm 1: `candidates=[5] pick 5`; verdict pass [V] |
+| c1 | L-20261203-053252-444f | 4/4/4/4, `[Teams] Worms32=0` (layer off) | Bubble Trouble baseline (below); verdict pass [V] |
+
+Every lease ended `released` with `save: {changed: false}`; their build-before copies are deleted.
+
+- **Bubble Trouble could not be driven by the harness, with or without the layer** [V a1, a2, c1]. Selected by
+  `level.test.selectWeapon` (the bubble machine shows in the HUD), then Fire, FireUtil and a 2.5-4 s hold, with enemies
+  stacked on the worm, 8 units beside it and 7 / 12 units straight in front: the game makes a
+  `BubbleTroubleUtilityLogicEntity`, posts no `Weapon.Fired` and never a `BubbleTroubleLogicEntity`, so the in-bubble
+  array is never written. With `Worms32=0` (no patch at all) it is the same, so this is the drive, not the layer. The
+  utility's fire check 0x5504b0 (active worm +0xf0 == 0, then eight ray casts round the worm) refuses; why is [?]. The
+  BubbleTrouble sites are covered by the generator, the class-wide offset scan and w32_selftest (sizes, the 32-byte
+  zeroing of both arrays) only.
+- **A worm parked on a sentry gun goes non-finite** [V a1]: in a1 worm 19 was parked on the gun's spot, its position
+  read 0,0,0 from then on, `ASSERT(_finite(vPos...)) @ WXWormLogicEntity.cpp` repeated (18609 lines) and the turn never
+  ended. a2 and b1, with nothing parked on the gun, had none of it, so it is the placeWorm drive [I]; a1's
+  PersistStatsStorage asserts (164 / 172) came with the gas and sentry shots of that run only.
+- **In 16-mode the sentry's tail is uninitialised heap** [V b1: "positions known for 15 of slots 16-31"]: the grown
+  allocation is not zeroed (vanilla's ctor never zeroed its own 16 either). The fill 0x56c3f0 writes every walked slot
+  before 0x56c440 reads them, so in 16-mode slots 16..31 are never read and in 32-mode they are written first, as 0..15
+  always were.
+- The poison trace shows the cool-down entry rewritten every 40 ms per worm in both modes: the 0x5bf800 expiry walk
+  clears entries below the current time, so the walk count (B 0x5bfc1b) matters exactly as the review's array does.
