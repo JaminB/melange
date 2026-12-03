@@ -577,6 +577,44 @@ void TestChunk() {
         lua_close(L);
     }
 }
+
+// Wormpot's SetSpecialistTeam(NumWorms, Team) raises at 7 or 8 worms (its 6x6 table): with a count over 6 the wrap makes it see 6.
+std::string RunSpecialist(bool wrapTeams, int n) {
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err;
+    const std::string body = R"LUA(
+function SetSpecialistTeam(n, team) seen = n end
+origRef = SetSpecialistTeam
+function Initialise() end
+melangeInitialise()
+)LUA" + std::string("SetSpecialistTeam(") + std::to_string(n) + R"LUA(, 0)
+out = seen .. ',' .. tostring(SetSpecialistTeam == origRef)
+)LUA";
+    if (!Do(L, t::WrapChunk(wrapTeams), "=c", &err) || !Do(L, body, "=body", &err)) {
+        lua_close(L);
+        return "ERR:" + err;
+    }
+    lua_getglobal(L, "out");
+    std::string out = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(nil)";
+    lua_close(L);
+    return out;
+}
+
+void TestSpecialistClamp() {
+    Expect(RunSpecialist(true, 8) == "6,false", "a count over 6: SetSpecialistTeam(8) sees 6: " + RunSpecialist(true, 8));
+    Expect(RunSpecialist(true, 7) == "6,false", "a count over 6: SetSpecialistTeam(7) sees 6");
+    Expect(RunSpecialist(true, 4) == "4,false", "a count over 6: SetSpecialistTeam(4) is unchanged");
+    Expect(RunSpecialist(false, 8) == "8,true", "no count over 6: SetSpecialistTeam is not wrapped (8 passes through): " + RunSpecialist(false, 8));
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err;
+    Expect(Do(L, t::WrapChunk(true), "=c", &err) && Do(L, "function Initialise() end\nmelangeInitialise()\n", "=call", &err),
+           "a level without Wormpot (no SetSpecialistTeam): runs: " + err);
+    lua_close(L);
+}
 }  // namespace
 
 int main() {
@@ -584,6 +622,7 @@ int main() {
     TestNames();
     TestFnv();
     TestChunk();
+    TestSpecialistClamp();
     printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

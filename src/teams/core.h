@@ -100,8 +100,9 @@ std::string Hex16(uint64_t v);
 // The Lua 5.0 chunk, run on the match VM at its creation, that defines melangeInitialise (the entry Init calls instead of
 // Initialise). It needs the C function `melangeTeams` (op, ...) defined first:
 //   "name", k, W1, W2 -> the name of worm k;  "team", NumWorms, WormIndex;  "mines" (before lib_SetupMinesAndOildrums);
-//   "leave", ok, hasPcall;  "noinit";  "noteam" (no lib_SetupMultiplayerTeam to wrap).
-// `wrapTeams`: wrap lib_SetupMultiplayerTeam for counts 7..8. The mines wrap is always installed.
+//   "leave", ok, hasPcall;  "noinit";  "noteam" (no lib_SetupMultiplayerTeam to wrap);  "clamp" (SetSpecialistTeam wrapped).
+// `wrapTeams`: wrap lib_SetupMultiplayerTeam for counts 7..8, and clamp Wormpot's SetSpecialistTeam(NumWorms, Team) to
+// 6 worms (its 6x6 table raises at 7 or 8). The mines wrap is always installed.
 std::string WrapChunk(bool wrapTeams);
 constexpr const char* kEntryName = "melangeInitialise";
 constexpr const char* kHookName = "melangeTeams";
