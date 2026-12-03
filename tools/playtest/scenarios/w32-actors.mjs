@@ -6,7 +6,8 @@
 //
 //   node w32-actors.mjs a --worms32 1|0 --tag a1|a0
 //        4/4/4/4 without slots: the logged id stream against a model of the allocator (vanilla stack, or the 125-id fill),
-//        load: 4 single mines, 3 random crates, 2 worms killed by 3 mines each, a cluster grenade. The first 120 ids
+//        load: 4 single mines, 6 random crates, 2 worms under 4 mines each (the turn ended), groups of mines and crates
+//        until 135 allocations, a cluster grenade, 4 more crates. The first 120 ids
 //        after the match start go to <out>/<tag>.json; `node w32-actors.mjs compare a1 a0` compares two runs.
 //   node w32-actors.mjs b   8/8/8/8 slots 32: free at start >= 35, mines in groups of 4 (until 16 or free <= 18), a cluster
 //                           grenade, a scripted air strike on a spawn knot: no assert, no crash, no hang, low-water >= 8
@@ -255,16 +256,20 @@ async function cluster() {
   const t = await waitPlay(60);
   note("cluster: play", t);
   if (!t) return { ok: false, why: "no play phase" };
-  const s = await g.call("level.test.selectWeapon", { weapon: "kWeaponClusterGrenade" });
-  note("select", JSON.stringify(s).slice(0, 200));
-  await sleep(1500);
-  const f = pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", "up:500", "--power", "900", "--max-shots", "1"], 120);
-  note("fire", JSON.stringify(f).slice(0, 300));
-  return { ok: !!f.ok, select: s, fire: f };
+  let s = null, f = null;
+  for (let k = 0; k < 2 && !f?.ok; k++) {
+    if (k) { await sleep(3000); if (!(await waitPlay(40))) break; }
+    s = await g.call("level.test.selectWeapon", { weapon: "kWeaponClusterGrenade" });
+    note("select", JSON.stringify(s).slice(0, 200));
+    await sleep(1500);
+    f = pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", "up:500", "--power", "900", "--max-shots", "1"], 120);
+    note("fire", JSON.stringify(f).slice(0, 300));
+  }
+  return { ok: !!f?.ok, select: s, fire: f };
 }
 async function airstrike() {
   const p0 = await probe();
-  for (const knot of ["WORM1", "WORM0", "WORM2"]) {
+  for (const knot of ["WORM1", "Target1", "WORM5"]) {   // DinerMight details: WORM0..7, Target1..4
     const r = await tickLua(`SetData("Airstrike.Direction.Radians", 0); SetData("Airstrike.TargetEntity", "${knot}"); SetData("Airstrike.WeaponProperties", "kWeaponAirstrike"); SendMessage("GameLogic.CreateAirstrike"); return "sent"`);
     note(`airstrike on ${knot}`, JSON.stringify(r).slice(0, 200));
     await sleep(12000);
@@ -325,32 +330,56 @@ async function phaseA() {
   const W = (await worms()).filter((w) => w.a);
   REC.worms = W;
   const above = (w, dx = 20, dz = 20) => [w.x + dx, w.y + 120, w.z + dz];
-  // 4 single mines, one per team
+  // The same steps on both builds: 4 single mines, 6 random crates, two worms of two non-active teams under 4 mines
+  // each and the turn ended, groups of 4 mines and 2 crates until 135 allocations or 90 live, a cluster grenade, 4 crates.
   const one = [0, 1, 2, 3].map((t) => W.find((w) => w.t === t)).filter(Boolean);
   await mines(one.map((w) => above(w)), "4 single");
   await sleep(9000);
-  // 3 random crates
-  for (let i = 0; i < 3; i++) { const c = await tickLua(`SendMessage("GameLogic.DropRandomCrate") return "sent"`); note("crate", JSON.stringify(c).slice(0, 160)); await sleep(2500); }
-  await sleep(6000);
-  // 2 worms (teams 1 and 2, never the active team) under 3 mines each
+  for (let i = 0; i < 6; i++) { const c = await tickLua(`SendMessage("GameLogic.DropRandomCrate") return "sent"`); note("crate", JSON.stringify(c?.text ?? c).slice(0, 80)); await sleep(2000); }
+  await sleep(5000);
   const turn = await g.lua("local t=wum.game.turn() return wum.json.encode({team=t.team})").catch(() => ({}));
-  const victims = [1, 2, 3, 0].filter((t) => t !== turn?.team).slice(0, 2).map((t) => W.filter((w) => w.t === t).at(-1)).filter(Boolean);
-  for (const v of victims) await mines([above(v, 0, 0), above(v, 4, 0), above(v, 0, 4)], `3 on slot ${v.s}`);
+  REC.kills = [];
+  const before = (await worms()).filter((w) => w.a).length;
+  // two worms of two teams other than the active one under 4 mines each (spread round them, as the groups that did
+  // hurt in the earlier runs); deaths happen at the turn end, so the turn is ended after
+  const ws0 = (await worms()).filter((w) => w.a);
+  const victims = [1, 2, 3, 0].filter((t) => t !== turn?.team).slice(0, 2).map((t) => ws0.filter((w) => w.t === t).at(-1)).filter(Boolean);
+  for (const v of victims) await mines([[15, 0], [-15, 0], [0, 15], [0, -15]].map(([dx, dz]) => above(v, dx, dz)), `4 round slot ${v.s}`);
   await sleep(12000);
+  try { await g.call("level.test.endTurn", {}); } catch (e) { note("endTurn", e.message); }
+  await sleep(15000);
+  const ws1 = await worms();
+  for (const v of victims) { const w = ws1.find((x) => x.s === v.s); note(`victim ${v.s}`, w); if (w && !w.a) REC.kills.push({ slot: v.s, team: v.t, how: "mines" }); }
+  note("kills", REC.kills, "alive", ws1.filter((w) => w.a).length, "of", before);
+  // more load until 130 allocations after the start (or 90 live): crates and groups of 4 mines, alternating
+  const live = (st) => (st?.actors ? st.actors.cap - st.actors.free : 999);
+  for (let k = 0; k < 8; k++) {
+    const st = await g.w32();
+    const since = (st?.actors?.allocs ?? 0) - (REC.statusBoot?.actors?.allocs ?? 0);
+    if (since >= 135 || live(st) > 90) { note(`load stop: ~${since} allocs since the start, ${live(st)} live`); break; }
+    const ws = (await worms()).filter((w) => w.a);
+    await mines([0, 1, 2, 3].map((j) => above(ws[(k * 4 + j * 3) % ws.length], 10 * j - 15, 12)), `group ${k + 1}`);
+    await sleep(5000);
+    for (let i = 0; i < 2; i++) { await tickLua(`SendMessage("GameLogic.DropRandomCrate") return "sent"`); await sleep(1500); }
+    await sleep(3000);
+  }
   REC.wormsAfterKills = (await worms()).map((w) => ({ s: w.s, t: w.t, h: w.h, a: w.a }));
   REC.cluster = await cluster();
   await sleep(10000);
+  for (let i = 0; i < 4; i++) { await tickLua(`SendMessage("GameLogic.DropRandomCrate") return "sent"`); await sleep(2000); }
+  await sleep(4000);
   REC.statusEnd = await g.w32();
   note("status end actors", REC.statusEnd?.actors);
   const dead = REC.wormsAfterKills.filter((w) => !w.a).length;
+  REC.aliveBefore = before;
   note("dead worms", dead);
   const m = analyse(grown);
   check("log complete (no seq gaps)", REC.logGaps === 0 && m.allocs > 0, { gaps: REC.logGaps, allocs: m.allocs, frees: m.frees });
   check("ids follow the vanilla order while <= 100 live", m.mismatchWhileAtMost100Live === 0 && m.allocsWhileAtMost100Live === m.allocs,
     { mismatches: m.mismatches, at100: m.mismatchWhileAtMost100Live, first: m.firstMismatch, maxLive: m.maxLive });
   check("no live duplicate, no id >= cap, no unknown free", m.dupLive === 0 && m.outOfRange === 0 && m.freeUnknown === 0 && m.overflow === 0, m);
-  check("frees interleaved in the match", REC.matchEvents.some((e) => e.startsWith("-")) && dead >= 1, { matchFrees: REC.matchEvents.filter((e) => e.startsWith("-")).length, dead });
-  check("first 120 ids after the start logged", REC.first120.length >= 100, { n: REC.first120.length, head: REC.first120.slice(0, 12) });
+  check("frees interleaved in the match, worms killed", REC.matchEvents.some((e) => e.startsWith("-")) && dead >= 1, { matchFrees: REC.matchEvents.filter((e) => e.startsWith("-")).length, dead, kills: REC.kills });
+  check("first 120 ids after the start logged", REC.first120.length >= 120, { n: REC.first120.length, head: REC.first120.slice(0, 12) });
   const errs = assertLines(mark);
   REC.asserts = errs;
   check("no actor/kMaxWorms assert", fatal(errs).length === 0, { asserts: errs.length, fatal: fatal(errs).slice(0, 4) });
