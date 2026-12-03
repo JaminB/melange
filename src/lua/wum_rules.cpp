@@ -298,10 +298,19 @@ int RulesRegistry(lua_State* L) {
     }
     lua_setfield(L, -2, "mods");
 
-    lua_createtable(L, 0, 4);   // teams: the limits of the worms-per-team member
+    lua_createtable(L, 0, 6);   // teams: the limits of the worms-per-team member
     SetI(L, "maxPerTeam", melange::teams::kMaxPerTeam);
     SetI(L, "maxTotal", melange::teams::kMaxTotal);
     SetI(L, "maxTeams", melange::teams::kMaxTeams);
+    SetI(L, "maxSlots", melange::teams::kMaxSlots);   // 0.20: the cap with teams.slots 32 (maxTotal stays the default cap)
+    {
+        lua_createtable(L, 2, 0);   // slots: the values of the key
+        lua_pushinteger(L, 16);
+        lua_rawseti(L, -2, 1);
+        lua_pushinteger(L, melange::teams::kMaxSlots);
+        lua_rawseti(L, -2, 2);
+        lua_setfield(L, -2, "slots");
+    }
     {
         const std::vector<std::string> sp = {"safe", "engine"};
         PushStrings(L, sp);
@@ -311,9 +320,9 @@ int RulesRegistry(lua_State* L) {
     return 1;
 }
 
-// teamPlan(docOrTeams, nTeams[, lobbyCounts]) -> {counts, requested, clamped, total} | nil, "invalid", problems.
+// teamPlan(docOrTeams, nTeams[, lobbyCounts]) -> {counts, requested, clamped, total, cap} | nil, "invalid", problems.
 // docOrTeams is a rules document (table or JSON text; its "teams" member, if any) or a teams table itself. The same
-// teams::Plan the match apply uses, so a preview shows what will play (including the 16-worm cap).
+// teams::Plan the match apply uses, so a preview shows what will play (including the cap: 16, or 32 with the document's teams.slots).
 int RulesTeamPlan(lua_State* L) {
     Caller(L);
     const lua_Integer n = luaL_checkinteger(L, 2);
@@ -352,8 +361,8 @@ int RulesTeamPlan(lua_State* L) {
         PushProblems(L, problems);
         return 3;
     }
-    const melange::teams::PlanResult r = melange::teams::Plan(t.worms, lobby, static_cast<int>(n));
-    lua_createtable(L, 0, 4);
+    const melange::teams::PlanResult r = melange::teams::Plan(t.worms, lobby, static_cast<int>(n), t.slots);
+    lua_createtable(L, 0, 5);
     for (const char* key : {"counts", "requested"}) {
         const int* a = key[0] == 'c' ? r.counts : r.requested;
         lua_createtable(L, static_cast<int>(n), 0);
@@ -365,6 +374,7 @@ int RulesTeamPlan(lua_State* L) {
     }
     SetB(L, "clamped", r.clamped);
     SetI(L, "total", r.total);
+    SetI(L, "cap", t.slots);
     return 1;
 }
 

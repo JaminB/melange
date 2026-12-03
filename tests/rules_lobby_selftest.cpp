@@ -235,6 +235,29 @@ void TestHold() {
           "HoldNow: the poll's lines are kept after the publishing line: " + v.why);
 }
 
+// 0.20: the ack gate for teams.slots 32 (rules/lobby.cpp acks what SlotsGate says).
+void TestSlotsGate() {
+    const std::string doc16 = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard","teams":{"spawns":"safe","worms":[8,8,8,8]}})";
+    const std::string doc32 = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard","teams":{"slots":32,"spawns":"safe","worms":[8,8,8,8]}})";
+    Check(SlotsGate(doc32, false) == "w32_unavailable", "slots 32 without w32: w32_unavailable");
+    Check(SlotsGate(doc32, true).empty(), "slots 32 with w32 ready: no error");
+    Check(SlotsGate(doc16, false).empty() && SlotsGate("", false).empty() && SlotsGate("not json", false).empty(), "16 slots, empty and garbage pass the gate");
+    Check(SlotsGate(R"({"mode":"x"})", false).empty(), "no teams member passes");
+    Check(std::string(kW32UnavailableText) == "this machine can't hold 32 worms", "the message");
+    Ack a;
+    a.kind = AckKind::Error;
+    a.hash16 = "0123456789abcdef";
+    a.code = SlotsGate(doc32, false);
+    Check(BuildAck(a) == "1;0123456789abcdef;err:w32_unavailable", "the ack text: " + BuildAck(a));
+    const Ack b = ParseAck(BuildAck(a));
+    Check(b.kind == AckKind::Error && b.code == "w32_unavailable", "the ack parses");
+    Member self, bob;
+    self.name = "Host", self.self = true, self.hasMlg = true, self.version = "0.20.0", self.ack = "1;0123456789abcdef;ok";
+    bob.name = "Bob", bob.hasMlg = true, bob.version = "0.20.0", bob.ack = BuildAck(a);
+    const HoldVerdict v = EvaluateHold("0123456789abcdef", false, {self, bob});
+    Check(v.hold && v.why.find("Bob can't use these rules (w32_unavailable)") == 0, "the start is held like unknown_field: " + v.why);
+}
+
 void TestChanges() {
     Registry reg;
     Style s;
@@ -279,6 +302,7 @@ int main() {
     TestStatus();
     TestVersion();
     TestHold();
+    TestSlotsGate();
     TestChanges();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

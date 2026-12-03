@@ -5,6 +5,9 @@
 32 worms
 
 - Placeholder: the engine worm ceiling rises from 16 to 32 (4 teams of 8).
+- Rules: the `teams.slots` key (16 or 32). `teams::Plan` takes a cap (16 by default, 32 with the key); the registry gains
+  `teams.maxSlots` and `teams.slots`; `wum.rules.teamPlan` returns `cap`. A machine that cannot hold 32 worms acks
+  `w32_unavailable` and the start is held. `level.test` takes `slots`; recordings of a 32-slot match carry `worms-32`.
 
 ## 0.19.0
 

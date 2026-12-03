@@ -37,6 +37,7 @@
 #include "mods/lobby.h"
 #include "oasis/providers.h"
 #include "rules/teams_plan.h"
+#include "teams/w32/w32.h"
 #include "oasis/rpc/level_test_teams.h"
 #include "oasis/rpc/params.h"
 #include "render/keytap.h"
@@ -200,7 +201,7 @@ bool ValidBaseKey(const std::string& k) {
 // spawnsDebug: {skipPass1: [slot, ...]} (level_test_teams.h).
 bool ParseTeams(const json::Value& p, std::string* mode, testteams::Ask* ask, Result& r) {
     std::string err;
-    if (!testteams::Parse(p, g_inLobby, ask, &err)) return Fail(r, rpc::kBadParams, err);
+    if (!testteams::Parse(p, g_inLobby, ask, &err, teams::w32::Ready())) return Fail(r, rpc::kBadParams, err);
     if (ask->hasTeams) *mode = erg::quickstart::kModes[ask->humans == ask->n ? ask->n - 1 : 0];
     return true;
 }
@@ -356,7 +357,7 @@ void Test(const Call& c, Result& r, void*) {
         g_clean = cleanMods || !postfxOn ? CleanRoom{key, cleanMods, postfxOn} : CleanRoom{};
         g_startMode = mode == erg::quickstart::kModes[0] ? "" : mode;
     }
-    levels::test::SetTeamWorms(ask.wantsTeamsFeature() ? key : "", worms, ask.spawns == "safe", ask.skipPass1);
+    levels::test::SetTeamWorms(ask.wantsTeamsFeature() ? key : "", worms, ask.spawns == "safe", ask.skipPass1, ask.slots);
     levels::test::SetScheme(schemeLua.empty() ? "" : key, schemeName, schemeLua);
     simbridge::SetTestCleanRoom(cleanMods ? key : "");
     if (postfxOn) postfx::SetSuppressed(false);   // a clean room left over from an earlier Test that never ended
@@ -375,18 +376,18 @@ void Test(const Call& c, Result& r, void*) {
     if (!level.empty()) LOG_INFO("[erg] test: a Test of the installed pack level %s%s%s", key.c_str(), schemeName.empty() ? "" : " in the game style ", schemeName.c_str());
     jsonmini::Arr wormsOut;
     for (uint8_t w : worms) wormsOut.Raw(std::to_string(w));
-    // what teams::Plan will play (a sum over 16 is cut: the largest drops by one, ties to the highest team)
+    // what teams::Plan will play (a sum over the cap, 16 or 32, is cut: the largest drops by one, ties to the highest team)
     jsonmini::Arr plannedOut;
     int planned[teams::kMaxTeams] = {};
     bool clamped = false;
     if (ask.hasTeams) {
         int want[teams::kMaxTeams] = {}, lobby[teams::kMaxTeams] = {4, 4, 4, 4};
         for (int i = 0; i < teams::kMaxTeams; ++i) want[i] = worms[i];
-        const teams::PlanResult pr = teams::Plan(want, lobby, ask.n);
+        const teams::PlanResult pr = teams::Plan(want, lobby, ask.n, ask.slots);
         clamped = pr.clamped;
         for (int i = 0; i < teams::kMaxTeams; ++i) planned[i] = pr.counts[i];
         if (clamped)
-            LOG_INFO("[erg] test: worms per team %d/%d/%d/%d exceed the 16-worm cap: %d/%d/%d/%d play", want[0], want[1], want[2], want[3],
+            LOG_INFO("[erg] test: worms per team %d/%d/%d/%d exceed the %d-worm cap: %d/%d/%d/%d play", want[0], want[1], want[2], want[3], ask.slots,
                      planned[0], planned[1], planned[2], planned[3]);
     }
     for (int i = 0; i < ask.n; ++i) plannedOut.Raw(std::to_string(planned[i]));
@@ -394,7 +395,7 @@ void Test(const Call& c, Result& r, void*) {
                  .Bool("packLevel", !level.empty()).Str("scheme", schemeName)
                  .Str("quickStart", mode.empty() ? erg::quickstart::kModes[0] : mode.c_str())
                  .Raw("teamWorms", wormsOut.End())
-                 .Raw("plannedWorms", plannedOut.End()).Bool("clamped", clamped)
+                 .Raw("plannedWorms", plannedOut.End()).Bool("clamped", clamped).Int("slots", ask.slots)
                  .Str("spawns", ask.spawns.empty() ? "engine" : ask.spawns).Raw("spawnsDebug", ask.skipPass1 ? "{\"skipPass1\":true}" : "null")
                  .Int("meshBanks", static_cast<long long>(banks.size()))
                  .Raw("cleanRoom", jsonmini::Obj().Bool("simMods", !cleanMods).Bool("postfx", postfxOn).End())

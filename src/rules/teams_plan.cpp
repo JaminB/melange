@@ -2,7 +2,8 @@
 
 namespace melange::teams {
 
-PlanResult Plan(const int worms[kMaxTeams], const int lobby[kMaxTeams], int nTeams) {
+PlanResult Plan(const int worms[kMaxTeams], const int lobby[kMaxTeams], int nTeams, int cap) {
+    if (cap != kMaxSlots) cap = kMaxTotal;
     PlanResult r;
     const int n = nTeams < 1 ? 1 : nTeams > kMaxTeams ? kMaxTeams : nTeams;
     for (int i = 0; i < n; ++i) {
@@ -11,7 +12,7 @@ PlanResult Plan(const int worms[kMaxTeams], const int lobby[kMaxTeams], int nTea
         r.requested[i] = r.counts[i] = c;
         r.total += c;
     }
-    while (r.total > kMaxTotal) {
+    while (r.total > cap) {
         int big = 0;
         for (int i = 1; i < n; ++i)
             if (r.counts[i] >= r.counts[big]) big = i;   // >=: ties go to the highest index

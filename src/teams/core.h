@@ -31,6 +31,7 @@ struct Spec {
     bool has = false;                        // the document has a teams member
     int worms[kMaxTeams] = {0, 0, 0, 0};     // 0 = the lobby's count
     bool safeSpawns = false;                 // spawns "safe"
+    int slots = 16;                          // the plan cap: 16, or 32 (teams.slots; the caller checks w32::Ready)
 };
 
 // One backup of the frontend's counts (review a): it survives across match VMs and documents until a restore put it
@@ -90,8 +91,10 @@ std::string WormName(int k, std::string_view w1, std::string_view w2);
 std::string Utf8Cut(std::string_view s, size_t maxBytes);
 
 // The teams fnv of mlg.rules.applied and the melange.rules contributor: FNV-1a 64 over n, the four final counts (u8) and
-// the solver's pass-1 digest (u64 little-endian; 0 until the solver exists).
-uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest);
+// the solver's pass-1 digest (u64 little-endian; 0 until the solver exists). With slots 32 (0.20) it also folds the slots
+// byte and the w32 patch-set fnv (u32 little-endian), so a peer with a different patch table shows as a mismatch; with
+// slots 16 the bytes are exactly 0.19's.
+uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest, int slots = 16, uint32_t patchSetFnv = 0);
 std::string Hex16(uint64_t v);
 
 // The Lua 5.0 chunk, run on the match VM at its creation, that defines melangeInitialise (the entry Init calls instead of

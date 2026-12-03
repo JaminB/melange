@@ -40,6 +40,7 @@
 #include "rules/lobby_wire.h"
 #include "rules/registry.h"
 #include "teams/apply.h"
+#include "teams/w32/w32.h"
 #include "version.h"
 #include "wormsign/detector.h"
 
@@ -294,6 +295,9 @@ void MemberTick() {
             d.error = problems.front().code.empty() ? "invalid" : problems.front().code;
             d.message = problems.front().path + ": " + problems.front().message;
             if (problems.size() > 1) d.message += " (+" + std::to_string(problems.size() - 1) + " more)";
+        } else if (const std::string gate = wire::SlotsGate(r.canonical, teams::w32::Ready()); !gate.empty()) {
+            d.error = gate;   // held exactly like unknown_field (0.19 peers); docs/rules.md "Teams"
+            d.message = wire::kW32UnavailableText;
         } else if (r.hash16 != h.hash16) {
             d.error = "resolve";
             d.message = "the document resolves to " + r.hash16 + " here";

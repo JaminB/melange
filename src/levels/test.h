@@ -76,7 +76,8 @@ void PinTod(const char* key, const std::string& tod);   // a pack level's levels
 // The Test's teams for `key` (worms 0: the Quick Game's own count; 1..8, a sum over 16 is cut by teams::Plan; safeSpawns:
 // the spawn solver; skipPass1: spawnsDebug's slot mask), handed to teams::SetTestOverride when the override is taken, so
 // the counts are written, wrapped (worms 7-8) and restored by teams/ at the match VM's creation. An empty key clears it.
-void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms, bool safeSpawns = false, uint16_t skipPass1 = 0);
+void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms, bool safeSpawns = false, uint32_t skipPass1 = 0,
+                  int slots = 16);
 // The game style for the Test of `key`: `lua` (engine Lua: an EditContainer of GM.SchemeData that sets the style's Name
 // and plain fields) runs in the match VM when it is created, after the frontend has copied the Quick Game's own style
 // into GM.SchemeData and before the level's Initialise reads it, so a mod that keys on the style (wum.sim.scheme():

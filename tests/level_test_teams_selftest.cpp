@@ -84,6 +84,29 @@ int main() {
     Bad(R"({"spawnsDebug":{"skipPass1":[1]}})", "needs spawns");
     Bad(R"({"spawns":"engine","spawnsDebug":{"skipPass1":[1]}})", "needs spawns");
     Ok(R"({"spawns":"safe","spawnsDebug":{"skipPass1":[1]}})");
+    // 0.20: slots 16|32
+    {
+        tt::Ask a;
+        std::string err;
+        Expect(Run("{}", false, &a, &err) && a.slots == 16, "slots default 16");
+        Expect(Run(R"({"slots":16})", false, &a, &err) && a.slots == 16 && !a.wantsTeamsFeature(), "slots 16 is a no-op");
+        Expect(Run(R"({"slots":32})", false, &a, &err) && a.slots == 32 && a.wantsTeamsFeature(), "slots 32 wants the teams apply");
+        Expect(Run(R"({"slots":32,"teams":[{"worms":8},{"worms":8},{"worms":8},{"worms":8}],"spawns":"safe"})", false, &a, &err) && a.n == 4 && a.worms[3] == 8,
+               "4x8 with slots 32");
+        Expect(Run(R"({"slots":32,"spawns":"safe","spawnsDebug":{"skipPass1":[0,16,31]}})", false, &a, &err) &&
+                   a.skipPass1 == ((1u << 0) | (1u << 16) | (1u << 31)),
+               "skip mask over 0..31");
+        Expect(!tt::Parse([] { json::Value v; json::Error e; json::Parse(R"({"slots":32})", &v, &e); return v; }(), false, &a, &err, false) &&
+                   err.find("can't hold 32 worms") != std::string::npos,
+               "slots 32 is refused when w32 is not ready: " + err);
+        Expect(tt::Parse([] { json::Value v; json::Error e; json::Parse(R"({"slots":16})", &v, &e); return v; }(), false, &a, &err, false), "slots 16 is fine without w32");
+    }
+    Bad(R"({"slots":24})", "16 (the default) or 32");
+    Bad(R"({"slots":"32"})", "16 (the default) or 32");
+    Bad(R"({"slots":0})", "16 (the default) or 32");
+    Bad(R"({"slots":32,"spawns":"safe","spawnsDebug":{"skipPass1":[32]}})", "0 to 31");
+    Bad(R"({"slots":16,"spawns":"safe","spawnsDebug":{"skipPass1":[16]}})", "0 to 15");
+    Ok(R"({"slots":32,"spawns":"safe","spawnsDebug":{"skipPass1":[31]}})");
     printf("level_test_teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
