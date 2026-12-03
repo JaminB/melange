@@ -581,6 +581,7 @@ fired with `input.drive`.
 | a1 | L-20261203-045648-ea5f | 8/8/8/8 `slots: 32` | boot ready, 185 checked ranges, fnv 88f4912c; mode 32, 32 active. **Poison:** a gas canister thrown by slot 16 with slots 17, 18, 24, 25 parked beside it: `poison` P on 8, 16, 17, 18, 24, 25; 1206 traced writes, 1005 of them to slots 16+, **+0x180 / +0x184 unchanged in every one** (0 -> 0, 1 -> 1, clobber 0). **Sentry:** placed by worm 10 on the diner floor; `trace sentry candidates=[21] pick 21; positions known for 16 of slots 16-31`; worm 21 knocked back. **Scanner:** red, blue, yellow and green dots (shots `a1-scanner`, `a1-sentry`, `a1-bubbleB`). No kMaxWorms / actor / CommentService assert; quit -> mode 16, Active 16..31 cleared [V] |
 | a2 | L-20261203-051243-7435 | 8/8/8/8 `slots: 32` | **Sentry** by worm 1 with nothing parked on the gun: `candidates=[16] pick 16`, worm 16 knocked back, turns go on, no non-finite position or PersistStatsStorage assert [V] |
 | b1 | L-20261203-052250-c9c6 | 4/4/4/4 without `slots` (control) | mode 16, mask 0000ffff; gas: slot 6 poisoned, 201 writes, clobber 0; sentry by worm 1: `candidates=[5] pick 5`; verdict pass [V] |
+| a3 | L-20261203-053844-0869 | 8/8/8/8 `slots: 32`, one gas canister a turn | slots 24, 17 and 25 throwing: one `ASSERT(hResult == S_OK)` pair (PersistStatsStorage.cpp 164 / 172) each; slots 0 and 8: none. **Finding outside this layer** (below) [V] |
 | c1 | L-20261203-053252-444f | 4/4/4/4, `[Teams] Worms32=0` (layer off) | Bubble Trouble baseline (below); verdict pass [V] |
 
 Every lease ended `released` with `save: {changed: false}`; their build-before copies are deleted.
@@ -601,5 +602,9 @@ Every lease ended `released` with `save: {changed: false}`; their build-before c
   allocation is not zeroed (vanilla's ctor never zeroed its own 16 either). The fill 0x56c3f0 writes every walked slot
   before 0x56c440 reads them, so in 16-mode slots 16..31 are never read and in 32-mode they are written first, as 0..15
   always were.
+- **Persistent stats for slots 16+ (a finding for the stats / results task, not an entities site)** [V a3]: `0x613f30` (PersistStatsStorage, vtable 0x86aff4: per-worm stat add) reads and writes the stat through the storage
+  container (vtable +0x50 / +0x54), which refuses a worm of slot 16 or more; the asserts are non-fatal and the save
+  was sandboxed and unchanged. The per-worm rows (0x613d60 checks the index against the container's own count at
+  0x613e4d) are data, like the Worm.Data containers: growing them is [?] for the stats task and the guarded results run.
 - The poison trace shows the cool-down entry rewritten every 40 ms per worm in both modes: the 0x5bf800 expiry walk
   clears entries below the current time, so the walk count (B 0x5bfc1b) matters exactly as the review's array does.
