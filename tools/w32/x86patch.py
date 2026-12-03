@@ -15,6 +15,8 @@
 #                             R: a 4-byte address that moves to a Melange table: the field becomes base(table) + (old -
 #                                old_base). With add32, the field is mode dependent (base + add16 in 16-mode, base +
 #                                add32 in 32-mode), for pointer-walk ends over a relocated table.
+#   data_reloc(a, table, old) R: a 4-byte pointer in the image's data (not an instruction) that moves to a Melange table
+#                                (its base): the static property table's value pointers (gen_budgets.py). Always on.
 #   check(a, n)               an extra byte range verified at install (hook sites).
 #
 # An edit that keeps the instruction length is written in place. One that grows it goes into a code cave: the
@@ -208,6 +210,27 @@ class Patch:
             raise SystemExit('%x: raw edit changes the length' % a)
         self._add(a, dict(kind='S', field='raw', v=nb), note)
 
+    def code(self, a, new_hex, old_hex, note=None, table=None, roff=0, add=0):
+        i = self.exe.ins(a)
+        if i.bytes.hex() != old_hex.replace(' ', ''):
+            raise SystemExit('%x: bytes %s, expected %s' % (a, i.bytes.hex(), old_hex))
+        nb = bytes.fromhex(new_hex.replace(' ', ''))
+        n = 0
+        for j in self.exe.md.disasm(nb, a):
+            n += j.size
+            if j.mnemonic.startswith(('j', 'call', 'loop')) or 'ip' in j.op_str:
+                raise SystemExit('%x: code edit is not position independent (%s %s)' % (a, j.mnemonic, j.op_str))
+        if n != len(nb):
+            raise SystemExit('%x: code edit does not decode' % a)
+        e = dict(kind='S', field='code', v=nb)
+        if table is not None:
+            if roff < 1 or roff + 4 > len(nb):
+                raise SystemExit('%x: relocation offset outside the code' % a)
+            if table not in self.tables:
+                self.tables.append(table)
+            e.update(rtable=self.tables.index(table), roff=roff, radd=add)
+        self._add(a, e, note)
+
     def bound(self, a, v16, v32, old, field='imm', note=None):
         self._expect(a, field, old)
         self._add(a, dict(kind='B', field=field, v16=v16, v32=v32, old=old), note)
@@ -223,12 +246,25 @@ class Patch:
         self._add(a, dict(kind='R', field=field, table=self.tables.index(table), add16=add16,
                           add32=add16 if add32 is None else add32, old_base=old_base), note)
 
+    def data_reloc(self, a, table, old, note=None):
+        """A data dword (not code) that points at `old` and becomes base(table): written once at apply."""
+        if any(lo <= a < hi for lo, hi in self.exe.code_ranges()):
+            raise SystemExit('%x: data_reloc on a code address' % a)
+        if a % 4:
+            raise SystemExit('%x: data_reloc needs an aligned dword' % a)
+        cur = struct.unpack('<I', self.exe.rd(a, 4))[0]
+        if cur != old:
+            raise SystemExit('%x: data is %#x, expected %#x' % (a, cur, old))
+        if table not in self.tables:
+            self.tables.append(table)
+        self._add(a, dict(kind='R', field='data', table=self.tables.index(table), add16=0, add32=0, old_base=old), note)
+
     def check(self, a, n, why):
         self.checks.append((a, n, why))
 
     # ------------------------------------------------------------------------------------------------------- build
     def _new_bytes(self, i, e, mode16=True):
-        if e['field'] == 'raw':
+        if e['field'] in ('raw', 'code'):
             return e['v']
         if e['kind'] == 'S':
             return encode(i, e['field'], e['v'])
@@ -276,6 +312,15 @@ class Patch:
         for a in sorted(self.edits):
             if a in done:
                 continue
+            e = self.edits[a]
+            if e.get('field') == 'data':
+                orig = bytes(exe.rd(a, 4))
+                self.all_checks.append((a, orig))
+                self.relocs.append(dict(addr=a, field_addr=a, cave=-1, off=0, table=e['table'], add16=0, add32=0,
+                                        txt='data pointer %#x -> %s' % (e['old_base'], self.tables[e['table']])))
+                done.add(a)
+                self.report.append('%x  R     %-16s %-40s -> &%s' % (a, orig.hex(), 'data pointer', self.tables[e['table']]))
+                continue
             i = exe.ins(a)
             e = self.edits[a]
             nb = self._new_bytes(i, e)
@@ -283,6 +328,9 @@ class Patch:
                 self.all_checks.append((a, bytes(i.bytes)))
                 if e['kind'] == 'S':
                     self.inplace.append((a, bytes(i.bytes), nb))
+                    if 'rtable' in e:
+                        self.relocs.append(dict(addr=a, field_addr=a + e['roff'], cave=-1, off=0, table=e['rtable'],
+                                                add16=e['radd'], add32=e['radd'], txt='code reloc'))
                 else:
                     if e['kind'] == 'B' and nb != bytes(i.bytes):
                         raise SystemExit('%x: an in-place bound must keep the vanilla bytes in 16-mode' % a)
@@ -313,6 +361,9 @@ class Patch:
                     jb = self._new_bytes(j, ee)
                     if ee['kind'] in ('B', 'R'):
                         field_entries(j, ee, jb, 0, ci, len(body))
+                    if 'rtable' in ee:
+                        self.relocs.append(dict(addr=j.address, field_addr=0, cave=ci, off=len(body) + ee['roff'],
+                                                table=ee['rtable'], add16=ee['radd'], add32=ee['radd'], txt='code reloc'))
                     done.add(j.address)
                     self.report.append('%x  %-5s %-16s %-40s -> %s (cave %x)' % (j.address, ee['kind'], j.bytes.hex(), j.mnemonic + ' ' + j.op_str, jb.hex(), site))
                     if 'ip' in j.op_str:
@@ -361,7 +412,7 @@ class Patch:
     def counts(self):
         s = sum(1 for e in self.edits.values() if e['kind'] == 'S')
         b = sum(1 for e in self.edits.values() if e['kind'] == 'B')
-        r = sum(1 for e in self.edits.values() if e['kind'] == 'R')
+        r = sum(1 for e in self.edits.values() if e['kind'] == 'R' or 'rtable' in e)
         return dict(s=s, b=b, r=r, caves=len(self.caves), checks=len(self.checks))
 
     # ------------------------------------------------------------------------------------------------------- emit

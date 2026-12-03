@@ -248,6 +248,8 @@ quit without the grenade and the strike (D0 vanilla, D1 patched) allocated nothi
 
 - Every pool keeps more than a third free at 4x8 except during the Q2.5 transition. **No budget change is needed**
   [V for the measured set; I for heavier weapons]. Keep `Core.MaxTasks` / `MaxLogicTasks` as they are.
+  **Superseded by w32-budgets** [V]: under 16 mines, a cluster grenade and an air strike at 8/8/8/8 the "other" tasks
+  peak at 833 (vanilla holds 527) and the sprite sets run out; see "Budgets (w32-budgets)".
 - A vanilla-path Quick Game 4x4 (run B, Patches=0): interests min 2293, tasks max 48/58/189 across two matches and a quit
   [V].
 - The largest free block (84 MB) is the same at 4x4 and 4x8 [V].
@@ -431,8 +433,9 @@ leaves known on its fall-through path (a constant the compiler may have folded):
 
 ### Counts (engine_patches.inc)
 
-53 S edits (15 written in place, 38 inside caves), 83 B fields (6 inside caves), 16 R relocations, 41 caves (3 of them
-only widen a walk end to imm32), 152 checked ranges (3 of them hook sites) [V generator, selftest].
+53 S edits (15 written in place, 38 inside caves), 82 B fields (6 inside caves), 16 R relocations, 41 caves (3 of them
+only widen a walk end to imm32), 151 checked ranges (3 of them hook sites) [V generator, selftest]. (83 / 152 until
+w32-budgets dropped 0x618b80, RoundStatsSummary's 4 award lines: see "Budgets".)
 
 ### Site table (every address in #1077)
 
@@ -475,7 +478,7 @@ Kinds: **S** storage, always on; **B** bound, 16-value / 32-value; **R** relocat
 | CommentService | 0x5e2066 (assert), 0x5e245b (search) / 0x5e207f, 0x5e2641, 0x5e2aad, 0x5e3cf3 (`cmp r,0xf; ja` + `push; call 0x50bdf0`) | B | 0x10 / 0x20; 0xf / 0x1f | [V review] |
 | CommentService switches | 0x5e1eb7, 0x5e2680 | — | **never**: comment-variant jump tables after `div 0x11` | [V review] |
 | scene cast lists | 0x60ddb7, 0x60de7a, 0x60df36, 0x60dfc7, 0x60e045, 0x60e0e4 | B | 0x10 / 0x20 | [V sweep-constants] |
-| stats, accolades, ranked | 0x60ffd4, 0x618b80, 0x619413, 0x61977a, 0x61986d, 0x6198b8, 0x6198fa, 0x619937, 0x61a0bf, 0x61a192, 0x61a265, 0x61a3cb, 0x61a4a5, 0x61a575, 0x61a645, 0x6334e7 | B | 0x10 / 0x20 | [V sweep-constants; results screen ?] |
+| stats, accolades, ranked | 0x60ffd4, 0x619413, 0x61977a, 0x61986d, 0x6198b8, 0x6198fa, 0x619937, 0x61a0bf, 0x61a192, 0x61a265, 0x61a3cb, 0x61a4a5, 0x61a575, 0x61a645, 0x6334e7 | B | 0x10 / 0x20 | [V sweep-constants; results screen ?] |
 | GameStateValidationMsg | 0x68a118 (Initialise), 0x68a827 (ValidateNow) | B | 0x10 / 0x20 | [V me] |
 | WormLight / WeaponLight | 0x5b371d, 0x5b379c | D | accepted gap: worms 16+ get no light | [V spike] |
 
@@ -501,6 +504,91 @@ Not in this layer: the scene actor table (2.7, task w32-actors), BubbleTrouble, 
   -035659-e45b, -035857-46c4, -042658-85e8]. A level.test has no rules document, so no scheme fnv is logged on any build.
 - 2x8 with `slots: 32`: mode 32, 16 active in slots 0..15, the checker 0 invalid, 12 turns [V L-20261203-042244-b949].
 
+## Scene actor table (w32-actors): 100 -> 125 ids
+
+Task w32-actors, branch `w32/actors` (on `w32/engine`). Generator `tools/w32/gen_actors.py` -> `src/teams/w32/actors_patches.inc`
+(S, always on, applied with the engine set by one `Patcher`: all or nothing, one fnv); game-free part
+`src/teams/w32/actors.{h,cpp}` (the stack fill, the low-water telemetry); hooks in `w32.cpp`; self-test `tests/w32_selftest.cpp`.
+
+**125, not 127** [V Q2.2]: 0x7d and 0x7e are camera-director sentinels next to 0x7f, so ids 0..124 are the safe ones.
+The plan's "127 ids" (MASTER 2.7, the w32-actors spec) reads 125 here. 0x7d..0x7f are never produced [V selftest].
+
+**Layout** (size 0x3084 -> 0x3c74): records 0..124 at +0x84..+0x3928; the members +0x2e38..+0x3084 moved by D = +0xAF0
+(count +0x3928, alliance byte +0x3929, the ActiveWormIndex binding +0x392c, the message interest +0x3930, 48 event
+vectors +0x3934..+0x3b74); free stack u8[128] at +0x3b74; in-use flags u8[128] at +0x3bf4. The old flags +0x20..+0x84
+are dead (the vanilla ctor loop still zeroes them).
+
+**Table** (`gen_actors.py`): 62 S edits (58 in place, 4 caves for the disp8 -> disp32 flag sites 0x60c05c, 0x60c0bb,
+0x60e952, 0x60de99), 66 checked ranges (3 hook sites and the kept ctor loop bound 0x60e8dc). The site list is Q2.4's.
+The count init 0x60e8e7 is one raw edit (`c6 86 28 39 00 00 7c`: the new offset and 0x7c).
+
+**Completeness scans** (the generator fails on any unclassified hit, in `--check` too):
+- every dword 0x2db4..0x3084 in the whole image (data sections and the EH funclets included), each hit decoded from a
+  known instruction start (the Ghidra functions, the callback 0x60e100, the class range swept linearly, `--index`) or,
+  with no known start, from every decode that makes it a field: 40 patched, 85 rel32, 54 not a field, 199 the CRT LCG's
+  `+0x3039`, 7 `test x,0x3000`, 4 foreign (0x4480f0's buffer layout, 0x708a7a `push 0x2ee0`), 662 in data [V];
+- dwords 0xb8e..0xc21 in the class, the scaled `(3*type+0xb91)*4` form: the 8 leas of 0x60e2e0 [V];
+- in the class and the funclets, every imm8 0x63/0x64 (not a branch) and every disp8 0x20 with an index or an lea (not
+  esp/ebp): all patched except the kept ctor loop (0x60e8c5, 0x60e8dc) and 0x60d667 (another container) [V].
+
+**Order preserving** [V selftest]: the ctor loop (100 rounds, kept) writes stack[i] = i at the new place; the mid hook at
+0x60e8e0 then fills stack[0..24] = 100..124, stack[25..124] = 0..99, zeroes the flags, and the count starts at 0x7c.
+Ids pop 99, 98, ... 0 (vanilla), then 124..100. While 100 or fewer are live the stack above index 25 is vanilla's stack
+shifted by 25, so every allocation returns vanilla's id: 100 random alloc/free runs against a model of 0x60c020/0x60c0a0
+agree id for id, and 100 runs up to 125 live never hand out a duplicate or an id >= 125.
+
+**Telemetry**: mid hooks at the allocator's return 0x60c08b (bl = id, esi = this + id*0x74, type at [esp+0x10]) and in
+the free after its flag clear 0x60c0c0 (eax = id, ecx = this). `teams.w32` gains `actors {cap, free, lowWater
+(since the last WormManager appeared), bootLowWater, allocs, frees, overflows, grown, hooks, log}`; the jlog warning
+`w32/actors_low` (and a `[w32] actors low` line) the first time fewer than 8 ids are free (re-armed at 16), and the error
+`w32/actors_exhausted` (`[w32] actors EXHAUSTED`) for every allocation made with none free. The game's ASSERT
+(`m_nFreeActorListIndex >= 0`) path is unchanged. `[w32] actors at the match load: N of 125 free` is logged when a
+WormManager appears.
+
+**Id log** (for the A/B test): `[Teams] W32ActorLog=1` logs every allocation and free as `[w32] actors log <seq>:
++id/type -id ...` (24 per line, flushed each frame). With `[Teams] Worms32=0` it installs only the two telemetry hooks
+(over #1077's bytes, checked first) on the vanilla table, so the same build gives both streams.
+
+**Install guard**: `w32::Install` refuses the whole layer when `[0x961870]` (the scene service) already exists (the ASI
+loaded late: the table cannot grow under a live object), as it does for the WormManager.
+
+**Pool telemetry** (status `pools`, the spike's sampler made permanent): `{mesh, custom, bitmap, text, spriteset,
+particleset: [cap, free, match min], interests: [cap, free, match min], tasks: [svc, logic, other, max svc, max logic,
+max other, table size]}`, the minima reset when a WormManager appears; `[w32] pool <name> exhausted` (jlog
+`w32/pool_exhausted`) once per match, and `[w32] task table: other N of 527 ...` at each new 32-step over 288.
+
+### In game (task w32-actors, W, `tools/playtest/scenarios/w32-actors.mjs`)
+
+Every lease ended with the save unchanged and no survivor.
+- **(a) the id order, 4/4/4/4, DinerMight** (4 single mines, 6 crates, 2 worms killed by mines and the turn ended,
+  mine groups and crates to 135 allocations, a cluster grenade, 4 crates; `[Teams] W32ActorLog=1`):
+  - Worms32=1 (grown, 125): 142 allocations, 79 frees, every id equal to the vanilla allocator model's for that event
+    stream, no gap in the log [V L-20261203-052820-146a]; again on the final build: 148 / 93, 0 mismatches
+    [V L-20261203-060320-8659].
+  - Worms32=0 (vanilla table, the log-only hooks): 150 / 102, 0 mismatches: the model is the vanilla allocator
+    [V L-20261203-053426-0213].
+  - The two streams are identical for the match load (57 allocations, ids 99..43) and the first 4 mines: 61 allocations,
+    64 events. They part at event 64 because the runs' events differ (the match RNG and the crate drops differ by run,
+    so mine explosions and crates interleave differently), not because of the table: each run's ids equal what the
+    vanilla allocator hands out for that run's events [V].
+- **(b) 8/8/8/8 slots 32 under load** (16 mines in groups of 4, a cluster grenade, a scripted air strike on WORM1):
+  free 36 of 125 at the start (vanilla: 11 of 100), low-water 16 to 27, up to 113 live (ids 100..124 used), no
+  `m_nFreeActorListIndex`, no overflow, every id consistent with the 125-id model [V L-20261203-055120-0b25, -060759-049d,
+  -061102-518c].
+- **(c) 4/4/4/4 control, the same load**: free 68 at the start, low-water 48, no assert [V L-20261203-055330-7ad9].
+- **Not the actor table: a hang at 32 worms under that load** (3 of 7 (b) runs: L-20261203-054547-2057 before the
+  entities merge, -055543-9201, -061303-51e9; 0 of 7 runs at 16 worms). The main thread loops in the task table's chain
+  walk 0x68e2d8 (0x5bc005 ParticleEmitterEffectEntity -> 0x68b927 -> 0x68e18f), sometimes after
+  `ASSERT(hRes == S_OK)` at ParticleEmitterGraphicEntity.cpp:311 (0x4827b0 -> CreateObject 0x6f3d95 fails). The pool
+  trail of -061303-51e9 shows the cause [V]: the "other" task slots (Core.MaxTasks 800: [273, 800) = 527) rose 463 ->
+  518 of 527 in one second, the spriteset pool (300) was exhausted, then the hang; actors had 31 free. The probe's run 5
+  hung at the same site with the 100-id table, so the spike's guess there (the shared spare id) was wrong. A passing run
+  peaked at 440 of 527 with spriteset at 0 [V -061102-518c]. MASTER 2.10's budgets need revisiting at 32 worms: the
+  task table (Core.MaxTasks, a boot-time static that 2.10 says not to raise without proof that 0.19 peers keep equal
+  handles) and the spriteset pool (graphics only, can rise like MeshInstances). **Resolved by w32-budgets** (root cause:
+  AddTask hands out a live slot when the "other" list runs dry; see "Budgets (w32-budgets)").
+
+
 ### Melange code that reads the patched bytes
 
 - `gamestate::Check()` expects 0x50be0e, 0x50bf7e (unchanged) [V].
@@ -508,3 +596,236 @@ Not in this layer: the scene actor table (2.7, task w32-actors), BubbleTrouble, 
   `w32::Slots()`.
 - Wormsign's enginecheck hooks 0x68a027/0x68a335 (inline) and 0x68a813 (mid, 5 bytes): no overlap with 0x68a118 or
   0x68a827 [V].
+
+## Entities layer (w32-entities): the per-worm arrays inside sim entities
+
+Task w32-entities, branch `w32/entities`. Generator `tools/w32/gen_entities.py` (same library and options as
+`gen_engine.py`) writes `src/teams/w32/entities_patches.inc`; `w32.cpp` applies it as a second `PatchSet` ("entities")
+next to the engine's, so the verify-first, all-or-nothing apply, the per-match B switch, the kill switch and the
+patch-set fnv cover it too. `python tools/w32/gen_entities.py --check` verifies every range against #1077, that the .inc
+is current and that no byte is shared with the engine set.
+
+**Counts:** 23 S edits (8 in place, 15 in 13 caves), 8 B fields (all in place, 0x10 / 0x20), 2 relocations (into
+Melange's `g_sentry[32]`), 33 checked ranges (4 of them the trace hook sites) [V generator, selftest]. Engine + entities:
+185 checked ranges.
+
+`x86patch.py` gained one edit kind, `code(a, new, old, table=None, roff=0)`: one instruction replaced by any
+position-independent sequence (refused if it holds a relative branch or an eip-relative operand), in place when the
+length is the same, else in a cave; with `table` the 4 bytes at `roff` are a relocation to a Melange table.
+
+### Site table (every address in #1077)
+
+| Entity | Site | Kind | Change | Tag |
+|---|---|---|---|---|
+| BubbleTroubleLogicEntity (factory 0x54f640) | 0x54f659 `push 0xa8` | S | 0xc8: room for u8[32] at +0xa8 | [V dis, review 1.5] |
+| | accessor 0x54eb50: 0x54eb74, 0x54eb80 (`mov al,[r+esi+0x7b]`) | S (caves) | disp 0x7b -> 0xa8 | [V] |
+| | update 0x54f350: 0x54f3e2, 0x54f514, 0x54f525; release 0x54f5b0: 0x54f5f3, 0x54f608 | S (caves) | disp 0x7b -> 0xa8 | [V] |
+| | init 0x54f6e0: 0x54f9a8/0x54f9ab (`mov [esi+0x7b/0x7f],eax`), 0x54f9ae, 0x54f9b4 | S | 8 dword stores zero +0xa8..+0xc7 (a cave for the first two, disp edits for the last two) | [V selftest] |
+| | update 0x54f350's stack u8[16] at [esp+0x20] (zeroed 0x54f3bb..0x54f3c7) | S (cave on 0x54f3bb) | also zeroes [esp+0x30..0x3f]: the frame's [esp+0x30..0x73] is unused (spike Q4.2); the writer 0x54f4df and the reader 0x54f510 stay | [V] |
+| | 0x54eb58 `cmp bl,0x10` (accessor bound), loops 0x54f3f9, 0x54f542, 0x54f60d | B | 0x10 / 0x20 | [V] |
+| ParticleEmitterLogicEntity (factory 0x5bf360) | 0x5bf379 `push 0x188` | S | 0x208: room for u32[32] at +0x188 | [V review 1.2] |
+| | writer 0x5beb70: 0x5beeec (test), 0x5bef0c (store), indexed by the touched worm's slot (+0x30) | S | disp 0x140 -> 0x188 | [V] |
+| | init 0x5be2e0: memset 0x5be66d `push 0x40` / 0x5be66f `lea eax,[esi+0x140]` | S (cave) | 0x80 bytes at +0x188 | [V] |
+| | 0x5bf500's 16 zero stores 0x5bf746..0x5bf7a0 | S (cave on 0x5bf746) | `push edi; push ecx; lea edi,[esi+0x188]; mov ecx,0x20; rep stosd; pop ecx; pop edi` (stores eax, as the originals did); the other 15 stores now write the unused +0x144..+0x17f | [V] |
+| | **0x5bf800's expiry walk (new, missed by the sweeps and the review):** 0x5bfc15 `lea eax,[esi+0x140]`, 0x5bfc1b `mov edx,0x10` (`sub edx,1; jne`) | S + B | base +0x188; count 0x10 / 0x20. At 16 a worm in slot 16+ would be poisoned by an emitter once and never again (its cool-down entry would never expire) | [V dis] |
+| NewSentryGunLogicEntity (factory 0x56c770) | 0x56c789 `push 0x17c` | S | 0x23c: the vec3[16] at +0xbc is the object's tail, so it grows in place to [32] | [V spike Q4.3] |
+| | fill 0x56c3f0, loop 0x56c41e | B | 0x10 / 0x20 | [V] |
+| | target pick 0x56c440: candidate list u32[16] at [esp+0x38] (it ends at the return address) | S (2 caves + R) | the store 0x56c4f6 `mov [esp+eax*4+0x38],ebp` -> `mov [eax*4+g_sentry],ebp`, the pick 0x56c526 `mov ecx,[esp+edx*4+0x30]` -> `mov ecx,[edx*4+g_sentry]`; `g_sentry` is u32[32] in Melange (the sim is single-threaded and 0x56c440 does not recurse) | [V] |
+| | loop 0x56c503 | B | 0x10 / 0x20 | [V] |
+| 0x5cc9d0 (a worm number parsed from a name; 16 = none) | 0x5cca3d `mov edi,0x10` | B | 0x10 / 0x20; the only test 0x5ccab0 `cmp [esi+0x50],edi` uses the register | [V review 1.6] |
+| scanner draw 0x5f77e0 | — | — | not per worm: its vec2[16] are the 16 compass marks (spike Q4.6); the dots are the engine set's 0x5f7389 / 0x5f73ee / 0x5f7e55 / 0x5f817f | [V spike] |
+
+**The sentry is a relocation, not a C++ hook.** The plan (MASTER 2.6, spike Q4.3) asked for a C++ version of 0x56c440
+in 32-mode. Moving only the candidate list keeps the engine's own code, its x87 distance tests and its one RNG draw
+(`(rng >> 17) % count`) byte for byte, so 16-mode is the original algorithm and 32-mode is the same algorithm over 32
+slots, with nothing to reproduce. The list is written before it is read in the same call, so a stale entry is never read.
+
+**Offsets other code reads:** BubbleTrouble +0xa8 (u8[32]), ParticleEmitter +0x188 (u32[32]), NewSentryGun +0xbc
+(vec3[32]); the old BubbleTrouble +0x7b..+0x8a and ParticleEmitter +0x140..+0x17f are unused. The emitter's live members
++0x180 / +0x184, which a poison write to slot 16 / 17 used to overwrite, are no longer in reach.
+
+**Data-flow re-check for this layer** [V]: every reference to the moved ranges inside each class's functions (BubbleTrouble
+0x54e400..0x550000 for +0x7b..+0x8b; ParticleEmitter 0x5bd000..0x5c0000 for +0x140..+0x187, which is how 0x5bfc15 was
+found; NewSentryGun 0x56bda0..0x56e200 for +0xbc..+0x17b) is either patched above or belongs to another object (a data
+container in `esi`, the sentry's helper object at +0x90, an argument).
+
+**Trace** (`[Teams] W32Trace=1`, off by default; test evidence): four safetyhook mid hooks, their bytes checked by the
+entities set so they never land on a patched byte. `[w32] trace bubble <this> in=[slots]` when a bubble's in-bubble array
+changes (0x54f547, edi = this); `[w32] trace poison emitter <this> slot <n> cooldown <t>; +0x180 a -> b, +0x184 c -> d`
+around each poison write (0x5beefe / 0x5bef13; `CLOBBERED` when either member changed); `[w32] trace sentry <this>
+candidates=[..] pick <n>; positions known for <k> of slots 16-31` at each target pick (0x56c51f). `teams.w32` adds
+`poison` (per slot: `P` poisoned, `p` pending, from Worm.Data +0x10c / +0x110, the two fields GameStateValidation
+compares at 0x689913 / 0x689945), `bubble` (`B` = Worm.Data +0xec bit 8, which the bubble sets at 0x54f4d0) and the
+trace counters.
+
+### In game (task w32-entities, W, `tools/playtest/scenarios/w32-entities.mjs`, `[Teams] W32Trace=1`)
+
+Level.test Quick Game on DinerMight, human teams, safe spawns; weapons given with `level.test.lua` (BubbleTrouble,
+SentryGun, GasCanister x9), worms parked with `level.test.placeWorm`, weapons taken with `level.test.selectWeapon` and
+fired with `input.drive`.
+
+| Run | Lease | What | Result |
+|---|---|---|---|
+| a1 | L-20261203-045648-ea5f | 8/8/8/8 `slots: 32` | boot ready, 185 checked ranges, fnv 88f4912c; mode 32, 32 active. **Poison:** a gas canister thrown by slot 16 with slots 17, 18, 24, 25 parked beside it: `poison` P on 8, 16, 17, 18, 24, 25; 1206 traced writes, 1005 of them to slots 16+, **+0x180 / +0x184 unchanged in every one** (0 -> 0, 1 -> 1, clobber 0). **Sentry:** placed by worm 10 on the diner floor; `trace sentry candidates=[21] pick 21; positions known for 16 of slots 16-31`; worm 21 knocked back. **Scanner:** red, blue, yellow and green dots (shots `a1-scanner`, `a1-sentry`, `a1-bubbleB`). No kMaxWorms / actor / CommentService assert; quit -> mode 16, Active 16..31 cleared [V] |
+| a2 | L-20261203-051243-7435 | 8/8/8/8 `slots: 32` | **Sentry** by worm 1 with nothing parked on the gun: `candidates=[16] pick 16`, worm 16 knocked back, turns go on, no non-finite position or PersistStatsStorage assert [V] |
+| b1 | L-20261203-052250-c9c6 | 4/4/4/4 without `slots` (control) | mode 16, mask 0000ffff; gas: slot 6 poisoned, 201 writes, clobber 0; sentry by worm 1: `candidates=[5] pick 5`; verdict pass [V] |
+| a3 | L-20261203-053844-0869 | 8/8/8/8 `slots: 32`, one gas canister a turn | slots 24, 17 and 25 throwing: one `ASSERT(hResult == S_OK)` pair (PersistStatsStorage.cpp 164 / 172) each; slots 0 and 8: none. **Finding outside this layer** (below) [V] |
+| c1 | L-20261203-053252-444f | 4/4/4/4, `[Teams] Worms32=0` (layer off) | Bubble Trouble baseline (below); verdict pass [V] |
+
+Every lease ended `released` with `save: {changed: false}`; their build-before copies are deleted.
+
+- **Bubble Trouble could not be driven by the harness, with or without the layer** [V a1, a2, c1]. Selected by
+  `level.test.selectWeapon` (the bubble machine shows in the HUD), then Fire, FireUtil and a 2.5-4 s hold, with enemies
+  stacked on the worm, 8 units beside it and 7 / 12 units straight in front: the game makes a
+  `BubbleTroubleUtilityLogicEntity`, posts no `Weapon.Fired` and never a `BubbleTroubleLogicEntity`, so the in-bubble
+  array is never written. With `Worms32=0` (no patch at all) it is the same, so this is the drive, not the layer. The
+  utility's fire check 0x5504b0 (active worm +0xf0 == 0, then eight ray casts round the worm) refuses; why is [?]. The
+  BubbleTrouble sites are covered by the generator, the class-wide offset scan and w32_selftest (sizes, the 32-byte
+  zeroing of both arrays) only.
+- **A worm parked on a sentry gun goes non-finite** [V a1]: in a1 worm 19 was parked on the gun's spot, its position
+  read 0,0,0 from then on, `ASSERT(_finite(vPos...)) @ WXWormLogicEntity.cpp` repeated (18609 lines) and the turn never
+  ended. a2 and b1, with nothing parked on the gun, had none of it, so it is the placeWorm drive [I]; a1's
+  PersistStatsStorage asserts (164 / 172) came with the gas and sentry shots of that run only.
+- **In 16-mode the sentry's tail is uninitialised heap** [V b1: "positions known for 15 of slots 16-31"]: the grown
+  allocation is not zeroed (vanilla's ctor never zeroed its own 16 either). The fill 0x56c3f0 writes every walked slot
+  before 0x56c440 reads them, so in 16-mode slots 16..31 are never read and in 32-mode they are written first, as 0..15
+  always were.
+- **Persistent stats for slots 16+ (a finding for the stats / results task, not an entities site)** [V a3]: `0x613f30` (PersistStatsStorage, vtable 0x86aff4: per-worm stat add) reads and writes the stat through the storage
+  container (vtable +0x50 / +0x54), which refuses a worm of slot 16 or more; the asserts are non-fatal and the save
+  was sandboxed and unchanged. The per-worm rows (0x613d60 checks the index against the container's own count at
+  0x613e4d) are data, like the Worm.Data containers: growing them is [?] for the stats task and the guarded results run. **Resolved by w32-budgets**: the StoredStats rows
+  of RoundStats / MatchStats follow the mode (B 0x615854; the vtable is 0x86af9c, 0x86aff4 is its +0x58 slot); see
+  "Budgets (w32-budgets)".
+- The poison trace shows the cool-down entry rewritten every 40 ms per worm in both modes: the 0x5bf800 expiry walk
+  clears entries below the current time, so the walk count (B 0x5bfc1b) matters exactly as the review's array does.
+
+## Budgets (w32-budgets): the task table, the interest pool, sprite sets and the stats rows
+
+Task w32-budgets, branch `w32/actors`. Generator `tools/w32/gen_budgets.py` -> `src/teams/w32/budgets_patches.inc` (the
+fourth PatchSet, "budgets", applied with the others by one `Patcher`); game-free part `src/teams/w32/budgets.{h,cpp}` (the
+values, the task telemetry, models of the task free list and the interest fill); hooks in `w32.cpp`; self-test
+`tests/w32_selftest.cpp` (TestBudgets).
+
+### Root cause of the 8/8/8/8 hang [V dis, selftest model]
+
+- The task table (Core 0x96d030, current table at +0x1c; built by 0x68c482 with Core.MaxTasks entries of 0x24 bytes:
+  +6 first child, +8 free flag, +0xa next sibling / next free, +0xc task, +0x10 parent, +0x14 handle = slot | gen<<12)
+  has one free list per category: services [1,81), logic [81,273), "other" [273,800). 0x68c77f chains each range with
+  `next = min(i + 1, end - 1)`: **the last entry points at itself**.
+- AddTask 0x68de04 pops with 0x68e05a (`entry = head; head = entry.next`): **no empty check**. Popping the 527th "other"
+  leaves the head on slot 799 (itself, now live); the next create hands out slot 799 again. 0x68e05a zeroes its +6/+0xa/
+  +0x10, AddTask links it under the new parent: the old parent's child list is cut, and the first KillTask 0x68e18f of a
+  task in the lost part walks the parent's sibling list `while (entry[cur].next != self) cur = entry[cur].next` (0x68e2d8):
+  it reaches the end (0), and entry 0 (the root, next 0) loops forever. That is the hang the actors runs saw
+  (0x5bc005 ParticleEmitterEffectEntity -> 0x68b927 -> 0x68e18f): the trail rose 463 -> 518 of 527 "other" in a second,
+  sampled every 30 frames, before the stall.
+- The sprite-set pool (GRM.MaxSpriteSets 300) ran out in the same load, hanging or not; ParticleEmitterGraphicEntity's
+  CreateObject 0x6f3d95 then fails (`ASSERT(hRes == S_OK)`, ParticleEmitterGraphicEntity.cpp:311). Graphics only.
+- MRS interests fell from 1199 to 515 free as the tasks rose (about 2.4 per task); RegisterMessageInterest 0x690e3e
+  fails with no log when the pool is empty, so it would be the next limit.
+- The selftest model (TaskTableModel: 0x68c77f's build, 0x68e05a's pop, 0x68e3a0's push) reproduces it: the 528th pop
+  of vanilla's table returns slot 799 again.
+
+### The changes
+
+| Site | Change | Kind | Mode |
+|---|---|---|---|
+| 0x8539c4 (Core.MaxTasks value pointer) | "800" -> Melange's "1600": "other" [273,1600) = 1327 (services 80 and logic 192 have their own properties) | R (data) | always |
+| 0x853964 (MRS.MaxInterests) | "4096" -> "8192" | R (data) | always |
+| 0x853984 (GRM.MaxSpriteSets) | "300" -> "1000" (graphics only, like Fixes.MeshInstances) | R (data) | always |
+| 0x690874 (0x6904a7's fill loop) | cave: stack[c] = interest[(c + N - 4096) mod N] (identity for N = 4096) | S | always |
+| 0x615854 (PersistStatsStorage reset 0x615750) | `mov [esp+0x14], 0x10`: StoredStats rows 0x10 / 0x20 | B | per match |
+| 0x68e093 (pop), 0x68e3a7 (free) | mid hooks: exact per-category live count and peak, a pop past slot 799, the last free slot, a double hand-out | hook | telemetry |
+| 0x68e2e9 (KillTask's walk) | mid hook, fail safe: next sibling 0, or a walk over 4096 steps, skips the unlink (eip 0x68e320) and logs `[w32] task table: task slot N is not in its parent's child list` | hook | only where vanilla loops forever |
+| 0x615750 (stats reset entry) | mid hook: `[w32] stats rows: storage X reset to N worm rows (mode M)` | hook | telemetry |
+| 0x618b80 (engine set) | **removed**: RoundStatsSummary 0x618550's `add edi,4; cmp edi,0x10` walks its 4 award lines ([ebp+0x2c] / [ebp+0x34] XString[4], [ebp+0x38] dword[4]), not worms. The loop ends after at most 4 lines (0x6188ff trims to 4), so the old 0x20 never wrote past them, but it was not a worm bound | — | — |
+
+Install refuses the whole layer (as for a late WormManager or scene manager) when the task table, the MRS or the
+sprite-set pool already exists: the properties are read once, when Core, the MRS and the GRM start. The ASI installs at
+about 0.08 s, the GRM builds its pools at about 0.77 s [V run logs].
+
+### Why the raised statics change nothing in a 16-slot match [V model, V runs below]
+
+- Task table: freed entries go to the head of their list (0x68e3a0), so the order slots come back in depends only on
+  the creates and kills. The 1600 list is vanilla's with "799 -> 799" replaced by "799 -> 800": every pop returns
+  vanilla's slot, with vanilla's generation, until vanilla would return a live slot (its first double hand-out). From
+  there vanilla corrupts its task table (the hang); the 1600 table returns 800 and on. Services and logic (the sorted
+  update lists 0x68e6b1) are untouched. Model: 200 random create/kill runs, 336426 pops compared, all identical while
+  vanilla's pops are free; 50 runs past 527 live: vanilla hands out a live slot in all 50, the 1600 table 800+ in all
+  50 and never a live slot.
+- Interests: the free stack pops interest 4095 first in both; the cave fills positions so the first 4096 pops are
+  interests 4095..0 (vanilla's), then 8191..4096. Interest objects are heap memory (their addresses differ per process
+  anyway).
+- Sprite sets: graphics instances; the simulation never reads them (MASTER 2.10, as MeshInstances 550 -> 2000).
+- Stats rows: the B keeps 0x10 in 16-mode.
+- A 16-slot match that takes a slot past 799 logs `[w32] task table: other slot N in use in a 16-slot match` (warn,
+  jlog `w32/tasks_beyond_vanilla`): the point where 0.19 would hang.
+
+### PersistStats (slots 16+)
+
+- StatsCollectorService (0x60fd10) owns PersistStats, RoundStats and MatchStats (PersistStatsStorage, vtable 0x86af9c;
+  +0x50 get 0x613c80, +0x54 set 0x613d60, +0x58 add 0x613f30, +0x38 reset 0x615750) and the RoundShots / MatchShots
+  stores. The damage and kill mappers (0x60eb00 ...) add to **RoundStats**; 0x610a60 folds rounds into MatchStats.
+- A StoredStatsCollective holds WormStats (rows of 25 u32), TeamStats and TeamNames. The reset 0x615750 empties them and
+  appends 0x10 StoredStats rows (0x615854). Get/set check the row (`index < count`, else return 1): slots 16..31 failed,
+  hence `ASSERT(hResult == S_OK)` at lines 164 / 172 (0xa4 / 0xac) of every add.
+- Round and Match are reset on Stats.ResetRound / Stats.ResetMatch (0x611320), RoundShots / MatchShots with them;
+  MatchStats also at the service's start (0x60fd10) [V dis]. PersistStats is never reset there: its rows come from the
+  save, and it is fed per team (0x614960 walks a collective's worm rows into team records; ImportTeamStats finds team
+  records by name) [I dis], so the B does not change its saved form. The guarded results-screen run (gt-w32-local)
+  covers the round and match end.
+- Readers: every StatsSummary / Accolade / StatsCollector loop (0x60ffd4, 0x619413 ..., 0x61a0bf ...) indexes the
+  storage through the vtable get, which checks the row count; RankedMatchStat 0x6334e7 sums per team into a 4-entry
+  stack array (the team, not the worm, indexes it) [V dis].
+
+### Telemetry
+
+`teams.w32` gains `budgets {on, caps:[task entries, interests, sprite sets], live, peak, matchPeak (service, logic,
+other), pops, frees, beyondVanilla, firstBeyondSlot, doubles, lastFree, walkGuards, statsResets, statsRows}`.
+
+### In game (task w32-budgets, W, build `dist-va-w32bud`)
+
+Every lease ended `released`, with no guard failure; the Steam save's sha256 (c648364e...) and mtime (2026-11-24) were the
+same before the first run and after the last [V].
+
+**(b) 8/8/8/8 `slots: 32`, the actors task's exact recipe** (`w32-actors.mjs b`: 16 mines in groups of 4, a cluster
+grenade, a scripted air strike on WORM1), 10 runs, **10 pass, 0 hangs, 0 ASSERT lines** (no PersistStatsStorage, no
+ParticleEmitterGraphicEntity), no task double hand-out, no walk guard, no pool exhausted, stats rows reset to 32 [V]:
+
+| Run | Lease | Actors free (low) | Tasks peak svc / logic / other (cap 80 / 192 / 1327) | Past slot 799 | Interests free (low, of 8192) | Sprite sets free (low, of 1000) |
+|---|---|---|---|---|---|---|
+| b1 | L-20261203-065128-d910 | 9 | 48 / 102 / **833** | 541 pops (first: slot 800 at 528 live) | 3116 | 493 |
+| b2 | L-20261203-065441-58b6 | 21 | 48 / 92 / 547 | 84 | 4598 | 679 |
+| b3 | L-20261203-065657-2a40 | 26 | 48 / 93 / 631 | 157 | 4227 | 586 |
+| b4 | L-20261203-065853-05a0 | 12 | 48 / 103 / 738 | 397 | 3618 | 549 |
+| b5 | L-20261203-070048-7756 | 28 | 48 / 85 / 430 | 0 | 5151 | 730 |
+| b6 | L-20261203-070310-366e | 25 | 48 / 90 / 457 | 0 | 4966 | 724 |
+| b7 | L-20261203-070506-021b | 19 | 48 / 95 / 501 | 0 | 4722 | 667 |
+| b8 | L-20261203-070702-bbf6 | 24 | 48 / 93 / 495 | 0 | 4777 | 678 |
+| b9 | L-20261203-070856-e1e4 | 20 | 48 / 93 / 510 | 0 | 4648 | 698 |
+| b10 | L-20261203-071051-546e | 24 | 48 / 88 / 354 | 0 | 5444 | 776 |
+
+4 of 10 runs went past vanilla's 527 "other" tasks: each would have handed out a live slot on 0.19 (the actors runs
+hung in 3 of 7). Other low-water marks over the 10: meshes 1393 of 2000, bitmaps 289 of 900, text 378 of 500, custom 70
+of 100. The actor table's low-water reached 9 of 125 (b1): the next limit under this load, still above the warning.
+
+**(c) 4/4/4/4 control, same load** (L-20261203-072346-1b34): pass; "other" peak **503** of vanilla's 527 (16 worms under
+this load come within 24 slots of the 0.19 hang), actors low 47, interests low 4768, sprite sets low 676, stats rows
+reset to 16 [V].
+
+**16-slot identity:**
+- `w32-engine.mjs b` (4/4/4/4 without `slots`, engine spawns), 3 runs (L-20261203-071247-a0de, -071422-9ee4,
+  -071559-7f79): mode 16, teams fnv **63e462eed2962193**, the `[teams]` / `[rules]` lines and the jlog `applied` /
+  `published` records identical to 0.19's (L-20261203-035659-e45b, dist-va-lw-019); the one log difference is 0.20's
+  level.test arm line suffix `, slots 16` (w32-rules, present in the engine task's 0.20 runs too) [V].
+- Wormsign, a 0.19 recording replayed (`w32-budgets.mjs`; level.test 4/4/4/4 on DinerMight, a fixed level: the menu's
+  Quick Game picks its level at random, so a replay there fails "setup differs: level"):
+  - rec3 (0.19, no inputs, 3777 ticks, L-20261203-073329-0430) replayed on dist-va-w32bud (L-20261203-073538-6d8c):
+    **ticks 0..3775 matched**, the engine hash includes the `tasks` component. Tick 3776 (the quit) differs; 0.19 replaying
+    its own recording (L-20261203-073811-9cdf) differs at the same tick with the **same** hash 3780122ba09c6244: a
+    teardown artifact of a quit recording, not a build difference [V].
+  - rec2 (0.19, 2 drive-fired shots, L-20261203-072607-8a2e): 0.19 itself, dist-va-w32act (no budgets),
+    dist-va-w32bud and dist-va-w32bud with `Worms32=0` all diverge at tick 550 with the **same** hash 5c6c852e79bb293e
+    ("worms"): a fired shot by `input.drive` is not replayed faithfully by any build; up to it all four match [V].
+  - Raw task handles of a match differ between processes (generations depend on the boot's task churn), so the handle
+    lists of the recording and the replay are not comparable across processes; the per-tick hash is the evidence.

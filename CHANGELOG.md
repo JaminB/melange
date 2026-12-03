@@ -7,6 +7,19 @@
 - Engine: the worm ceiling rises from 16 to 32 (4 teams of 8). The storage (the Rm handle tables, Inventory and AIParams,
   the WormManager, the AI tables, containers for slots 18..31) is patched at start; the slot loops and guards switch per
   match, so a 16-slot match runs 0.19's exact bounds. `[Teams] Worms32=0` turns the layer off. docs/w32-re.md.
+- Engine: the scene actor table grows from 100 to 125 ids (the camera keeps 125..127 as markers), in vanilla id order while
+  100 or fewer are live, so a 32-worm start has about 36 free ids instead of 10. `teams.w32` reports the free ids and
+  the low-water, with a warning under 8 free.
+- Engine, sim entities: Bubble Trouble, the poison cloud (ParticleEmitterLogicEntity) and the sentry gun keep a slot for
+  each of 32 worms (the objects grow; the sentry's target list moves off the stack), and a worm spawned by name can be in
+  slots 16-31. Before, a poison cloud touching a worm in slot 16 or more wrote past its object. docs/w32-re.md.
+- Engine budgets: a 32-worm match under heavy fire no longer hangs. Once its 527 general task slots run dry, the game
+  hands out a slot that is still in use, and the next task removal loops forever. The task table now holds 1327 such
+  slots. The first 527 come back in exactly the game's order, so a 16-slot match is unchanged except where 0.19 would
+  hang. The message-interest pool doubles, handing out the game's original entries first, and the sprite-set pool
+  grows from 300 to 1000. If a task is missing from its parent's list, the removal now stops and logs instead of
+  looping. In a 32-slot match the per-worm round and match stats hold 32 worms, so worms 16-31 no longer raise
+  PersistStatsStorage asserts. `teams.w32` reports the task counts and peaks. docs/w32-re.md "Budgets".
 - Rules: the `teams.slots` key (16 or 32). `teams::Plan` takes a cap (16 by default, 32 with the key); the registry gains
   `teams.maxSlots` and `teams.slots`; `wum.rules.teamPlan` returns `cap`. A machine that cannot hold 32 worms acks
   `w32_unavailable` and the start is held. `level.test` takes `slots`; recordings of a 32-slot match carry `worms-32`.

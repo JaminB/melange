@@ -117,7 +117,8 @@ def sites(p):
     for a in (0x60ddb7, 0x60de7a, 0x60df36, 0x60dfc7, 0x60e045, 0x60e0e4):
         p.bound(a, 0x10, 0x20, 0x10, note='scene cast list')
     p.bound(0x60ffd4, 0x10, 0x20, 0x10, note='StatsCollector')
-    p.bound(0x618b80, 0x10, 0x20, 0x10, note='RoundStatsSummary')
+    # never 0x618b80 (RoundStatsSummary 0x618550): `add edi,4; cmp edi,0x10` walks the summary's 4 award lines
+    # ([ebp+0x2c] / [ebp+0x34] XString[4], [ebp+0x38] dword[4]), not worms (w32-budgets, docs/w32-re.md "Budgets")
     for a in (0x619413, 0x61977a, 0x61986d, 0x6198b8, 0x6198fa, 0x619937):
         p.bound(a, 0x10, 0x20, 0x10, note='StatsSummary')
     for a in (0x61a0bf, 0x61a192, 0x61a265, 0x61a3cb, 0x61a4a5, 0x61a575, 0x61a645):
@@ -129,7 +130,7 @@ def sites(p):
     p.bound(0x68a827, 0x10, 0x20, 0x10, note='validation ValidateNow')
 
 
-NEVER = (0x5e1eb7, 0x5e2680, 0x59aaf2, 0x50d487)   # see docs/w32-re.md
+NEVER = (0x5e1eb7, 0x5e2680, 0x59aaf2, 0x50d487, 0x618b80)   # see docs/w32-re.md
 
 
 def build(args):
