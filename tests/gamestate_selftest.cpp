@@ -14,6 +14,7 @@
 #include "game/state/gamestate_internal.h"
 #include "game/state/gamestate_json.h"
 #include "game/state/turn_logic.h"
+#include "teams/w32/w32.h"
 #include "oasis/state_params.h"
 #include "tools/json_read.h"
 
@@ -339,6 +340,84 @@ void TestSnapshot() {
     gs::Snapshot odd{};
     odd.match.windSpeed = std::numeric_limits<float>::infinity();
     Expect(gs::wire::SnapshotJson(odd, false).find("\"windSpeed\":null") != std::string::npos, "non-finite as null");
+}
+
+// 32 worm handles (the table grown in place, Melange 0.20) with containers in every slot: 16 slots read exactly as
+// Melange 0.19 read them (golden JSON captured from release-0.19.0 @ 70e00f4), 32 slots read all of them.
+uint64_t GoldenFnv(const std::string& s) {
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : s) h = (h ^ c) * 1099511628211ULL;
+    return h;
+}
+d::Layout MakeWorld32() {
+    d::Layout l{};
+    Block& wh = New(128);
+    Block& th = New(16);
+    l.wormHandles = wh.At();
+    l.teamHandles = th.At();
+    l.wormVt = 0x7770001;
+    l.teamVt = 0x7770002;
+    for (int slot = 0; slot < 32; ++slot) {
+        Block& c = Container(wh.At(), slot, l.wormVt, 0x164);
+        char name[16];
+        snprintf(name, sizeof name, "Worm %d", slot);
+        c.Put<uintptr_t>(0xb0, Str(name));
+        c.Put<uint8_t>(0x124, slot % 7 != 5);
+        c.Put<uint8_t>(0x127, static_cast<uint8_t>(slot / 8));
+        c.Put<uint8_t>(0x128, static_cast<uint8_t>(slot % 8));
+        c.Put<uint16_t>(0x11e, static_cast<uint16_t>(50 + slot));
+        c.Put<uint32_t>(0xf0, slot % 9);
+        c.Put<int32_t>(0xf4, slot % 5);
+        const float pos[3] = {10.f * slot, 20.f + slot, -5.f}, vel[3] = {1.f, 0.f, 0.25f * slot};
+        memcpy(&c.bytes[0x38], pos, 12);
+        memcpy(&c.bytes[0x50], vel, 12);
+        c.Put<float>(0x90, 0.5f * slot);
+    }
+    for (int slot = 0; slot < 4; ++slot) {
+        Block& c = Container(th.At(), slot, l.teamVt, 0x78);
+        c.Put<uintptr_t>(0x14, Str(slot == 0 ? "Atreides" : slot == 1 ? "Harkonnen" : slot == 2 ? "Fremen" : "Ixians"));
+        c.Put<uint8_t>(0x68, 1);
+        c.Put<uint32_t>(0x48, 10u * slot);
+    }
+    return l;
+}
+
+void TestSnapshotGolden() {
+    namespace w32 = melange::teams::w32;
+    const d::Layout l = MakeWorld32();
+    g_resources.clear();
+    for (int pass = 0; pass < 2; ++pass) {
+        // pass 0: no 32-worm layer (as 0.19 and the stub); pass 1: the layer ready, a 16-slot match.
+        w32::ForTestsForce(pass == 1, 16);
+        g_ints = {{"CurrentTeamIndex", 2}, {"ActiveWormIndex", 7}};
+        gs::Snapshot s{};
+        s.frame = 9;
+        d::FillSnapshot(l, kEngine, d::MatchInfo{true, false, false, 2, 4}, &s);
+        const std::string js = gs::wire::SnapshotJson(s, true);
+        if (getenv("W32_GOLDEN_PRINT"))
+            printf("GOLDEN gamestate %zu %016llx wormCount %d\n", js.size(), static_cast<unsigned long long>(GoldenFnv(js)),
+                   s.wormCount);
+        Expect(gs::Slots() == 16 && s.wormCount == 16 && js.size() == 3568 && GoldenFnv(js) == 0xcad9a4458beca597ULL,
+               pass ? "16-slot match with the layer ready: the snapshot JSON is 0.19's, byte for byte"
+                    : "16 slots: the snapshot JSON is Melange 0.19's, byte for byte (slots 16-31 never read)");
+        g_ints["ActiveWormIndex"] = 27;
+        d::FillSnapshot(l, kEngine, d::MatchInfo{true, false, false, 2, 4}, &s);
+        Expect(s.match.activeWorm == -1, "16 slots: active worm 27 reads as none");
+    }
+
+    w32::ForTestsForce(true, 32);
+    g_ints = {{"CurrentTeamIndex", 3}, {"ActiveWormIndex", 27}};
+    gs::Snapshot s{};
+    d::FillSnapshot(l, kEngine, d::MatchInfo{true, false, false, 2, 4}, &s);
+    Expect(gs::Slots() == 32 && s.wormCount == 32 && s.worms[31].slot == 31 && s.worms[31].team == 3 &&
+               s.worms[31].posInTeam == 7 && s.worms[16].health == 66 && std::string(s.worms[20].name) == "Worm 20",
+           "32 slots: worms 16-31 are read from the grown table");
+    Expect(s.match.activeWorm == 27 && s.match.currentTeam == 3, "32 slots: an active worm past 15 (wum.game.turn().worm)");
+    json::Value v;
+    Expect(ValidJson(gs::wire::SnapshotJson(s, true), &v) && v.Get("worms") && v.Get("worms")->items.size() == 32 &&
+               v.Get("worms")->items[31].Get("slot")->number == 31,
+           "32 slots: the snapshot JSON lists 32 worms");
+    w32::ForTestsForce(false, 16);
 }
 
 void TestVars() {
@@ -756,6 +835,7 @@ void TestTurn() {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {{"text", TestText},         {"snapshot", TestSnapshot},
+                                                         {"golden", TestSnapshotGolden},
                                                          {"vars", TestVars},         {"rtti", TestRtti},
                                                          {"entities", TestEntities}, {"params", TestParams},
                                                          {"landray", TestLandRay},

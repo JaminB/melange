@@ -8,6 +8,11 @@
 - Rules: the `teams.slots` key (16 or 32). `teams::Plan` takes a cap (16 by default, 32 with the key); the registry gains
   `teams.maxSlots` and `teams.slots`; `wum.rules.teamPlan` returns `cap`. A machine that cannot hold 32 worms acks
   `w32_unavailable` and the start is held. `level.test` takes `slots`; recordings of a 32-slot match carry `worms-32`.
+- Sim API, game state and Wormsign walk the match's slots (16, or 32 with `teams.slots: 32`): `wum.sim.worm` takes
+  0 to 31 in a 32-slot match, `wum.game.worms()` lists up to 32 worms and `wum.game.turn().worm` covers slots 16-31.
+  New `wum.game.slots()` and `wum.sim.slots()` (16 or 32). The worm contributors, the engine `worms` component and the
+  detail records cover 32 slots; a 16-slot match hashes exactly 0.19's bytes (engine hash version 1). A 32-slot
+  recording is refused on a machine that cannot hold 32 worms. `wum.render.wormPose` and its siblings take slots 0-31.
 
 ## 0.19.0
 

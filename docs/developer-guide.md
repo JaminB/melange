@@ -898,8 +898,9 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.setting(key)` | Melange 0.18: the calling mod's **match setting** (declared in `modes[].settings` or `matchSettings` of its `spice.json`): a number, boolean or string by the declared type. It is read from the rules document the match VM was given (the host's agreed rules, identical on every machine), else the declared default, so a mode works unchanged with no rules; a key the mod does not declare returns `nil, "undeclared"`. Integers stay within 2^24. The sim never reads the Melange.ini or a client setting: only what the host decided can change a match |
 | `wum.sim.settings()` | Melange 0.18: a table of all the calling mod's match settings, resolved as `setting` does |
 | `wum.sim.mode()`, `wum.sim.rulesHash()` | Melange 0.18: the id of the rules mode (`sandtide/sandworms`) and the 16-digit hash of the rules document, or `nil` when no rules are active in this match. Pass `rulesHash()` to `wum.sim.hash` if a script keeps its own state keyed on it |
-| `wum.sim.worm(slot)` | A worm by slot (0 to 15), or `nil, "no worm"` when the slot has no container. See [Worms and the anchor](#worms-and-the-anchor) |
+| `wum.sim.worm(slot)` | A worm by slot (0 to `wum.sim.slots() - 1`: 0 to 15, or 0 to 31 in a 32-slot match), or `nil, "no worm"` when the slot has no container. See [Worms and the anchor](#worms-and-the-anchor) |
 | `wum.sim.worms()` | The slots that have a worm container, as a list, then their count |
+| `wum.sim.slots()` | The worm slots of this match: `16`, or `32` when the agreed rules say `teams.slots: 32` (Melange 0.20). It is the same on every machine and fixed for the match, so a script may loop `for slot = 0, wum.sim.slots() - 1`. On an older core use `(wum.sim.slots and wum.sim.slots()) or 16` |
 | `wum.sim.land()` | The land bounds `minX, minY, minZ, maxX, maxY, maxZ` (`Land.MinBounds` and `Land.MaxBounds`), or `nil, reason` |
 | `wum.sim.holdTurn(ticks)`, `releaseTurn()`, `turnHold()` | Delays the next turn start by `ticks` sim ticks (1 to 3000, that is 60 s) on every machine alike; see [The turn-start hold](#the-turn-start-hold) |
 | `wum.sim.endTurn()` | Ends the turn in play now, the way its timer running out does, on every machine alike (Melange 0.18); see [Ending the turn](#ending-the-turn) |
@@ -1041,7 +1042,7 @@ pinned worm, or lets one of its fire presses through, the sim mods get the event
 
 | Argument | Meaning |
 |---|---|
-| `slot` | The worm (0 to 15). It is always the active worm: the engine sends the worm's inputs only to the worm whose turn it is |
+| `slot` | The worm (0 to 15, or 0 to 31 in a 32-slot match). It is always the active worm: the engine sends the worm's inputs only to the worm whose turn it is |
 | `input` | `"jump"` (`Input.JumpPressed`), `"backflip"` (`Input.JumpBackPressed`), `"forward"` (`Input.MoveForwardPressed`) or `"back"` (`Input.MoveBackwardPressed`). The Joypad presses `Joypad.Input.JumpPressed`, `MoveForwardPressed` and `MoveBackwardPressed` count too; build #1077 has no Joypad backflip. `"fire"` is a fire press (`Input.FirePressed`, `Input.FireUtilPressed`, `Joypad.Input.FirePressed`, `Joypad.Input.Fire.SecondPressed`) that the anchor passes on to the engine: the worm attacks. It comes at the press, while the engine's `Weapon.Fired` comes only once the weapon is done (after both shots of the Shotgun, for example), so a mod that must know the worm has attacked in this turn listens for it. A fire press of a movement utility is swallowed and raises nothing |
 | `tick` | The sim tick the press was swallowed (or passed) at. The handler runs in the anchor's sim tick hook, after the engine's Update, so `wum.sim.tick()` inside it is normally `tick + 1` |
 

@@ -46,6 +46,7 @@ struct ArmEnv {
     bool anyContent = false;          // [Wormsign] ReplayAnyContent
     bool inLobby = false, online = false, inMatch = false;
     bool rulesAvailable = false;      // this build applies match rules (rules::ApplyReady)
+    bool w32Ready = false;            // this machine holds 32 worm slots (teams::w32::Ready, Melange 0.20)
 };
 // Why this recording cannot be armed here, or "" when it can.
 std::string ArmRefusal(const Recording& rec, const ArmEnv& env);

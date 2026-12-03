@@ -77,7 +77,7 @@ std::string SnapshotJson(const Snapshot& s, bool available, bool attract) {
         if (t.voice[0]) o.Str("voice", t.voice);
         teams.Raw(o.End());
     }
-    for (int i = 0; i < s.wormCount && i < 16; ++i) {
+    for (int i = 0; i < s.wormCount && i < 32; ++i) {
         const Worm& w = s.worms[i];
         jsonmini::Obj o;
         o.Int("slot", w.slot)
