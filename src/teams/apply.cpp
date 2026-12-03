@@ -154,6 +154,9 @@ int LuaTeams(l5::State* L) {
             LOG_INFO("[teams] melangeInitialise: the level's Initialise returned %s (%s); mines hook %s; %d team(s) given worms 7-8",
                      g_vm.leftOk ? "ok" : "an ERROR (raised again for the engine)", g_vm.hasPcall ? "under pcall" : "no pcall in this VM",
                      g_vm.minesFired ? "ran" : "did not run", g_vm.teamsWrapped);
+        } else if (std::strcmp(op, "w32") == 0) {
+            LOG_INFO("[teams] w32 Lua installed: 32-slot name helpers, Survivor post-step %s, unspawn wrap %s",
+                     a.tonumber(L, 2) != 0 ? "on" : "off", a.tonumber(L, 3) == 1 ? "MultiplayerDestruction" : a.tonumber(L, 3) == 2 ? "StatueDefend" : "off");
         } else if (std::strcmp(op, "clamp") == 0) {
             LOG_INFO("[teams] Wormpot SetSpecialistTeam clamped to 6 worms (7-8 worms per team)");
         } else if (std::strcmp(op, "noinit") == 0) {
@@ -195,7 +198,7 @@ bool Swap(bool wrapTeams, void* user) {
     a.pushstring(c->L, "melangeWormSlots");
     a.pushnumber(c->L, static_cast<float>(w32::Slots()));
     a.settable(c->L, l5::kGlobals);
-    const std::string chunk = WrapChunk(wrapTeams);
+    const std::string chunk = WrapChunk(wrapTeams, w32::Slots() == 32);
     bool ok = a.loadbuffer(c->L, chunk.data(), chunk.size(), "=melangeTeams") == 0 && a.pcall(c->L, 0, 0, 0) == 0;
     if (!ok) {
         const char* e = a.tostring(c->L, -1);
