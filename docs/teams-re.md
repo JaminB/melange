@@ -324,7 +324,7 @@ for whenever the plan has `slots` 32, even with counts of 6 or fewer) and does t
 5. **Wormpot `SetSpecialistTeam(NumWorms, Team)`**: its 6x6 role table raises "attempt to compare number with nil" at 7 or 8
    worms (also in 0.19: `n = 7` and `8` fail, `6` passes [V w32-spike run C]). In **every** teams VM with a count over 6
    (16 or 32 slots) it is wrapped to see `min(NumWorms, 6)`; the extra worms get no extra role. It is not put back
-   (Wormpot may call it again in the match). Backported to 0.19.0.
+   (Wormpot may call it again in the match). Backported to 0.19.0 (release-0.19.0 a0cd4c3, PR #50).
 
 Debug lines: `[teams] w32 Lua installed: ...` and `[teams] Wormpot SetSpecialistTeam clamped to 6 worms ...`. Not wrapped:
 `CommentService` jump tables (the critique: never patch 0x5e1eb7 / 0x5e2680).
