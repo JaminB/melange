@@ -1,0 +1,383 @@
+# 32 worms: RE spike notes (w32-spike)
+
+Date 2026-12-02. Build #1077 (`WormsMayhem.exe`, image base 0x400000). Branch `w32/spike` off `release-0.20.0` (c79c63d).
+This page closes the open points (**[?]**) of the w32 design (the 32-worm MASTER plan and its adversarial review) and
+records the decisions the engine, actors, entities and Lua tasks build on.
+
+Tags: **[V]** verified in the bytes, the disassembly or a live run; **[I]** inferred from strong evidence; **[?]** still open.
+
+Evidence:
+- Static: capstone instruction index of #1077 (`ins.tsv`), the Ghidra export (`functions.tsv`, `vtables.tsv`, `strings.tsv`),
+  and the spike scripts `q2scan.py` (scene-service accesses), `q2raw.py` (raw dword search of the whole image) and
+  `q4flow.py` (worm-slot data flow into indexed operands), kept in the spike's scratchpad.
+- Live: the scratch probe build (worktree `melange-wt-w32probe`, never committed) with spike instrumentation: mid hooks on
+  the service factories and HUD constructors, counting hooks on the actor allocator/free 0x60c020/0x60c0a0, a pool sampler
+  every 10 frames, and verbs `w32.actors`, `w32.pools`, `w32.reset`, `w32.clone`. Ini switches `[W32Probe] Patches` (0 = no
+  code patch, instrumentation only) and `Clones` (0 = containers 18..31 only by the verb). Driver:
+  `tools/playtest/scenarios/w32-spike.mjs` (phases A, B, C, D) on this branch.
+
+| Run | Lease | Instance, build | What | Result |
+|---|---|---|---|---|
+| A | L-20261203-024252-8aae | W, probe Patches=1 | Q1, Q2, Q3: level.test 4x4 then 4x8 (DinerMight), cluster grenade, scripted air strike, 15 dropped mines | released; checks 3/4 (note 1) |
+| B | L-20261203-024737-6295 | W, probe Patches=0 Clones=0 | Q7: Quick Game recorded, clones made, replayed | compared 2960, matched 2960 (note 2) |
+| C | L-20261203-024418-c425 | A, 0.19 `dist-va-lw-019` | Q5: Wormpot SetSpecialistTeam at 8, 7, 6 worms | 3/3 pass |
+| D0 | L-20261203-025146-2589 | W, probe Patches=0 | 4x4, 15 mines dropped, quit, 4x4 | 3/3 pass |
+| D1 | L-20261203-025322-cfbb | W, probe Patches=1 | the same steps on the patched build | 3/3 pass |
+
+Every lease ended `released`, the guardian found nothing (save and Documents untouched) [V verdict.json of each run].
+Note 1: run A's "no actor overflow 8/8/8/8" check failed on lines that came from the quit of the 4x4 match before it
+(see Q2.5), not from the 4x8 match. Note 2: run B's handle check compared raw handles of match 1 and match 2 of one
+process; they differ by task generation in every process, clones or not (Q7).
+
+## Decisions (the short list)
+
+1. **B switch point: per-match B switching (preferred design), on the main thread, before the match loads.** Not
+   always-on. SetMode at `teams::OnFrozen` (offline StartGame, the lobby decide, FreezeReplay) and at the level.test arm
+   (`[teams] a Test's teams are armed`); `OnVmCreated` only re-asserts and warns when it has to switch (Q1).
+2. **Actor table: 125 ids, not 127.** Ids 0x7d, 0x7e and 0x7f are camera-director sentinels (Q2.2). Order preserving:
+   stack[0..24] = 100..124, stack[25..124] = 0..99. Exact patch list in Q2.4.
+3. **The scanner draw 0x5f77e0 needs no change:** its vec2[16] is the 16 compass marks, not worm dots (Q4.6). The MASTER
+   2.8 row and the w32-entities item (4) are void; the dots are 0x5f7cf0 (already in the B list).
+4. **New MUST site: BubbleTrouble's stack u8[16] at [esp+0x20] in 0x54f350** (Q4.2): zero 32 bytes there (S); the frame
+   has room, the index sites stay.
+5. **NewSentryGun:** the vec3[16] at +0xbc is the object's tail, so `push 0x17c` @0x56c789 -> 0x23c grows it in place (S),
+   no displacement edit; 0x56c440's candidate array uint[16] ends at the return address, so it must be a hook (H) (Q4.3).
+6. **MultiplayerDestruction / StatueDefend:** both 0..15 loops live in the global `DoOncePerTurnFunctions`, which the
+   engine calls by name: a Lua wrap (no bytecode patch) (Q5.1).
+7. **Wormpot Specialist at 7 or 8 worms per team is broken in 0.19** [V]: `SetSpecialistTeam(7|8, team)` raises
+   `attempt to compare number with nil`. The owner's backport rule applies (Q5.2).
+8. **The boot-time clones are not sim-visible** [V replay 2960/2960] (Q7).
+9. **The AI test route** is the `versus4` key route on W; a LocalNet machine fields exactly one team, so slots 16+ online
+   are tested only by the quad (Q6).
+
+## Q1. When things are created, and the switch point
+
+### Q1.1 Order of creation [V run A, W's Melange.log lines 357-761]
+
+All on one thread (tid 57648): ASI install, the Frame event, the factories, the HUD constructors, the actor allocator,
+`teams::OnVmCreated` and the level.test arm.
+
+| Event | 4x4 (first match) | 4x8 (second match) | Per |
+|---|---|---|---|
+| ASI install (`[w32] install`), `[0x95fe18]` = 0, `[0x961870]` = 0 | before frame 1 | — | process |
+| WXSceneManagerService factory 0x60d3d0, `[0x961870]` set | frame 8 / 9 (boot) | unchanged (same object 2db33010) | **process** |
+| `[teams] a Test's teams are armed` (main thread) | 1.8 s before the load frame | same | match |
+| first scene actor alloc of the match (level props) | frame 2149 | frame 4762 (after a w32.reset) | match |
+| ScannerHudEntity ctor 0x5f6670, then Scanner init 0x5f7000 | frame 2165 | frame 4221 | match |
+| EnergyBarManagerEntity ctor 0x5e91d0 | frame 2165 | frame 4221 | match |
+| HealthPreviewEntity ctor 0x5ea990, then **its first call 0x5eb620** | frame 2165 | frame 4222 | match |
+| WXWormManagerService factory 0x5b4a50 | frame 2165 | frame 4222 | **match** |
+| `teams::OnVmCreated` | frame 2165, after all the above | frame 4222 | match |
+| `[0x95fe18]` set | frame 2166 | frame 4223 | match |
+| EnergyBarManager 0x5e97f0 first call | frame 2795 (first turn) | frame 4888 | match |
+| QuitGame: `[0x95fe18]` back to 0 | frame 3878 | frame 5775 | match |
+
+- The whole load runs inside one presented frame on the main thread, so the order of the log lines is the order of
+  execution [V].
+- **The HUD is built, and HealthPreview has walked the worm slots once, before `OnVmCreated`** [V]. A B switch that
+  waits for OnVmCreated is late for the HUD's first pass. Because S sizes all storage for 32, a late switch is still
+  memory-safe (the probe's run-1 crash came from missing handles, which S now sets up at boot), but the first HUD pass
+  and any sim loop that runs during the load would walk 16 [I].
+- WXSceneManagerService lives for the process: its growth must be in place before frame 8. The ASI installs before
+  frame 1 [V]. WXWormManagerService is created per match after install, so its size patch at install is enough [V].
+- No `teams::OnFrozen` line appeared in run A: a level.test has no rules document; its teams arrive only through the
+  test arm, then OnVmCreated [V].
+
+### Q1.2 Where OnFrozen fires [V source on release-0.19.0/0.20.0]
+
+- Offline: `rules::OnStartGame` (`src/rules/apply.cpp` ~380) -> `NoteFrozen` -> `teams::OnFrozen`, at the frontend's
+  StartGame, before the load.
+- Online: `rules::lobby` `OnDecided` = `Decide("the match left the lobby")` (`src/rules/lobby.cpp` ~474) -> `Freeze` ->
+  `NoteFrozen`, from the net state poll in the Frame (main thread), before WaitingLoad [I thread; V call chain].
+- Replay: `FreezeReplay` -> `Freeze(..., "replay")` at arm time, before the Quick Game starts [V].
+- level.test: no freeze; the teams test spec is armed on the main thread about 2 s before the load frame [V run A].
+
+### Q1.3 Writing code bytes
+
+- Melange's `mem::Write` is VirtualProtect + memcpy + FlushInstructionCache (`src/core/mem.cpp:15-22`) [V].
+- Precedent for per-match code toggles: `SetCameraHoldPatch` / `SetPanelSelectPatch` (`src/net/net_session.cpp` ~811-845)
+  rewrite code bytes from the net state poll on the main thread at every InGame enter and leave, with an Expect of the
+  current bytes first [V].
+- Game logic, HUD and the scene run on the main thread [V tids above]. Other threads seen: the Wormsign recorder
+  (Melange code), the Oasis RPC thread (`[erg] test:` lines, tid 69080, Melange code only) [V]. No game thread ran the
+  patched code [I: every hook hit was on 57648].
+- So a B write from the main thread between frames is safe. **Never write B from an RPC handler thread**: queue it to the
+  Frame.
+
+### Q1.4 Decision: per-match B switching
+
+- `SetMode(32)` from `teams::OnFrozen` when the frozen document has `teams.slots: 32` (all three freeze paths), and from
+  the level.test arm when the Test asks for slots 32 (both on the main thread, before the load frame).
+- `OnVmCreated` re-asserts: if the mode is still wrong it switches and logs `late switch` (offline only; online the gate
+  guarantees the freeze happened on every peer).
+- `SetMode(16)` at the VM close (`teams::OnVmClosed`) and when the frozen document drops, never inside a match; it zeroes
+  Active (+0x124) of Worm.Data 16..31.
+- Fallback (B always-on) is not needed. Run D0/D1 show the probe's always-on patches leave a 16-worm Test unchanged in
+  every counter measured (actors, allocs 129/frees 72, pools) [V], so always-on remains a valid fallback.
+
+## Q2. The scene actor table (WXSceneManagerService, 0x3084 bytes)
+
+### Q2.1 Complete access list [V q2scan.py + q2raw.py]
+
+The disp scan (base = `[0x961870]` or `this` in 0x60bf70..0x60e9f0) and a raw search of every dword 0x2c00..0x3200 in the
+whole image (EH funclets included, each hit decoded) agree. Direct tail accesses (nothing else exists):
+
+| Member | Sites |
+|---|---|
+| free count `+0x2e38` (byte) | 0x60c024, 0x60c041, 0x60c053, 0x60c0a0, 0x60c0a6, 0x60e8e7 (`c6 86 38 2e 00 00 63`) |
+| free stack `+0x2dd4` (u8[100]) | 0x60c04a `8a 9c 31 d4 2d 00 00`, 0x60c0b1 `88 84 0a d4 2d 00 00`; ctor loop 0x60e8d0 `88 81 b4 2d 00 00` (= +0x2dd4 via ecx = this+0x20+i) |
+| `+0x2e39` (byte, active team's alliance) | 0x60c67d, 0x60c715, **0x5aaec3** (WXWormLogicEntity 0x5aaac0, the only outside writer) |
+| `+0x2e3c` (data binding of `ActiveWormIndex`, registered at 0x60e8a1 through 0x475a90) | 0x60c27f, 0x60c33c, 0x60e320, 0x60e8a1, funclet 0x7dad83 `81 c1 3c 2e 00 00` |
+| `+0x2e40` (message interest, registered through 0x690e3e at 0x60e907) | 0x60c28e, 0x60c325, 0x60e8f6, funclet 0x7dad91 `81 c1 40 2e 00 00` |
+| `+0x2e44` (48 x 12-byte vectors, one per scene event type 0..0x2f) | 0x60c2ab, 0x60c314, 0x60e92f, funclet 0x7dada8 `05 44 2e 00 00`, walk 0x60e18c `bb 44 2e 00 00` .. 0x60e23f `81 fb 84 30 00 00`; indexed `esi + (3*type+0xb91)*4` in 0x60e2e0 (8 sites, Q2.4) |
+| `+0x2ebc` / `+0x2ec8` (event types 10 and 11) | 0x60e6e8 / 0x60e682, 0x60e704, 0x60e78b |
+| size | 0x60d3e9 `68 84 30 00 00` |
+
+- **Between +0x2e44 and +0x3084** only the event-type vectors live; the direct accesses are +0x2ebc and +0x2ec8 above and
+  the type-indexed lea in 0x60e2e0 (type < 0x30, `cmp eax,0x2f; ja` @0x60e361) [V].
+- Flags `[this+id+0x20]`: 0x60c05c `c6 44 30 20 01`, 0x60c0bb `c6 44 08 20 00`, 0x60e952 `80 7c 37 20 00`, 0x60de99
+  `8d 79 20`, ctor 0x60e8c5 `8d 4e 20` / 0x60e8d6 [V]. 0x60d667 is not a scene site [V review].
+- Records `this + id*0x74 + 0x84..0xf8`: 37 `imul *,0x74` sites in 0x60c020, 0x60c0a0, 0x60c130, 0x60c170, 0x60c480 (29),
+  0x60d830 (2), 0x60df50, 0x60e2e0; relative to the record base, no change [V].
+- Id bounds: `cmp *,0x64` at 0x60c13c, 0x60c1d1, 0x60c4f6, 0x60c582, 0x60c6ba, 0x60c8fe, 0x60c9f9, 0x60cc70, 0x60cdb3,
+  0x60cf37, 0x60d11d, 0x60dec7, 0x60e8dc, 0x60e962; `cmp al,0x63; ja` at 0x60c174, 0x60df81; `push 0x64` (record
+  eh-vector count) at 0x60c264, 0x60c358, funclet 0x7dad6d [V]. No other 0x63/0x64 in the class or in its 65 outside
+  users except unrelated ones (0x5a2619/0x5a2664: a worm's +0x1f4 counter) [V].
+- Outside users of `[0x961870]`: 45 functions, one direct tail access (0x5aaec3); the rest call methods [V q2scan.py].
+
+### Q2.2 The ceiling is 125 ids, not 127 [V]
+
+Actor ids travel as signed bytes, and the camera director keeps three sentinel values in the same byte:
+- 0x7f = none / not found: `b0 7f` @0x60c1d8, record init 0x60b9fd/0x60ba03, `push 0x7f` in 0x60e2e0, and many
+  `cmp al,0x7f` [V].
+- **0x7d = clear target:** 0x60bb10 `c6 01 7d` and 0x60bb40 `c6 41 01 7d` store it; the camera update 0x59da40 reads the
+  pending look-at with 0x60bb90 and does `cmp al,0x7d; jne` @0x59e8e6 (and 0x59e99e for the follow byte) -> target
+  cleared [V].
+- **0x7e = special target:** `push 0x7e` @0x60b2d6/0x60b330 sets it as a camera target; 0x59d470/0x59d500 do
+  `cmp al,0x7f; je` then `cmp al,0x7e; jne` -> the position comes from the object of 0x4d5210 instead of the scene
+  table [V].
+- So an actor with id 125 or 126 that the camera is told to look at or follow is taken as "clear" or "special": the camera
+  loses or mis-targets it. **Highest safe id 0x7c = 124, 125 ids.** The owner's "127 ids" should read 125; the
+  headroom is still 36 free at a 4x8 start (Q2.3).
+
+### Q2.3 What actors are and the measured peaks [V run A, D]
+
+Allocation sites and types (0x60c020 `(name, type)`):
+
+| Type | Allocator | Name | Meaning |
+|---|---|---|---|
+| 1 | 0x5a591b (WXWormGraphicEntity init 0x5a58c0), 0x7580eb (frontend) | `WORM%d`, `FrontendWorm%d`, `Mouse Actor%d` | the worm body |
+| 5 | 0x5a5930; 0x5cccf0 (default) | `WORM%dTARGET`; level props (`Prop%d`) | the worm's look-at target; scenery |
+| 2 | 0x582293 (PayloadLogicEntity), 0x5cf244 (MineFactory), 0x5cccf0 `THREAT` | `Payload`, `MineFactory` | projectiles, mines, factories |
+| 3 | 0x5c4d57 (CrateGraphicEntity), 0x5cccf0 `GOODIES` | `Crate` | crates |
+| 4 | 0x5cccf0 `DISTRACT` | | distractions |
+
+- **Type 5 per worm (`WORM%dTARGET`):** 0x59fa80 places it at the worm's position plus its aim direction (record
+  +0x18), and 0x59fbf9/0x5a2e80 make the worm's actor look at it (0x60bae0) [V]. Fallback (b) (no type-5 actor past
+  16) would leave those worms with no look-at target: cosmetic.
+
+| Measure (level.test DinerMight, 15 scheme mines, 10 props) | 4x4 | 4x8 |
+|---|---|---|
+| in use at start (free of 100) | 57 (43) | 89 (11) |
+| by type at start | 1: 16, 2: 15, 5: 26 | 1: 32, 2: 15, 5: 42 |
+| cluster grenade, peak live / low-water free | 61 / 39 (+4) | 90 / 10 (+1) |
+| 15 more mines dropped (1 Payload each) | 72 / 28 | not run (would pass 100) |
+| scripted air strike `TargetEntity=Worm.Data00` | no bomb fell (not a detail): not measured | same |
+
+- An air strike drops 6 bombs [V docs/erg-mcp.md:1340, a live CreateAirstrike run], each a Payload actor [I], so +6.
+- With 125 ids a 4x8 start has 36 free; cluster plus air strike plus 15 dropped mines is about 25, leaving about 11 [I].
+- D0/D1: the same 4x4 steps on Patches=0 and Patches=1 gave identical actor counters (allocs 129, frees 72, live 57 at
+  the second start) [V].
+
+### Q2.4 Patch plan for 125 ids, order preserving (all S, at ASI install, before frame 8)
+
+New layout: records 0..124 at +0x84..+0x3928; the old members +0x2e38..+0x3084 move by **D = +0xAF0** (count +0x3928,
++0x2e39 -> +0x3929, +0x2e3c -> +0x392c, +0x2e40 -> +0x3930, +0x2e44 -> +0x3934, +0x2ebc -> +0x39ac, +0x2ec8 -> +0x39b8,
+end 0x3084 -> 0x3b74); new free stack u8[128] at **+0x3b74**, new flags u8[128] at **+0x3bf4**; size **0x3c74**.
+
+| Kind | Sites | Edit |
+|---|---|---|
+| size | 0x60d3e9 | imm32 0x3084 -> 0x3c74 |
+| count | 0x60c024, 0x60c041, 0x60c053, 0x60c0a0, 0x60c0a6, 0x60e8e7 | disp32 0x2e38 -> 0x3928; 0x60e8e7 imm8 0x63 -> 0x7c |
+| stack | 0x60c04a, 0x60c0b1 | disp32 0x2dd4 -> 0x3b74 |
+| stack (ctor) | 0x60e8d0 | disp32 0x2db4 -> 0x3b54 (ecx = this+0x20+i) |
+| +0x2e39 | 0x60c67d, 0x60c715, 0x5aaec3 | disp32 -> 0x3929 |
+| +0x2e3c | 0x60c27f, 0x60c33c, 0x60e320, 0x60e8a1, 0x7dad83 | -> 0x392c |
+| +0x2e40 | 0x60c28e, 0x60c325, 0x60e8f6, 0x7dad91 | -> 0x3930 |
+| +0x2e44 | 0x60c2ab, 0x60c314, 0x60e92f, 0x7dada8, 0x60e18c | -> 0x3934 |
+| +0x2ebc, +0x2ec8 | 0x60e6e8; 0x60e682, 0x60e704, 0x60e78b | -> 0x39ac; 0x39b8 |
+| walk end | 0x60e23f | imm32 0x3084 -> 0x3b74 |
+| 0x60e2e0 lea `(3*type+0xb91)*4` | 0x60e425, 0x60e4a1, 0x60e58c, 0x60e5d3, 0x60e61d, 0x60e660, 0x60e76d, 0x60e7c2 (`8d 84 40 91 0b 00 00` and the like) | disp32 0xb91 -> 0xe4d (= 0xb91 + D/4; 4 x 0xe4d = 0x3934) |
+| flags | 0x60c05c, 0x60c0bb, 0x60e952 (`[r+r+0x20]` disp8) and 0x60de99 (`lea edi,[ecx+0x20]`) | caves: disp32 0x3bf4 |
+| id bound | 0x60c13c, 0x60c1d1, 0x60c4f6, 0x60c582, 0x60c6ba, 0x60c8fe, 0x60c9f9, 0x60cc70, 0x60cdb3, 0x60cf37, 0x60d11d, 0x60dec7, 0x60e962 | imm8 0x64 -> 0x7d |
+| GetActor | 0x60c174, 0x60df81 (`cmp al,0x63; ja`) | 0x63 -> 0x7c |
+| record vector count | 0x60c264, 0x60c358, funclet 0x7dad6d (`6a 64`) | 0x64 -> 0x7d |
+| ctor order | loop 0x60e8c5..0x60e8de stays at 100 (fills stack[0..99] = 0..99 at the new place; it also zeroes the dead old flags) | mid hook after the loop (0x60e8e0): stack[25..124] = 0..99, stack[0..24] = 100..124, flags[0..124] = 0; count = 0x7c |
+
+- **The 0x60e2e0 lea sites were missing from the plan**: `lea r,[eax+eax*2+0xb91]` then `lea ecx,[esi+eax*4]`
+  addresses the +0x2e44 vectors with a scaled disp; the raw dword search does not see them (0xb91 is not in the tail
+  range) [V q4flow.py hits, disassembly]. A generator must search 0xb91 too (or every disp that times 4 lands in the
+  tail).
+- Pop order: count starts at 124 and pops stack[124] = 99, 98, ... 0, then 124, 123, ... 100: the vanilla order while 100
+  or fewer are live [I; the w32-actors ctor-order selftest proves it].
+- Ids 0x7d..0x7f are never produced.
+
+### Q2.5 A quit after a scripted strike [V run A; ? cause]
+
+In run A, at the QuitGame of the 4x4 match (frames 3860-3861) 55 `Payload` actors were requested within two frames: the
+pool ran empty (17 handed the probe's shared spare id; vanilla would assert and corrupt memory), the task table reached
+logic 116 / other 450 and MRS interests fell to 3 free of 4096. That match had a cluster grenade, a
+`GameLogic.CreateAirstrike` with `TargetEntity = "Worm.Data00"` (no bomb fell during play) and 15 dropped mines. The same
+quit without the grenade and the strike (D0 vanilla, D1 patched) allocated nothing and kept 1905+ interests free [V].
+- [?] Most likely the strike with an invalid target materialises at teardown. Game tests should fire real air strikes
+  (weapon panel or a detail target) and read `teams.w32` actors low-water across the quit too.
+
+## Q3. Pools and memory, 4x4 against 4x8 [V run A; level.test DinerMight, start of the match]
+
+| Pool (cap) | 4x4 used | 4x8 used | per worm | 4x8 free | low-water seen |
+|---|---|---|---|---|---|
+| GRM mesh (2000, Melange `MeshInstances`) | 246 | 382 | 8.5 | 1618 | 1618 |
+| GRM custom (100) | 9 | 9 | 0 | 91 | 79 (transition) |
+| GRM bitmap (900) | 486 | 582 | 6 | 318 | 318 |
+| GRM text (500) | 67 | 99 | 2 | 401 | 379 |
+| GRM sprite set (300) | 100 | 180 | 5 | 120 | 77 (transition) |
+| GRM particle set | cap 0 at 0x9704c4 (not this pool) | | | | |
+| MRS interests (4096) | 1741 | 2141 | 25 | 1955 | 3 (Q2.5 quit only) |
+| tasks: services (80) / logic (192) / other (527) | 48 / 58 / 176 | 48 / 74 / 256 | 0 / 1 / 5 | 32 / 118 / 271 | max 48 / 116 / 450 (Q2.5) |
+| address space (2 GB, not LAA) | free 642 MB, largest 84 MB, used 1405 MB | free 646-649 MB, largest 84 MB, used 1398-1401 MB | — | | |
+
+- Every pool keeps more than a third free at 4x8 except during the Q2.5 transition. **No budget change is needed**
+  [V for the measured set; I for heavier weapons]. Keep `Core.MaxTasks` / `MaxLogicTasks` as they are.
+- A vanilla-path Quick Game 4x4 (run B, Patches=0): interests min 2293, tasks max 48/58/189 across two matches and a quit
+  [V].
+- The largest free block (84 MB) is the same at 4x4 and 4x8 [V].
+
+## Q4. Unknown sites and the data-flow sweep
+
+### Q4.1 Classified [V unless marked]
+
+| Site | What | Class |
+|---|---|---|
+| 0x5488e0 | Alien Abduction: one loop over 16 worms (0x548a38, already B) feeding 0x548240, which inserts into a std::vector at this+0x54 (32-byte entries, no fixed size) | B loop only |
+| 0x50cb90 | team accessor (`cmp esi,4`, Team.Data 0x95b528): maps the team's +0x6c (alliance 0..3) to colour enum 0xf..0x12, +0x72 to 0x13 | benign |
+| 0x59aad0 / 0x91ff30 | InitWormsLogicEntity: default worm names char*[18]; called only from 0x59ae10 with the static counts 0x85e068 = {3,3,0,0}, so slots 0..5. Slots 25+ of that table are NULL or RTTI text | benign; no MP path; 0x59aaf2 needs no change |
+| WormLight.%d / WeaponLight.%d 0x5b35a0 | 16 lights created through the GRM's AddLight (vtable slot 48 0x6addf0), which appends to a XOM container (0x6c36bd): no fixed cap in the add path [V]; the per-pass GL light limit [?] | D (accepted gap) |
+| TeamPersist.Data%.2d (0x95b588) | 4 team handles | benign |
+| Wormpot per-team limits | the only one is SetSpecialistTeam's 6x6 table (Q5.2); SetDavidAndGolithHealth uses the "until empty name" idiom; the `for 0,3` loop in proto3 is teams | Q5.2 |
+| 11 other-class +0x24 sites | 0x5e97f0, 0x5e9f10, 0x631fe0..0x632f20: stack arrays indexed by team (loops `cmp esi,4`); 0x446f00 land geometry; 0x4520c0, 0x457130 geometry; 0x482350 a 0x31-entry table (stride 20); 0x4823b0 the same object; 0x4dd9a0/0x4ddae0 an object with flags at +0x1b4; 0x5fa860 DamageEntity's own two text objects. None loads `[0x95fe18]` | not WormManager [V stack and structure; I for the heap objects] |
+
+### Q4.2 New MUST: BubbleTrouble's stack bool array [V]
+
+`BubbleTroubleLogicEntity` update 0x54f350 (`sub esp,0x64`) keeps a u8[16] "worm is in the bubble" at [esp+0x20]:
+- zeroed by 4 dword stores 0x54f3bb..0x54f3c7 (`89 44 24 20`, `..24`, `..28`, `..2c`);
+- written `c6 44 34 20 01` @0x54f4df with esi = `movzx esi,[ebp+0x30]` (the touched entity's worm slot, no bound);
+- read by the loop 0x54f510 `8a 5c 34 20` (bound 0x54f542) and compared with the member +0x7b.
+
+Slots 16..31 write [esp+0x30..0x3f]; nothing else in the function touches [esp+0x30..0x73] (the frame's top is the EH
+record at +0x74) [V], so today it is a silent miss, not a corruption. With the loop raised to 32 it would read
+uninitialised bytes. **Fix (S): zero 32 bytes at [esp+0x20] (a cave over the 4 stores); keep 0x54f4df and 0x54f510.**
+The member array plan (+0x7b -> +0xa8[32], alloc 0xa8 -> 0xc8, sites per the review) is confirmed by the same scan.
+
+### Q4.3 NewSentryGun [V]
+
+- `NewSentryGunLogicEntity`: allocation `68 7c 01 00 00` @0x56c789 (factory 0x56c770, ctor 0x56bda0, vtable 0x85acd4).
+- The vec3[16] at +0xbc..+0x17b **is the end of the object**: grow the allocation to 0x23c and the array extends in place
+  to [32]; no displacement changes. Accesses: 0x56c3f7 (fill 0x56c3f0, loop 0x56c41e -> B) and 0x56c45c (0x56c440).
+- 0x56c440 (target pick): stack uint[16] at [esp+0x38..0x77] (after its 4 pushes) ends at the return address [esp+0x78]:
+  a 17th candidate overwrites it. **H in 32-mode**, reproducing one sim RNG draw (0x68c015, `shr eax,0x11; div count`).
+
+### Q4.4 The data-flow sweep over every function [V q4flow.py]
+
+Sources: `movzx/mov r, byte [x+0x30|0x127|0x128]`, the GetData out value of `ActiveWormIndex`, `LastActiveWormIndex`,
+`DeadWorm.Id`, `DamagedWorm.Id`, registers passed to the worm accessors, and one level into callees through stack
+arguments. 59 functions, every hit read:
+
+| Hit | Class |
+|---|---|
+| 0x5beeec / 0x5bef0c ParticleEmitter u32[16] | MUST (review 1.2) |
+| 0x54f4df BubbleTrouble stack u8[16] | **MUST, new** (Q4.2) |
+| WormManager +0x24 sites in 0x5b31b0, 0x5b3280, 0x5b4af0, 0x5b4f70, 0x5b59b0, 0x5b5e70, getters 0x5b27e0/0x5b40f0 | known (MASTER 2.2) |
+| 0x5e97f0, 0x5e9a00, 0x5e9f10, 0x5eb620, 0x633400, 0x633b20, 0x614960 | team-indexed (+0x127), arrays of 4 or a team stat assert |
+| 0x5b4180 tables 0x955788 / 0x955800 | indexed by the team's alliance (+0x6c), 10 entries |
+| 0x5aaac0 0x90d374, 0x5983f0 0x91fda8, 0x4fdc90 / 0x5e11b0 0x90c920, 0x68a335 0x93c9c8 | string tables indexed by a state, a Wormpot mode, a weapon id, a message field |
+| 0x60e2e0 +0x2e44 | scene event type (Q2.1) |
+| 0x5271b9 | `malloc(count*4)`: a dynamic array |
+| switches (0x55a459, 0x597fe2, 0x5c8586, 0x600f0d, 0x613596, 0x618af2 on the team; 0x55aeaf, 0x5988fe, 0x5a486a, 0x5adad0, 0x5ca290, 0x5e2ae4.., 0x60e372 on other values) | benign |
+| the rest (vectors `[base+i*4]` of std::vector data, string compares) | benign |
+
+The review's s6 (memsets and eh-vectors of 16) adds nothing new: 0x6070b0/0x6072e0 are the 16 speech-bank slots
+(MASTER 2.8, enough), 0x4916c0 an AI object's 0x80-byte memset (no worm index reaches it) [I].
+
+### Q4.5 CommentService (unchanged from the review) — never patch 0x5e1eb7 / 0x5e2680.
+
+### Q4.6 The scanner draw 0x5f77e0 is not per worm [V]
+
+Its stack vec2[16] at [esp+0x5c..0xdb] is filled with constants (1, 0, -1, 0.5, -0.5) at 0x5f7837..0x5f7915: the 16
+compass directions. The loop 0x5f7c05 draws them, switching sprite set at index 4 (`cmp ebp,4` @0x5f793a: 4 NSEW, then 12
+marks). The worm dots are drawn by 0x5f7cf0 (update loop 0x5f7e55, stride end 0x5f817f, already B) with the sprite sets
+sized at 0x5f7389 (S). **No change, no hook.**
+
+## Q5. Lua
+
+### Q5.1 MultiplayerDestruction and StatueDefend [V dis]
+
+- MultiplayerDestruction proto5 = global **`DoOncePerTurnFunctions`** (main [10]/[11]). Per team t: when
+  `GetData('DestructionTeamDied.'..t) == 0` and `IsEnoughLandRemaining(t) == false`, it loops i = 0..15
+  (`LOADK 15.0` [26]) and sends `WXWormManager.UnspawnWorm i` for each worm of team t, then
+  `SetData('DestructionTeamDied.'..t, 1)`.
+- StatueDefend proto4 = global **`DoOncePerTurnFunctions`** (main [8]/[9]). Per team t with `g_TeamStatues[t+1] == 0` it
+  sets it to -1 and unspawns team t's worms in 0..15 (`LOADK 15.0` [23]).
+- The engine calls it by name (string 0x8697f8 in the event table 0x92144c); no script calls it [V].
+- **Decision: a wrap** installed by melangeInitialise in 32-mode: call the original, then for every team the original
+  has marked (`DestructionTeamDied.t == 1`, or `g_TeamStatues[t+1] == -1`), unspawn its worms in 16..31 once (remember the
+  slots done in a wrap-local table). Detect the script by `g_nInitialLand` (MD) or `g_TeamStatues` (SD). A constant patch
+  would need Lua 5.0 Proto access, which Melange does not have.
+
+### Q5.2 Wormpot Specialist Worms at 7 and 8 per team: broken in 0.19 [V run C]
+
+- On the 0.19 build (`dist-va-lw-019`), level.test 8/8, 7/7 and 6/6 on DinerMight (list `stdvs,wormpot`), the sim call
+  `SetSpecialistTeam(n, 0)` through level.test.lua:
+  - n = 8: `(none):0: attempt to compare number with nil`;
+  - n = 7: `(none):0: attempt to compare number with nil`;
+  - n = 6: ok.
+- Why: `index = (k-1)*6 + NumWorms` into a 36-entry table, then `LT 0.0, table[index]` (proto3 [60]..[66]); at k = 6 the
+  index is 37 (n = 7) or 38 (n = 8): nil. Already from k = 1 the index is wrong (n = 7 reads the "2 worms" column of the
+  next role).
+- The call path: `SetWormpotModes` (proto2) calls `SetSpecialistTeam(T{n}_NumOfWorms, n-1)` when `WormPot.SpecialistWorms`
+  is true [V dis [578]..[626]], and stdvs `Initialise` calls SetWormpotModes [V sweep-render 6.4], so the error ends the
+  level's Initialise (re-raised by melangeInitialise's pcall).
+- [?] Not reproduced through a real Specialist match: the WormPot container is refilled at every match start
+  (`SpecialistWorms` read back false after setting it, three times), from `Wormpot.SetupModes` and the GameInitData
+  `Wormpot1..3` fields; driving the frontend's Wormpot screen was out of scope.
+- **Fix:** clamp NumWorms to 6 in a wrap of `SetSpecialistTeam` (w32-lua item 5). Per the owner's rule this is to be
+  backported to release-0.19.0 / PR #50 (this spike did not make the backport).
+
+## Q6. AI test path and online teams
+
+- **1 human + 3 CPU offline:** Local Game > Versus > Deathmatch, picker rows Funky Dudes, Gunslingers, Scots, Spacemen,
+  CPU Easy, CPU Normal, CPU Hard (an inserted row leaves the list): slot 1 Funky Dudes (human), 2 CPU Easy, 3 CPU Normal,
+  4 CPU Hard, then the landscape. The key route is `versus4` in `scenarios/choam-terminal.mjs` and `ROUTE_VERSUS4` in
+  `scenarios/lw-landsraad-teams.mjs` [V gt-lw-final ltB on W, L-20261202-012708-195b, 22/22; it played 8/3/3/2 with Landsraad].
+  - The rows were measured on W: on C the same route inserted only 1 human + 1 CPU (gt-lw-final note 2). Run gt-w32-ai on W.
+  - With Landsraad 1.2, set the counts in the draft (test copy `LANDSRAAD_DBG.ST.TEAMS.setAll(8)`), then the route.
+- **Two teams from one machine online: no.** Each NetPlayer owns exactly one team (`player+0x44`);
+  `ProcessBeginGameMessage` 0x70933a drops players with no team and fills the 4 team blocks from the players
+  [V research-net-lobby, decomp_700000.c:10932-11200]. A LocalNet pair is always 2 teams, so at most 2x8 = slots 0..15.
+  Slots 16..31 online are reached only by the quad (A, B, C, D).
+
+## Q7. Are the boot-time clones sim-visible? No [V run B]
+
+- Patches=0, Clones=0: Quick Game (4 humans, 16 worms) recorded (`wsr-20261202-214834-p40440-m1.wsr`, 2960 ticks, 10
+  inputs, complete); quit by the pause menu; `w32.clone` made containers 18..31 x 3 (14/14/14 AddResource, 48 handles);
+  the recording armed and the Quick Game started again.
+- `[wormsign] replay finished: compared 2960, matched 2960; inputs 10 injected, 0 skipped ...` [V].
+- Entity handles: the task handles of match 2 differ from match 1 in generation (`0x1021` -> `0x3021`) and, for HUD
+  entities, in slot, as in any second match of a process: the clones are DRM resources, not tasks, and take no task slot
+  [I]. The replay's per-tick hashes matched, so nothing sim-visible moved.
+
+## Open items left after the spike
+
+- [?] Q2.5: the teardown cascade after a scripted strike with a non-detail target.
+- [?] The renderer's per-pass light limit (WormLight 16+, accepted gap).
+- [?] A real Specialist match at 7-8 (Q5.2): the function-level failure is proven.
+- [?] Air strike actor cost measured live (6 bombs from the Erg run, +6 Payload actors inferred).
