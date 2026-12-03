@@ -33,6 +33,7 @@
 #include "wormsign/rngtap.h"
 #include "wormsign/session.h"
 #include "rules/apply.h"
+#include "teams/w32/w32.h"
 #include "wormsign/setup.h"
 
 namespace melange::wormsign {
@@ -453,6 +454,7 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     env.online = g_onlineMatch.load();
     env.inMatch = session::Open();
     env.rulesAvailable = melange::rules::ApplyReady();
+    env.w32Ready = melange::teams::w32::Ready();
     why = ArmRefusal(*rec, env);
     if (!why.empty()) return refuse(why);
 

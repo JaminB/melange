@@ -202,9 +202,13 @@ target_compile_definitions(oasis_auth_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMIN
 target_compile_options(oasis_auth_selftest PRIVATE /W4 /utf-8 /permissive- /Zi)
 target_link_libraries(oasis_auth_selftest PRIVATE oasis_core bcrypt)
 
+# The 32-worm storage layer (src/teams/w32) as the offline self-tests link it: w32_state.cpp, whose ForTestsForce sets the
+# mode. Self-tests that walk Slots() (sim API, game state, Wormsign) take it from here, so one line repoints them all.
+set(W32_TEST_SOURCES src/teams/w32/w32_state.cpp)
+
 # Game-state readers without the game: fake containers, descriptors, RTTI and task table; JSON and Oasis parameters.
 add_executable(gamestate_selftest tests/gamestate_selftest.cpp src/game/state/gamestate_logic.cpp
-    src/game/state/gamestate_json.cpp src/tools/json_read.cpp)
+    src/game/state/gamestate_json.cpp src/tools/json_read.cpp ${W32_TEST_SOURCES})
 target_include_directories(gamestate_selftest PRIVATE src src/sdk)
 target_compile_definitions(gamestate_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(gamestate_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -623,7 +627,7 @@ add_executable(sim_selftest EXCLUDE_FROM_ALL
     tests/sim_selftest.cpp
     src/lua/sim/sim_env.cpp src/lua/sim/sim_api.cpp src/lua/sim/sim_events.cpp src/lua/sim/sim_rng.cpp
     src/lua/sim/sim_hash.cpp src/lua/sim/sim_weapons.cpp src/lua/sim/sim_level.cpp src/lua/sim/sim_worms.cpp
-    src/lua/sim/sim_land.cpp src/lua/sim/sim_melee.cpp
+    src/lua/sim/sim_land.cpp src/lua/sim/sim_melee.cpp ${W32_TEST_SOURCES}
     src/weapons/behaviour_core.cpp
     src/lua/sim/turnhold_core.cpp src/lua/sim/endturn_core.cpp src/wormsign/contrib.cpp
     src/core/jlog.cpp src/core/jlog_ring.cpp src/core/jlog_bus_filter.cpp
@@ -887,7 +891,8 @@ target_link_libraries(wormsign_format_selftest PRIVATE miniz)
 # codec (with a timed mutation run) and the FPU change log.
 add_executable(wormsign_contrib_selftest
     tests/wormsign_contrib_selftest.cpp
-    src/wormsign/contrib.cpp src/wormsign/detail.cpp src/wormsign/fpu.cpp
+    src/wormsign/contrib.cpp src/wormsign/detail.cpp src/wormsign/fpu.cpp src/wormsign/hash_worms.cpp
+    src/game/state/gamestate_logic.cpp ${W32_TEST_SOURCES}
     src/tools/json_read.cpp
     src/core/jlog.cpp src/core/jlog_ring.cpp src/core/jlog_bus_filter.cpp
     src/core/events.cpp src/core/game.cpp src/core/pe_laa.cpp src/tools/hash.cpp src/core/mem.cpp src/core/log.cpp)

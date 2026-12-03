@@ -216,6 +216,16 @@ void Recordings() {
                  R"("contentHash":"","contributors":[],"tickMs":20})";
         Expect(Load(WriteWsr(f), &rf, &err) && ArmRefusal(rf, ArmEnv{}).find("sim fixes (teams-2)") != std::string::npos,
                "a core feature this build does not know is refused");
+        // Melange 0.20: "worms-32" (a 32-slot match) replays only where the 32-worm layer is installed.
+        f.head = R"({"format":1,"engineHash":1,"exeBuild":"1077","melange":"test","online":false,"fixes":["teams-1","worms-32"],)"
+                 R"("contentHash":"","contributors":[],"tickMs":20})";
+        Expect(Load(WriteWsr(f), &rf, &err) && rf.fixes.empty() && rf.features.size() == 2, "worms-32 is a core feature");
+        Expect(ArmRefusal(rf, ArmEnv{}).find("can't hold 32 worms") != std::string::npos,
+               "a 32-slot recording is refused without the 32-worm layer");
+        ArmEnv w32;
+        w32.w32Ready = true;
+        Expect(ArmRefusal(rf, w32).find("32 worm") == std::string::npos && ArmRefusal(rf, w32).find("sim fixes") == std::string::npos,
+               "and not refused for it with the layer");
     }
     Expect(rec.seeds.size() == 4 && rec.draws.size() == 4 && rec.inputs.size() == 40, "record counts");
     Expect(rec.firstTick == 1 && rec.lastTick == 1600 && rec.TickCount() == 1595, "tick range and gap");

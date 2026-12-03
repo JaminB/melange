@@ -486,6 +486,13 @@ int GameTeams(lua_State* L) {
     return 1;
 }
 
+// wum.game.slots() -> 16 or 32: the worm slots of this match (Melange 0.20; 32 when the agreed rules say teams.slots 32).
+// wum.game.worms() lists slots 0..slots()-1 that have a worm. Plugins for older cores fall back to 16.
+int GameSlots(lua_State* L) {
+    lua_pushinteger(L, gamestate::Slots());
+    return 1;
+}
+
 int GameActiveWorm(lua_State* L) {
     gamestate::Snapshot s;
     if (gamestate::Read(&s) && s.match.activeWorm >= 0) lua_pushinteger(L, s.match.activeWorm);
@@ -555,7 +562,8 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kStorage[] = {{"get", StorageGet}, {"set", StorageSet}, {"remove", StorageRemove}, {"keys", StorageKeys}, {nullptr, nullptr}};
     static const luaL_Reg kGame[] = {{"scene", GameScene}, {"inMatch", GameInMatch}, {"online", GameOnline},
                                      {"turn", GameTurn}, {"tick", GameTick}, {"worms", GameWorms}, {"teams", GameTeams},
-                                     {"activeWorm", GameActiveWorm}, {"theme", GameTheme}, {"landRay", GameLandRay},
+                                     {"activeWorm", GameActiveWorm}, {"slots", GameSlots}, {"theme", GameTheme},
+                                     {"landRay", GameLandRay},
                                      {"match", GameMatch}, {"ui", GameUi},
                                      {nullptr, nullptr}};
     struct Ns {

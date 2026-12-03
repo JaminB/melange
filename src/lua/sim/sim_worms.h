@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "lua/engine50.h"
+#include "teams/w32/w32.h"
 
 // wum.sim.worm(slot), wum.sim.worms() and wum.sim.land() for sim scripts, and the worm anchor behind worm:anchor().
 // Everything that touches the game goes through Backend, so the offline self-test drives this file against a fake;
@@ -12,7 +13,11 @@
 // changed by sim-script calls, which every machine makes at the same tick. Nothing here depends on the camera, the
 // frame rate or the local player.
 namespace melange::simworms {
-constexpr int kMaxWorms = 16;
+// Every per-slot array here holds 32 slots (Melange 0.20); the slots a match uses are Slots(): 16, or 32 when the
+// frozen rules say teams.slots 32 (teams::w32). Every slot check and every hash producer walks Slots(), so a 16-slot
+// match keeps Melange 0.19's exact bytes.
+constexpr int kMaxSlots = teams::w32::kMaxSlots;
+inline int Slots() { return teams::w32::Slots(); }
 
 // The engine's worm physics states (WXWormLogicEntity, container +0xf0; names from the kWPS_ table at 0x90d374).
 enum State : uint32_t {
@@ -94,10 +99,14 @@ uint32_t AnchorInputCount();                             // presses queued this 
 
 // The anchor set as raw bytes for a Wormsign contributor (anchored/pinned flags and the pins); returns the count. Once
 // this match has queued an anchor input, the input queue follows (pending count, inputs queued this match, and an
-// FNV-1a fold of every queued slot, input and tick); before that the bytes are those of Melange 0.17.
+// FNV-1a fold of every queued slot, input and tick); before that the bytes are those of Melange 0.17. One record per
+// slot of Slots(); 0 when `cap` cannot hold the longest form for Slots(). The k*HashBytes constants size a buffer for
+// 32 slots; the *HashLen functions give the bytes for a slot count.
 size_t HashBytes(uint8_t* out, size_t cap);
-constexpr size_t kAnchorHashBytes = kMaxWorms * (2 + 12);
-constexpr size_t kHashBytes = kAnchorHashBytes + 2 + 4 + 4;
+constexpr size_t AnchorHashLen(int slots) { return static_cast<size_t>(slots) * (2 + 12); }
+constexpr size_t HashLen(int slots) { return AnchorHashLen(slots) + 2 + 4 + 4; }
+constexpr size_t kAnchorHashBytes = AnchorHashLen(kMaxSlots);
+constexpr size_t kHashBytes = HashLen(kMaxSlots);
 
 bool Alive(const WormInfo& w);                           // active, health > 0, not DeathThroes/DrownFloat
 
@@ -126,8 +135,9 @@ bool AnyKillPending();
 int PollKills();
 using KillFn = void (*)(int slot, bool posted, void* user);  // posted: the kill was posted; false: it completed
 void SetKillObserver(KillFn fn, void* user);
-size_t KillHashBytes(uint8_t* out, size_t cap);
-constexpr size_t kKillHashBytes = kMaxWorms * 10;
+size_t KillHashBytes(uint8_t* out, size_t cap);  // Slots() x 10 bytes
+constexpr size_t KillHashLen(int slots) { return static_cast<size_t>(slots) * 10; }
+constexpr size_t kKillHashBytes = KillHashLen(kMaxSlots);
 
 // ---------------------------------------------------------------- scripted damage (0.18)
 // worm:damage(points[, {show = true}]): `points` is cut to health - 1, so the worm is left on 1 health at worst and
@@ -143,8 +153,9 @@ struct DamageLedger {
     uint16_t last = 0;       // health the last such call took
 };
 DamageLedger DamageOf(int slot);
-size_t DamageHashBytes(uint8_t* out, size_t cap);
-constexpr size_t kDamageHashBytes = kMaxWorms * 14;
+size_t DamageHashBytes(uint8_t* out, size_t cap);  // Slots() x 14 bytes
+constexpr size_t DamageHashLen(int slots) { return static_cast<size_t>(slots) * 14; }
+constexpr size_t kDamageHashBytes = DamageHashLen(kMaxSlots);
 
 // ---------------------------------------------------------------- move scales (0.18)
 // worm:moveScale(walk, jump): per-worm multipliers of the walk speed and of the jump (the height and the length of
@@ -161,15 +172,17 @@ bool AnyMoveScaled();
 // jump/1000 (height v^2/2g, length 2 vx vy / g).
 float JumpSpeedFactor(uint16_t jump);
 // Per slot walk then jump (little-endian u16): the Wormsign contributor "melange.wormmove".
-size_t MoveHashBytes(uint8_t* out, size_t cap);
-constexpr size_t kMoveHashBytes = kMaxWorms * 4;
+size_t MoveHashBytes(uint8_t* out, size_t cap);  // Slots() x 4 bytes
+constexpr size_t MoveHashLen(int slots) { return static_cast<size_t>(slots) * 4; }
+constexpr size_t kMoveHashBytes = MoveHashLen(kMaxSlots);
 
 
 // The wum.sim functions (Lua 5.0 trampolines; upvalue 1 = the mod index, unused).
 int __cdecl LWorm(lua50::State* L);
 int __cdecl LWorms(lua50::State* L);
 int __cdecl LLand(lua50::State* L);
+int __cdecl LSlots(lua50::State* L);                     // wum.sim.slots() -> 16 or 32 (Melange 0.20)
 // The aim direction for a pitch and yaw: (sin yaw cos pitch, sin pitch, cos yaw cos pitch).
 void AimDir(float pitch, float yaw, float out[3]);
-bool AddSimFunctions();                                  // registers the three with the sim bridge; install time
+bool AddSimFunctions();                                  // registers the four with the sim bridge; install time
 }  // namespace melange::simworms

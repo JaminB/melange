@@ -41,8 +41,10 @@ struct Snapshot {
     uint64_t frame; uint32_t matchSerial;
     Match match;
     Team teams[4]; uint8_t teamCount;
-    Worm worms[16]; uint8_t wormCount;  // only slots with a valid container
+    Worm worms[32]; uint8_t wormCount;  // only slots with a valid container; slots 0..Slots()-1 (32 since Melange 0.20)
 };
+// The worm slots this match uses: 16, or 32 when the agreed rules say teams.slots 32 (Melange 0.20; teams::w32::Slots()).
+int Slots();
 bool Read(Snapshot* out);             // main thread; fault-guarded; false when !Available(); one read per frame
 bool Latest(Snapshot* out);           // any thread: a copy of the last snapshot taken (at most StateHz)
 void Want(uint32_t hz);               // ask for periodic snapshots (max over callers, 0..10); main thread;

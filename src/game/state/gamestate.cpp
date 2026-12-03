@@ -25,6 +25,8 @@ namespace melange::gamestate {
 namespace {
 using detail::Rd;
 constexpr uintptr_t kXomRoot = 0x966d98, kDrmIid = 0x888288, kDrmVt = 0x8887cc, kGetInt = 0x50b790;
+// The worm handle table at 0x95b4a8 grows in place to 32 entries (into 0x95b4e8, up to the team table) in a 32-slot
+// match (Melange 0.20); the readers walk Slots() of it, so a 16-slot match never reads past entry 15.
 constexpr detail::Layout kLayout{0x95b4a8, 0x95b528, 0x8747d4, 0x874e40, 0x96d030};
 
 std::atomic<bool> g_installed{false};
