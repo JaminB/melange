@@ -245,7 +245,7 @@ async function worms() {
   try { return await g.lua("local o={} for _,w in ipairs(wum.game.worms() or {}) do o[#o+1]={s=w.slot,t=w.team,h=w.health,a=w.alive,x=w.pos.x,y=w.pos.y,z=w.pos.z} end return wum.json.encode(o)"); }
   catch (e) { note("worms", e.message); return []; }
 }
-const assertLines = (mark) => g.melange(mark, "ASSERT|kMaxWorms|m_nFreeActorListIndex|actors EXHAUSTED|actors low|CRASH|Unhandled|HANG", 200);
+const assertLines = (mark) => g.melange(mark, "ASSERT|kMaxWorms|m_nFreeActorListIndex|actors EXHAUSTED|actors low|\\[w32\\] pool|CRASH|Unhandled|HANG", 200);
 const fatal = (lines) => lines.filter((l) => /kMaxWorms|m_nFreeActorListIndex|actors EXHAUSTED|CRASH|Unhandled/.test(l));
 
 async function mines(points, label) {
@@ -399,7 +399,7 @@ async function loadPhase(counts, extra, label) {
   await sleep(4000);
   const s0 = await g.w32();
   REC.statusStart = s0;
-  note("status start", { mode: s0?.mode, active: s0?.active, actors: s0?.actors });
+  note("status start", { mode: s0?.mode, active: s0?.active, actors: s0?.actors, pools: s0?.pools });
   const total = counts.reduce((a, b) => a + b, 0);
   check("mode and active", s0?.active === total && s0?.mode === (extra.slots === 32 ? 32 : 16), { mode: s0?.mode, active: s0?.active, mask: s0?.activeMask });
   if (PHASE === "b") check("free at start >= 35", freeOf(s0) >= 35, s0?.actors);
@@ -417,7 +417,7 @@ async function loadPhase(counts, extra, label) {
     dropped += 4;
     await sleep(7000);
     const s2 = await g.w32();
-    REC.freeTrace.push({ at: `after ${dropped} mines`, free: freeOf(s2), lowWater: s2?.actors?.lowWater });
+    REC.freeTrace.push({ at: `after ${dropped} mines`, free: freeOf(s2), lowWater: s2?.actors?.lowWater, pools: s2?.pools });
     note("free", REC.freeTrace.at(-1));
     if (!s2) { REC.lost = true; break; }
   }
@@ -425,14 +425,14 @@ async function loadPhase(counts, extra, label) {
   let s = await g.w32();
   if (freeOf(s) >= 14) { REC.cluster = await cluster(); await sleep(10000); } else note(`no cluster: free ${freeOf(s)}`);
   s = await g.w32();
-  REC.freeTrace.push({ at: "after cluster", free: freeOf(s), lowWater: s?.actors?.lowWater });
+  REC.freeTrace.push({ at: "after cluster", free: freeOf(s), lowWater: s?.actors?.lowWater, pools: s?.pools });
   if (freeOf(s) >= 14) REC.airstrike = await airstrike(); else note(`no air strike: free ${freeOf(s)}`);
   s = await g.w32();
-  REC.freeTrace.push({ at: "after air strike", free: freeOf(s), lowWater: s?.actors?.lowWater });
+  REC.freeTrace.push({ at: "after air strike", free: freeOf(s), lowWater: s?.actors?.lowWater, pools: s?.pools });
   await sleep(4000);
   const pEnd = await probe();
   REC.statusEnd = await g.w32();
-  note("status end", { mode: REC.statusEnd?.mode, actors: REC.statusEnd?.actors });
+  note("status end", { mode: REC.statusEnd?.mode, actors: REC.statusEnd?.actors, pools: REC.statusEnd?.pools });
   const errs = assertLines(mark);
   REC.asserts = errs;
   const lw = REC.statusEnd?.actors?.lowWater;

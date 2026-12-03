@@ -549,6 +549,42 @@ WormManager appears.
 **Install guard**: `w32::Install` refuses the whole layer when `[0x961870]` (the scene service) already exists (the ASI
 loaded late: the table cannot grow under a live object), as it does for the WormManager.
 
+**Pool telemetry** (status `pools`, the spike's sampler made permanent): `{mesh, custom, bitmap, text, spriteset,
+particleset: [cap, free, match min], interests: [cap, free, match min], tasks: [svc, logic, other, max svc, max logic,
+max other, table size]}`, the minima reset when a WormManager appears; `[w32] pool <name> exhausted` (jlog
+`w32/pool_exhausted`) once per match, and `[w32] task table: other N of 527 ...` at each new 32-step over 288.
+
+### In game (task w32-actors, W, `tools/playtest/scenarios/w32-actors.mjs`)
+
+Every lease ended with the save unchanged and no survivor.
+- **(a) the id order, 4/4/4/4, DinerMight** (4 single mines, 6 crates, 2 worms killed by mines and the turn ended,
+  mine groups and crates to 135 allocations, a cluster grenade, 4 crates; `[Teams] W32ActorLog=1`):
+  - Worms32=1 (grown, 125): 142 allocations, 79 frees, every id equal to the vanilla allocator model's for that event
+    stream, no gap in the log [V L-20261203-052820-146a]; again on the final build: 148 / 93, 0 mismatches
+    [V L-20261203-060320-8659].
+  - Worms32=0 (vanilla table, the log-only hooks): 150 / 102, 0 mismatches: the model is the vanilla allocator
+    [V L-20261203-053426-0213].
+  - The two streams are identical for the match load (57 allocations, ids 99..43) and the first 4 mines: 61 allocations,
+    64 events. They part at event 64 because the runs' events differ (the match RNG and the crate drops differ by run,
+    so mine explosions and crates interleave differently), not because of the table: each run's ids equal what the
+    vanilla allocator hands out for that run's events [V].
+- **(b) 8/8/8/8 slots 32 under load** (16 mines in groups of 4, a cluster grenade, a scripted air strike on WORM1):
+  free 36 of 125 at the start (vanilla: 11 of 100), low-water 16 to 27, up to 113 live (ids 100..124 used), no
+  `m_nFreeActorListIndex`, no overflow, every id consistent with the 125-id model [V L-20261203-055120-0b25, -060759-049d,
+  -061102-518c].
+- **(c) 4/4/4/4 control, the same load**: free 68 at the start, low-water 48, no assert [V L-20261203-055330-7ad9].
+- **Not the actor table: a hang at 32 worms under that load** (3 of 7 (b) runs: L-20261203-054547-2057 before the
+  entities merge, -055543-9201, -061303-51e9; 0 of 9 runs at 16 worms). The main thread loops in the task table's chain
+  walk 0x68e2d8 (0x5bc005 ParticleEmitterEffectEntity -> 0x68b927 -> 0x68e18f), sometimes after
+  `ASSERT(hRes == S_OK)` at ParticleEmitterGraphicEntity.cpp:311 (0x4827b0 -> CreateObject 0x6f3d95 fails). The pool
+  trail of -061303-51e9 shows the cause [V]: the "other" task slots (Core.MaxTasks 800: [273, 800) = 527) rose 463 ->
+  518 of 527 in one second, the spriteset pool (300) was exhausted, then the hang; actors had 31 free. The probe's run 5
+  hung at the same site with the 100-id table, so the spike's guess there (the shared spare id) was wrong. A passing run
+  peaked at 440 of 527 with spriteset at 0 [V -061102-518c]. MASTER 2.10's budgets need revisiting at 32 worms: the
+  task table (Core.MaxTasks, a boot-time static that 2.10 says not to raise without proof that 0.19 peers keep equal
+  handles) and the spriteset pool (graphics only, can rise like MeshInstances) [?: the fix and its 16-mode identity].
+
+
 ### Melange code that reads the patched bytes
 
 - `gamestate::Check()` expects 0x50be0e, 0x50bf7e (unchanged) [V].

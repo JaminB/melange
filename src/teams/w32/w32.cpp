@@ -17,11 +17,13 @@
 // [Teams] Worms32=0 installs nothing: Ready() stays false and a slots-32 document is acked w32_unavailable.
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include <safetyhook.hpp>
 
@@ -454,15 +456,105 @@ void ActCtorHook(SafetyHookContext& c) {
     LOG_INFO("[w32] scene actor table built: %d ids (stack in vanilla pop order: 99..0, then 124..100)", actors::kIds);
 }
 
-// Once per frame: the log flush, and the match low-water reset when a new WormManager appears.
+// ---- the engine's fixed pools next to the actor table (sweep-render 9.2, the spike's sampler): free-count low-water
+// per match, read each frame; the task table (svc / logic / other slots) every 30 frames. Telemetry only.
+struct PoolRd {
+    const char* name;
+    uintptr_t cap, free;   // u16 each
+    int min;
+    bool warned;
+};
+PoolRd g_pools[] = {{"mesh", 0x97000c, 0x970018, -1, false},       {"custom", 0x96edac, 0x96edb4, -1, false},
+                    {"bitmap", 0x96eeb0, 0x96eea4, -1, false},     {"text", 0x96ff7c, 0x96ff70, -1, false},
+                    {"spriteset", 0x970408, 0x970414, -1, false},  {"particleset", 0x9704c4, 0x9704d0, -1, false}};
+int g_intMin = -1, g_taskNow[3] = {}, g_taskMax[3] = {}, g_taskCap = 0, g_taskLogged = 0;
+
+int InterestsFree() {
+    const uint32_t a = Rd<uint32_t>(0x96d0e4), b = Rd<uint32_t>(0x96d0e8);
+    return b >= a && b - a < (1u << 20) ? static_cast<int>((b - a) >> 2) : -1;
+}
+void TaskCount(int out[3]) {
+    out[0] = out[1] = out[2] = 0;
+    const uintptr_t tm = Rd<uintptr_t>(0x96d030);
+    const uintptr_t tbl = tm ? Rd<uintptr_t>(tm + 0x1c) : 0;
+    const uintptr_t base = tbl ? Rd<uintptr_t>(tbl) : 0;
+    const uint32_t cap = tbl ? Rd<uint16_t>(tbl + 0x16) : 0;
+    if (!base || !cap || cap > 4096) return;
+    g_taskCap = static_cast<int>(cap);
+    static std::vector<uint8_t> buf;
+    buf.resize(static_cast<size_t>(cap) * 0x24);
+    if (!mem::SafeRead(base, buf.data(), buf.size())) return;
+    for (uint32_t i = 0; i < cap; ++i) {
+        const uint8_t* e = buf.data() + static_cast<size_t>(i) * 0x24;
+        uint16_t ff;
+        uint32_t h, obj;
+        std::memcpy(&ff, e + 8, 2);
+        std::memcpy(&h, e + 0x14, 4);
+        std::memcpy(&obj, e + 0xc, 4);
+        if (ff || (h & 0xfff) != i || !obj) continue;
+        ++out[i < 81 ? 0 : i < 273 ? 1 : 2];
+    }
+}
+void PoolsReset() {
+    for (auto& p : g_pools) {
+        p.min = Rd<uint16_t>(p.cap) ? Rd<uint16_t>(p.free) : -1;
+        p.warned = false;
+    }
+    g_intMin = InterestsFree();
+    for (int& m : g_taskMax) m = 0;
+    g_taskLogged = 0;
+}
+void PoolsSample() {
+    for (auto& p : g_pools) {
+        if (!Rd<uint16_t>(p.cap)) continue;
+        const int f = Rd<uint16_t>(p.free);
+        if (p.min < 0 || f < p.min) p.min = f;
+        if (f == 0 && !p.warned) {
+            p.warned = true;
+            LOG_WARN("[w32] pool %s exhausted (0 of %u free)", p.name, Rd<uint16_t>(p.cap));
+            jlog::Rec("w32", jlog::Level::Warn, "pool_exhausted").Str("pool", p.name).Int("cap", Rd<uint16_t>(p.cap));
+        }
+    }
+    const int i = InterestsFree();
+    if (i >= 0 && (g_intMin < 0 || i < g_intMin)) g_intMin = i;
+    if (events::FrameCount() % 30 == 0) {
+        TaskCount(g_taskNow);
+        for (int k = 0; k < 3; ++k) g_taskMax[k] = (std::max)(g_taskMax[k], g_taskNow[k]);
+        // a trail before a stall: each new 32-step of the "other" task slots over 288 (of cap - 273)
+        const int step = g_taskMax[2] / 32;
+        if (g_taskMax[2] > 288 && step > g_taskLogged) {
+            g_taskLogged = step;
+            LOG_WARN("[w32] task table: other %d of %d (logic %d of 192); interests %d free; actors %d free", g_taskMax[2], g_taskCap - 273,
+                     g_taskMax[1], InterestsFree(), ActFreeIds(Rd<uintptr_t>(kScene)));
+        }
+    }
+}
+std::string PoolsJson() {
+    jsonmini::Obj o;
+    for (const auto& p : g_pools) {
+        char b[48];
+        snprintf(b, sizeof b, "[%u,%u,%d]", Rd<uint16_t>(p.cap), Rd<uint16_t>(p.free), p.min);
+        o.Raw(p.name, b);
+    }
+    char b[96];
+    snprintf(b, sizeof b, "[%u,%d,%d]", Rd<uint32_t>(0x96d088), InterestsFree(), g_intMin);
+    o.Raw("interests", b);
+    snprintf(b, sizeof b, "[%d,%d,%d,%d,%d,%d,%d]", g_taskNow[0], g_taskNow[1], g_taskNow[2], g_taskMax[0], g_taskMax[1], g_taskMax[2], g_taskCap);
+    o.Raw("tasks", b);
+    return o.End();
+}
+
+// Once per frame: the log flush, the pool sample, and the match low-water reset when a new WormManager appears.
 void ActFrame() {
     if (!g_actHooks) return;
     ActFlush();
+    PoolsSample();
     const uintptr_t mgr = Rd<uintptr_t>(kMgr);
     if (mgr && mgr != g_actMgrSeen) {
         g_actMgrSeen = mgr;
         g_actMatch.freeNow = ActFreeIds(Rd<uintptr_t>(kScene));
         actors::ResetLowWater(g_actMatch);
+        PoolsReset();
         LOG_INFO("[w32] actors at the match load: %d of %d free (boot low-water %d)", g_actMatch.freeNow, ActCap(), g_act.lowWater);
     } else if (!mgr) {
         g_actMgrSeen = 0;
@@ -544,7 +636,7 @@ std::string StatusJson() {
         .Int("active", active).Int("active16plus", active16).Str("activeMask", maskTxt).Str("teams", teams).Raw("health", "[" + health + "]")
         .Str("poison", poison).Str("bubble", bubble)
         .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0)
-        .Raw("trace", tr.End()).Raw("actors", ActorsJson());
+        .Raw("trace", tr.End()).Raw("actors", ActorsJson()).Raw("pools", PoolsJson());
     return o.End();
 }
 
