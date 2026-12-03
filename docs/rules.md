@@ -87,7 +87,8 @@ right after the scheme apply (on every machine, and in a Wormsign replay of a re
 
 - The counts are planned from the start data's `NumberOfTeams` and the lobby's own counts (`teams::Plan`) and written to
   `GM.GameInitData`'s `NumOfWorms`. `FirstWorm` is left as the frontend set it, unless it is past the planned count.
-- For a count over 6, or with safe spawns, the engine's Init is made to call `melangeInitialise` (defined at the VM's
+- For a count over 6, with safe spawns, or with `slots: 32` (Melange 0.20, whatever the counts), the engine's Init is
+  made to call `melangeInitialise` (defined at the VM's
   creation, before the libraries load, so the strict loader's check holds) instead of `Initialise`. It wraps
   `lib_SetupMultiplayerTeam`, which creates worms 7 and 8 after the original made 1..6 (names: W1 or W2 + " II", or
   "Worm 7"/"Worm 8", at most 31 bytes; Energy of the team's 6th worm), and `lib_SetupMinesAndOildrums` (the spawn
@@ -139,8 +140,11 @@ every worm and moves only the ones whose place is invalid, the same way on every
   seeded from the logic seed and the rules hash; the engine's RNG is never used. Passes 1 and 1b place a worm in the
   spawn drop at g + 10 (it falls, as from the engine's own spawn) and one at rest at g + 1;
   the watchdog places at g + 1 (a worm written at rest does not fall).
-- The work is at most 8000 land sweeps per match, counted and never timed. Each invalid worm gets a fair share of what
-  is left (at least 200), and the column scan at most 1500. The wall time is measured and logged.
+- The work is at most 8000 land sweeps per match (8000 per 16 slots: 16000 with `slots: 32`, Melange 0.20), counted
+  and never timed. Each invalid worm gets a fair share of what is left (at least 200), and the column scan at most
+  1500. The wall time is measured and logged. A 16-slot match is solved exactly as in 0.19 (same moves, digest and
+  report); a 32-slot match walks slots 0-31 and the report has the same form. A map that cannot hold 32 worms at
+  spacing 20 leaves the rest at L6 `unsolved`, reported: a map limit, as in 0.19.
 
 ```
 [spawns] pass 1 (inside lib_SetupMinesAndOildrums; seed 1a2b3c4d): 16 worms, 14 kept, 2 moved, 0 unsolved; 6343 grid cells, 8 WORM knots; 412 sweeps, 3.1 ms

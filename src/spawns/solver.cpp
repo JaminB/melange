@@ -95,7 +95,8 @@ const char* LevelName(Level l) {
     }
 }
 
-Solver::Solver(Backend* b, const Params& p, uint32_t seed) : b_(b), p_(p), rng_(seed ? seed : 0x9e3779b9u) {
+Solver::Solver(Backend* b, const Params& p, uint32_t seed)
+    : b_(b), p_(p), n_(p.slots < 1 ? 1 : p.slots > kMaxWorms ? kMaxWorms : p.slots), rng_(seed ? seed : 0x9e3779b9u) {
     rep_.seed = rng_;
 }
 
@@ -256,7 +257,7 @@ bool Solver::TerrainOk(const Eval& e, int ledgeNeed) const {
 }
 
 bool Solver::Spaced(const V3& at, float d, int self) const {
-    for (int j = 0; j < kMaxWorms; ++j)
+    for (int j = 0; j < n_; ++j)
         if (j != self && placed_[j].on && Dist(at, placed_[j].at) < d) return false;
     return true;
 }
@@ -265,7 +266,7 @@ bool Solver::HazardFree(const V3& at) const { return !haveHazards_ || !Near(at, 
 
 float Solver::Score(const V3& p, int team, int self) const {
     float best = 1e9f;
-    for (int j = 0; j < kMaxWorms; ++j) {
+    for (int j = 0; j < n_; ++j) {
         if (j == self || !placed_[j].on) continue;
         float d = Dist(p, placed_[j].at);
         if (placed_[j].team == team) d /= p_.allyWeight;
@@ -505,7 +506,7 @@ void Solver::Pass1(int at, uint32_t skipMask) {
     b_->Worms(in);
     haveWorld_ = b_->GetWorld(&w_);
     rep_.world = w_;
-    for (int s = 0; s < kMaxWorms; ++s) {
+    for (int s = 0; s < n_; ++s) {
         WormOut& o = rep_.worms[s];
         o.slot = s;
         o.team = in[s].team;
@@ -516,7 +517,7 @@ void Solver::Pass1(int at, uint32_t skipMask) {
         if (in[s].active) ++rep_.active;
     }
     if (!haveWorld_) {   // nothing can be judged: every worm stays, unsolved
-        for (int s = 0; s < kMaxWorms; ++s)
+        for (int s = 0; s < n_; ++s)
             if (in[s].active) {
                 rep_.worms[s].level = Level::L6;
                 rep_.worms[s].codes = kBudget;
@@ -533,7 +534,7 @@ void Solver::Pass1(int at, uint32_t skipMask) {
     }
     // 1. the engine's places, in slot order; a valid worm is never moved
     std::vector<int> invalid;
-    for (int s = 0; s < kMaxWorms; ++s) {
+    for (int s = 0; s < n_; ++s) {
         if (!in[s].active) continue;
         WormOut& o = rep_.worms[s];
         const uint32_t before = sweeps_;
@@ -641,7 +642,7 @@ void Solver::Pass1b(uint32_t skipMask) {
     WormIn in[kMaxWorms] = {};
     b_->Worms(in);
     std::vector<int> bad;
-    for (int s = 0; s < kMaxWorms; ++s)
+    for (int s = 0; s < n_; ++s)
         if (in[s].active && placed_[s].on && !(skipMask & (1u << s)) && rep_.worms[s].level != Level::L6 &&
             !HazardFree(placed_[s].at))
             bad.push_back(s);
@@ -719,7 +720,7 @@ bool Solver::Watch(uint32_t tick, bool playPhase) {
     }
     WormIn in[kMaxWorms] = {};
     b_->Worms(in);
-    for (int s = 0; s < kMaxWorms; ++s) {
+    for (int s = 0; s < n_; ++s) {
         if (!in[s].active || !placed_[s].on || trips_[s] >= p_.watchMoves) continue;
         uint8_t why = 0;
         if (in[s].state == 8) why |= 1;
@@ -741,7 +742,7 @@ bool Solver::Watch(uint32_t tick, bool playPhase) {
         // the others where they are now
         Placed saved[kMaxWorms];
         std::memcpy(saved, placed_, sizeof saved);
-        for (int j = 0; j < kMaxWorms; ++j)
+        for (int j = 0; j < n_; ++j)
             if (j != s && in[j].active && placed_[j].on) placed_[j].at = in[j].pos;
         const uint32_t remaining = p_.budget > sweeps_ ? p_.budget - sweeps_ : 0;
         shareLeft_ = std::min(remaining, std::max(p_.minShare, remaining / 2));

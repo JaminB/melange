@@ -54,7 +54,7 @@ struct VmResult {
     int was[kMaxTeams] = {};                 // what GameInitData held at this VM's creation
     PlanResult plan;                         // requested, counts (before the 6-cap), clamped
     int counts[kMaxTeams] = {};              // what was written (what plays)
-    bool needWrap = false;                   // the plan has a count over 6 or safe spawns: the entry swap was asked for
+    bool needWrap = false;                   // a count over 6, safe spawns or 32 slots: the entry swap was asked for
     bool wrapTeams = false;                  // the team wrap (worms 7..8) is in place
     bool capped6 = false;                    // the wrap was needed for a count over 6 but is not in place: counts held to 6
     int firstFixed = 0;                      // FirstWorm entries moved into range

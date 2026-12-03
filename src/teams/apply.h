@@ -1,8 +1,8 @@
 // Worms per team at match VM creation (Melange 0.19; MASTER 2.4, docs/rules.md "Teams", docs/teams-re.md). Driven by
 // the rules apply (rules/apply.cpp) on every machine and in Wormsign replays:
 // - at the match VM's creation, after the scheme apply: GM.GameInitData's NumOfWorms are planned (teams::Plan, the
-//   16-worm cap) and written, and, for a count over 6 or safe spawns, the engine's Init is made to call
-//   melangeInitialise, which wraps lib_SetupMultiplayerTeam (worms 7..8) and lib_SetupMinesAndOildrums (the solver's
+//   16-worm cap) and written, and, for a count over 6, safe spawns or 32 slots (0.20), the engine's Init is made to
+//   call melangeInitialise, which wraps lib_SetupMultiplayerTeam (worms 7..8) and lib_SetupMinesAndOildrums (the solver's
 //   pass-1 point) around the level's Initialise;
 // - at every match VM close, and when the frozen document is dropped with no match VM up, the counts go back (never
 //   more than 6 at the frontend: the team table asserts on more);
