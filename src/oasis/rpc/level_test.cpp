@@ -15,6 +15,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cctype>
 #include <filesystem>
 #include <mutex>
@@ -239,8 +240,10 @@ bool ParseScheme(const json::Value& p, std::string* name, std::string* lua, Resu
             if (!ident) return Fail(r, rpc::kBadParams, "scheme.fields: '" + k + "' is not a field name");
             if (v.IsBool()) body += "s." + k + " = " + (v.boolean ? "true" : "false") + "\n";
             else if (v.IsNumber() && v.number >= -1e9 && v.number <= 1e9) {
+                // a whole number in full (the engine's Lua 5.0 refuses "1.8e+06": a RoundTime of 30 minutes was dropped)
                 char num[40];
-                snprintf(num, sizeof num, "%.6g", v.number);
+                if (v.number == std::floor(v.number)) snprintf(num, sizeof num, "%.0f", v.number);
+                else snprintf(num, sizeof num, "%.6f", v.number);
                 body += "s." + k + " = " + num + "\n";
             } else return Fail(r, rpc::kBadParams, "scheme.fields." + k + ": a number or a boolean");
         }
