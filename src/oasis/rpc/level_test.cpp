@@ -188,11 +188,16 @@ void OnFrame() {
              mode.empty() ? "" : " as ", mode.c_str());
 }
 
-// A game level's key: Multi. and a level file stem.
+// A game level's key: Multi. and a level name. The name may hold inner dots, as the game's own mode levels do
+// (Multi.StormTheCastle.S runs the Survivor list, Multi.Statue.ARABIAN StatueDefend, Multi.Destruction.ARABIAN
+// MultiplayerDestruction); Take refuses a key the frontend has not registered.
 bool ValidBaseKey(const std::string& k) {
-    if (k.size() < 7 || k.size() > 70 || k.compare(0, 6, "Multi.") != 0) return false;
-    for (size_t i = 6; i < k.size(); ++i)
-        if (!std::isalnum(static_cast<unsigned char>(k[i])) && k[i] != '_' && k[i] != '-') return false;
+    if (k.size() < 7 || k.size() > 70 || k.compare(0, 6, "Multi.") != 0 || k.back() == '.') return false;
+    for (size_t i = 6; i < k.size(); ++i) {
+        const char ch = k[i];
+        if (ch == '.' && i > 6 && k[i - 1] != '.') continue;
+        if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_' && ch != '-') return false;
+    }
     return true;
 }
 
