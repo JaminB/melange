@@ -12,6 +12,9 @@
 //   node w32-actors.mjs b   8/8/8/8 slots 32: free at start >= 35, mines in groups of 4 (until 16 or free <= 18), a cluster
 //                           grenade, a scripted air strike on a spawn knot: no assert, no crash, no hang, low-water >= 8
 //   node w32-actors.mjs c   4/4/4/4 (16 worms) control with the same load
+// With a build that has the budgets set (status `budgets`, task w32-budgets), b and c also check: no PersistStatsStorage
+// or ParticleEmitterGraphicEntity assert, no task-table double hand-out or walk guard, no pool exhausted, the stats
+// rows reset to 32 (b) / 16 (c), and record every low-water mark (REC.lowWater).
 //
 // Flags: --build <dist> (default this worktree's dist-va-w32act), --inst W, --worms32 0|1, --tag <name>, --out <dir>,
 // --minutes N. pt is the integration worktree's (melange-wt-020).
@@ -245,7 +248,7 @@ async function worms() {
   try { return await g.lua("local o={} for _,w in ipairs(wum.game.worms() or {}) do o[#o+1]={s=w.slot,t=w.team,h=w.health,a=w.alive,x=w.pos.x,y=w.pos.y,z=w.pos.z} end return wum.json.encode(o)"); }
   catch (e) { note("worms", e.message); return []; }
 }
-const assertLines = (mark) => g.melange(mark, "ASSERT|kMaxWorms|m_nFreeActorListIndex|actors EXHAUSTED|actors low|\\[w32\\] pool|CRASH|Unhandled|HANG", 200);
+const assertLines = (mark) => g.melange(mark, "ASSERT|kMaxWorms|m_nFreeActorListIndex|actors EXHAUSTED|actors low|\\[w32\\] pool|\\[w32\\] task table|CRASH|Unhandled|HANG", 400);
 const fatal = (lines) => lines.filter((l) => /kMaxWorms|m_nFreeActorListIndex|actors EXHAUSTED|CRASH|Unhandled/.test(l));
 
 async function mines(points, label) {
@@ -440,9 +443,44 @@ async function loadPhase(counts, extra, label) {
     { mines: dropped, cluster: REC.cluster?.ok, strike: REC.airstrike });
   check("no assert, no crash, no hang (probe and status answer)", fatal(errs).length === 0 && !!pEnd && !!REC.statusEnd, { asserts: errs.length, fatal: fatal(errs).slice(0, 4), probe: !!pEnd });
   check("low-water >= 8 (reported)", lw >= 8, { lowWater: lw, bootLowWater: REC.statusEnd?.actors?.bootLowWater, overflows: REC.statusEnd?.actors?.overflows, trace: REC.freeTrace });
+  if (REC.statusEnd?.budgets || REC.statusStart?.budgets) budgetChecks(mark, errs, extra.slots === 32 ? 32 : 16);
   const m = analyse(true);
   check("id stream consistent with the 125-id model", m.mismatches === 0 && m.dupLive === 0 && m.outOfRange === 0 && m.overflow === 0 && REC.logGaps === 0,
     { allocs: m.allocs, frees: m.frees, maxLive: m.maxLive, ids100plus: REC.idsAbove99, first: m.firstMismatch });
+}
+
+// The budgets layer (w32-budgets): the asserts the 32-worm load used to raise, the task table, the pools, the stats rows.
+function budgetChecks(mark, errs, rows) {
+  const bad = errs.filter((l) => /PersistStatsStorage|ParticleEmitterGraphicEntity/.test(l));
+  check("no PersistStatsStorage / ParticleEmitterGraphicEntity assert", bad.length === 0, { n: bad.length, first: bad.slice(0, 3) });
+  REC.assertKinds = {};
+  for (const l of errs.filter((x) => /ASSERT/.test(x))) {
+    const m = /ASSERT\((.*?)\) fail: (\d+) @ (\S+)/.exec(l);
+    const k = m ? `${m[3]}:${m[2]} ${m[1]}` : l.slice(-80);
+    REC.assertKinds[k] = (REC.assertKinds[k] || 0) + 1;
+  }
+  const b = REC.statusEnd?.budgets || {};
+  const taskLines = errs.filter((l) => /task table EXHAUSTED|not in its parent's child list|last free/.test(l));
+  check("task table: no double hand-out, no walk guard, no last-free", b.doubles === 0 && b.walkGuards === 0 && taskLines.length === 0,
+    { doubles: b.doubles, walkGuards: b.walkGuards, lastFree: b.lastFree, lines: taskLines.slice(0, 3), caps: b.caps });
+  const pools = REC.statusEnd?.pools || {};
+  const exhausted = errs.filter((l) => /\[w32\] pool \S+ exhausted/.test(l));
+  const gfx = Object.entries(pools).filter(([k]) => !["particleset", "interests", "tasks"].includes(k));
+  check("no pool exhausted (sprite sets, meshes, bitmaps, text, custom)", exhausted.length === 0 && gfx.every(([, v]) => v[2] !== 0),
+    { lines: exhausted, pools });
+  const rowsLines = g.melange(mark, "\\[w32\\] stats rows", 40);
+  REC.statsRows = rowsLines;
+  const want = `reset to ${rows} worm rows`;
+  check(`stats rows reset to ${rows}`, rowsLines.some((l) => l.includes(want)) && rowsLines.every((l) => l.includes(want)),
+    { lines: rowsLines.slice(0, 4), statusRows: b.statsRows, resets: b.statsResets });
+  REC.lowWater = {
+    actorsFree: REC.statusEnd?.actors?.lowWater, actorsCap: REC.statusEnd?.actors?.cap,
+    tasksMatchPeak: b.matchPeak, tasksPeak: b.peak, tasksCaps: b.caps, beyondVanilla: b.beyondVanilla, firstBeyondSlot: b.firstBeyondSlot,
+    interestsMinFree: pools.interests?.[2], interestsCap: pools.interests?.[0],
+    spritesetMinFree: pools.spriteset?.[2], spritesetCap: pools.spriteset?.[0],
+    meshMinFree: pools.mesh?.[2], bitmapMinFree: pools.bitmap?.[2], textMinFree: pools.text?.[2], customMinFree: pools.custom?.[2],
+  };
+  note("low-water", REC.lowWater);
 }
 
 try {

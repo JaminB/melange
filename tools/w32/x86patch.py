@@ -15,6 +15,8 @@
 #                             R: a 4-byte address that moves to a Melange table: the field becomes base(table) + (old -
 #                                old_base). With add32, the field is mode dependent (base + add16 in 16-mode, base +
 #                                add32 in 32-mode), for pointer-walk ends over a relocated table.
+#   data_reloc(a, table, old) R: a 4-byte pointer in the image's data (not an instruction) that moves to a Melange table
+#                                (its base): the static property table's value pointers (gen_budgets.py). Always on.
 #   check(a, n)               an extra byte range verified at install (hook sites).
 #
 # An edit that keeps the instruction length is written in place. One that grows it goes into a code cave: the
@@ -244,6 +246,19 @@ class Patch:
         self._add(a, dict(kind='R', field=field, table=self.tables.index(table), add16=add16,
                           add32=add16 if add32 is None else add32, old_base=old_base), note)
 
+    def data_reloc(self, a, table, old, note=None):
+        """A data dword (not code) that points at `old` and becomes base(table): written once at apply."""
+        if any(lo <= a < hi for lo, hi in self.exe.code_ranges()):
+            raise SystemExit('%x: data_reloc on a code address' % a)
+        if a % 4:
+            raise SystemExit('%x: data_reloc needs an aligned dword' % a)
+        cur = struct.unpack('<I', self.exe.rd(a, 4))[0]
+        if cur != old:
+            raise SystemExit('%x: data is %#x, expected %#x' % (a, cur, old))
+        if table not in self.tables:
+            self.tables.append(table)
+        self._add(a, dict(kind='R', field='data', table=self.tables.index(table), add16=0, add32=0, old_base=old), note)
+
     def check(self, a, n, why):
         self.checks.append((a, n, why))
 
@@ -296,6 +311,15 @@ class Patch:
 
         for a in sorted(self.edits):
             if a in done:
+                continue
+            e = self.edits[a]
+            if e.get('field') == 'data':
+                orig = bytes(exe.rd(a, 4))
+                self.all_checks.append((a, orig))
+                self.relocs.append(dict(addr=a, field_addr=a, cave=-1, off=0, table=e['table'], add16=0, add32=0,
+                                        txt='data pointer %#x -> %s' % (e['old_base'], self.tables[e['table']])))
+                done.add(a)
+                self.report.append('%x  R     %-16s %-40s -> &%s' % (a, orig.hex(), 'data pointer', self.tables[e['table']]))
                 continue
             i = exe.ins(a)
             e = self.edits[a]

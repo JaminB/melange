@@ -8,9 +8,15 @@
 //   never a camera sentinel), and the low-water telemetry;
 // - the generated entities table (entities_patches.inc) next to the engine's: no shared byte, the new object sizes and
 //   array places (BubbleTrouble, ParticleEmitter, NewSentryGun), the zeroing covers 32 slots, the sentry candidate list
-//   points at Melange's table, both modes.
+//   points at Melange's table, both modes;
+// - the generated budgets table (budgets_patches.inc) next to the other three: the property pointers land on Melange's
+//   "1600" / "8192" / "1000", the stats rows follow the mode (0x10 / 0x20), RoundStatsSummary 0x618b80 is not patched;
+//   the task free list with 1600 entries hands out vanilla's slot for every pop while vanilla's 800 does not hand out a
+//   live slot (random runs), and goes on to 800+ where vanilla hands out a live one; the interest fill pops vanilla's
+//   4096 first; the task telemetry events.
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -19,6 +25,7 @@
 #include <vector>
 
 #include "teams/w32/actors.h"
+#include "teams/w32/budgets.h"
 #include "teams/w32/patcher.h"
 #include "teams/w32/w32.h"
 
@@ -27,6 +34,7 @@ namespace {
 #include "teams/w32/engine_patches.inc"
 #include "teams/w32/actors_patches.inc"
 #include "teams/w32/entities_patches.inc"
+#include "teams/w32/budgets_patches.inc"
 }
 }  // namespace melange::teams::w32
 
@@ -580,6 +588,188 @@ static void TestAllSets() {
     printf("engine + actors + entities: S %zu, B %zu, R %zu, caves %zu, checks %zu, fnv %08x\n", c.s, c.b, c.r, c.caves, c.checks, p.Fnv());
 }
 
+static w::PatchSet BudgetsSet() {
+    using namespace w;
+    PatchSet b;
+    b.name = "budgets";
+    b.checks = kBudgetsChecks;
+    b.nChecks = std::size(kBudgetsChecks);
+    b.puts = kBudgetsPuts;
+    b.nPuts = kBudgetsNumPuts;
+    b.caves = kBudgetsCaves;
+    b.nCaves = kBudgetsNumCaves;
+    b.bounds = kBudgetsBounds;
+    b.nBounds = kBudgetsNumBounds;
+    b.relocs = kBudgetsRelocs;
+    b.nRelocs = kBudgetsNumRelocs;
+    b.tables = {reinterpret_cast<uintptr_t>(budgets::kTasksText), reinterpret_cast<uintptr_t>(budgets::kInterestsText),
+                reinterpret_cast<uintptr_t>(budgets::kSpriteSetsText)};
+    return b;
+}
+
+static void TestBudgets() {
+    using namespace w;
+    namespace B = w::budgets;
+    // the table: three data pointers (Core.MaxTasks, MRS.MaxInterests, GRM.MaxSpriteSets), the interest fill cave, the
+    // stats rows bound
+    bool ok = kBudgetsNumRelocs == 3;
+    const uint32_t props[3][2] = {{0x8539c4, 0}, {0x853964, 1}, {0x853984, 2}};
+    for (const auto& pr : props) {
+        bool found = false;
+        for (size_t i = 0; i < kBudgetsNumRelocs; ++i)
+            found = found || (kBudgetsRelocs[i].field == pr[0] && kBudgetsRelocs[i].cave < 0 && kBudgetsRelocs[i].table == pr[1] &&
+                              kBudgetsRelocs[i].add16 == 0 && kBudgetsRelocs[i].add32 == 0);
+        ok = ok && found;
+    }
+    Expect(ok, "budgets: the three property value pointers move to Melange's strings");
+    Expect(std::strcmp(B::kTasksText, "1600") == 0 && std::atoi(B::kTasksText) == B::kTasks && std::strcmp(B::kInterestsText, "8192") == 0 &&
+               std::atoi(B::kInterestsText) == B::kInterests && std::atoi(B::kSpriteSetsText) == B::kSpriteSets && B::kTasks <= 0x1000,
+           "budgets: the values (1600 tasks: slots stay under the 0xfff handle mask; 8192 interests; 1000 sprite sets)");
+    Expect(B::kOtherFirst == 273 && B::kVanillaOther == 527 && B::kOther == 1327, "budgets: other tasks 527 -> 1327 (services and logic unchanged)");
+    Expect(kBudgetsNumBounds == 1 && kBudgetsBounds[0].addr == 0x615854 && kBudgetsBounds[0].n == 4 && kBudgetsBounds[0].v16[0] == 0x10 &&
+               kBudgetsBounds[0].v32[0] == 0x20,
+           "budgets: the StoredStats rows bound 0x615854 is 0x10 / 0x20");
+    ok = true;
+    for (const auto& b : kEngineBounds) ok = ok && b.addr != 0x618b80;
+    Expect(ok, "engine: RoundStatsSummary 0x618b80 (4 award lines) is not a bound");
+    const uint8_t fill[] = {0x8b, 0x45, 0xf8, 0x03, 0x05, 0x88, 0xd0, 0x96, 0x00, 0x2d, 0x00, 0x10, 0x00, 0x00, 0x8b, 0xc8,
+                            0x2b, 0x0d, 0x88, 0xd0, 0x96, 0x00, 0x0f, 0x43, 0xc1, 0x6b, 0xc0, 0x14};
+    Expect(kBudgetsNumCaves == 1 && kBudgetsCaves[0].site == 0x690874 && kBudgetsCaves[0].back == 0x69087a &&
+               kBudgetsCaves[0].len == sizeof fill && std::memcmp(kBudgetsCaves[0].body, fill, sizeof fill) == 0,
+           "budgets: the interest fill cave is (c + N - 4096) mod N, then the original imul");
+
+    // the four sets together
+    uint32_t inv[32] = {}, aip[32] = {}, aiw[32] = {}, sentry[32] = {};
+    uint8_t aib[32] = {};
+    FakeMem m;
+    Load(m);
+    for (const auto& c : kEntitiesChecks)
+        for (int i = 0; i < c.n; ++i) m.img[c.addr + i] = c.orig[i];
+    for (const auto& c : kBudgetsChecks)
+        for (int i = 0; i < c.n; ++i) m.img[c.addr + i] = c.orig[i];
+    Patcher p(&m);
+    p.Add(EngineSet(reinterpret_cast<uintptr_t>(inv), reinterpret_cast<uintptr_t>(aip), reinterpret_cast<uintptr_t>(aib),
+                    reinterpret_cast<uintptr_t>(aiw)));
+    p.Add(ActorsSet());
+    p.Add(EntitiesSet(reinterpret_cast<uintptr_t>(sentry)));
+    Patcher three(&m);
+    three.Add(EngineSet(1, 2, 3, 4));
+    three.Add(ActorsSet());
+    three.Add(EntitiesSet(5));
+    p.Add(BudgetsSet());
+    std::string why;
+    Expect(p.Validate(&why), ("engine + actors + entities + budgets validate (no shared byte): " + why).c_str());
+    Expect(p.Fnv() != three.Fnv(), "the budgets set changes the patch-set fnv");
+    Expect(p.Apply(&why), ("apply the four sets: " + why).c_str());
+    auto u32At = [&](uint32_t a) {
+        uint8_t b[4] = {};
+        m.Read(a, b, 4);
+        return U32(b);
+    };
+    Expect(u32At(0x8539c4) == reinterpret_cast<uintptr_t>(B::kTasksText) && u32At(0x853964) == reinterpret_cast<uintptr_t>(B::kInterestsText) &&
+               u32At(0x853984) == reinterpret_cast<uintptr_t>(B::kSpriteSetsText),
+           "after apply the property table points at 1600 / 8192 / 1000");
+    Expect(u32At(0x615858) == 0x10, "stats rows 16 after apply (16-mode)");
+    Expect(p.SetMode(32, &why) && u32At(0x615858) == 0x20, "SetMode(32): stats rows 32");
+    Expect(p.SetMode(16, &why) && u32At(0x615858) == 0x10, "SetMode(16): stats rows 16 again");
+    p.Rollback();
+    Expect(u32At(0x8539c4) == 0x85379c && u32At(0x853964) == 0x8538e0 && u32At(0x853984) == 0x85388c, "rollback restores the three pointers");
+
+    // The task free list: vanilla (800) against 1600 under random create/kill runs. Every pop is vanilla's slot while
+    // vanilla hands out free slots; the first time vanilla hands out a live slot (a double), 1600 hands out 800+.
+    std::mt19937 rng(1077);
+    int runs = 0, identicalRuns = 0, vanillaDoubles = 0, grownDoubles = 0, beyondWhenVanillaDoubled = 0, popsCompared = 0;
+    for (int run = 0; run < 200; ++run) {
+        B::TaskTableModel van(B::kVanillaTasks), big(B::kTasks);
+        std::vector<int> liveV, liveB;   // "other" slots, same order
+        std::vector<int> liveL;          // logic (both)
+        const int cap = run < 150 ? B::kVanillaOther : B::kVanillaOther + 120;   // 50 runs push past 527
+        bool same = true, vanillaDoubled = false;
+        for (int step = 0; step < 4000; ++step) {
+            const bool create = liveB.empty() || (static_cast<int>(liveB.size()) < cap && static_cast<int>(rng() % 100) < (run < 150 ? 55 : 75));
+            if (rng() % 10 == 0) {   // a logic task now and then: its own list, unchanged
+                if (liveL.size() < 150 && (liveL.empty() || rng() % 2)) {
+                    bool f1, f2;
+                    const int a = van.Pop(B::kCatLogic, &f1), b = big.Pop(B::kCatLogic, &f2);
+                    same = same && a == b && f1 && f2;
+                    liveL.push_back(a);
+                } else if (!liveL.empty()) {
+                    const size_t k = rng() % liveL.size();
+                    van.Push(B::kCatLogic, liveL[k]);
+                    big.Push(B::kCatLogic, liveL[k]);
+                    liveL.erase(liveL.begin() + static_cast<long>(k));
+                }
+                continue;
+            }
+            if (create) {
+                bool fv = true, fb = true;
+                const int a = van.Pop(B::kCatOther, &fv), b = big.Pop(B::kCatOther, &fb);
+                if (!fb) ++grownDoubles;
+                if (!fv && !vanillaDoubled) {
+                    vanillaDoubled = true;
+                    ++vanillaDoubles;
+                    beyondWhenVanillaDoubled += b >= B::kVanillaTasks ? 1 : 0;
+                }
+                if (!vanillaDoubled) {
+                    ++popsCompared;
+                    same = same && a == b;
+                }
+                liveV.push_back(a);
+                liveB.push_back(b);
+            } else {
+                const size_t k = rng() % liveB.size();
+                if (!vanillaDoubled) van.Push(B::kCatOther, liveV[k]);
+                big.Push(B::kCatOther, liveB[k]);
+                liveV.erase(liveV.begin() + static_cast<long>(k));
+                liveB.erase(liveB.begin() + static_cast<long>(k));
+            }
+        }
+        ++runs;
+        identicalRuns += same ? 1 : 0;
+    }
+    printf("task model: %d runs, %d pops compared, %d identical until vanilla's first double, vanilla doubled in %d runs (1600 then gave 800+ in %d), "
+           "1600 doubled %d times\n", runs, popsCompared, identicalRuns, vanillaDoubles, beyondWhenVanillaDoubled, grownDoubles);
+    Expect(identicalRuns == runs && popsCompared > 100000, "1600 hands out vanilla's slot for every pop while vanilla's are all free");
+    Expect(vanillaDoubles >= 40 && beyondWhenVanillaDoubled == vanillaDoubles && grownDoubles == 0,
+           "past 527 live, vanilla hands out a live slot where 1600 hands out 800+ (and never a live one)");
+    {
+        // vanilla's end of list: popping the 527th other leaves the head on itself, the 528th pop is that live slot
+        B::TaskTableModel v(B::kVanillaTasks);
+        bool f = true;
+        int last = -1;
+        for (int i = 0; i < B::kVanillaOther; ++i) last = v.Pop(B::kCatOther, &f);
+        const bool headSelf = v.head[B::kCatOther] == last && last == B::kVanillaTasks - 1;
+        const int again = v.Pop(B::kCatOther, &f);
+        Expect(headSelf && again == last && !f, "vanilla: the 528th other pop hands out slot 799 again (the hang's cause)");
+    }
+
+    // the interest fill: the first 4096 pops are vanilla's (4095 .. 0), then 8191 .. 4096; with n = 4096, vanilla's
+    ok = true;
+    std::vector<uint8_t> seen(B::kInterests, 0);
+    for (uint32_t c = 0; c < static_cast<uint32_t>(B::kInterests); ++c) {
+        const uint32_t idx = B::InterestFillIndex(c, B::kInterests);
+        ok = ok && idx < static_cast<uint32_t>(B::kInterests) && !seen[idx];
+        if (idx < static_cast<uint32_t>(B::kInterests)) seen[idx] = 1;
+    }
+    for (uint32_t k = 0; k < 4096; ++k) ok = ok && B::InterestFillIndex(B::kInterests - 1 - k, B::kInterests) == 4095 - k;
+    for (uint32_t k = 0; k < 4096; ++k) ok = ok && B::InterestFillIndex(4095 - k, B::kInterests) == 8191 - k;
+    for (uint32_t c = 0; c < 4096; ++c) ok = ok && B::InterestFillIndex(c, 4096) == c;
+    Expect(ok, "interest fill: a permutation; pops 4095..0 first (vanilla's), then 8191..4096; identity for 4096");
+
+    // telemetry events
+    B::TaskStats ts;
+    Expect(B::OnPop(ts, 3, 400, true, false) == B::TaskEvent::None && ts.live[3] == 1 && ts.peak[3] == 1, "pop: live and peak");
+    Expect(B::OnPop(ts, 3, 800, true, false) == B::TaskEvent::FirstBeyondVanilla && ts.beyondVanilla == 1 && ts.firstBeyondSlot == 800,
+           "pop of slot 800: past vanilla, once");
+    Expect(B::OnPop(ts, 3, 801, true, false) == B::TaskEvent::None && ts.beyondVanilla == 2, "the second past vanilla is counted, not logged");
+    Expect(B::OnPop(ts, 3, 1599, true, true) == B::TaskEvent::LastFree && ts.lastFree == 1, "the last free slot");
+    Expect(B::OnPop(ts, 3, 1599, false, true) == B::TaskEvent::Double && ts.doubles == 1, "a slot that was not free: a double");
+    B::OnFree(ts, 3);
+    Expect(ts.live[3] == 4 && ts.peak[3] == 5, "free: live down, peak kept");
+    B::ResetMatch(ts);
+    Expect(ts.matchPeak[3] == 4 && B::OnPop(ts, 3, 802, true, false) == B::TaskEvent::FirstBeyondVanilla, "a new match logs past-vanilla again");
+}
+
 int main() {
     TestState();
     TestTables();
@@ -587,6 +777,7 @@ int main() {
     TestActors();
     TestEntities();
     TestAllSets();
+    TestBudgets();
     printf("w32_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

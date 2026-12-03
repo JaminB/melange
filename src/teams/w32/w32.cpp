@@ -14,6 +14,12 @@
 // - Entities (S + B, tools/w32/gen_entities.py, entities_patches.inc): the per-worm arrays of BubbleTrouble,
 //   ParticleEmitter (poison) and NewSentryGun grow to 32, NewSentryGun's stack candidate list moves to g_sentry[32],
 //   and the 0x5cc9d0 "no worm" sentinel follows the mode. [Teams] W32Trace=1 adds four logging mid hooks on them.
+// - Budgets (S + B, tools/w32/gen_budgets.py, budgets_patches.inc): Core.MaxTasks 800 -> 1600 (the task table's
+//   "other" range; its free list stays vanilla's until vanilla would hand out a live slot), MRS.MaxInterests 4096 -> 8192
+//   (vanilla's pop order first), GRM.MaxSpriteSets 300 -> 1000, and the StoredStats rows of RoundStats / MatchStats
+//   follow the mode (16 / 32). Mid hooks on the task pop and free (per-category live count and peak, a slot past
+//   vanilla's, a double hand-out), on KillTask's sibling walk (fail safe: a task missing from its parent's child list
+//   ends the walk; vanilla loops forever) and on the stats reset (rows logged).
 // [Teams] Worms32=0 installs nothing: Ready() stays false and a slots-32 document is acked w32_unavailable.
 #include <windows.h>
 
@@ -35,6 +41,7 @@
 #include "melange/jlog.h"
 #include "melange/testcmd.h"
 #include "teams/w32/actors.h"
+#include "teams/w32/budgets.h"
 #include "teams/w32/patcher.h"
 #include "teams/w32/w32.h"
 #include "teams/w32/w32_internal.h"
@@ -46,6 +53,7 @@ namespace {
 #include "teams/w32/engine_patches.inc"
 #include "teams/w32/actors_patches.inc"
 #include "teams/w32/entities_patches.inc"
+#include "teams/w32/budgets_patches.inc"
 
 namespace eng = melange::weapons::engine;
 
@@ -58,6 +66,11 @@ constexpr uintptr_t kAccessor = 0x50bdf0;                 // cdecl Worm.Data acc
 constexpr uintptr_t kActive = 0x124;                      // WormDataContainer: Active (byte)
 constexpr uintptr_t kScene = 0x961870;                    // WXSceneManagerService*
 constexpr uintptr_t kActCtorHook = 0x60e8e0, kActAllocHook = 0x60c08b, kActFreeHook = 0x60c0c0;
+constexpr uintptr_t kCore = 0x96d030;                     // Core (task manager owner): +0x14 the task table, +0x1c current
+constexpr uintptr_t kMrs = 0x96d090;                      // MessageRegistrationService*
+constexpr uintptr_t kSpriteSetCap = 0x970408;             // GRM sprite-set pool size (u16), 0 until the GRM starts
+constexpr uintptr_t kTaskPopHook = 0x68e093, kTaskFreeHook = 0x68e3a7, kTaskWalkHook = 0x68e2e9, kTaskWalkSkip = 0x68e320;
+constexpr uintptr_t kStatsResetHook = 0x615750, kStatsRows = 0x615858;   // PersistStatsStorage reset; its row count (imm32)
 
 alignas(16) uint32_t g_inv[kMaxSlots] = {};
 alignas(16) uint32_t g_aip[kMaxSlots] = {};
@@ -495,7 +508,112 @@ void TaskCount(int out[3]) {
         ++out[i < 81 ? 0 : i < 273 ? 1 : 2];
     }
 }
+// ---- budgets (budgets_patches.inc): the task table's exact per-category counts from the pop and free hooks, the
+// sibling-walk fail safe, the stats rows.
+budgets::TaskStats g_tasks;
+bool g_budgets = false;                 // the budgets set is applied and its hooks are in
+int g_statsResets = 0, g_statsRowsLast = -1;
+uintptr_t g_statsLast = 0;
+SafetyHookMid g_taskPop, g_taskFree, g_taskWalk, g_statsReset;
+const char* const kCatName[4] = {"?", "service", "logic", "other"};
+
+uintptr_t CurTaskTable() {
+    const uintptr_t core = Rd<uintptr_t>(kCore);
+    return core ? Rd<uintptr_t>(core + 0x1c) : 0;
+}
+
+// 0x68e093 (0x68e05a, after `head = entry.next`): [ebp-8] the entry, [ebp+8] the category, [ebp-0xc] the table.
+void TaskPopHook(SafetyHookContext& c) {
+    const uintptr_t table = Rd<uintptr_t>(c.ebp - 0xc);
+    if (!table || table != CurTaskTable()) return;
+    const int cat = Rd<int>(c.ebp + 8);
+    const uintptr_t entry = Rd<uintptr_t>(c.ebp - 8), base = Rd<uintptr_t>(table);
+    const int slot = entry >= base ? static_cast<int>((entry - base) / 0x24) : -1;
+    const bool wasFree = Rd<uint16_t>(entry + 8) != 0;
+    const bool listEnd = cat >= 1 && cat <= 3 && Rd<uint16_t>(table + 8 + 2 * cat) == static_cast<uint16_t>(slot);
+    const int k = cat >= 1 && cat <= 3 ? cat : budgets::kCatOther;
+    switch (budgets::OnPop(g_tasks, cat, slot, wasFree, listEnd)) {
+    case budgets::TaskEvent::FirstBeyondVanilla:
+        if (Mode() == 32) {
+            LOG_INFO("[w32] task table: other slot %d in use (past vanilla's %d others: the grown range; %d live)", slot,
+                     budgets::kVanillaOther, g_tasks.live[k]);
+        } else {
+            LOG_WARN("[w32] task table: other slot %d in use in a 16-slot match: vanilla's %d others are all taken (0.19 would hand "
+                     "out a live slot here and hang); %d live", slot, budgets::kVanillaOther, g_tasks.live[k]);
+        }
+        jlog::Rec("w32", Mode() == 32 ? jlog::Level::Info : jlog::Level::Warn, "tasks_beyond_vanilla").Int("slot", slot)
+            .Int("live", g_tasks.live[k]).Int("mode", Mode());
+        break;
+    case budgets::TaskEvent::LastFree:
+        LOG_WARN("[w32] task table: the last free %s slot (%d) is in use (%d live); the next one would take a live slot", kCatName[k], slot,
+                 g_tasks.live[k]);
+        jlog::Rec("w32", jlog::Level::Warn, "tasks_last_free").Str("cat", kCatName[k]).Int("slot", slot).Int("live", g_tasks.live[k]);
+        break;
+    case budgets::TaskEvent::Double:
+        LOG_ERROR("[w32] task table EXHAUSTED: %s slot %d handed out while in use (%d live; the game's own behaviour)", kCatName[k], slot,
+                  g_tasks.live[k]);
+        jlog::Rec("w32", jlog::Level::Error, "tasks_exhausted").Str("cat", kCatName[k]).Int("slot", slot).Int("doubles", g_tasks.doubles);
+        break;
+    default:
+        break;
+    }
+}
+// 0x68e3a7 (0x68e3a0, the free): [ebp+8] the entry, [ebp+0xc] the category, [ebp-4] the table.
+void TaskFreeHook(SafetyHookContext& c) {
+    const uintptr_t table = Rd<uintptr_t>(c.ebp - 4);
+    if (!table || table != CurTaskTable()) return;
+    budgets::OnFree(g_tasks, Rd<int>(c.ebp + 0xc));
+}
+// 0x68e2e9 (KillTask 0x68e18f, the walk for the task's left sibling): eax = the next sibling's slot, [ebp-4] the task's
+// slot. A 0 (the end of the list) or a walk longer than any list means the task is not in its parent's child list: the
+// vanilla loop never ends there. Skip the unlink (to 0x68e320, the free) and say so.
+void TaskWalkHook(SafetyHookContext& c) {
+    static uintptr_t lastEbp = 0;
+    static uint16_t lastSelf = 0;
+    static int steps = 0;
+    const uint16_t self = Rd<uint16_t>(c.ebp - 4), nxt = static_cast<uint16_t>(c.eax & 0xffff);
+    if (c.ebp != lastEbp || self != lastSelf) {
+        lastEbp = c.ebp;
+        lastSelf = self;
+        steps = 0;
+    }
+    if (nxt != 0 && ++steps <= 0x1000) return;
+    ++g_tasks.walkGuards;
+    steps = 0;
+    if (g_tasks.walkGuards <= 8)
+        LOG_ERROR("[w32] task table: task slot %u is not in its parent's child list (%s); KillTask's unlink skipped (the game would loop "
+                  "forever here); guards %d", self, nxt ? "a cycle" : "the list ended", g_tasks.walkGuards);
+    jlog::Rec("w32", jlog::Level::Error, "tasks_walk_guard").Int("slot", self).Bool("cycle", nxt != 0).Int("guards", g_tasks.walkGuards);
+    c.eip = kTaskWalkSkip;
+}
+// 0x615750 (PersistStatsStorage reset, vtable +0x38; [esp+4] = this): the rows it is about to build (the B at 0x615854).
+void StatsResetHook(SafetyHookContext& c) {
+    ++g_statsResets;
+    g_statsLast = Rd<uintptr_t>(c.esp + 4);
+    g_statsRowsLast = static_cast<int>(Rd<uint32_t>(kStatsRows));
+    LOG_INFO("[w32] stats rows: storage %08x reset to %d worm rows (mode %d)", static_cast<unsigned>(g_statsLast), g_statsRowsLast, Mode());
+}
+
+std::string BudgetsJson() {
+    jsonmini::Obj o;
+    char b[160];
+    const uintptr_t t = CurTaskTable();
+    snprintf(b, sizeof b, "[%u,%u,%u]", t ? Rd<uint16_t>(t + 0x16) : 0, Rd<uint32_t>(0x96d088), Rd<uint16_t>(kSpriteSetCap));
+    o.Bool("on", g_budgets).Raw("caps", b);   // task table entries, interests, sprite sets
+    snprintf(b, sizeof b, "[%d,%d,%d]", g_tasks.live[1], g_tasks.live[2], g_tasks.live[3]);
+    o.Raw("live", b);
+    snprintf(b, sizeof b, "[%d,%d,%d]", g_tasks.peak[1], g_tasks.peak[2], g_tasks.peak[3]);
+    o.Raw("peak", b);
+    snprintf(b, sizeof b, "[%d,%d,%d]", g_tasks.matchPeak[1], g_tasks.matchPeak[2], g_tasks.matchPeak[3]);
+    o.Raw("matchPeak", b);
+    o.Int("pops", g_tasks.pops).Int("frees", g_tasks.frees).Int("beyondVanilla", g_tasks.beyondVanilla).Int("firstBeyondSlot", g_tasks.firstBeyondSlot)
+        .Int("doubles", g_tasks.doubles).Int("lastFree", g_tasks.lastFree).Int("walkGuards", g_tasks.walkGuards)
+        .Int("statsResets", g_statsResets).Int("statsRows", g_statsRowsLast);
+    return o.End();
+}
+
 void PoolsReset() {
+    budgets::ResetMatch(g_tasks);
     for (auto& p : g_pools) {
         p.min = Rd<uint16_t>(p.cap) ? Rd<uint16_t>(p.free) : -1;
         p.warned = false;
@@ -636,7 +754,7 @@ std::string StatusJson() {
         .Int("active", active).Int("active16plus", active16).Str("activeMask", maskTxt).Str("teams", teams).Raw("health", "[" + health + "]")
         .Str("poison", poison).Str("bubble", bubble)
         .Int("activeWorm", ActiveWormIndex()).Int("switches", g_switches).Int("refused", g_refused).Bool("managerLive", mgr != 0)
-        .Raw("trace", tr.End()).Raw("actors", ActorsJson()).Raw("pools", PoolsJson());
+        .Raw("trace", tr.End()).Raw("actors", ActorsJson()).Raw("pools", PoolsJson()).Raw("budgets", BudgetsJson());
     return o.End();
 }
 
@@ -706,6 +824,15 @@ void Install() {
         Refuse("the scene manager already exists (the ASI loaded late): its actor table cannot grow");
         return;
     }
+    // The budgets are read once, when Core, the MRS and the GRM start: too late once those exist.
+    if (Rd<uintptr_t>(kCore) != 0 && Rd<uintptr_t>(Rd<uintptr_t>(kCore) + 0x14) != 0) {
+        Refuse("the task table already exists (the ASI loaded late): Core.MaxTasks cannot grow");
+        return;
+    }
+    if (Rd<uintptr_t>(kMrs) != 0 || Rd<uint16_t>(kSpriteSetCap) != 0) {
+        Refuse("the message service or the sprite-set pool already exists (the ASI loaded late): their budgets cannot grow");
+        return;
+    }
     PatchSet e;
     e.name = "engine";
     e.checks = kEngineChecks;
@@ -750,6 +877,22 @@ void Install() {
     // entities_patches.inc tables: 0 = sentry
     en.tables = {reinterpret_cast<uintptr_t>(g_sentry)};
     g_p.Add(std::move(en));
+    PatchSet bu;
+    bu.name = "budgets";
+    bu.checks = kBudgetsChecks;
+    bu.nChecks = std::size(kBudgetsChecks);
+    bu.puts = kBudgetsPuts;
+    bu.nPuts = kBudgetsNumPuts;
+    bu.caves = kBudgetsCaves;
+    bu.nCaves = kBudgetsNumCaves;
+    bu.bounds = kBudgetsBounds;
+    bu.nBounds = kBudgetsNumBounds;
+    bu.relocs = kBudgetsRelocs;
+    bu.nRelocs = kBudgetsNumRelocs;
+    // budgets_patches.inc tables: 0 = max_tasks, 1 = max_interests, 2 = max_spritesets (the property values)
+    bu.tables = {reinterpret_cast<uintptr_t>(budgets::kTasksText), reinterpret_cast<uintptr_t>(budgets::kInterestsText),
+                 reinterpret_cast<uintptr_t>(budgets::kSpriteSetsText)};
+    g_p.Add(std::move(bu));
     // Tables the game may have filled before the install (it normally has not): copied now, the old ones zeroed after.
     const bool hadInv = Take<uint32_t>(kInvOld, g_inv, false), hadAip = Take<uint32_t>(kAipOld, g_aip, false);
     const bool hadAiw = Take<uint32_t>(kAiwOld, g_aiw, false), hadAib = Take<uint8_t>(kAibOld, g_aib, false);
@@ -766,10 +909,16 @@ void Install() {
     auto ac = safetyhook::MidHook::create(reinterpret_cast<void*>(kActCtorHook), &ActCtorHook);
     auto aa = safetyhook::MidHook::create(reinterpret_cast<void*>(kActAllocHook), &ActAllocHook);
     auto af = safetyhook::MidHook::create(reinterpret_cast<void*>(kActFreeHook), &ActFreeHook);
-    if (!z || !ip || !rl || !ac || !aa || !af) {
+    auto tp = safetyhook::MidHook::create(reinterpret_cast<void*>(kTaskPopHook), &TaskPopHook);
+    auto tf = safetyhook::MidHook::create(reinterpret_cast<void*>(kTaskFreeHook), &TaskFreeHook);
+    auto tw = safetyhook::MidHook::create(reinterpret_cast<void*>(kTaskWalkHook), &TaskWalkHook);
+    auto sr = safetyhook::MidHook::create(reinterpret_cast<void*>(kStatsResetHook), &StatsResetHook);
+    if (!z || !ip || !rl || !ac || !aa || !af || !tp || !tf || !tw || !sr) {
         const std::string what = std::string("a hook failed (zero ") + (z ? "ok" : "failed") + ", positions " + (ip ? "ok" : "failed") +
                                  ", release " + (rl ? "ok" : "failed") + ", actor ctor " + (ac ? "ok" : "failed") + ", actor alloc " +
-                                 (aa ? "ok" : "failed") + ", actor free " + (af ? "ok" : "failed") + "); every patch was put back";
+                                 (aa ? "ok" : "failed") + ", actor free " + (af ? "ok" : "failed") + ", task pop " + (tp ? "ok" : "failed") +
+                                 ", task free " + (tf ? "ok" : "failed") + ", task walk " + (tw ? "ok" : "failed") + ", stats reset " +
+                                 (sr ? "ok" : "failed") + "); every patch was put back";
         g_p.Rollback();   // the hooks that were made unhook themselves when they go out of scope (no shared bytes)
         Refuse(what);
         return;
@@ -780,6 +929,11 @@ void Install() {
     g_actCtor = std::move(*ac);
     g_actAlloc = std::move(*aa);
     g_actFree = std::move(*af);
+    g_taskPop = std::move(*tp);
+    g_taskFree = std::move(*tf);
+    g_taskWalk = std::move(*tw);
+    g_statsReset = std::move(*sr);
+    g_budgets = true;
     g_actGrown = true;
     g_actHooks = true;
     if (hadInv) Take<uint32_t>(kInvOld, g_inv, true);
@@ -798,9 +952,11 @@ void Install() {
     const Counts c = g_p.Count();
     LOG_INFO("[w32] installed: S %zu (%zu caves), B %zu, R %zu, %zu checked ranges, fnv %08x; WormManager 0x1f0 -> 0x270; scene actor "
              "table %d -> %d ids (0x3084 -> 0x3c74)%s; entities BubbleTrouble 0xa8 -> 0xc8, ParticleEmitter 0x188 -> 0x208, NewSentryGun "
-             "0x17c -> 0x23c; hooks: zeroing, InitialiseWormPositions, Rm release, actor ctor/alloc/free%s",
+             "0x17c -> 0x23c; budgets Core.MaxTasks %d -> %s, MRS.MaxInterests %d -> %s, GRM.MaxSpriteSets %d -> %s, stats rows 16/32; "
+             "hooks: zeroing, InitialiseWormPositions, Rm release, actor ctor/alloc/free, task pop/free/walk, stats reset%s",
              c.s, c.caves, c.b, c.r, c.checks, static_cast<unsigned>(g_p.Fnv()), actors::kVanillaIds, actors::kIds,
-             g_actLog ? ", actor log on" : "", hadInv || hadAip || hadAiw || hadAib ? "; tables the game had filled were moved" : "");
+             g_actLog ? ", actor log on" : "", budgets::kVanillaTasks, budgets::kTasksText, budgets::kVanillaInterests, budgets::kInterestsText,
+             budgets::kVanillaSpriteSets, budgets::kSpriteSetsText, hadInv || hadAip || hadAiw || hadAib ? "; tables the game had filled were moved" : "");
     jlog::Rec("w32", jlog::Level::Info, "installed").Uint("s", c.s).Uint("b", c.b).Uint("r", c.r).Uint("caves", c.caves)
         .Hex("fnv", g_p.Fnv());
 }
