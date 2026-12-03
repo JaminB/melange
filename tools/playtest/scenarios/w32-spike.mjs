@@ -27,7 +27,7 @@ for (let i = 0; i < argv.length; i++) {
 const PHASE = String(A._[0] || "A").toUpperCase();
 const cfg = loadConfig();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const OUT = String(A.out || `${(process.env.TEMP || "C:/Temp").replace(/\/g, "/")}/w32-spike`).replace(/\/g, "/");
+const OUT = String(A.out || `${process.env.TEMP || "C:/Temp"}/w32-spike`).replace(/\\/g, "/");
 fs.mkdirSync(OUT, { recursive: true });
 const LOGF = `${OUT}/progress-${PHASE}.log`;
 const note = (...m) => {
