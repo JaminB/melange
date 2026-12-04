@@ -5,11 +5,14 @@
 #include <vector>
 
 #include "melange/wormsign.h"
+#include "teams/w32/w32.h"
 
 // Field-level engine state per tick: the bytes the engine hash reads, kept for diffs. Filled by ComputeEngine in the
 // same pass as the hash, then packed into a ring of the last 512 ticks.
 namespace melange::wormsign::detail {
 constexpr size_t kWormBytes = 93;            // the worm container bytes of the hash, in hash order
+// Worms a record holds: 32 (Melange 0.20; a 16-slot match fills at most 16, so its records pack as in 0.19).
+constexpr int kMaxWorms = teams::w32::kMaxSlots;
 constexpr uint8_t kSlotUnreadable = 0x80;    // WormDetail.slot flag: the container could not be read
 constexpr uint8_t kNoTeam = 0xff;            // TeamDetail.slot of an unused entry
 constexpr uint32_t kRingTicks = 512;
@@ -46,7 +49,7 @@ uint64_t CameraHash(const CameraDetail& c);  // the contributor's hash: FNV-1a-6
 struct DetailRec {
     uint32_t tick;
     uint8_t wormCount;
-    WormDetail worms[16];
+    WormDetail worms[kMaxWorms];
     TeamDetail teams[4];
     uint16_t projCount;
     ProjDetail proj[64];
@@ -70,9 +73,9 @@ size_t RingBytes();
 // camera {u8 flags, u32 index, count, view, 9 x u32 pos/target/up}. Records stay in this process (the ring) or go
 // to DETL chunks, whose readers (tools/wsr/wsr.py) take the worms prefix only, so the camera tail needs no version.
 constexpr size_t kPackedCamera = 1 + 3 * 4 + 9 * 4;
-constexpr size_t kMaxPacked = 20 + 1 + 16 * (1 + kWormBytes) + 1 + 4 * 6 + 2 + 64 * 33 + kPackedCamera;
+constexpr size_t kMaxPacked = 20 + 1 + kMaxWorms * (1 + kWormBytes) + 1 + 4 * 6 + 2 + 64 * 33 + kPackedCamera;
 size_t Pack(const DetailRec& r, uint8_t* out, size_t cap);   // 0 when cap is too small
-bool Unpack(const uint8_t* p, size_t n, DetailRec* out);
+bool Unpack(const uint8_t* p, size_t n, DetailRec* out);   // false for more than kMaxWorms worms
 
 // Delta against the previous packed record: u8 0 + u16 len + bytes (key), or u8 1 + u16 len + runs of
 // {u16 same, u16 changed, changed bytes XOR prev}. The recorder's DETL chunks use this.

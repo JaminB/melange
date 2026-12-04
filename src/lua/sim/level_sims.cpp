@@ -1,4 +1,5 @@
 // Level scripts: a level's sandboxed sim script, loaded after the sim mods and only when its level loads.
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <optional>
@@ -12,6 +13,7 @@
 #include "lua/sim/sim_core.h"
 #include "melange/bus.h"
 #include "melange/levels.h"
+#include "teams/w32/w32.h"
 #include "tools/hash.h"
 
 namespace core = melange::simcore;
@@ -95,8 +97,16 @@ std::vector<std::pair<std::string, std::string>> LevelKnots(const std::string& s
     std::vector<std::pair<std::string, std::string>> out;
     erg::luagen::ChunkSpec spec;
     if (chunkText.empty() || !erg::luagen::Parse(stem, chunkText, &spec)) return out;
-    if (spec.knots || spec.teams)
-        for (int i = 0; i < (spec.teams ? 16 : 8); ++i) out.emplace_back("WORM" + std::to_string(i), "spawn");
+    if (spec.knots || spec.teams) {
+        // 0.19's lists (WORM0-7, or WORM0-15 for team spawns) stay as they were; a chunk with more than 16 WORM knots (an
+        // Erg level for 32 worms, Melange 0.20) lists all of them, up to 32, and so does a team-spawn chunk with all 32
+        // (teamsFull: WORM<8 x team + place>).
+        const int n = spec.knotCount > 16 ? (std::min)(spec.knotCount, teams::w32::kMaxSlots)
+                      : spec.teamsFull    ? teams::w32::kMaxSlots
+                      : spec.teams        ? 16
+                                          : 8;
+        for (int i = 0; i < n; ++i) out.emplace_back("WORM" + std::to_string(i), "spawn");
+    }
     if (spec.areas)
         for (int i = 0; i < spec.areas->Knots(); ++i) out.emplace_back("WORM" + std::to_string(i), "spawn");
     for (const auto& o : spec.objects)

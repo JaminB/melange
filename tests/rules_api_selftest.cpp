@@ -197,6 +197,51 @@ void Settings(const Registry& reg) {
     Check(ReadSetting(&odd, reg, "sandtide", "teamClockMs", &v) && v.number == 180000, "a value of the wrong type falls back to the default");
 }
 
+void Teams(const Registry& reg) {
+    const std::string kStd = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard")";
+    const Resolved v = Res(reg, kStd + "}");
+    const Resolved t = Res(reg, kStd + R"(,"teams":{"worms":[8,6,0,4]}})");
+    std::vector<Change> ch;
+    std::string why;
+    Check(DiffResolved(v.canonical, t.canonical, &ch, &why) && Join(ch) == "teams.worms.1:>8;teams.worms.2:>6;teams.worms.4:>4;teams.spawns:\"engine\">\"safe\";",
+          "teams diff: " + Join(ch));
+    Check(!ch.empty() && ch[0].kind == "teams" && ch[0].key == "worms.1" && ch[3].key == "spawns", "teams diff kind and keys");
+    const Resolved t2 = Res(reg, kStd + R"(,"teams":{"worms":[8,4,0,4]}})");
+    Check(DiffResolved(t.canonical, t2.canonical, &ch, &why) && Join(ch) == "teams.worms.2:6>4;", "only the changed team: " + Join(ch));
+    const Resolved e = Res(reg, kStd + R"(,"teams":{"spawns":"engine"}})");
+    Check(DiffResolved(v.canonical, e.canonical, &ch, &why) && ch.empty(), "a no-op teams member is no change");
+    const Resolved s = Res(reg, kStd + R"(,"teams":{"spawns":"safe"}})");
+    Check(DiffResolved(v.canonical, s.canonical, &ch, &why) && Join(ch) == "teams.spawns:\"engine\">\"safe\";", "safe spawns alone: " + Join(ch));
+    // diff order: teams after weapons, before mods
+    const Resolved w = Res(reg, R"({"format":"melange-rules-1","mode":"sandtide/sandworms","weapons":{"Bazooka":{"ammo":2}},"teams":{"worms":3},"mods":{"sandtide":{"teamClockMs":120000}}})");
+    const Resolved wb = Res(reg, R"({"format":"melange-rules-1","mode":"sandtide/sandworms"})");
+    Check(DiffResolved(wb.canonical, w.canonical, &ch, &why) && ch.size() == 7 && ch[0].kind == "weapon" && ch[1].kind == "teams" &&
+              ch[5].kind == "teams" && ch[6].kind == "setting",
+          "order: weapons, teams, mods: " + Join(ch));
+
+    const std::string x = ExplainResolved(t.canonical, "", reg);
+    Check(x.find("Teams:\n- Team 1 worms the lobby's count -> 8\n- Team 2 worms the lobby's count -> 6\n- Team 4 worms the lobby's count -> 4\n- Safe spawns on\n") !=
+              std::string::npos,
+          "explain teams: " + x);
+    Check(ExplainResolved(t2.canonical, "", reg) == ExplainResolved(t2.canonical, "", reg), "explain with teams is stable");
+    Check(ExplainResolved(e.canonical, "", reg) == ExplainResolved(v.canonical, "", reg), "a no-op teams member explains as none");
+
+    // A preset keeps the member and resolves to the same hash.
+    wchar_t tmp[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmp);
+    const std::wstring dir = std::wstring(tmp) + L"melange_rules_api_teams_" + std::to_wstring(GetCurrentProcessId()) + L"\presets";
+    std::error_code ec;
+    fs::remove_all(fs::path(dir).parent_path(), ec);
+    std::string slug, text;
+    std::vector<Problem> problems;
+    const std::string doc = kStd + R"(,"teams":{"worms":[8,8,8],"spawns":"safe"}})";
+    Check(presets::Save(dir, "Big Teams", doc, false, reg, &slug, &problems) == presets::Result::Ok && slug == "big-teams", "save a preset with teams");
+    Check(presets::Load(dir, "big-teams", reg, &text, &problems) == presets::Result::Ok && Res(reg, text).hash16 == Res(reg, doc).hash16 &&
+              text.find("\"teams\"") != std::string::npos,
+          "the preset round-trips with its teams");
+    fs::remove_all(fs::path(dir).parent_path(), ec);
+}
+
 void Presets(const Registry& reg) {
     Check(presets::Slug("My Friday Rules!") == "my-friday-rules", "slug of a name");
     Check(presets::Slug("  --A__b  ") == "a-b", "slug trims and joins");
@@ -293,6 +338,7 @@ int main(int argc, char** argv) {
     Explain(reg, print);
     Settings(reg);
     Presets(reg);
+    Teams(reg);
     printf("rules_api_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

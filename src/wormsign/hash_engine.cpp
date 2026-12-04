@@ -6,6 +6,7 @@
 
 #include "core/mem.h"
 #include "game/state/gamestate_internal.h"
+#include "teams/w32/w32.h"
 #include "wormsign/detail.h"
 
 namespace melange::wormsign {
@@ -13,6 +14,8 @@ namespace {
 constexpr uintptr_t kTM = 0x96d030;
 constexpr uintptr_t kRngLogicAddr = 0x96d034, kRng2Addr = 0x96d040;
 constexpr uintptr_t kGetInt = 0x50b790;  // cdecl(const char** name, int* out)
+// The worm handle table grows in place to 32 entries (0x95b4e8 on) in a 32-slot match (Melange 0.20): HashWorms reads
+// teams::w32::Slots() of them, so a 16-slot match hashes exactly the bytes of 0.19 (kEngineHashVersion stays 1).
 constexpr uintptr_t kWormHandles = 0x95b4a8, kWormVt = 0x8747d4, kTeamHandles = 0x95b528, kTeamVt = 0x874e40;
 constexpr uintptr_t kQueueBytesMax = 8 * 4096;
 // CameraManagerService* (null outside a match); +0x28c m_uLogicalCamera, +0x2a0/+0x2a4 the Camera* vector's
@@ -79,21 +82,6 @@ int GetInt(const char* name) {
         return -98;
     }
     return v;
-}
-
-// Worm container bytes: collision normal, aftertouch, position, velocity, rotation, state and energy fields.
-size_t WormBytes(uintptr_t w, uint8_t* out) {
-    uint8_t buf[0x128];
-    if (!mem::SafeRead(w, buf, sizeof buf)) return 0;
-    size_t n = 0;
-    auto put = [&](size_t off, size_t len) { memcpy(out + n, buf + off, len), n += len; };
-    put(0x20, 0x24);
-    put(0x50, 0x0c);
-    put(0x8c, 0x0c);
-    put(0xcc, 2), put(0xd0, 4), put(0xd4, 1), put(0xd8, 4), put(0xe0, 4), put(0xe4, 2);
-    put(0xf0, 4), put(0xf4, 4), put(0xf8, 2), put(0x10c, 1), put(0x110, 1), put(0x11e, 2);
-    put(0x124, 1), put(0x127, 1);
-    return n;
 }
 
 // Projectile classification per vtable, cached without allocation after the first sight.
@@ -172,24 +160,7 @@ void ComputeEngine(uint32_t t, TickHash* out, const PoppedTask& popped, detail::
         rec->curTeam = cur, rec->activeWorm = act;
     }
 
-    uint64_t hw = kFnvBasis;
-    for (int i = 0; i < 16; ++i) {
-        const uintptr_t c = gamestate::detail::Container(kWormHandles, i, kWormVt);
-        if (!c) continue;
-        uint8_t b[128];
-        const size_t n = WormBytes(c, b);
-        hw = Fnv(b, n, FnvV(i, hw));
-        if (rec && rec->wormCount < 16) {
-            detail::WormDetail& d = rec->worms[rec->wormCount++];
-            const bool whole = n == detail::kWormBytes;
-            d.slot = static_cast<uint8_t>(whole ? i : i | detail::kSlotUnreadable);
-            if (whole)
-                memcpy(d.bytes, b, n);
-            else
-                memset(d.bytes, 0, sizeof d.bytes);
-        }
-    }
-    out->c[kWorms] = hw;
+    out->c[kWorms] = HashWorms(kWormHandles, kWormVt, teams::w32::Slots(), rec);
 
     uint64_t ht = kFnvBasis, hp = kFnvBasis;
     HashTasks(ht, hp, popped, rec);

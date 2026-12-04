@@ -393,6 +393,189 @@ Evidence goes to `--ev <dir>` (or `GTAI_EV`), one folder per part and `--tag`.
 - "3 turns" is per team: a weapon delay counts the team's own turns, so with two teams team turn 4 is match turn 7 or 8.
 - The `net` and `local` parts run real Claude jobs (about $0.05 to $0.30 each, Opus 5.5) on the user's Claude Code login.
 
+### `lw-spawns-test.mjs` (gt-lw-local-test: worms per team and safe spawns, offline Erg Test)
+
+Every run is a `level.test` Quick Game start with `teams` (1-8 worms each, the core cuts a sum over 16) and `spawns`
+(`engine`, the game's own, a baseline; `safe`, the core solver), judged by the va-spawns checker
+(`melange-private-wt-lw/testmods/va-spawns`, `SPAWNS.check` on the settled table) and by the solver's report
+(`level.test.probe` spawnsReport). A `safe` run passes with the planned counts, 0 invalid worms by the checker and 0
+unsolved. Each mode takes a solo lease (`--inst W`, or another free instance), deploys the build with va-probe,
+va-spawns, va-kit and foldspace, and writes the lease's verdict; runs go to `<out>/runs.jsonl`. Modes, comma-separated
+to share one lease:
+
+- `areas`: the land-bounds area of every installed `Multi.*` base (4 teams of 1, safe: the report also names each
+  map's spawn box, AI grid and WORM knots). It picked the cramped maps of the matrix.
+- `matrix --maps k1,k2 [--counts ..] [--modes engine,safe] [--seeds 3]`: the counts 2x1, 2x4, 2x5, 2x8, 8/8/8 (plays
+  6/5/5), 7/1/8, 4x4, 8/8/8/8 (plays 4/4/4/4) and 8/3/3/2; 2x8 and 8/8/8/8 three times (three logic seeds). A key is a
+  base (`Multi.DinerMight`), a pack level (`pack:Multi.foldspace_caldera`) or an Erg project (`project:<slug>`). The 2x8
+  and 8/8/8/8 runs take an overview shot (`render.camera` over the worms, `render.shot`).
+- `badknot [--rebuild]`: builds the bad-knot Erg level through erg-mcp (a stdio MCP client in the scenario; the
+  bundle is `tools/erg-mcp/dist/erg-mcp.mjs`, `tools/erg-mcp/build.ps1` makes it) on DinerMight in Erg's knots by team:
+  16 WORM knots with one inside the floor, one 15 over the sea, a coincident pair, one past the land bounds, a 150 drop
+  onto a roof and one on the edge of a 1-unit pole. The ground heights come from the game (`landRay`), because Erg's
+  own drop sees only voxel frames and DinerMight's floor is not one. Then 2x8 `engine` (the checker flags them),
+  `safe` (0 invalid, the levels used) and `safe` with `spawnsDebug.skipPass1` on the over-water slot (the watchdog
+  moves it before turn 1, alive and dry 8 s later).
+- `drops`: knots 0 to 600 over DinerMight's floor, engine and safe: the health each worm has once it rests.
+- `spot --map M --at x,y,z --label L`: three close shots of one point and the entities near it (what a FLOAT stands on).
+- `round`: 2x8 DinerMight safe, one full round of turns ended by `level.test.endTurn`, then the checker's sticky codes
+  and the probe's deaths (no drown or fall).
+- `video`: a 10 s `pt video` of a 2x8 safe spawn, armed on the `[spawns] pass 1` line.
+- `table`: the pass table from `runs.jsonl`, no game.
+
+Checker limits seen: `landRay` sees land only. A worm that came down onto a prop (DinerMight's traffic cones, the
+meshes of the W3D maps) is a PROP note (va-spawns eddd514), and only a worm that never came down is FLOAT. A `lua.eval`
+into the checker sometimes answers with one of its own log lines; the scenario retries it and never takes it as a
+verdict. Shot names (`va-<lease>-<inst>-<label>`) are capped at 64 characters, so map tags are cut to 10.
+
+### `lw-landsraad-teams.mjs` (gt-lw-local-real: worms per team through the real Landsraad path, offline on W)
+
+Landsraad 1.1 (`plugins/landsraad` on `landsraad-1.1`) edits `teams` in the rules document, and the match is started by
+the game's own Quick Game and Versus screens, so the core's teams hook, the spawn solver and the restore at the VM's
+close run the way a player gets them. `node lw-landsraad-teams.mjs A|B|C [--out D]`, one solo lease each (W, deploy:
+landsraad test copy, va-spawns, va-probe; B adds kanly and sandtide from the Steam Mods folder), every check a
+`pt verdict --check`:
+
+- `A`: a vanilla Quick 4x4 first (rules off: the scheme fnv is the baseline); F8 (the real key), Ctrl+Tab to the Teams
+  tab, All teams 8 by the stepper's own `ST.TEAMS.setAll` calls, the preview text, docshots; the Landsraad MCP
+  (`landsraad_validate` 8 ok and 9 refused with `teams.worms` range, `landsraad_proposal_set`, `landsraad_propose`);
+  Versus with 2 humans (8/8: checker, `spawns.report`, the `[rules] applied` and `[teams]` lines); the pause menu's Quit;
+  then the Versus screen's Team Settings popup (Worms x4, no new assert, the `[teams] restored` line); Quick Game with 4
+  teams and 8 each (cut to 4/4/4/4); Versus with per-team 8 and 2; rules off, Quick 4x4 again (same scheme fnv, no
+  `[teams]` line).
+- `B`: Versus with 1 human and 3 CPU teams, 8/3/3/2 (the rotation is polled until each CPU team has had a turn in play;
+  the human's turns are ended with `pt turn end --via match`); a preset with teams saved, `TEAMS.reset`, loaded, deleted
+  (only the scenario's own `lw-gtb-teams`); mode switches and every built-in preset keep `doc.teams`.
+- `C`: Wormsign. A Quick Game with 2 players and 8 each is recorded (2000 ticks on disk), left by the pause menu, the
+  recording is armed (`wormsign.replay arm`) and the same Quick Game started: the replay applies the rules from the
+  recording, the `spawns.report` digest and the teams fnv equal the recording's, and it compares clean. A Versus
+  recording cannot be replayed: the core refuses a setup that differs ("level: recorded Multi.ARABIAN ... Start a Quick
+  Game from the main menu").
+
+Traps: the open Landsraad panel swallows the automation keys (close it before any key route); the quit route and the
+back-out of the Deathmatch screen are key lists (ESC, DOWN x4 RETURN, DOWN RETURN; popup ESC, ESC, DOWN RETURN, ESC);
+`pt lua` returns the decoded value of a `wum.json.encode` result, not a string.
+
+### `lw-modes.mjs` (gt-lw-modes: worms per team in Survivor, Sandtide, Kanly and the Erg spawn modes, offline on W)
+
+2x8 (or 8/8/8/8, which the core cuts to 4/4/4/4) in spawns `engine` and `safe` for each phase. `node lw-modes.mjs
+<phase>[,<phase>...] [--modes engine,safe] [--out D]`. Each plugin set gets its own solo lease (W; va-spawns and va-probe,
+plus the released plugins from the Steam Mods folder). Every run is judged by the va-spawns checker on the settled
+table, by `spawns.report` (safe only: an engine match keeps an earlier match's report, so it is not read), by the
+`[rules]`/`[teams]`/`[spawns]` lines, by a scan of Melange.log for Lua errors, and by one round of turns (every active
+worm has one turn, ended through the match console or `level.test.endTurn`) in which no worm loses health.
+
+- `survivor`: the rules document's `teams {worms 8}` with Local Game > Versus > Survivor (the game type popup's fifth
+  entry; the landscape comes from the save) and 2 human teams. The strict `Survivor` script list runs its own
+  Initialise: the set-up wrap must log two "a team was set up with 8 worms" lines, the table holds 16 worms (4 named
+  "... II"), and the match VM's `Survivor.WormsLeft00/01` read 8. Survivor keeps one worm a team active (slots 0 and 8),
+  so the checker's problems are judged on those. The 14 reserves hang inactive until Survivor respawns them, which uses
+  the engine's random spawn and is not covered by the solver.
+- `sandtide`, `kanly`: the released plugins' modes through the rules document (`sandtide/sandworms`, `kanly/kanly`, with
+  RoundTime raised to 30 minutes so no water rises), started with Quick Game > 2 Players. Sandtide must log "sim loaded;
+  settings from rules:<hash16>" and "game style FETXT.Scheme.Sandworms - the Sandworms rules are on".
+- `ergbuild`: collects 16 spots on Diner Might where worms stood on land, at least 45 apart, from base 2x8 safe Tests.
+  With erg-mcp it builds `lwknots16` (knots by team, `place_spawn_knots {mode: "teams"}`: the west eight on WORM0-3 and
+  WORM8-11, the east eight on WORM4-7 and WORM12-15) and `lwareas4` (4 areas of 4 knots, `mode: "areas"`).
+  erg-mcp's own spawn warnings ("inside solid", "no ground") are wrong on a base map's non-voxel floor and are ignored.
+- `knots`: an Erg Test of lwknots16 with 2x8. The compiled chunk (`Melange/erg/test/ergtest_lwknots16.lub`) has
+  `ergSpare`. Each worm's nearest knot must be its own: team 0 on WORM0-3 and WORM8-11, team 1 on WORM4-7 and WORM12-15.
+- `areas`: an Erg Test of lwareas4 with 8/8/8/8. It needs the `[erg] test: ... exceed the 16-worm cap: 4/4/4/4 play`
+  line and the `[levels] spawn areas: seed .., 4 teams -> areas [..]` line, and each team's worms must stand on the
+  dealt area's knots in order.
+- `table`: the newest run of each label from `<out>/runs.jsonl` (no game).
+
+Turn ends through the match console (`SendMessage('Timer.TurnTimedOut')` from the main thread) each log 13 engine
+`DeterminismChecker` ASSERTs. They come from the harness, not from the teams feature.
+
+### `lw-net-pair.mjs` (gt-lw-net-pair: worms per team on a LocalNet pair)
+
+`node lw-net-pair.mjs <run> [--out D]`, one pair lease per run (P1 or P2; build dist-va-lw-019, the Landsraad 1.1 test
+copy on the host, va-spawns, va-probe and va-kit, `--exempt va-spawns,va-probe,landsraad`, a clean `Rules.Dir` per run,
+`M6Test.Enabled=1` and `LuaConsole.MatchConsoleOnline=1`). The map is picked on the host before it creates the match:
+`m6t.post2 WXMsg.SetDataResource WXD.Level.LastPlayed Multi.<map>` (the network mode makes the last-played level its
+current one when the host enters Create Match); both peers' `WXD.Level.Current` and the match's level are read back.
+
+- `diner`: 2x8 on Multi.DinerMight with the lobby checks: the host's edit in the lobby (All teams 7), the joiner's toast
+  within 2 s of the host's publish line, the joiner's Teams tab read-only with the host's counts (docshot `lw-gtC-peer`)
+  and an edit refused, then the host's last edit (7 to 8) right before its Start, which must hold until the joiner
+  re-acks.
+- `cramp`: 8/3 on Multi.CrateEscape (the smallest map by land area), the joiner's LocalNet name changed to "Atreides".
+- `caldera`, `safe4`: 2x8 on Multi.foldspace_caldera and 2x4 safe on Diner Might, set at the main menu, then
+  `pt flow localnet --launched`.
+- `ls10`: the joiner on Landsraad 1.0.0 (the released folder, `git archive origin/main plugins/landsraad/mod`): its
+  toasts carry the raw keys ("Host changed worms.2: 8 to 6"), and its log has no Lua error from Landsraad. Then the host
+  removes `teams` and the match plays 2x4 with rules but no teams.
+- `old`: the joiner on Melange 0.18 (melange-wt-018/dist-va-gate3) and Landsraad 1.0.0: with teams the host's start is
+  held ("JoinB can't use these rules (unknown_field)"); once the host removes teams, the held start goes ahead.
+
+In each match: the va-spawns checker on both peers (the settled table, the planned counts, 0 problems),
+`SPAWNS.table()` equal on both peers, `spawns.report` digests equal with 0 unsolved, `mlg.rules.applied` equal on
+both peers (4 fields, written after pass 1, with teams; the 0.18 3-field form without), the host's applied check ok
+with no mismatch, GameInitData's `Tn_NumOfWorms` per team index, 4 fired turns (`turn select --via kit`, `turn fire
+--via press` on the active machine), and `pt desync --turns 3`.
+
+The online start order is the game's deal, not the lobby's name order: HostA was team 1 in five of eight matches
+against JoinB, and JoinB in three. The Teams rows therefore say "Team n" and name nobody (Landsraad 1.1 e64bec8).
+
+### `lw-net-quad.mjs` (gt-lw-net-quad: worms per team on a 3- and 4-peer LocalNet match)
+
+`node lw-net-quad.mjs quad|tri [--out D]`, one exclusive A+B+C+D lease per run, taken by `scenarios/lease-quad.mjs`
+(the script calls it again with the holds it hands back on a timeout). The deploy is the pair one plus
+`LocalNet.BasePort=47700`, `LocalNet.MemberLobbyData=1` and `LocalNet.PeerTimeoutMs=30000` on every peer. A creates the
+match with Max Players 4 (the `host4` key route from holo-queue.mjs; `pt flow net-host` makes Max Players 2), and the
+joiners use `pt flow net-join` one at a time. The host's Landsraad test copy sets All teams to 8, which is over the
+16-worm cap for 3 or 4 teams, so the core cuts it down and never holds the start for it.
+
+- `quad`: 4 peers, 8/8/8/8 cut to 4/4/4/4. Spawn checks only.
+- `tri`: 3 peers (D is not launched), 8/8/8 cut to 6/5/5. The spawn checks, then 4 fired turns and `pt desync --peers
+  A,B` and `A,C`.
+
+Checks: every member agreed on the published hash; `wum.rules.teamPlan` says clamped; the Landsraad preview on every
+peer reads "With n teams: 6/5/5 (asked 8/8/8) - the game holds 16 worms."; the joiners' Teams tab is read-only with the
+host's 8s; docshots of the host's and the last joiner's Teams tab. In the match: the va-spawns checker on every peer,
+`SPAWNS.table()` equal to the host's on every joiner, `spawns.report` digests equal with 0 unsolved, the `[teams] n
+teams: requested 8/8/8 -> 6/5/5 (16-worm cap)` line on every peer, `mlg.rules.applied` equal (4 fields, after pass 1),
+the host's applied check ok for every member, and the team order and GameInitData `Tn_NumOfWorms` the same on every
+peer. GameInitData is read in the match VM, which runs Lua 5.0 (no `#` operator).
+
+Every `lw-*.mjs` scenario also takes `--agent <id>` (the lease's agent name) and `--rules <name>` (the run's rules
+folder becomes `Melange/rules-lw-<name>...`, so a gate run starts from a clean draft without moving the Erg projects).
+On Melange 0.20 they also take `--spawns <va-spawns folder>` (the 32-slot checker,
+`melange-private-wt-w32/testmods/va-spawns`, reads 16-slot matches the same way). `lw-landsraad-teams.mjs` takes
+`--shots <label prefix>` and reads Landsraad's `TEAMS.cap32()`: with Landsraad 1.2 on a 32-slot core, All teams 8 is
+`{worms 8, spawns safe, slots 32}`, the preview reads "8/8/8/8 - 32 worms" and the 4-team Quick Game plays 8/8/8/8 in
+32-mode (checked with `teams.w32`); with Landsraad 1.1 the 0.19 expectations hold. `lw-net-quad.mjs` expects the
+16-worm cut, so on 0.20 it runs with Landsraad 1.1 (`w32-net-quad.mjs` is the Landsraad 1.2 quad). `lw-net-pair.mjs
+old` needs `<out>/../ls100`: `git archive origin/main plugins/landsraad/mod | tar -x -C <out>/../ls100`.
+
+### `w32-*.mjs` (Melange 0.20: 32 worms, 4 teams x 8)
+
+The 32-worm scenarios drive an Erg Test Quick Game (`level.test`, human teams, `slots: 32` for 32 worms) on
+Multi.DinerMight from one solo lease on W, with va-probe, va-spawns (the 32-slot checker, `melange-private-wt-w32`) and
+va-kit. Their default build is the integration build `melange-wt-020/dist-va-w32` (`pt build --out va-w32`); `--build`
+takes another. The layer's state comes from the automation verb `teams.w32` (`[w32] status {...}`: ready, mode, active,
+actors, budgets); every run counts the new `ASSERT` lines and fails on `kMaxWorms`, `m_nFreeActorListIndex` or
+`CommentService`. Each writes `<out>/<tag>.json` and `progress-<tag>.log`. What each found is in docs/w32-re.md.
+
+| Scenario | Phases | Proves |
+|---|---|---|
+| `w32-merge.mjs` | `smoke` | the integration smoke: 8/8/8/8 `slots: 32` starts with 32 active worms, mode 32 and 0 invalid spawns; quit: mode 16; then 4/4/4/4 without `slots` plays in mode 16 |
+| `w32-engine.mjs` | `a`, `b`, `c` | (a) 8/8/8/8 rotation: every slot 0..31 gets a turn, shots of slots 16+; (b) 4/4/4/4 without `slots` (the 16-slot identity, `--build` a 0.19 dist or `--worms32 0` for the baselines); (c) 2x8 in 32-mode |
+| `w32-actors.mjs` | `a`, `b`, `c`, `compare` | the 125-id actor table: the id stream against the vanilla allocator model (a, with `[Teams] W32ActorLog=1`), 8/8/8/8 under heavy fire (b: mines, cluster, air strike; also the budgets checks), the 4/4/4/4 control (c) |
+| `w32-budgets.mjs` | `rec`, `replay` | a 0.19 recording (`melange-wt-019/dist-va-lw-019`) replayed tick for tick on the 0.20 build |
+| `w32-entities.mjs` | step commands (`lease`, `give`, `place`, `fire`, `watch`, `release`, ...) | poison, the sentry gun and Bubble Trouble with worms in slots 16+ (`[Teams] W32Trace=1`) |
+| `w32-spike.mjs` | `A`, `B`, `C`, `D` | the spike's evidence on the scratch probe build (not a regression test) |
+| `w32-local.mjs` | `calib`, `rotation`, `stress`, `bubble`, `masskill`, `mixed`, `rec`, `refuse`, `perf`, `listing` (comma-separated share a lease); `rounds` and `results` only with `--mayEnd` | the offline game test (gt-w32-local): checker controls on slots 16+, a 34-turn 4x8 rotation, weapons stress with pools and address space (`--counts 4,4,4,4` for the control), Bubble Trouble from slot 16+, 21 kills in one turn, mixed counts, Wormsign record/replay (`--recQuit menu`) and the 0.19 refusal (`--build` the 0.19 dist), busy ms at 16 and 32 |
+| `w32-modes.mjs` | `cramped`, `mines`, `ergspots`, `ergbuild`, `ergknots`, `ergold`, `survivor`, `destruction`, `statue`, `wormpot`, `sandtide`, `kanly`, `loadcheck` (phases of one plugin set share a lease) | the modes and maps game test (gt-w32-modes): cramped maps at 4x8 (engine baseline, safe 0 invalid or a documented L6), a vanilla mine factory fire aimed at a worm 16+, 32-knot Erg levels (knots, teams, bad knots) and Caldera's published 16 knots, Survivor (one worm a team, the respawn into slot 17), MultiplayerDestruction and StatueDefend through the Versus route (random landscapes, which a Test cannot load) with a team eliminated, Wormpot OneShotOneKill / EnergyOrEnemy / SpecialistWorms on all 32, Sandtide 1.1.1's curse and break-out on slots 16+ (a staged teamClockMs 20000 copy), Kanly 4 turns |
+| `w32-ai.mjs` | `ai32`, `ai16`, `compare` (each phase its own lease) | the AI game test (gt-w32-ai): Landsraad 1.2 sets all teams to 8 (or 4) through its test copy, the Versus `versus4` route starts 1 human + 3 CPU, the CPU teams fight 3 turns each: the AIParams loop sets every CPU slot (8..31), CPU turns on slots 16..31 move and fire, each turn's thinking time (`[Teams] W32Trace=1`, set by the scenario), no AITurnAction / kMaxWorms assert, checker 0 invalid; `compare` puts the thinking times at 32 and 16 side by side |
+| `w32-net-pair.mjs` | `gate`, `eq`, `m32` (each its own pair lease, P1 or P2); `rec`, `replay` (solo leases on W) | the LocalNet pair and 0.19 compatibility test (gt-w32-net-pair): `gate` a 0.20 host's `slots: 32` document is acked `err:unknown_field` by a 0.19 joiner and the start is held, then the host's lower counts (Landsraad drops `slots`) start a 2x4 match; `gate` and `eq` play that 16-slot match both ways (0.20 host + 0.19 joiner, 0.19 host + 0.20 joiner) for 10 fired turns: `pt desync`, applied forms, teams fnv and spawn tables equal; `m32` both 0.20 with a Landsraad 1.1 joiner (no Lua error), 2x8 in 32-mode for 10 fired turns; `rec` records two 0.19 Tests (with and without `teams`), `replay` replays them on 0.20 with `compared == matched` in mode 16. Pass `--b20`, `--b19`, `--ls12`, `--ls11` for other builds and worktrees |
+| `w32-net-quad.mjs` | `quad` (one exclusive A+B+C+D lease, `lease-quad.mjs`, 45 min) | the LocalNet quad test (gt-w32-net-quad): the host's Landsraad 1.2 All teams 8 with 4 lobby members writes `slots: 32`; every peer's preview "8/8/8/8 - 32 worms", every member acks, the start is not held; 32-mode with 32 active on all four, checker 0 problems of 32, tables, spawns digests and applied forms equal; 12 fired turns (round 1 = slots 0, 8, 16, 24) by the active machine only, `pt desync` per pair, actors low-water >= 8, no TurnEndValFailed. Multi-round is not run: online matches have one round (docs/w32-re.md) |
+
+The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowEnd` / `allowWater` only where a test
+needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
+`w32-<task>-`, and the match never reaches its results screen (the lease is released after the last check).
+
 ## Reference runs
 
 The harness smoke (2026-11-26) ran P1, P2 and W at the same time on a release-0.18.0 private build (`va-smoke`),

@@ -9,7 +9,8 @@
 // - At the simfix agreement point (the match leaving the lobby) every machine reads mlg.rules once and freezes the
 //   document it validated and acked, or nothing (and says why).
 // - After each match VM's apply every machine writes mlg.rules.applied; the host compares, and a mismatch is logged and
-//   bundled by Wormsign.
+//   bundled by Wormsign. With a teams member (0.19) the value gains the teams fnv and is written once the set-up and the
+//   spawn pass have run (teams::PublishApplied), still inside the host's check window.
 // - mlg.rules.status: the owner's "drafting" / "proposed" (the AI banner), read by every member.
 #include "rules/lobby.h"
 
@@ -38,6 +39,8 @@
 #include "rules/draft.h"
 #include "rules/lobby_wire.h"
 #include "rules/registry.h"
+#include "teams/apply.h"
+#include "teams/w32/w32.h"
 #include "version.h"
 #include "wormsign/detector.h"
 
@@ -98,6 +101,7 @@ std::string g_status, g_lastWhy;
 // the match
 bool g_decided = false;
 std::string g_myApplied;
+bool g_appliedWaits = false;   // this VM's applied value waits for the teams report (teams::PublishApplied)
 struct Check {
     bool active = false;
     wire::Applied ours;
@@ -291,6 +295,9 @@ void MemberTick() {
             d.error = problems.front().code.empty() ? "invalid" : problems.front().code;
             d.message = problems.front().path + ": " + problems.front().message;
             if (problems.size() > 1) d.message += " (+" + std::to_string(problems.size() - 1) + " more)";
+        } else if (const std::string gate = wire::SlotsGate(r.canonical, teams::w32::Ready()); !gate.empty()) {
+            d.error = gate;   // held exactly like unknown_field (0.19 peers); docs/rules.md "Teams"
+            d.message = wire::kW32UnavailableText;
         } else if (r.hash16 != h.hash16) {
             d.error = "resolve";
             d.message = "the document resolves to " + r.hash16 + " here";
@@ -429,6 +436,7 @@ void UpdateBanner() {
 void ResetMatch() {
     g_decided = false;
     g_check = Check{};
+    g_appliedWaits = false;
 }
 
 void ClearApplied() {
@@ -474,18 +482,43 @@ void Decide(const char* when) {
 
 void OnDecided() { Decide("the match left the lobby"); }
 
+void ReportApplied();
+
 void OnVm(bool before) {
     if (!g_installed || !Online()) return;
     if (before) {
         if (!g_decided) Decide("late: at the match VM's creation");
         return;
     }
+    g_appliedWaits = false;
+    const teams::Report t = teams::Applied();
+    if (t.hasTeams && !t.published) {
+        g_appliedWaits = true;
+        LOG_INFO("[rules] lobby: the applied report waits for the teams set-up");
+        return;
+    }
+    ReportApplied();
+}
+
+void OnTeamsPublished(const std::string&) {
+    if (!g_installed || !Online() || !g_appliedWaits) return;
+    g_appliedWaits = false;
+    ReportApplied();
+}
+
+// This machine's mlg.rules.applied for the live VM; the host starts its check with it.
+void ReportApplied() {
     const std::shared_ptr<const MatchRules> a = Applied();
     const ApplyResult last = LastApply();
     wire::Applied v;
     v.hash16 = a ? a->hash16 : "-";
     v.fnv16 = a && last.ok ? last.fnv16 : CurrentSchemeFnv();
     if (a && !last.ok) v.fnv16 = CurrentSchemeFnv();
+    const teams::Report t = teams::Applied();
+    if (a && t.hasTeams) {
+        v.hasTeams = true;
+        v.teams16 = t.published ? t.fnv16 : "0000000000000000";
+    }
     g_myApplied = wire::BuildApplied(v);
     hl::SetMyData("mlg.rules.applied", g_myApplied.c_str());
     LOG_INFO("[rules] lobby: reported applied %s", g_myApplied.c_str());
@@ -681,6 +714,7 @@ bool Install() {
     g_banner = lobbybanner::Add("rules", 5);
     handshake::simfix::OnDecided(&OnDecided);
     SetVmHook(&OnVm);
+    teams::SetPublishSink(&OnTeamsPublished);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     events::Subscribe(events::Event::LobbyEnter, [] { OnLobbyEnter(); });
     events::Subscribe(events::Event::LobbyLeave, [] { OnLobbyLeave(); });

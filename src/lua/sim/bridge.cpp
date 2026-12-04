@@ -38,6 +38,25 @@ bool g_inLobby = false;
 std::vector<std::string> g_modIds;
 std::vector<std::string> g_forwarded;
 SafetyHookInline g_hInit, g_hMessage, g_hUpdate;
+// Worms per team (teams/apply.cpp): the Init hook stays on while wanted, and hands the engine's Init its entry name
+// through g_entry, which a VM-creation observer may rewrite (SetInitEntry): Init reads the name only at its end
+// (0x6958c1 push [ebp+0x10]; CallGlobal 0x698e88), after CreateContext. Main thread.
+bool g_teamsWanted = false;
+bool g_inInit = false, g_entryOurs = false;
+char g_entry[64] = {};
+melange::simbridge::AfterInitFn g_afterInit = nullptr;
+
+bool SimWanted() { return core::SourceCount() > 0 || core::HasTickHooks() || core::HasBeforeLoad(); }
+
+// The entry name at `p` copied into g_entry when it is "Initialise".
+bool TakeEntry(uintptr_t p) {
+    static constexpr char kInitialise[] = "Initialise";
+    char buf[sizeof kInitialise] = {};
+    if (!p || !melange::mem::SafeRead(p, buf, sizeof buf) || std::memcmp(buf, kInitialise, sizeof kInitialise) != 0) return false;
+    std::memset(g_entry, 0, sizeof g_entry);
+    std::memcpy(g_entry, kInitialise, sizeof kInitialise);
+    return true;
+}
 
 l5::State* StateOf(uintptr_t ss) {
     uintptr_t L = 0;
@@ -54,7 +73,7 @@ void Enable(SafetyHookInline& h, bool on, const char* what) {
 }
 
 void RefreshInitHook() {
-    if (g_installed) Enable(g_hInit, core::SourceCount() > 0 || core::HasTickHooks() || core::HasBeforeLoad(), "Init");
+    if (g_installed) Enable(g_hInit, g_teamsWanted || SimWanted(), "Init");
     // A tick hook added during a match (level.test's harness hooks, at their first use) needs the Update hook, which Init
     // left off when the match had no sim code to step (a clean-room Test of a level without a script).
     if (g_installed && core::MatchL()) Enable(g_hUpdate, core::NeedsTickHooks(), "Update");
@@ -75,8 +94,27 @@ const std::vector<std::string>& Forwarded() {
 
 int __fastcall HkInit(uintptr_t ss, void*, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4, uintptr_t a5,
                       uintptr_t a6, uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11) {
-    const int r = g_hInit.thiscall<int>(ss, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+    // With the hook on only for the teams, the sim mods' Init is skipped, as when the hook is off.
+    const bool sim = SimWanted();
+    char saved[sizeof g_entry];
+    std::memcpy(saved, g_entry, sizeof saved);
+    const bool savedIn = g_inInit, savedOurs = g_entryOurs;
+    g_entryOurs = g_teamsWanted && TakeEntry(a3);
+    const uintptr_t entry = g_entryOurs ? reinterpret_cast<uintptr_t>(g_entry) : a3;
+    g_inInit = true;
+    const int r = g_hInit.thiscall<int>(ss, a1, a2, entry, a4, a5, a6, a7, a8, a9, a10, a11);
+    g_inInit = savedIn;
+    g_entryOurs = savedOurs;
+    std::memcpy(g_entry, saved, sizeof saved);
     if (!Ours(ss)) return r;
+    if (g_afterInit) {
+        try {
+            g_afterInit(StateOf(ss), r);
+        } catch (...) {
+            LOG_ERROR("[sim] the after-Initialise hook threw");
+        }
+    }
+    if (!sim) return r;
     try {
         bool open = true;
         if (core::SourceCount() || core::HasBeforeLoad()) {
@@ -314,6 +352,25 @@ void SetModList(const std::vector<std::string>& idsInLoadOrder) {
 }
 
 void SetGate(Gate g) { g_gate = g; }
+
+void SetInitHookWanted(bool on) {
+    if (g_teamsWanted == on) return;
+    g_teamsWanted = on;
+    RefreshInitHook();
+}
+
+bool InInit() { return g_inInit; }
+
+bool SetInitEntry(const char* name) {
+    if (!g_inInit || !g_entryOurs || !name || std::strlen(name) >= sizeof g_entry) return false;
+    std::memset(g_entry, 0, sizeof g_entry);
+    std::memcpy(g_entry, name, std::strlen(name));
+    return true;
+}
+
+const char* InitEntry() { return g_inInit && g_entryOurs ? g_entry : ""; }
+
+void SetAfterInit(AfterInitFn fn) { g_afterInit = fn; }
 }  // namespace melange::simbridge
 
 namespace melange::sim {

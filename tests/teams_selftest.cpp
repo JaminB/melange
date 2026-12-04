@@ -1,0 +1,838 @@
+// Offline self-test of worms per team (src/teams/core.*; no game): the GameInitData counts on a fake buffer (write,
+// restore, the 16-worm cap, the 6-cap without the wrap, multi-round VMs, a missed restore, a document dropped mid-match,
+// FirstWorm), the names of worms 7 and 8, the teams fnv, and the melangeInitialise chunk run in stock Lua 5.0.1 with
+// float numbers (the engine's match VM build) over a fake lib_help: 6 and 8 worms, three teams, an Erg deferred chunk,
+// with and without pcall, an Initialise that raises. Exit code 0 = all passed.
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+#include "lualib.h"
+}
+
+#include "teams/core.h"
+#include "teams/w32/w32.h"
+
+namespace t = melange::teams;
+
+namespace {
+int g_fail = 0, g_pass = 0;
+
+void Expect(bool ok, const std::string& what) {
+    if (ok) {
+        ++g_pass;
+    } else {
+        ++g_fail;
+        printf("FAIL: %s\n", what.c_str());
+    }
+}
+
+// ---------------------------------------------------------------- the fake GameInitData
+struct Fake final : t::Mem {
+    alignas(4) uint8_t buf[0x190] = {};
+    int writes = 0;
+    bool fail = false;
+    uintptr_t Base() const { return reinterpret_cast<uintptr_t>(buf); }
+    bool In(uintptr_t a) const { return a >= Base() && a + 4 <= Base() + sizeof buf; }
+    bool Read32(uintptr_t a, int32_t* v) override {
+        if (!In(a)) return false;
+        std::memcpy(v, reinterpret_cast<const void*>(a), 4);
+        return true;
+    }
+    bool Write32(uintptr_t a, int32_t v) override {
+        if (fail || !In(a)) return false;
+        std::memcpy(reinterpret_cast<void*>(a), &v, 4);
+        ++writes;
+        return true;
+    }
+    void Set(uint32_t off, int32_t v) { std::memcpy(buf + off, &v, 4); }
+    int32_t Get(uint32_t off) const {
+        int32_t v;
+        std::memcpy(&v, buf + off, 4);
+        return v;
+    }
+    // A frontend start: n teams with these counts and FirstWorm 0.
+    void Frontend(int n, std::vector<int> c, std::vector<int> first = {}) {
+        Set(t::kTeamsAt, n);
+        for (int i = 0; i < 4; ++i) {
+            Set(t::kWormsAt[i], i < static_cast<int>(c.size()) ? c[i] : 0);
+            Set(t::kFirstAt[i], i < static_cast<int>(first.size()) ? first[i] : 0);
+        }
+    }
+    std::string Counts() const {
+        std::string s;
+        for (int i = 0; i < 4; ++i) s += (i ? "/" : "") + std::to_string(Get(t::kWormsAt[i]));
+        return s;
+    }
+};
+
+int g_swaps = 0;
+bool g_swapWrapTeams = false;
+bool SwapOk(bool wrapTeams, void*) {
+    ++g_swaps;
+    g_swapWrapTeams = wrapTeams;
+    return true;
+}
+bool SwapNo(bool, void*) {
+    ++g_swaps;
+    return false;
+}
+
+// The document's worms as resolved: worms 8 is [8, 8, 8, 8].
+t::Spec Worms(std::vector<int> w, bool safe = false) {
+    t::Spec s;
+    s.has = true;
+    for (size_t i = 0; i < w.size() && i < 4; ++i) s.worms[i] = w[i];
+    s.safeSpawns = safe;
+    return s;
+}
+
+void TestCounts() {
+    {   // 2x8: written, the wrap asked for with the team wrap, restored at the VM close
+        Fake f;
+        f.Frontend(2, {4, 4});
+        t::Machine m(&f);
+        g_swaps = 0;
+        const t::VmResult r = m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        Expect(r.ok && r.n == 2 && r.counts[0] == 8 && r.counts[1] == 8 && !r.plan.clamped && r.wrapTeams && !r.capped6,
+               "2x8 planned with the wrap: " + r.error);
+        Expect(g_swaps == 1 && g_swapWrapTeams, "the swap is asked for once, with the team wrap");
+        Expect(f.Counts() == "8/8/0/0", "GameInitData holds 8/8: " + f.Counts());
+        Expect(r.lobby[0] == 4 && r.lobby[1] == 4 && r.was[0] == 4, "the lobby's counts are the originals");
+        Expect(m.State().Held(), "the backup is held");
+        const t::RestoreResult x = m.Restore();
+        Expect(x.any && x.restored == 2 && x.kept == 0 && f.Counts() == "4/4/0/0", "restored to 4/4: " + f.Counts());
+        Expect(!m.State().Held() && !m.Restore().any, "nothing held after the restore; a second restore does nothing");
+    }
+    {   // the 16-worm cap: 8/8/8 -> 6/5/5, 8/8/8/8 -> 4/4/4/4; no count over 6, so no swap without safe spawns
+        Fake f;
+        f.Frontend(3, {4, 3, 2});
+        t::Machine m(&f);
+        g_swaps = 0;
+        t::VmResult r = m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        Expect(r.ok && r.plan.clamped && f.Counts() == "6/5/5/0" && !r.needWrap && g_swaps == 0, "8/8/8 plays 6/5/5: " + f.Counts());
+        m.Restore();
+        Expect(f.Counts() == "4/3/2/0", "restored 4/3/2");
+        f.Frontend(4, {1, 2, 3, 4});
+        r = m.Apply(f.Base(), Worms({8, 8, 8, 8}, true), &SwapOk, nullptr);
+        Expect(r.ok && r.plan.clamped && f.Counts() == "4/4/4/4" && r.needWrap && g_swaps == 1 && !g_swapWrapTeams && !r.wrapTeams,
+               "8/8/8/8 plays 4/4/4/4; safe spawns ask for the swap without the team wrap");
+        m.Restore();
+        Expect(f.Counts() == "1/2/3/4", "restored 1/2/3/4");
+    }
+    {   // 0.20 (w32): 32 slots always ask for the entry swap; the team wrap only for a count over 6. 16 slots as 0.19.
+        Fake f;
+        f.Frontend(4, {4, 4, 4, 4});
+        t::Machine m(&f);
+        g_swaps = 0;
+        t::Spec s32 = Worms({8, 8, 8, 8});
+        s32.slots = 32;
+        t::VmResult r = m.Apply(f.Base(), s32, &SwapOk, nullptr);
+        Expect(r.ok && !r.plan.clamped && f.Counts() == "8/8/8/8" && r.needWrap && g_swaps == 1 && g_swapWrapTeams && r.wrapTeams,
+               "32 slots: 8/8/8/8 plays with the team wrap: " + f.Counts());
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s6 = Worms({6, 6, 6, 6});
+        s6.slots = 32;
+        r = m.Apply(f.Base(), s6, &SwapOk, nullptr);
+        Expect(r.ok && f.Counts() == "6/6/6/6" && r.needWrap && g_swaps == 1 && !g_swapWrapTeams && !r.wrapTeams && !r.capped6,
+               "32 slots: 6/6/6/6 asks for the swap without the team wrap (engine spawns)");
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s2 = Worms({2, 2});
+        s2.slots = 32;
+        f.Frontend(2, {4, 4});
+        r = m.Apply(f.Base(), s2, &SwapOk, nullptr);
+        Expect(r.ok && r.needWrap && g_swaps == 1 && !r.wrapTeams, "32 slots: even 2/2 asks for the swap");
+        m.Restore();
+        g_swaps = 0;
+        f.Frontend(4, {4, 4, 4, 4});
+        r = m.Apply(f.Base(), Worms({4, 4, 4, 4}), &SwapOk, nullptr);
+        Expect(r.ok && !r.needWrap && g_swaps == 0, "16 slots, 4/4/4/4, engine spawns: no swap (0.19)");
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s8 = Worms({8, 8, 8, 8});
+        s8.slots = 32;
+        r = m.Apply(f.Base(), s8, &SwapNo, nullptr);
+        Expect(r.ok && r.needWrap && g_swaps == 1 && r.capped6 && f.Counts() == "6/6/6/6",
+               "32 slots, the swap refused: every team is held to 6 (" + f.Counts() + ")");
+        m.Restore();
+    }
+    {   // 0 keeps the lobby's count
+        Fake f;
+        f.Frontend(2, {5, 3});
+        t::Machine m(&f);
+        const t::VmResult r = m.Apply(f.Base(), Worms({0, 8}), &SwapOk, nullptr);
+        Expect(r.ok && f.Counts() == "5/8/0/0", "worms [0, 8]: team 1 keeps 5: " + f.Counts());
+        m.Restore();
+        Expect(f.Counts() == "5/3/0/0", "restored 5/3");
+    }
+    {   // the wrap is not in place (the Init hook was off): counts held to 6
+        Fake f;
+        f.Frontend(2, {4, 4});
+        t::Machine m(&f);
+        const t::VmResult r = m.Apply(f.Base(), Worms({8, 7}), &SwapNo, nullptr);
+        Expect(r.ok && r.capped6 && !r.wrapTeams && f.Counts() == "6/6/0/0" && r.plan.counts[0] == 8,
+               "without the wrap 8/7 plays 6/6: " + f.Counts());
+        m.Restore();
+        Expect(f.Counts() == "4/4/0/0", "restored 4/4 after the 6-cap");
+    }
+    {   // multi-round: two VMs of one document, each restored at its close
+        Fake f;
+        f.Frontend(2, {3, 4});
+        t::Machine m(&f);
+        for (int round = 1; round <= 2; ++round) {
+            const t::VmResult r = m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+            Expect(r.ok && r.lobby[0] == 3 && r.lobby[1] == 4 && f.Counts() == "8/8/0/0",
+                   "round " + std::to_string(round) + ": 8/8 over the frontend's 3/4");
+            m.Restore();
+            Expect(f.Counts() == "3/4/0/0", "round " + std::to_string(round) + " restored 3/4");
+        }
+    }
+    {   // review a: a missed restore, then a new VM: our 8 is never taken for an original
+        Fake f;
+        f.Frontend(2, {4, 4});
+        t::Machine m(&f);
+        m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        const t::VmResult r = m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);   // no restore between (an abort path)
+        Expect(r.ok && r.was[0] == 8 && r.lobby[0] == 4 && r.lobby[1] == 4, "the second VM reads 8/8 but keeps 4/4 as the originals");
+        m.Restore();
+        Expect(f.Counts() == "4/4/0/0", "the restore after a missed one puts back 4/4, never 8: " + f.Counts());
+        // a missed restore, then the next VM has no teams: apply.cpp restores first
+        m.Apply(f.Base(), Worms({7, 7, 7, 7}), &SwapOk, nullptr);
+        const t::RestoreResult x = m.Restore();   // OnVmCreated without teams
+        Expect(x.any && f.Counts() == "4/4/0/0", "a VM without teams after a missed restore reads 4/4");
+    }
+    {   // review a: the frontend changed the counts while our write was still there: its values are the new originals
+        Fake f;
+        f.Frontend(2, {4, 4});
+        t::Machine m(&f);
+        m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        f.Set(t::kWormsAt[1], 2);   // the frontend wrote team 2 (the restore was missed)
+        const t::VmResult r = m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        Expect(r.lobby[0] == 4 && r.lobby[1] == 2, "team 1 still ours (orig 4), team 2 new from the frontend (2)");
+        m.Restore();
+        Expect(f.Counts() == "4/2/0/0", "restored 4/2");
+        // a frontend change after our write is left alone by the restore
+        m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        f.Set(t::kWormsAt[0], 5);
+        const t::RestoreResult x = m.Restore();
+        Expect(x.restored == 1 && x.kept == 1 && f.Counts() == "5/2/0/0", "a count the game changed since is kept: " + f.Counts());
+    }
+    {   // the document dropped mid-match: no restore while the VM is up (Survivor reads the counts); the VM close does it,
+        // and the next VM without teams has the vanilla counts
+        Fake f;
+        f.Frontend(2, {4, 4});
+        t::Machine m(&f);
+        m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        // OnFrozen(null) with a live VM: nothing
+        Expect(f.Counts() == "8/8/0/0", "mid-match the counts hold");
+        m.Restore();   // the VM close
+        Expect(f.Counts() == "4/4/0/0", "restored at the VM close");
+        const t::RestoreResult x = m.Restore();   // the next VM, no teams
+        Expect(!x.any && f.Counts() == "4/4/0/0", "the next match with rules off has the vanilla counts");
+        const t::VmResult none = m.Apply(f.Base(), t::Spec{}, &SwapOk, nullptr);
+        Expect(!none.hasTeams && !none.ok && f.Counts() == "4/4/0/0", "a spec without teams writes nothing");
+    }
+    {   // FirstWorm: left as the frontend set it unless it is past the planned count; put back with the counts
+        Fake f;
+        f.Frontend(2, {6, 6}, {5, -1});
+        t::Machine m(&f);
+        const t::VmResult r = m.Apply(f.Base(), Worms({2, 8}), &SwapOk, nullptr);
+        Expect(r.ok && r.firstFixed == 1 && f.Get(t::kFirstAt[0]) == 1 && f.Get(t::kFirstAt[1]) == -1,
+               "FirstWorm 5 with 2 worms -> 1; -1 (random) kept");
+        m.Restore();
+        Expect(f.Get(t::kFirstAt[0]) == 5 && f.Get(t::kFirstAt[1]) == -1 && f.Counts() == "6/6/0/0", "FirstWorm put back to 5");
+    }
+    {   // the frontend never gets more than 6 back
+        Fake f;
+        f.Frontend(1, {8});   // something else left 8 there
+        t::Machine m(&f);
+        m.Apply(f.Base(), Worms({2, 2, 2, 2}), &SwapOk, nullptr);
+        m.Restore();
+        Expect(f.Counts() == "6/0/0/0", "a restored count is held to 6: " + f.Counts());
+    }
+    {   // unreadable GameInitData
+        Fake f;
+        f.Frontend(0, {});
+        t::Machine m(&f);
+        Expect(!m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr).ok, "NumberOfTeams 0 is refused");
+        Expect(!m.Apply(0, Worms({8, 8, 8, 8}), &SwapOk, nullptr).ok, "no GameInitData is refused");
+        f.Frontend(2, {4, 4});
+        f.fail = true;
+        const t::VmResult r = m.Apply(f.Base(), Worms({8, 8, 8, 8}), &SwapOk, nullptr);
+        Expect(!r.ok && !r.error.empty(), "a failed write is reported");
+    }
+}
+
+// ---------------------------------------------------------------- names and the fnv
+bool ValidUtf8(const std::string& s) {
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        const size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        if (!n || i + n > s.size()) return false;
+        for (size_t k = 1; k < n; ++k)
+            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
+        i += n;
+    }
+    return true;
+}
+
+void TestNames() {
+    Expect(t::WormName(7, "Prince Spiky", "Gordon") == "Prince Spiky II", "worm 7 from W1");
+    Expect(t::WormName(8, "Prince Spiky", "Gordon") == "Gordon II", "worm 8 from W2");
+    Expect(t::WormName(7, "", "Gordon") == "Worm 7" && t::WormName(8, "x", "") == "Worm 8", "empty names: Worm 7 / Worm 8");
+    const std::string longAscii(40, 'a');
+    const std::string n = t::WormName(7, longAscii, "");
+    Expect(n.size() == 31 && n.substr(28) == " II", "a long name is cut to 31 bytes with the suffix kept: " + n);
+    std::string accents = "a";
+    for (int i = 0; i < 20; ++i) accents += "\xc3\xa9";   // é
+    const std::string na = t::WormName(7, accents, "");
+    Expect(na.size() == 30 && ValidUtf8(na) && na.substr(27) == " II", "cut on a UTF-8 boundary (2-byte): " + std::to_string(na.size()));
+    std::string cjk;
+    for (int i = 0; i < 12; ++i) cjk += "\xe7\x8c\xab";   // 猫
+    const std::string nc = t::WormName(8, "", cjk);
+    Expect(nc.size() == 30 && ValidUtf8(nc), "cut on a UTF-8 boundary (3-byte): " + std::to_string(nc.size()));
+    std::string emoji;
+    for (int i = 0; i < 9; ++i) emoji += "\xf0\x9f\x90\x9b";   // 🐛
+    const std::string ne = t::WormName(7, emoji, "");
+    Expect(ne.size() == 31 && ValidUtf8(ne), "cut on a UTF-8 boundary (4-byte): " + std::to_string(ne.size()));
+    Expect(t::Utf8Cut("abc", 3) == "abc" && t::Utf8Cut("abc", 2) == "ab", "Utf8Cut keeps short text");
+}
+
+void TestFnv() {
+    const int c[4] = {8, 8, 0, 0}, d[4] = {8, 7, 0, 0};
+    const uint64_t a = t::TeamsFnv(2, c, 0);
+    Expect(a == t::TeamsFnv(2, c, 0), "the teams fnv is deterministic");
+    Expect(a != t::TeamsFnv(2, d, 0) && a != t::TeamsFnv(3, c, 0) && a != t::TeamsFnv(2, c, 1), "counts, n and the digest all count");
+    // 0.20: slots 16 keeps the 0.19 bytes (a golden computed by hand: FNV-1a 64 over n, four counts, eight digest bytes)
+    {
+        uint64_t h = 0xcbf29ce484222325ull;
+        auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
+        byte(2);
+        for (int v : {8, 8, 0, 0}) byte(static_cast<uint8_t>(v));
+        for (int i = 0; i < 8; ++i) byte(0);
+        Expect(a == h, "slots 16 folds exactly the 0.19 bytes");
+        Expect(a == t::TeamsFnv(2, c, 0, 16) && a == t::TeamsFnv(2, c, 0, 16, 0xdeadbeefu), "slots 16 ignores the patch-set fnv");
+        byte(32);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0x11223344u >> (8 * i)));
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u) == h, "slots 32 folds the slots byte and the patch-set fnv (u32 LE)");
+        Expect(t::TeamsFnv(2, c, 0, 32, 1) != t::TeamsFnv(2, c, 0, 32, 2) && t::TeamsFnv(2, c, 0, 32, 1) != a, "a different patch set or slots changes the fnv");
+    }
+    Expect(t::Hex16(a).size() == 16 && t::Hex16(0) == "0000000000000000" && t::Hex16(0xabcull) == "0000000000000abc", "hex16");
+}
+
+// ---------------------------------------------------------------- the chunk in Lua 5.0.1
+struct Calls {
+    int mines = 0, teams = 0, leave = 0, names = 0, noinit = 0, noteam = 0;
+    bool leaveOk = false, leavePcall = false;
+};
+Calls g_calls;
+
+int LuaHook(lua_State* L) {
+    const char* op = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    if (!std::strcmp(op, "name")) {
+        ++g_calls.names;
+        const int k = static_cast<int>(lua_tonumber(L, 2));
+        const std::string n = t::WormName(k, lua_isstring(L, 3) ? lua_tostring(L, 3) : "", lua_isstring(L, 4) ? lua_tostring(L, 4) : "");
+        lua_pushstring(L, n.c_str());
+        return 1;
+    }
+    if (!std::strcmp(op, "mines")) ++g_calls.mines;
+    if (!std::strcmp(op, "team")) ++g_calls.teams;
+    if (!std::strcmp(op, "noinit")) ++g_calls.noinit;
+    if (!std::strcmp(op, "noteam")) ++g_calls.noteam;
+    if (!std::strcmp(op, "leave")) {
+        ++g_calls.leave;
+        g_calls.leaveOk = lua_toboolean(L, 2) != 0;
+        g_calls.leavePcall = lua_toboolean(L, 3) != 0;
+    }
+    return 0;
+}
+
+// lib_help's set-up (RenewationHD lib_help.lua proto41-43, 50), with the fakes it calls. No base library function is used
+// (the match VM opens none of string/table, and the test runs with and without the base library).
+constexpr char kLibHelp[] = R"LUA(
+worms = {}
+teamC = {}
+setupCalls = 0
+mineCalls = 0
+function lib_GetWormContainerName(i) return i end
+function lib_GetTeamContainerName(i) return "T" .. i end
+function QueryContainer(n)
+  if n == "GM.SchemeData" then return {WormHealth = 100} end
+  if n == "GM.GameInitData" then return GMData end
+  return worms[n]
+end
+function EditContainer(n)
+  if n == "GM.SchemeData" then return n, {} end
+  if teamC[n] == nil and worms[n] == nil then
+    if n == "T0" or n == "T1" or n == "T2" or n == "T3" then teamC[n] = {} else worms[n] = {} end
+  end
+  if teamC[n] then return n, teamC[n] end
+  return n, worms[n]
+end
+function CloseContainer(l) end
+function lib_SetupMultiplayerWorm(Name, Speech, Energy)
+  local lock, w = EditContainer(lib_GetWormContainerName(WormIndex))
+  w.Active = true
+  w.Name = Name
+  w.TeamIndex = TeamIndex
+  w.SfxBankName = Speech
+  w.Energy = Energy
+  CloseContainer(lock)
+  WormIndex = WormIndex + 1
+end
+function lib_SetupMultiplayerTeam(TeamName, PlayerName, NumWorms, W1, W2, W3, W4, W5, W6, Skill, Grave, Flag, Speech, IsLocal, AlliedGroup, Handicap, Hat, Glasses, Tash, Gloves)
+  local lock, team = EditContainer(lib_GetTeamContainerName(TeamIndex))
+  team.Name = TeamName
+  team.Hat = Hat
+  CloseContainer(lock)
+  local scheme = QueryContainer("GM.SchemeData")
+  local e = scheme.WormHealth + Handicap * 25
+  if NumWorms >= 1 then lib_SetupMultiplayerWorm(W1, Speech, e) end
+  if NumWorms >= 2 then lib_SetupMultiplayerWorm(W2, Speech, e) end
+  if NumWorms >= 3 then lib_SetupMultiplayerWorm(W3, Speech, e) end
+  if NumWorms >= 4 then lib_SetupMultiplayerWorm(W4, Speech, e) end
+  if NumWorms >= 5 then lib_SetupMultiplayerWorm(W5, Speech, e) end
+  if NumWorms >= 6 then lib_SetupMultiplayerWorm(W6, Speech, e) end
+  TeamIndex = TeamIndex + 1
+end
+function lib_SetupMultiplayerWormsAndTeams()
+  setupCalls = setupCalls + 1
+  WormIndex = 0
+  TeamIndex = 0
+  GM = QueryContainer("GM.GameInitData")
+  if GM.NumberOfTeams >= 1 then lib_SetupMultiplayerTeam("Alpha", "P1", GM.T1_NumOfWorms, "Prince Spiky", "Gordon", "Eddy", "Norman", "", "", 0, 1, "f", "sp1", true, 0, 1, "hat1", "g", "t", "gl") end
+  if GM.NumberOfTeams >= 2 then lib_SetupMultiplayerTeam("Beta", "P2", GM.T2_NumOfWorms, "Kingston", "", "C", "D", "E", "F", 1, 2, "f", "sp2", false, 1, 0, "hat2", "g", "t", "gl") end
+  if GM.NumberOfTeams >= 3 then lib_SetupMultiplayerTeam("Gamma", "P3", GM.T3_NumOfWorms, "G1", "G2", "G3", "G4", "G5", "G6", 1, 3, "f", "sp3", false, 2, 0, "", "", "", "") end
+end
+function lib_SetupMinesAndOildrums() mineCalls = mineCalls + 1 end
+)LUA";
+
+// stdvs's Initialise in short: the set-up, Reinitialise, the mines.
+constexpr char kStdvs[] = R"LUA(
+function Initialise()
+  lib_SetupMultiplayerWormsAndTeams()
+  lib_SetupMinesAndOildrums()
+end
+)LUA";
+
+// The Erg deferred chunk (erg/luagen.cpp kDeferredOpen/Close): it redefines Initialise at load and wraps the outer set-up.
+constexpr char kErgDeferred[] = R"LUA(
+ergCalls = 0
+local ergInit = Initialise
+function Initialise()
+    local ergSetup = lib_SetupMultiplayerWormsAndTeams
+    lib_SetupMultiplayerWormsAndTeams = function()
+        ergSetup()
+        ergCalls = ergCalls + 1
+    end
+    ergInit()
+    lib_SetupMultiplayerWormsAndTeams = ergSetup
+end
+)LUA";
+
+struct Run {
+    std::string error, callError;
+    int worms = 0;                       // active worm containers
+    int wormIndex = -1, setupCalls = 0, mineCalls = 0, ergCalls = -1;
+    std::vector<std::string> names;      // container 0..15
+    std::vector<int> team;
+    std::vector<float> energy;
+    bool restored = false;               // lib_SetupMultiplayerTeam / lib_SetupMinesAndOildrums are the originals again
+    Calls calls;
+};
+
+bool Do(lua_State* L, const std::string& text, const char* name, std::string* err) {
+    if (luaL_loadbuffer(L, text.data(), text.size(), name) || lua_pcall(L, 0, 0, 0)) {
+        *err = lua_isstring(L, -1) ? lua_tostring(L, -1) : "?";
+        lua_pop(L, 1);
+        return false;
+    }
+    return true;
+}
+
+// The VM's order: melangeTeams and the chunk at VM creation, then the libraries, then the level list, then Init calls
+// melangeInitialise.
+Run RunVm(bool wrapTeams, std::vector<int> counts, bool erg, bool base, const char* extra = "") {
+    Run r;
+    g_calls = Calls{};
+    lua_State* L = lua_open();
+    if (base) luaopen_base(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    if (!Do(L, t::WrapChunk(wrapTeams), "=melangeTeams", &r.error)) {
+        lua_close(L);
+        return r;
+    }
+    std::string gm = "GMData = {NumberOfTeams = " + std::to_string(counts.size());
+    for (size_t i = 0; i < counts.size(); ++i) gm += ", T" + std::to_string(i + 1) + "_NumOfWorms = " + std::to_string(counts[i]);
+    gm += "}\n";
+    std::string list = std::string(kStdvs) + extra;
+    if (erg) list += kErgDeferred;
+    if (!Do(L, std::string(kLibHelp) + gm, "=lib_help", &r.error) ||
+        !Do(L, "origTeamRef = lib_SetupMultiplayerTeam origMinesRef = lib_SetupMinesAndOildrums\n", "=refs", &r.error) ||
+        !Do(L, list, "=list", &r.error)) {
+        lua_close(L);
+        return r;
+    }
+    lua_getglobal(L, t::kEntryName);
+    if (lua_pcall(L, 0, 0, 0)) {
+        r.callError = lua_isstring(L, -1) ? lua_tostring(L, -1) : "?";
+        lua_pop(L, 1);
+    }
+    lua_getglobal(L, "worms");
+    for (int i = 0; i < 16; ++i) {
+        lua_pushnumber(L, static_cast<float>(i));
+        lua_gettable(L, -2);
+        std::string name;
+        int team = -1;
+        float e = 0;
+        if (lua_istable(L, -1)) {
+            lua_pushstring(L, "Active");
+            lua_gettable(L, -2);
+            const bool active = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
+            lua_pushstring(L, "Name");
+            lua_gettable(L, -2);
+            name = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+            lua_pop(L, 1);
+            lua_pushstring(L, "TeamIndex");
+            lua_gettable(L, -2);
+            team = static_cast<int>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+            lua_pushstring(L, "Energy");
+            lua_gettable(L, -2);
+            e = static_cast<float>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+            r.worms += active ? 1 : 0;
+        }
+        lua_pop(L, 1);
+        r.names.push_back(name);
+        r.team.push_back(team);
+        r.energy.push_back(e);
+    }
+    lua_pop(L, 1);
+    auto num = [&](const char* g) {
+        lua_getglobal(L, g);
+        const int v = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : -1;
+        lua_pop(L, 1);
+        return v;
+    };
+    r.wormIndex = num("WormIndex");
+    r.setupCalls = num("setupCalls");
+    r.mineCalls = num("mineCalls");
+    r.ergCalls = num("ergCalls");
+    lua_getglobal(L, "origTeamRef");
+    lua_getglobal(L, "lib_SetupMultiplayerTeam");
+    lua_getglobal(L, "origMinesRef");
+    lua_getglobal(L, "lib_SetupMinesAndOildrums");
+    r.restored = lua_rawequal(L, -4, -3) && lua_rawequal(L, -2, -1);
+    lua_pop(L, 4);
+    r.calls = g_calls;
+    lua_close(L);
+    return r;
+}
+
+void TestChunk() {
+    for (int base = 0; base <= 1; ++base) {
+        const std::string tag = base ? " (base library, pcall)" : " (no base library: no pcall)";
+        {
+            const Run r = RunVm(false, {6, 6}, false, base);
+            Expect(r.error.empty() && r.callError.empty(), "6/6 runs: " + r.error + r.callError + tag);
+            Expect(r.worms == 12 && r.wormIndex == 12 && r.calls.names == 0 && r.calls.teams == 0, "6/6: 12 worms, none added" + tag);
+            Expect(r.calls.mines == 1 && r.mineCalls == 1 && r.calls.leave == 1 && r.calls.leaveOk && r.calls.leavePcall == (base != 0),
+                   "the mines hook ran once before the mines; leave reported" + tag);
+            Expect(r.restored, "the library functions are the originals again" + tag);
+        }
+        {
+            const Run r = RunVm(true, {6, 6}, false, base);
+            Expect(r.callError.empty() && r.worms == 12 && r.calls.teams == 0, "the team wrap with 6/6 changes nothing" + tag);
+        }
+        {
+            const Run r = RunVm(true, {8, 8}, false, base);
+            Expect(r.error.empty() && r.callError.empty(), "8/8 runs: " + r.error + r.callError + tag);
+            Expect(r.worms == 16 && r.wormIndex == 16 && r.calls.teams == 2 && r.calls.names == 4, "8/8: 16 worms" + tag);
+            Expect(r.names[6] == "Prince Spiky II" && r.names[7] == "Gordon II" && r.names[14] == "Kingston II" && r.names[15] == "Worm 8",
+                   "worms 7 and 8 named from W1/W2 (an empty W2: Worm 8): " + r.names[6] + ", " + r.names[7] + ", " + r.names[14] + ", " +
+                       r.names[15] + tag);
+            bool teamsOk = true;
+            for (int i = 0; i < 16; ++i) teamsOk = teamsOk && r.team[i] == (i < 8 ? 0 : 1);
+            Expect(teamsOk, "worms 0-7 team 0, 8-15 team 1 (TeamIndex held for 7-8, then counted up)" + tag);
+            Expect(r.energy[6] == r.energy[5] && r.energy[7] == 125.f && r.energy[15] == r.energy[13] && r.energy[15] == 100.f,
+                   "Energy copied from the team's 6th worm (handicap included)" + tag);
+            Expect(r.restored && r.calls.mines == 1, "unwrapped; mines hook once" + tag);
+        }
+        {
+            const Run r = RunVm(true, {6, 5, 5}, false, base);
+            Expect(r.callError.empty() && r.worms == 16 && r.calls.teams == 0, "6/5/5: 16 worms, no wrap needed" + tag);
+        }
+        {
+            const Run r = RunVm(true, {8, 7}, false, base);
+            Expect(r.worms == 15 && r.names[6] == "Prince Spiky II" && r.names[7] == "Gordon II" && r.names[14] == "Kingston II" &&
+                       r.team[14] == 1,
+                   "8/7: 15 worms, team 2 gets worm 7 only" + tag);
+        }
+        {   // review c: the Erg deferred chunk redefines Initialise; worms 7-8 are created exactly once
+            const Run r = RunVm(true, {8, 8}, true, base);
+            Expect(r.callError.empty() && r.ergCalls == 1 && r.setupCalls == 1, "the Erg deferred wrap ran once: " + r.callError + tag);
+            Expect(r.worms == 16 && r.wormIndex == 16 && r.calls.teams == 2 && r.calls.names == 4,
+                   "with the Erg deferred chunk 8 worms per team are created exactly once" + tag);
+            Expect(r.restored, "unwrapped after the Erg chunk" + tag);
+        }
+        {   // a level whose Initialise calls melangeInitialise (or the guard): no second install, no recursion
+            const Run r = RunVm(true, {8, 8}, false, base, "local inner = Initialise\nfunction Initialise() inner() melangeInitialise() end\n");
+            Expect(r.callError.empty() && r.worms == 16 && r.calls.teams == 2 && r.calls.leave == 1,
+                   "melangeInitialise inside Initialise is a no-op (the busy guard)" + tag);
+        }
+    }
+    {   // an Initialise that raises: under pcall the wraps go and the error is raised again for the engine's pcall
+        const Run r = RunVm(true, {8, 8}, false, true, "function Initialise() lib_SetupMultiplayerWormsAndTeams() error(\"boom\", 0) end\n");
+        Expect(r.callError == "boom" && r.restored && r.calls.leave == 1 && !r.calls.leaveOk && r.worms == 16,
+               "a raising Initialise: unwrapped, reported, raised again: " + r.callError);
+    }
+    {   // no Initialise in the VM
+        g_calls = Calls{};
+        lua_State* L = lua_open();
+        lua_register(L, t::kHookName, &LuaHook);
+        std::string err;
+        Expect(Do(L, t::WrapChunk(true), "=c", &err) && Do(L, "melangeInitialise()\n", "=call", &err) && g_calls.noinit == 1,
+               "no Initialise: reported, nothing run: " + err);
+        lua_close(L);
+    }
+    {   // no lib_SetupMultiplayerTeam (a mode that sets worms up otherwise)
+        g_calls = Calls{};
+        lua_State* L = lua_open();
+        lua_register(L, t::kHookName, &LuaHook);
+        std::string err;
+        Expect(Do(L, t::WrapChunk(true), "=c", &err) && Do(L, "function Initialise() end\nmelangeInitialise()\n", "=call", &err) &&
+                   g_calls.noteam == 1 && g_calls.leave == 1,
+               "no lib_SetupMultiplayerTeam: reported: " + err);
+        lua_close(L);
+    }
+}
+
+// Wormpot's SetSpecialistTeam(NumWorms, Team) raises at 7 or 8 worms (its 6x6 table): with a count over 6 the wrap makes it see 6.
+std::string RunSpecialist(bool wrapTeams, int n) {
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err;
+    const std::string body = R"LUA(
+function SetSpecialistTeam(n, team) seen = n end
+origRef = SetSpecialistTeam
+function Initialise() end
+melangeInitialise()
+)LUA" + std::string("SetSpecialistTeam(") + std::to_string(n) + R"LUA(, 0)
+out = seen .. ',' .. tostring(SetSpecialistTeam == origRef)
+)LUA";
+    if (!Do(L, t::WrapChunk(wrapTeams), "=c", &err) || !Do(L, body, "=body", &err)) {
+        lua_close(L);
+        return "ERR:" + err;
+    }
+    lua_getglobal(L, "out");
+    std::string out = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(nil)";
+    lua_close(L);
+    return out;
+}
+
+void TestSpecialistClamp() {
+    Expect(RunSpecialist(true, 8) == "6,false", "a count over 6: SetSpecialistTeam(8) sees 6: " + RunSpecialist(true, 8));
+    Expect(RunSpecialist(true, 7) == "6,false", "a count over 6: SetSpecialistTeam(7) sees 6");
+    Expect(RunSpecialist(true, 4) == "4,false", "a count over 6: SetSpecialistTeam(4) is unchanged");
+    Expect(RunSpecialist(false, 8) == "8,true", "no count over 6: SetSpecialistTeam is not wrapped (8 passes through): " + RunSpecialist(false, 8));
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err;
+    Expect(Do(L, t::WrapChunk(true), "=c", &err) && Do(L, "function Initialise() end\nmelangeInitialise()\n", "=call", &err),
+           "a level without Wormpot (no SetSpecialistTeam): runs: " + err);
+    lua_close(L);
+}
+// ---------------------------------------------------------------- 0.20 w32 Lua (name helpers, Survivor, unspawn wrap, clamp)
+// A fake match VM: 4 teams x 8 worms in containers named by lib_GetWormContainerName (the 32-slot helper when installed,
+// else the stock 18-name one), run through melangeInitialise; `scenario` then sets global `out` (a string) from what it
+// calls after Initialise. Returns "ERR:..." on a Lua error.
+constexpr char kW32Base[] = R"LUA(
+cont = {}
+unspawned = {}
+data = {}
+function GetData(k) return data[k] end
+function SetData(k, v) data[k] = v end
+function SendIntMessage(m, i) if m == 'WXWormManager.UnspawnWorm' then unspawned[table.getn(unspawned) + 1] = i end end
+function SendMessage(m) end
+function lib_GetWormContainerName(i)
+  local t = {'Worm.Data00','Worm.Data01','Worm.Data02','Worm.Data03','Worm.Data04','Worm.Data05','Worm.Data06','Worm.Data07',
+             'Worm.Data08','Worm.Data09','Worm.Data10','Worm.Data11','Worm.Data12','Worm.Data13','Worm.Data14','Worm.Data15',
+             'Worm.Data16','Worm.Data17',''}
+  return t[i + 1]
+end
+function lib_GetWormInventoryName(i) if i > 15 then return '' end return 'Inventory.Worm' .. i end
+function lib_GetWormName(i)
+  if i < 0 then return '' end
+  if 16 < i then return '' end
+  return QueryContainer(lib_GetWormContainerName(i)).Name
+end
+function QueryContainer(n) return cont[n] end
+function EditContainer(n) return n, cont[n] end
+function CloseContainer(l) end
+function CopyContainer(src, dst)
+  local t = {}
+  for k, v in pairs(cont[src]) do t[k] = v end
+  cont[dst] = t
+end
+origContainerName = lib_GetWormContainerName
+origWormName = lib_GetWormName
+origInventoryName = lib_GetWormInventoryName
+function lib_SetupMultiplayer()
+  for i = 0, 31 do
+    cont[string_name(i)] = {Active = true, TeamIndex = math.floor(i / 8), Name = 'w' .. i}
+  end
+end
+function string_name(i)
+  local d = {[0]='00','01','02','03','04','05','06','07','08','09','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','25','26','27','28','29','30','31'}
+  return 'Worm.Data' .. d[i]
+end
+origSetupMultiplayer = lib_SetupMultiplayer
+function SetSpecialistTeam(n, team) specialistArg = n end
+origSpecialist = SetSpecialistTeam
+)LUA";
+
+std::string RunW32(bool wrapTeams, bool w32, const std::string& level, const std::string& scenario) {
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    luaopen_math(L);
+    luaopen_table(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err;
+    std::string all = std::string(kW32Base) + level + "\nlocal ok = melangeInitialise()\n" + scenario;
+    if (!Do(L, t::WrapChunk(wrapTeams, w32), "=melangeTeams", &err) || !Do(L, all, "=w32case", &err)) {
+        lua_close(L);
+        return "ERR:" + err;
+    }
+    lua_getglobal(L, "out");
+    std::string out = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(nil)";
+    lua_close(L);
+    return out;
+}
+
+void TestW32Lua() {
+    // chunk compiles in all four shapes
+    for (int w = 0; w <= 1; ++w)
+        for (int s = 0; s <= 1; ++s) {
+            lua_State* L = lua_open();
+            luaopen_base(L);
+            std::string err;
+            Expect(luaL_loadbuffer(L, t::WrapChunk(w != 0, s != 0).data(), t::WrapChunk(w != 0, s != 0).size(), "=c") == 0 &&
+                       !lua_pcall(L, 0, 0, 0),
+                   std::string("the wrap chunk compiles and runs: wrapTeams ") + (w ? "1" : "0") + " w32 " + (s ? "1" : "0"));
+            lua_close(L);
+        }
+    const std::string stdvs = "function Initialise() lib_SetupMultiplayer() end\n";
+    {   // slots 16: none of the 32-mode helpers appear
+        const std::string r = RunW32(false, false, stdvs,
+            "out = tostring(lib_GetWormContainerName == origContainerName) .. tostring(lib_GetWormName == origWormName) .. "
+            "tostring(lib_GetWormContainerName(18) == '') .. tostring(lib_GetWormContainerName(20) == nil)");
+        Expect(r == "truetruetruetrue", "slots 16: the name helpers are the originals: " + r);
+    }
+    {   // slots 32: helpers
+        const std::string r = RunW32(false, true, stdvs,
+            "out = lib_GetWormContainerName(0) .. ',' .. lib_GetWormContainerName(31) .. ',[' .. lib_GetWormContainerName(32) .. "
+            "'],' .. tostring(lib_GetWormContainerName(33)) .. ',' .. lib_GetWormInventoryName(0) .. ',' .. lib_GetWormInventoryName(31) .. "
+            "',[' .. lib_GetWormInventoryName(32) .. '],' .. tostring(lib_GetWormInventoryName(33)) .. ',' .. lib_GetWormName(31) .. ',[' .. "
+            "lib_GetWormName(32) .. '],[' .. lib_GetWormName(-1) .. '],' .. lib_GetWormName(16)");
+        Expect(r == "Worm.Data00,Worm.Data31,[],nil,Inventory.Worm00,Inventory.Worm31,[],nil,w31,[],[],w16",
+               "slots 32: container/inventory names 0..31, '' at 32, nil above; lib_GetWormName guard 31: " + r);
+    }
+    {   // Survivor (UpdateCounter, no Land_NewShape / Crate_Destroyed): slots 16+ that are not their team's lowest go inactive
+        const std::string surv = "function UpdateCounter() end\nfunction Initialise() lib_SetupMultiplayer()\n"
+            "for i = 0, 15 do local c = QueryContainer(lib_GetWormContainerName(i)) end end\n";
+        const std::string scn = "local n, list = 0, '' for i = 0, 31 do if cont[string_name(i)].Active then n = n + 1 "
+            "if i >= 16 then list = list .. i .. ',' end end end out = n .. '|' .. list .. '|' .. tostring(lib_SetupMultiplayer == origSetupMultiplayer)";
+        const std::string r = RunW32(false, true, surv, scn);
+        Expect(r == "18|16,24,|true", "Survivor 4x8 (the script's own 0..15 loop is not emulated): slots 16 and 24 (lowest of teams 2, 3) stay active past 15; lib_SetupMultiplayer restored: " + r);
+        const std::string r16 = RunW32(false, false, surv, scn);
+        Expect(r16 == "32|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,|true", "Survivor with slots 16: no post-step: " + r16);
+        // not Survivor (a level without UpdateCounter): worms are left alone
+        const std::string rs = RunW32(false, true, stdvs, scn);
+        Expect(rs == "32|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,|true", "a level that is not Survivor keeps every worm active: " + rs);
+    }
+    {   // Stale slots 16..31 (gt-w32-local): a 32-slot match resets Worm.Data16..31 before the set-up, so a slot this
+        // match does not fill (8/7/6/5 leaves 26..31) carries nothing of the last match; slots 0..15 are not touched
+        const std::string stale =
+            "for i = 0, 31 do cont[string_name(i)] = {Active = true, PlayedInGame = true, TeamIndex = 3, Name = 'old' .. i, Poison = 1} end\n"
+            "function lib_SetupMultiplayer() for i = 0, 25 do local l, e = EditContainer(string_name(i)) e.Active = true e.Name = 'w' .. i end end\n"
+            "function Initialise() lib_SetupMultiplayer() end\n";
+        const std::string blank = std::string("cont['") + t::w32::kBlankWorm + "'] = {Active = false, PlayedInGame = false, TeamIndex = 0, Name = ''}\n";
+        const std::string scn =
+            "local function d(i) local c = cont[string_name(i)] return c.Name .. ':' .. tostring(c.Active) .. ':' .. tostring(c.PlayedInGame) .. ':' .. tostring(c.Poison) .. ':' .. tostring(c.TeamIndex) end "
+            "out = d(15) .. '|' .. d(16) .. '|' .. d(25) .. '|' .. d(26) .. '|' .. d(31)";
+        const std::string rb = RunW32(false, true, blank + stale, scn);
+        Expect(rb == "w15:true:true:1:3|w16:true:false:nil:0|w25:true:false:nil:0|:false:false:nil:0|:false:false:nil:0",
+               "slots 32 with the boot blank: 16..31 copied from it before the set-up (26..31 blank), 0..15 untouched: " + rb);
+        const std::string rf = RunW32(false, true, stale, scn);
+        Expect(rf == "w15:true:true:1:3|w16:true:false:1:3|w25:true:false:1:3|:false:false:1:3|:false:false:1:3",
+               "slots 32 without the blank: Active, PlayedInGame and Name of 16..31 cleared field by field: " + rf);
+        const std::string r16 = RunW32(false, false, blank + stale, scn);
+        Expect(r16 == "w15:true:true:1:3|w16:true:true:1:3|w25:true:true:1:3|old26:true:true:1:3|old31:true:true:1:3",
+               "slots 16: Worm.Data16..31 are not touched: " + r16);
+    }
+    {   // MultiplayerDestruction: team 2 dies -> its worms 16..23 are unspawned, once
+        const std::string md =
+            "function UpdateCounter() end\nfunction Land_NewShape() end\ndead = {}\n"
+            "function DoOncePerTurnFunctions() for t = 0, 3 do if GetData('DestructionTeamDied.' .. t) == 0 and dead[t] then "
+            "for i = 0, 15 do local c = QueryContainer(lib_GetWormContainerName(i)) if c.TeamIndex == t then SendIntMessage('WXWormManager.UnspawnWorm', i) end end "
+            "SetData('DestructionTeamDied.' .. t, 1) end end end\n"
+            "function Initialise() lib_SetupMultiplayer() for t = 0, 3 do SetData('DestructionTeamDied.' .. t, 0) end end\n";
+        const std::string scn = "dead[2] = true DoOncePerTurnFunctions() local a = table.getn(unspawned) DoOncePerTurnFunctions() "
+            "dead[3] = true DoOncePerTurnFunctions() local l = '' for i = 1, table.getn(unspawned) do l = l .. unspawned[i] .. ',' end out = a .. '|' .. l";
+        const std::string r = RunW32(false, true, md, scn);
+        Expect(r == "8|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,", "MultiplayerDestruction: team 2 then team 3 unspawn 16..23 and 24..31, each once: " + r);
+        const std::string r16 = RunW32(false, false, md, scn);
+        Expect(r16 == "0|", "MultiplayerDestruction with slots 16: no wrap (the original loop sees 0..15 only): " + r16);
+    }
+    {   // StatueDefend: g_TeamStatues goes to -1
+        const std::string sd =
+            "function UpdateCounter() end\nfunction Crate_Destroyed() end\n"
+            "function DoOncePerTurnFunctions() for t = 0, 3 do if g_TeamStatues[t + 1] == 0 then g_TeamStatues[t + 1] = -1 "
+            "for i = 0, 15 do local c = QueryContainer(lib_GetWormContainerName(i)) if c.TeamIndex == t then SendIntMessage('WXWormManager.UnspawnWorm', i) end end end end end\n"
+            "function Initialise() lib_SetupMultiplayer() g_TeamStatues = {1, 1, 1, 1} end\n";
+        const std::string scn = "g_TeamStatues[4] = 0 DoOncePerTurnFunctions() DoOncePerTurnFunctions() local l = '' "
+            "for i = 1, table.getn(unspawned) do l = l .. unspawned[i] .. ',' end out = l";
+        const std::string r = RunW32(false, true, sd, scn);
+        Expect(r == "24,25,26,27,28,29,30,31,", "StatueDefend: team 3's worms 24..31 unspawn once: " + r);
+    }
+    {   // Wormpot clamp: present only with a count over 6 (wrapTeams), in 16- and 32-mode
+        const std::string scn = "SetSpecialistTeam(8, 0) local a = specialistArg SetSpecialistTeam(4, 0) out = a .. ',' .. specialistArg .. ',' .. "
+            "tostring(SetSpecialistTeam == origSpecialist)";
+        Expect(RunW32(true, false, stdvs, scn) == "6,4,false", "clamp on with a count over 6, slots 16: " + RunW32(true, false, stdvs, scn));
+        Expect(RunW32(true, true, stdvs, scn) == "6,4,false", "clamp on with a count over 6, slots 32");
+        Expect(RunW32(false, false, stdvs, scn) == "8,4,true", "no clamp when no count is over 6, slots 16");
+        Expect(RunW32(false, true, stdvs, scn) == "8,4,true", "no clamp when no count is over 6, slots 32");
+        // a level without Wormpot (no SetSpecialistTeam): nothing breaks
+        lua_State* L = lua_open();
+        luaopen_base(L);
+        lua_register(L, t::kHookName, &LuaHook);
+        std::string err;
+        Expect(Do(L, t::WrapChunk(true, true), "=c", &err) && Do(L, "function Initialise() end\nmelangeInitialise()\n", "=call", &err),
+               "no SetSpecialistTeam / UpdateCounter / lib_SetupMultiplayer: runs: " + err);
+        lua_close(L);
+    }
+}
+}  // namespace
+
+int main() {
+    TestCounts();
+    TestNames();
+    TestFnv();
+    TestChunk();
+    TestSpecialistClamp();
+    TestW32Lua();
+    printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

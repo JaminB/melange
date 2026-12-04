@@ -1,8 +1,9 @@
 // WormAnchor: the engine side of wum.sim.worm (src/lua/sim/sim_worms.cpp) for build #1077.
 //
-// The worm data containers (WormDataContainer, 16 resource handles at 0x95b4a8) are the simulation's own state: the
-// physics writes them, Wormsign hashes them (position +0x38, velocity +0x50, state +0xf0 among others), so reading
-// them from a sim script is deterministic, and pinning them is too as long as every machine pins at the same tick.
+// The worm data containers (WormDataContainer, 16 resource handles at 0x95b4a8; 32 in a 32-slot match, Melange 0.20)
+// are the simulation's own state: the physics writes them, Wormsign hashes them (position +0x38, velocity +0x50, state
+// +0xf0 among others), so reading them from a sim script is deterministic, and pinning them is too as long as every
+// machine pins at the same tick.
 //
 // The anchor reuses the engine's own "nailed" worm (No More Nails, DirtBallLogicEntity 0x5ce320): bits 0x30 of
 // container +0xec. With 0x10 set, WXWormLogicEntity::ChangeState 0x5aa7f0 refuses the Ballistic and Sliding
@@ -153,7 +154,8 @@ bool ReadData(const char* name, int wantType, void* out, size_t n) {
 }
 
 uintptr_t ContainerOf(int slot) {
-    return slot >= 0 && slot < sw::kMaxWorms ? melange::gamestate::detail::Container(kWormHandles, slot, kWormVt) : 0;
+    // Slots 16-31 live in the grown table (0x95b4e8 on) and are read only in a 32-slot match.
+    return slot >= 0 && slot < sw::Slots() ? melange::gamestate::detail::Container(kWormHandles, slot, kWormVt) : 0;
 }
 
 class EngineBackend final : public sw::Backend {
@@ -428,7 +430,7 @@ struct MoveSwap {
 // ---------------------------------------------------------------- hooks
 int SlotOfEntity(uintptr_t e) {
     const uint8_t s = Rd<uint8_t>(e + kEntitySlot);
-    return s < sw::kMaxWorms && Rd<uint8_t>(e + 0x45) ? s : -1;
+    return s < sw::Slots() && Rd<uint8_t>(e + 0x45) ? s : -1;
 }
 
 int __stdcall HkUpdate(uintptr_t e, uint32_t t) {

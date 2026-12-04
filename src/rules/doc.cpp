@@ -16,7 +16,7 @@ using json::Value;
 
 constexpr double kMaxSafe = 9007199254740992.0;   // 2^53
 
-const char* kTopKeys[] = {"format", "name", "mode", "scheme", "weapons", "mods", "note", "resolved", "schemeName", "deps"};
+const char* kTopKeys[] = {"format", "name", "mode", "scheme", "weapons", "teams", "mods", "note", "resolved", "schemeName", "deps"};
 
 size_t Utf8Chars(const std::string& s) {
     size_t n = 0;
@@ -353,6 +353,74 @@ std::string ProblemsJson(const std::vector<Problem>& problems) {
 // ---------------------------------------------------------------------------------------------------------------
 // Validate and resolve
 // ---------------------------------------------------------------------------------------------------------------
+bool ParseTeams(const json::Value& tv, TeamsSpec* out, std::vector<Problem>* problems) {
+    Out o{problems};
+    if (!tv.IsObject()) {
+        o.Add("teams", "type", "teams must be an object (worms, spawns, slots)");
+        return false;
+    }
+    TeamsSpec t;
+    bool haveWorms = false, ok = true;
+    for (const auto& [k, v] : tv.members) {
+        const std::string path = "teams." + k;
+        if (k == "worms") {
+            if (v.IsInteger()) {
+                if (v.number < 1 || v.number > 8) {
+                    o.Range(path, path + " must be 1 to 8 (or an array of up to 4 entries, 0 to 8)", 1, 8);
+                    ok = false;
+                } else {
+                    for (int& w : t.worms) w = static_cast<int>(v.number);
+                    haveWorms = true;
+                }
+            } else if (v.IsArray()) {
+                if (v.items.empty() || v.items.size() > 4) {
+                    o.Range(path, path + " must have 1 to 4 entries (team 1..4, start order)", 1, 4);
+                    ok = false;
+                } else {
+                    for (size_t i = 0; i < v.items.size(); ++i) {
+                        const Value& e = v.items[i];
+                        const std::string ep = path + "[" + std::to_string(i) + "]";
+                        if (!e.IsInteger()) {
+                            o.Add(ep, "type", ep + " must be a whole number, 0 to 8 (0 keeps the lobby's count)");
+                            ok = false;
+                        } else if (e.number < 0 || e.number > 8) {
+                            o.Range(ep, ep + " must be 0 to 8 (0 keeps the lobby's count)", 0, 8);
+                            ok = false;
+                        } else {
+                            t.worms[i] = static_cast<int>(e.number);
+                        }
+                    }
+                    haveWorms = true;
+                }
+            } else {
+                o.Add(path, "type", path + " must be a number 1 to 8 or an array of up to 4 numbers");
+                ok = false;
+            }
+        } else if (k == "spawns") {
+            const std::vector<std::string> allowed = {"safe", "engine"};
+            if (!v.IsString() || (v.string != "safe" && v.string != "engine")) {
+                o.Enum(path, path + " must be one of " + Join(allowed), allowed);
+                ok = false;
+            } else {
+                t.spawns = v.string;
+            }
+        } else if (k == "slots") {
+            if (v.IsInteger() && (v.number == 16 || v.number == 32)) {
+                t.slots = static_cast<int>(v.number);
+            } else {
+                o.Enum(path, path + " must be 16 or 32 (the worm slots: 32 lets four teams of 8 play)", {"16", "32"});
+                ok = false;
+            }
+        } else {
+            o.Add(path, "unknown_field", "'" + k + "' is not a teams field (worms, spawns, slots)");
+            ok = false;
+        }
+    }
+    t.anyWorms = haveWorms && (t.worms[0] || t.worms[1] || t.worms[2] || t.worms[3]);
+    if (ok && out) *out = t;
+    return ok;
+}
+
 std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* out) {
     std::vector<Problem> problems;
     Out o{&problems};
@@ -363,7 +431,7 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
     for (const auto& [k, v] : doc.members) {
         if (k.size() > 2 && k.compare(0, 2, "x-") == 0) continue;   // tooling metadata: kept, ignored, never resolved
         if (std::none_of(std::begin(kTopKeys), std::end(kTopKeys), [&](const char* a) { return k == a; }))
-            o.Add(k, "unknown_field", "unknown key '" + k + "' (a rules document has format, name, mode, scheme, weapons, mods, note, x-*)");
+            o.Add(k, "unknown_field", "unknown key '" + k + "' (a rules document has format, name, mode, scheme, weapons, teams, mods, note, x-*)");
     }
     const Value* fmt = doc.Get("format");
     if (!fmt || !fmt->IsString() || fmt->string != kFormat) o.Add("format", "format", std::string("format must be \"") + kFormat + "\"");
@@ -514,6 +582,19 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
         }
     }
 
+    // Teams: worms per team (1..8, at most 16 in all: teams::Plan clamps) and the safe-spawn solver.
+    std::string teamsCanon;   // the canonical member; empty = absent
+    if (const Value* tv = doc.Get("teams")) {
+        TeamsSpec t;
+        if (ParseTeams(*tv, &t, &problems) && !(t.spawns == "engine" && !t.anyWorms && t.slots == 16)) {   // a no-op member resolves to absent
+            teamsCanon = std::string("{") + (t.slots == 32 ? "\"slots\":32," : "") + "\"spawns\":" + Quote(t.spawns);
+            if (t.anyWorms)
+                teamsCanon += ",\"worms\":[" + std::to_string(t.worms[0]) + "," + std::to_string(t.worms[1]) + "," +
+                              std::to_string(t.worms[2]) + "," + std::to_string(t.worms[3]) + "]";
+            teamsCanon += "}";
+        }
+    }
+
     // Match settings: the mode's mod (every setting it declares) and every enabled mod with matchSettings.
     std::map<std::string, std::map<std::string, Lit>> mods;
     if (mode) {
@@ -626,6 +707,7 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
         top["scheme"] = s + "}";
     }
     top["schemeName"] = Quote(style->key);
+    if (!teamsCanon.empty()) top["teams"] = teamsCanon;
     {
         size_t nw = 0;
         const Weapon* ws = Weapons(&nw);
@@ -773,6 +855,17 @@ std::string BuildSchema(const Registry* regp) {
                                 .End())
         .Raw("scheme", jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", scheme.End()).End())
         .Raw("weapons", jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", weapons.End()).End())
+        .Raw("teams", jm::Obj()
+                          .Str("description", "worms per team (start order) and the safe-spawn solver; at most 16 worms in all, 32 with slots 32 (docs/rules.md)")
+                          .Str("type", "object")
+                          .Bool("additionalProperties", false)
+                          .Raw("properties",
+                               jm::Obj()
+                                   .Raw("worms", R"J({"description":"1..8 for every team, or up to 4 entries 0..8 (0 keeps the lobby's count)","oneOf":[{"type":"integer","minimum":1,"maximum":8},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":8}}]})J")
+                                   .Raw("spawns", R"({"description":"safe (default) solves every spawn; engine keeps the game's own","enum":["safe","engine"]})")
+                                   .Raw("slots", R"J({"description":"the worm slots: 16 (default) or 32 (four teams of 8; every player needs Melange 0.20)","enum":[16,32]})J")
+                                   .End())
+                          .End())
         .Raw("mods", regp ? jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", mods.End()).End()
                           : jm::Obj()
                                 .Str("description", "mod id -> {match setting key: value}; the keys and ranges are the mods' own (spice.json)")

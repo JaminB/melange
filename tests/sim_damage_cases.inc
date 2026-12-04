@@ -118,8 +118,8 @@ void TestDamage() {
 
     uint8_t h1[sw::kDamageHashBytes], h2[sw::kDamageHashBytes];
     uint32_t pts0 = 0, pts1 = 0, calls1 = 0;
-    Expect(sw::DamageHashBytes(h1, sizeof h1) == sw::kDamageHashBytes && sw::DamageHashBytes(h2, sizeof h2) == sw::kDamageHashBytes &&
-               memcmp(h1, h2, sizeof h1) == 0,
+    Expect(sw::DamageHashBytes(h1, sizeof h1) == sw::DamageHashLen(16) && sw::DamageHashBytes(h2, sizeof h2) == sw::DamageHashLen(16) &&
+               memcmp(h1, h2, sw::DamageHashLen(16)) == 0,
            "damage hash: deterministic");
     memcpy(&pts0, h1, 4);
     memcpy(&pts1, h1 + 14, 4);

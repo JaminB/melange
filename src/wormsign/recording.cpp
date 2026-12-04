@@ -63,6 +63,8 @@ std::string ContributorKey(const std::string& headJson) {
     return KeyOf(v.Get("contributors"));
 }
 
+bool IsCoreFeature(const std::string& name) { return name == "teams-1" || name == "worms-32"; }
+
 bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     *out = Recording{};
     out->format = r.Format();
@@ -82,7 +84,7 @@ bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     out->contributors = KeyOf(head.Get("contributors"));
     if (const json::Value* fx = head.Get("fixes"); fx && fx->IsArray())
         for (const json::Value& e : fx->items)
-            if (e.IsString() && !e.string.empty()) out->fixes.push_back(e.string);
+            if (e.IsString() && !e.string.empty()) (IsCoreFeature(e.string) ? out->features : out->fixes).push_back(e.string);
     if (const json::Value* cl = head.Get("contributors"); cl && cl->IsArray())
         for (const json::Value& e : cl->items)
             out->contribNames.push_back(e.IsString() ? e.string.substr(0, e.string.find('@')) : Str(e, "name"));
@@ -156,6 +158,9 @@ std::string ArmRefusal(const Recording& rec, const ArmEnv& env) {
         for (const std::string& f : rec.fixes) names += (names.empty() ? "" : ", ") + f;
         return "recorded with online sim fixes (" + names + ") that a replay cannot apply";
     }
+    // A 32-slot match (core feature "worms-32", Melange 0.20) needs the 32-worm engine layer to replay.
+    if (!env.w32Ready && std::find(rec.features.begin(), rec.features.end(), "worms-32") != rec.features.end())
+        return "recorded with 32 worm slots, and this machine can't hold 32 worms";
     // Match rules change the scheme the match plays; a build that cannot apply them would replay another match.
     if (!rec.rulesHash.empty() && !env.rulesAvailable)
         return "recorded with match rules (" + rec.rulesHash.substr(0, 16) +

@@ -32,6 +32,8 @@
 #include "rules/apply_plan.h"
 #include "rules/draft.h"
 #include "rules/registry.h"
+#include "spawns/spawns.h"
+#include "teams/apply.h"
 #include "weapons/engine.h"
 
 namespace melange::rules {
@@ -199,6 +201,18 @@ std::shared_ptr<const MatchRules> MakeRules(const Resolved& r, const char* sourc
     m->schemeName = r.schemeName;
     m->source = source ? source : "";
     return m;
+}
+
+// The worms per team (teams/apply.h): the frozen document decides whether the Init hook stays on; after the scheme
+// apply, the applied document's teams member is written (or, with none, a missed restore is made up).
+void NoteFrozen() {
+    const std::shared_ptr<const MatchRules> f = Frozen();
+    teams::OnFrozen(f ? &f->canonical : nullptr);
+}
+
+void ApplyTeams(l5::State* L) {
+    const std::shared_ptr<const MatchRules> a = Applied();
+    teams::OnVmCreated(L, a ? &a->canonical : nullptr);
 }
 
 // ---------------------------------------------------------------- restore
@@ -413,6 +427,7 @@ void OnStartGame(const char* text, void*) {
         }
     }
     if (next || dropped) g_round = 0;
+    if (next || dropped) NoteFrozen();
     if (dropped) LOG_INFO("[rules] the local rules of the last match are dropped: the match '%s' has none", text ? text : "");
     if (next)
         LOG_INFO("[rules] frozen %s (%s, style %s) for the local match '%s' (from %s)", next->hash16.c_str(), next->mode.c_str(),
@@ -424,6 +439,7 @@ void OnVmCreated(l5::State* L);
 void OnContext(bool created, l5::State* L, void*) {
     if (!created) {
         SetApplied(nullptr);
+        teams::OnVmClosed();   // every match VM close: the worm counts go back (teams/apply.h)
         return;
     }
     if (g_vmHook) g_vmHook(true);
@@ -446,7 +462,9 @@ void OnVmCreated(l5::State* L) {
         g_testAnyVm = false;
         g_round = 0;
         SetApplied(nullptr);
+        NoteFrozen();
         Apply(L, Frozen());
+        ApplyTeams(L);
         return;
     }
     std::shared_ptr<const MatchRules> m = Frozen();
@@ -463,9 +481,11 @@ void OnVmCreated(l5::State* L) {
     if (!m) {
         LOG_INFO("[rules] match VM %u: no rules", static_cast<unsigned>(l5::ContextSerial()));
         Restore("a match without rules started", false);
+        ApplyTeams(L);
         return;
     }
     Apply(L, m);
+    ApplyTeams(L);
 }
 
 void OnFrame() {
@@ -565,6 +585,7 @@ void Freeze(const Resolved& r, const char* source) {
     }
     g_round = 0;
     LOG_INFO("[rules] frozen %s (%s) from %s", r.hash16.c_str(), r.mode.c_str(), m->source.c_str());
+    NoteFrozen();
 }
 
 void Unfreeze(const char* why) {
@@ -575,6 +596,7 @@ void Unfreeze(const char* why) {
     }
     g_round = 0;
     LOG_INFO("[rules] the frozen rules are dropped (%s)", why);
+    NoteFrozen();
     if (sim::InMatch()) return;   // the live match keeps them; the restore follows at the frontend
     Restore(why, false);
 }
@@ -655,6 +677,8 @@ bool Install() {
         return false;
     }
     g_ready = true;
+    teams::Install();
+    spawns::Install();   // the safe-spawn solver on the teams hooks (spawns/spawns.h)
     levels::engine::OnStartGame(&OnStartGame, nullptr);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     events::Subscribe(events::Event::LobbyEnter, [] {
