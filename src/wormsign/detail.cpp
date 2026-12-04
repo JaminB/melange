@@ -117,7 +117,7 @@ std::string Vec(const uint32_t* bits) {
 const char* kAxis[3] = {".x", ".y", ".z"};
 
 const WormDetail* FindWorm(const DetailRec& r, uint8_t slot) {
-    for (int i = 0; i < r.wormCount && i < 16; ++i)
+    for (int i = 0; i < r.wormCount && i < kMaxWorms; ++i)
         if ((r.worms[i].slot & 0x7f) == slot) return &r.worms[i];
     return nullptr;
 }
@@ -197,7 +197,7 @@ size_t RingBytes() { return sizeof g_arena + sizeof g_idx; }
 size_t Pack(const DetailRec& r, uint8_t* out, size_t cap) {
     Out o{out, cap};
     o.V(r.tick), o.V(r.rng), o.V(r.rng2), o.V(r.curTeam), o.V(r.activeWorm);
-    const uint8_t wc = r.wormCount > 16 ? 16 : r.wormCount;
+    const uint8_t wc = r.wormCount > kMaxWorms ? static_cast<uint8_t>(kMaxWorms) : r.wormCount;
     o.V(wc);
     for (int i = 0; i < wc; ++i) o.V(r.worms[i].slot), o.Put(r.worms[i].bytes, kWormBytes);
     uint8_t tc = 0;
@@ -226,7 +226,7 @@ bool Unpack(const uint8_t* p, size_t n, DetailRec* r) {
     r->curTeam = in.V<int32_t>();
     r->activeWorm = in.V<int32_t>();
     const uint8_t wc = in.V<uint8_t>();
-    if (wc > 16) return false;
+    if (wc > kMaxWorms) return false;
     r->wormCount = wc;
     for (int i = 0; i < wc; ++i) {
         r->worms[i].slot = in.V<uint8_t>();
@@ -323,7 +323,7 @@ uint8_t Recompute(const DetailRec& r, uint64_t c[kEngineComps]) {
     c[kTimeRng] = FnvV(r.rng, FnvV(t));
     c[kTurn] = FnvV(r.activeWorm, FnvV(r.curTeam));
     uint64_t hw = kFnvBasis;
-    for (int i = 0; i < r.wormCount && i < 16; ++i) {
+    for (int i = 0; i < r.wormCount && i < kMaxWorms; ++i) {
         const WormDetail& w = r.worms[i];
         const int slot = w.slot & 0x7f;
         hw = Fnv(w.bytes, (w.slot & kSlotUnreadable) ? 0 : kWormBytes, FnvV(slot, hw));
@@ -350,7 +350,7 @@ std::string ToJson(const DetailRec& r) {
     std::string s = "{\"tick\":" + std::to_string(r.tick) + ",\"rng\":" + Hex(r.rng) + ",\"rng2\":" + Hex(r.rng2) +
                     ",\"curTeam\":" + std::to_string(r.curTeam) + ",\"activeWorm\":" + std::to_string(r.activeWorm) +
                     ",\"worms\":[";
-    for (int i = 0; i < r.wormCount && i < 16; ++i) {
+    for (int i = 0; i < r.wormCount && i < kMaxWorms; ++i) {
         const WormDetail& w = r.worms[i];
         if (i) s += ",";
         s += "{\"slot\":" + std::to_string(w.slot & 0x7f);
@@ -411,7 +411,7 @@ std::string Diff(const DetailRec& a, const DetailRec& b) {
     line("rng2", Hex(a.rng2), Hex(b.rng2));
     line("curTeam", std::to_string(a.curTeam), std::to_string(b.curTeam));
     line("activeWorm", std::to_string(a.activeWorm), std::to_string(b.activeWorm));
-    for (uint8_t slot = 0; slot < 16; ++slot) {
+    for (uint8_t slot = 0; slot < kMaxWorms; ++slot) {
         const WormDetail* wa = FindWorm(a, slot);
         const WormDetail* wb = FindWorm(b, slot);
         const std::string p = "worm[" + std::to_string(slot) + "]";

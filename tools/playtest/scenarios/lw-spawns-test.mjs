@@ -129,7 +129,7 @@ async function takeLease(purpose) {
   leaseAt = Date.now();
   leases.push({ id: L, purpose, checks: [] });
   note("lease", L, purpose);
-  const mods = [`va-spawns=${DEFAULTS.spawnsMod}`, `va-probe=${DEFAULTS.probe}`, `va-kit=${DEFAULTS.kit}`, `foldspace=${DEFAULTS.foldspace}`].join(",");
+  const mods = [`va-spawns=${(A.spawns || DEFAULTS.spawnsMod)}`, `va-probe=${DEFAULTS.probe}`, `va-kit=${DEFAULTS.kit}`, `foldspace=${DEFAULTS.foldspace}`].join(",");
   const dep = pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", mods, "--only", "va-spawns,va-probe,va-kit,foldspace", "--exempt", "va-spawns,va-probe",
     "--ini", `Rules.Dir=Melange/rules-lw-${A.rules || TAG}`, "--ini", `Erg.ProjectsDir=Melange/erg-lw-${TAG}`]);
   if (!dep.ok) throw new Error(`deploy: ${JSON.stringify(dep).slice(0, 400)}`);

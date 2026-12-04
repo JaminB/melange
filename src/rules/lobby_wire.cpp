@@ -106,6 +106,16 @@ std::string BuildAck(const Ack& a) {
     }
 }
 
+std::string SlotsGate(std::string_view canonical, bool w32Ready) {
+    if (w32Ready) return "";
+    json::Value v;
+    json::Error e;
+    if (!json::Parse(std::string(canonical), &v, &e)) return "";
+    const json::Value* t = v.Get("teams");
+    const json::Value* s = t && t->IsObject() ? t->Get("slots") : nullptr;
+    return s && s->IsInteger() && s->number == 32 ? kW32Unavailable : "";
+}
+
 Ack ParseAck(std::string_view v) {
     Ack a;
     const auto p = SplitSemi(v);

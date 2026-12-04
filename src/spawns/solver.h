@@ -29,7 +29,10 @@
 #include <vector>
 
 namespace melange::spawns {
-constexpr int kMaxWorms = 16;
+// Melange 0.20 (w32): the solver holds 32 worm slots and walks Params::slots of them (16, or 32 in a 32-worm match).
+// A 16-slot match is judged exactly as in 0.19 (tests/spawns_selftest.cpp Goldens16).
+constexpr int kMaxWorms = 32;
+constexpr int kSlots16 = 16;
 
 struct V3 {
     float x = 0, y = 0, z = 0;
@@ -66,7 +69,7 @@ public:
     // sweep that starts inside solid hits at t 0. Fail: the sweep could not run.
     virtual Ray Sweep(const V3& a, const V3& b, float* t) = 0;
     virtual bool GetWorld(World* out) = 0;
-    virtual void Worms(WormIn out[kMaxWorms]) = 0;        // every slot; inactive ones with active false
+    virtual void Worms(WormIn out[kMaxWorms]) = 0;        // every slot the match walks; the others (and inactive ones) active false
     virtual void GridCells(std::vector<V3>* out) = 0;      // the AI's standable cells (height = the cell's), fixed order
     virtual void Knots(std::vector<Knot>* out) = 0;        // the level's WORM<n> knots, fixed order
     virtual bool SpawnBox(int team, Box* out) = 0;         // the team's RAND SPAWN VOLUME; false: none (the whole land)
@@ -91,7 +94,8 @@ struct Params {
     float cellAbove = 8.f;     // an AI cell more than this over the land under it stands on a prop: not a candidate
     uint32_t fallState = 9;    // the physics state of the spawn drop (before turn 1); others are at rest
     float ringR[3] = {20.f, 40.f, 60.f};    // L3
-    uint32_t budget = 8000;    // sweeps per match, counted
+    int slots = kSlots16;      // the worm slots this match walks: 16, or 32 in a 32-worm match (w32); see ParamsFor
+    uint32_t budget = 8000;    // sweeps per match, counted (BudgetFor(slots): 8000 per 16 slots)
     uint32_t minShare = 200;   // fair share floor per invalid worm
     uint32_t l4Max = 1500;     // L4's own cap
     float l4MinStride = 20.f;
@@ -108,6 +112,20 @@ struct Params {
     uint32_t hangTicks = 25;   // watchdog: a worm still exactly where pass 1 left it this many ticks in, and
     float hangAbove = 5.f;     // more than this over its landing, hangs (it never fell)
 };
+
+// The sweep budget for a match of `slots` slots: 8000 x slots / 16 (exactly 8000 at 16, 16000 at 32). Counted, never
+// timed. minShare and l4Max do not scale.
+constexpr uint32_t kBudget16 = 8000;
+constexpr uint32_t BudgetFor(int slots) {
+    return kBudget16 * static_cast<uint32_t>(slots < 1 ? 1 : slots > kMaxWorms ? kMaxWorms : slots) / kSlots16;
+}
+// The defaults for a match of `slots` slots (16 or 32): slots and budget set, everything else as Params{}.
+inline Params ParamsFor(int slots) {
+    Params p;
+    p.slots = slots < 1 ? 1 : slots > kMaxWorms ? kMaxWorms : slots;
+    p.budget = BudgetFor(p.slots);
+    return p;
+}
 
 // Reason codes.
 enum : uint8_t { kG1 = 1, kG2 = 2, kG3 = 4, kG4 = 8, kG5 = 16, kG6 = 32, kG7 = 64, kBudget = 128 };
@@ -165,9 +183,9 @@ public:
     Solver(Backend* b, const Params& p, uint32_t seed);
     // Pass 1: validate every active worm where it stands and re-place the invalid ones. Slots in skipMask are left
     // alone (Test-only spawnsDebug). at: 1 mines wrap, 2 post-Initialise fallback.
-    void Pass1(int at, uint16_t skipMask = 0);
+    void Pass1(int at, uint32_t skipMask = 0);
     // Pass 1b (after Initialise, mines and drums placed): re-checks G6 only and moves a worm that fails it.
-    void Pass1b(uint16_t skipMask = 0);
+    void Pass1b(uint32_t skipMask = 0);
     // Pass 2, once per sim tick until the first turn's play phase or Params::watchTicks: moves a worm that drowns,
     // stands in the water or fell far under its predicted landing to its next candidate, at most watchMoves times.
     // Returns false once the watchdog is over (playPhase, the tick cap).
@@ -225,6 +243,7 @@ private:
 
     Backend* b_;
     Params p_;
+    int n_ = kSlots16;         // the slots walked: Params::slots clamped to 1..kMaxWorms
     uint32_t rng_, draws_ = 0;
     uint32_t sweeps_ = 0, shareLeft_ = 0;
     bool shareOn_ = false;

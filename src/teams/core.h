@@ -31,6 +31,7 @@ struct Spec {
     bool has = false;                        // the document has a teams member
     int worms[kMaxTeams] = {0, 0, 0, 0};     // 0 = the lobby's count
     bool safeSpawns = false;                 // spawns "safe"
+    int slots = 16;                          // the plan cap: 16, or 32 (teams.slots; the caller checks w32::Ready)
 };
 
 // One backup of the frontend's counts (review a): it survives across match VMs and documents until a restore put it
@@ -53,7 +54,7 @@ struct VmResult {
     int was[kMaxTeams] = {};                 // what GameInitData held at this VM's creation
     PlanResult plan;                         // requested, counts (before the 6-cap), clamped
     int counts[kMaxTeams] = {};              // what was written (what plays)
-    bool needWrap = false;                   // the plan has a count over 6 or safe spawns: the entry swap was asked for
+    bool needWrap = false;                   // the plan has a count over 6, safe spawns or 32 slots: the entry swap was asked for
     bool wrapTeams = false;                  // the team wrap (worms 7..8) is in place
     bool capped6 = false;                    // the wrap was needed for a count over 6 but is not in place: counts held to 6
     int firstFixed = 0;                      // FirstWorm entries moved into range
@@ -90,17 +91,23 @@ std::string WormName(int k, std::string_view w1, std::string_view w2);
 std::string Utf8Cut(std::string_view s, size_t maxBytes);
 
 // The teams fnv of mlg.rules.applied and the melange.rules contributor: FNV-1a 64 over n, the four final counts (u8) and
-// the solver's pass-1 digest (u64 little-endian; 0 until the solver exists).
-uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest);
+// the solver's pass-1 digest (u64 little-endian; 0 until the solver exists). With slots 32 (0.20) it also folds the slots
+// byte and the w32 patch-set fnv (u32 little-endian), so a peer with a different patch table shows as a mismatch; with
+// slots 16 the bytes are exactly 0.19's.
+uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest, int slots = 16, uint32_t patchSetFnv = 0);
 std::string Hex16(uint64_t v);
 
 // The Lua 5.0 chunk, run on the match VM at its creation, that defines melangeInitialise (the entry Init calls instead of
 // Initialise). It needs the C function `melangeTeams` (op, ...) defined first:
 //   "name", k, W1, W2 -> the name of worm k;  "team", NumWorms, WormIndex;  "mines" (before lib_SetupMinesAndOildrums);
-//   "leave", ok, hasPcall;  "noinit";  "noteam" (no lib_SetupMultiplayerTeam to wrap);  "clamp" (SetSpecialistTeam wrapped).
-// `wrapTeams`: wrap lib_SetupMultiplayerTeam for counts 7..8, and clamp Wormpot's SetSpecialistTeam(NumWorms, Team) to
-// 6 worms (its 6x6 table raises at 7 or 8). The mines wrap is always installed.
-std::string WrapChunk(bool wrapTeams);
+//   "leave", ok, hasPcall;  "noinit";  "noteam" (no lib_SetupMultiplayerTeam to wrap);
+//   "w32", survivorWrapped(0/1), kind (0 none, 1 MultiplayerDestruction, 2 StatueDefend);  "clamp" (SetSpecialistTeam wrapped).
+// `wrapTeams`: wrap lib_SetupMultiplayerTeam for counts 7..8, and clamp Wormpot's SetSpecialistTeam(NumWorms, Team) to 6
+// worms (its 6x6 table raises at 7 or 8; 0.19 too). The mines wrap is always installed.
+// `w32` (0.20, the match walks 32 slots): the three name helpers become 32-slot versions (they stay for the match),
+// Survivor deactivates the extra worms of slots 16..31 after lib_SetupMultiplayer, and MultiplayerDestruction/StatueDefend
+// get a DoOncePerTurnFunctions wrap that unspawns a dead team's worms in 16..31.
+std::string WrapChunk(bool wrapTeams, bool w32 = false);
 constexpr const char* kEntryName = "melangeInitialise";
 constexpr const char* kHookName = "melangeTeams";
 

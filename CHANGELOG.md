@@ -1,5 +1,120 @@
 # Changelog
 
+## 0.20.0 (unreleased)
+
+32 worms (4 teams x 8)
+
+With the rules document's `teams.slots: 32` the host's match plays up to 32 worms: 8/8/8/8 plays as 32 worms, offline
+and online, and every spawn is still checked. Without the key every count, hash and byte is exactly 0.19's. The engine
+layers, every patched address and the in-game evidence are in docs/w32-re.md.
+
+### Engine
+
+- The worm ceiling rises from 16 to 32 (4 teams of 8). The storage (the Rm handle tables, Inventory and AIParams,
+  the WormManager, the AI tables, containers for slots 18..31) is patched at start; the slot loops and guards switch per
+  match, so a 16-slot match runs 0.19's exact bounds. `[Teams] Worms32=0` turns the layer off. docs/w32-re.md.
+- The scene actor table grows from 100 to 125 ids (the camera keeps 125..127 as markers), in vanilla id order while
+  100 or fewer are live, so a 32-worm start has about 36 free ids instead of 10. `teams.w32` reports the free ids and
+  the low-water, with a warning under 8 free.
+- Sim entities: Bubble Trouble, the poison cloud (ParticleEmitterLogicEntity) and the sentry gun keep a slot for
+  each of 32 worms (the objects grow; the sentry's target list moves off the stack), and a worm spawned by name can be in
+  slots 16-31. Before, a poison cloud touching a worm in slot 16 or more wrote past its object. docs/w32-re.md.
+- Budgets: a 32-worm match under heavy fire no longer hangs. Once its 527 general task slots run dry, the game
+  hands out a slot that is still in use, and the next task removal loops forever. The task table now holds 1327 such
+  slots. The first 527 come back in exactly the game's order, so a 16-slot match is unchanged except where 0.19 would
+  hang. The message-interest pool doubles, handing out the game's original entries first, and the sprite-set pool
+  grows from 300 to 1000. If a task is missing from its parent's list, the removal now stops and logs instead of
+  looping. In a 32-slot match the per-worm round and match stats hold 32 worms, so worms 16-31 no longer raise
+  PersistStatsStorage asserts. `teams.w32` reports the task counts and peaks. docs/w32-re.md "Budgets".
+- CPU teams play in slots 16-31: the AI gives each of the 32 worms its CPU level and plans their turns. A test
+  switch, `[Teams] W32Trace=1`, now also logs each worm's CPU level and each CPU turn's thinking time.
+
+### Rules, the 32-worm gate and spawns
+
+- The `teams.slots` key (16 or 32). `teams::Plan` takes a cap (16 by default, 32 with the key); the registry gains
+  `teams.maxSlots` and `teams.slots`; `wum.rules.teamPlan` returns `cap`. A machine that cannot hold 32 worms acks
+  `w32_unavailable` and the start is held. `level.test` takes `slots`; recordings of a 32-slot match carry `worms-32`.
+- The gate online: a peer acks a `slots: 32` document only when its 32-worm layer is ready; 0.19 peers refuse the key
+  (`unknown_field`) and vanilla peers never ack, so the start is held instead of desyncing. The applied report's teams
+  fnv folds the slots byte and the patch-set fnv for `slots: 32` only, so peers with different patch tables show as a
+  `rules.mismatch`.
+- Safe spawns walk the match's slots: the solver checks and places up to 32 worms with a counted budget of 8000 sweeps
+  per 16 slots (16000 at 32; fair share 200 and the column scan's 1500 unchanged). A 16-slot match gets exactly 0.19's
+  moves, digest and report. `spawnsDebug.skipPass1` takes slots 0-31 in a 32-slot Test. A 32-slot match always runs
+  the set-up wrap (`melangeInitialise`), whatever its counts.
+
+### Sim API, Wormsign and replays
+
+- Sim API, game state and Wormsign walk the match's slots (16, or 32 with `teams.slots: 32`): `wum.sim.worm` takes
+  0 to 31 in a 32-slot match, `wum.game.worms()` lists up to 32 worms and `wum.game.turn().worm` covers slots 16-31.
+  New `wum.game.slots()` and `wum.sim.slots()` (16 or 32). The worm contributors, the engine `worms` component and the
+  detail records cover 32 slots; a 16-slot match hashes exactly 0.19's bytes (engine hash version 1). A 32-slot
+  recording is refused on a machine that cannot hold 32 worms. `wum.render.wormPose` and its siblings take slots 0-31.
+
+### The game's Lua in a 32-slot match
+
+- `melangeInitialise` installs 32-slot name helpers (`lib_GetWormContainerName`, `lib_GetWormInventoryName`,
+  `lib_GetWormName` cover slots 0-31), so the "until the empty name" loops in stdvs and Wormpot reach every worm.
+- Survivor: after `lib_SetupMultiplayer`, the worms of slots 16-31 that are not their team's first go inactive, so each
+  team starts with one worm, as with 16 slots.
+- MultiplayerDestruction and StatueDefend: when a team is out, its worms in slots 16-31 are unspawned too (a wrap of
+  `DoOncePerTurnFunctions`; the levels' own loops stop at 15).
+- The Lua global `melangeWormSlots` (16 or 32) gives a match's worm slots to generated chunks. docs/teams-re.md
+  "32-slot Lua".
+
+### Erg and erg-mcp
+
+- Erg levels take up to 32 WORM knots. Knots mode spawns worm i on WORMi for every knot the level has; teams mode with
+  all 32 knots puts each team's worm p on WORM(8 x team + p). The generated worm loops are bounded by the match's slots,
+  so a 32-knot level plays in a 16-slot match too. Levels with 16 knots or fewer get the same chunk as before.
+  `wum.level.knots` lists all 32 knots of such a level.
+- Levels and map packs built by Melange 0.19 or older still load: their teams- or areas-mode chunk (loops over slots
+  0..15) is upgraded to the 0.20 form when it is read, which plays the same at 16 slots. foldspace's Caldera at 4x8:
+  each team's first four worms stand on that team's four knots.
+- Oasis `level.test`: `base` takes the game's mode levels with an inner dot (`Multi.StormTheCastle.S` runs the
+  Survivor list), and a `scheme` field's whole number is written in full (a RoundTime of 1800000 was written as
+  `1.8e+06`, which the engine's Lua refuses, so the style was dropped).
+- erg-mcp: Test runs take up to 32 worms (`slots: 32` is sent when a Test has more than 16), `place_spawn_knots` places
+  WORM0-31 and `inspect` shows 32 first turns. docs/erg.md, docs/erg-mcp.md.
+
+### Fixed
+
+- Wormpot Specialist Worms with 7 or 8 worms per team (also fixed in 0.19.0): `SetSpecialistTeam` sees at most 6 worms
+  in every match with a count over 6, 16 or 32 slots; the extra worms get no extra role.
+- A turn that kills 16 or more worms (possible only with 32 worms) no longer crashes the game: the turn's kill comment
+  had cases for 1 to 15 kills, and its default read a null string. In a 32-slot match 16+ kills take the 15-kill
+  comments.
+- A 32-slot match with fewer than 32 worms (8/7/6/5, 8/8/8, 1/8/1/8) no longer shows worms of an earlier 32-slot match
+  in its unused slots: the level load renews only slots 0..15, so slots 16..31 are now reset to a clean copy made at
+  boot before every 32-slot set-up. Before, `wum.game.worms()` listed them as dead worms and the Wormsign worm hash
+  depended on what the game had played before.
+
+### Known limitations
+
+- Line of sight: worms in slots 16-31 never get the engine's "can see" bits, which only the scene camera's cast tracks
+  read (no scene-camera visibility data for them). The same on every peer, so it does not desync.
+- Worms in slots 16-31 get no WormLight / WeaponLight.
+- Online every machine plays one team (the game's own rule), so a two-player LocalNet or Steam match plays at most
+  2x8 = 16 worms (in 32-mode when the host's document says `slots: 32`); worms in slots 16-31 online need three or four
+  players.
+- Sunstone, Bloodsand and Kindjal shade 16 worms: worms past 16 get no skin tone, stain or acid look.
+- When 16 or more worms die in one turn the game logs `ASSERT(m_Comments.size() < kuMaxAssert)` (its comment queue
+  passes 50); the comments still play and nothing else follows.
+- A Test (`level.test`) plays one round: its `scheme` `Wins` does not make a multi-round match (the Quick Game's round
+  count comes from the front end). Multi-round 32-worm matches are untested.
+- An online (LocalNet or Steam) match always plays one round, whatever `Wins` (Number of Rounds) says: the game's end
+  of round uses 1 whenever the match is not local (vanilla behaviour, `GameLogicService::HandleEndOfGame`). So there is
+  no multi-round 32-worm match online.
+- A cramped map may not hold 32 worms at spacing 20: the solver leaves the rest `unsolved` (L6) and reports them, a map
+  limit as in 0.19. In the game test NoRoomForError, The Windy Wizard, The Crate Escape, Caldera and the random
+  Destruction and Statue Defend landscapes all held 32 worms with 0 unsolved.
+- A Test (`level.test`) cannot play the game's random-landscape levels: `Multi.Statue.ARABIAN` (also at 2x4
+  with 16 slots) and `Multi.Destruction.ARABIAN` crash the engine in the landscape set-up, and the other levels
+  built on a random landscape (`Multi.Fort.*`, `Multi.Multi.*`, `Multi.Survivor.*`) are expected to do the same. Those
+  modes are played from Local Game > Versus.
+- 32 worms need the game build #1077 that the patches were made for; with any other build, or with
+  `[Teams] Worms32=0`, the machine plays 16 slots and refuses `slots: 32`.
+
 ## 0.19.0
 
 Worms per team and safe spawns

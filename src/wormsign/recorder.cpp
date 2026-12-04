@@ -194,6 +194,7 @@ std::string HeadJson() {
     // them refuses the recording instead of replaying another match.
     StartStep("the core features", [&] {
         if (melange::teams::RecordingFeature()) fixes.push_back(melange::teams::kRecordingFeature);
+        if (melange::teams::RecordingFeature32()) fixes.push_back(melange::teams::kRecordingFeature32);
     });
     jsonmini::Arr fx;
     for (const std::string& f : fixes) fx.Str(f);

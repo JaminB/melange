@@ -1310,7 +1310,7 @@ export async function checkReachability(s: Session, a: ReachArgs) {
       turns: WALK_NOTE, ...(rr.info ?? {}) },
     ...(flood ? { flood: { ...flood.info, teams: teamsN, wormsPerTeam: perTeam,
       ...(rot ? { turnOrder: { source: a.flood?.turnOrder?.length ? "turnOrder (as given, repeated)" : "the engine's rotation: the teams alternate from team 0, each moves its living worms in turn (WORM0 game turn 1, WORM4 turn 2, WORM1 turn 3 for two teams of four); a worm drowned at a turn start is skipped",
-        firstTurns: rot.byTurn.slice(0, 16).map((w, i) => ({ turn: i + 1, worm: w < 0 ? null : `WORM${w}` })) } } : {}),
+        firstTurns: rot.byTurn.slice(0, 32).map((w, i) => ({ turn: i + 1, worm: w < 0 ? null : `WORM${w}` })) } } : {}),
       ...(cap ? { capReport: cap } : {}),
       ...(solved ? { solvedSchedule: solved } : {}),
       ...(floodWarnings.length ? { warnings: floodWarnings } : {}) } } : {}),

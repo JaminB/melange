@@ -51,7 +51,8 @@ TodApplied g_todLast;   // under g_mx
 std::string g_wormsKey;                // SetTeamWorms; under g_mx
 std::array<uint8_t, 4> g_worms{};
 bool g_wormsSafe = false;
-uint16_t g_wormsSkip = 0;
+uint32_t g_wormsSkip = 0;
+int g_wormsSlots = 16;
 bool g_teamsArmed = false;             // teams::SetTestOverride is set for this Test's match VM
 std::string g_schemeKey, g_schemeName, g_schemeLua;   // SetScheme; under g_mx
 bool g_schemeDue = false;              // the override for g_schemeKey was taken; run at the VM's creation
@@ -228,12 +229,13 @@ TodApplied LastTod() {
     return g_todLast;
 }
 
-void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms, bool safeSpawns, uint16_t skipPass1) {
+void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms, bool safeSpawns, uint32_t skipPass1, int slots) {
     std::lock_guard lk(g_mx);
     g_wormsKey = key;
     g_worms = worms;
     g_wormsSafe = safeSpawns;
     g_wormsSkip = skipPass1;
+    g_wormsSlots = slots == 32 ? 32 : 16;
     if (g_teamsArmed) ClearTeamsOverride();
 }
 
@@ -309,6 +311,7 @@ const char* Take(const char* frontendKey) {
             for (int i = 0; i < 4; ++i) ts.worms[i] = g_worms[i];
             ts.safeSpawns = g_wormsSafe;
             ts.skipPass1 = g_wormsSkip;
+            ts.slots = g_wormsSlots;
             teams::SetTestOverride(&ts);
             g_teamsArmed = true;
             g_wormsKey.clear();

@@ -48,17 +48,20 @@ Any other top-level key is an error.
 ## Teams
 
 ```json
-"teams": { "worms": 8, "spawns": "safe" }
+"teams": { "worms": 8, "spawns": "safe", "slots": 32 }
 ```
 
 - `worms` is a whole number 1 to 8 (every team) or an array of 1 to 4 whole numbers, each 0 to 8. In an array, entry `i`
   is team `i + 1`; **0 keeps the lobby's own count** for that team, and a short array is padded with 0.
 - `spawns` is `"safe"` (the default whenever `teams` is present) or `"engine"` (the game's own spawn placement).
-- Any other key is `unknown_field` at `teams.<key>`; a bad number is `range` (`min`, `max` given) at `teams.worms` or
+- `slots` (Melange 0.20) is 16 (the default) or 32: the worm slots of the match, so four teams of 8 can play. Any other value
+  is `enum` at `teams.slots`. `slots: 16` resolves to absent, so a document with it hashes exactly as in 0.19; only
+  `slots: 32` is kept, and the canonical member is then `{"slots":32,"spawns":..,"worms":[..]}`.
+- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots`); a bad number is `range` (`min`, `max` given) at `teams.worms` or
   `teams.worms[i]`; a bad `spawns` is `enum`.
-- **At most 16 worms play in a match** (the engine has 16 worm slots and 4 teams). `teams::Plan` holds every count to
-  1..8 and, while the total of the teams that start is over 16, takes one worm from the largest team (ties go to the
-  highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4. 8/8 and 8/3/3/2 are not changed. The
+- **At most 16 worms play in a match, or 32 with `slots: 32`** (the engine's worm slots; every count is 1..8 and there are
+  4 teams). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
+  highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4 (with `slots: 32`: 8/8/8 stays 8/8/8 and 8/8/8/8 stays 8/8/8/8). 8/8 and 8/3/3/2 are not changed. The
   count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
   document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
 - **Team index is start order**: T1..T4 of the match's start data. Offline that is the set-up order. Online the game
@@ -66,7 +69,17 @@ Any other top-level key is an error.
   names the players by string keys such as `ST:dbba1`): in LocalNet game tests (gt-lw-net-pair, 2026-12-01) the host
   HostA played team 1 in five of eight matches against JoinB, and JoinB in the other three. A lobby cannot tell which
   player will be team 1, so a lobby UI should label its rows "Team 1".."Team 4" and name nobody.
-- A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0) resolves to **absent**: the
+- **The 32-worm gate.** A machine acks a document with `slots: 32` only when it can hold 32 worms (Melange 0.20 with its
+  32-slot storage ready). Otherwise it acks `err:w32_unavailable` ("this machine can't hold 32 worms") and the host's
+  start is held, exactly as it is for a Melange 0.19 or vanilla player, who reject or never ack the key (`unknown_field`).
+  The applied report (`mlg.rules.applied`) keeps its 4-field form; its teams fnv also folds the slots byte and the patch-set
+  fnv, but only for `slots: 32`, so a 16-slot match reports the same bytes as 0.19. Recordings of a 32-slot match list the
+  core feature `worms-32` in their HEAD fixes. What the 32-worm layer patches in the engine, how it switches per match
+  and the in-game evidence: [w32-re.md](w32-re.md).
+- **Turning the 32-worm layer off.** `[Teams] Worms32=0` in `Melange.ini` (default 1) installs none of the engine
+  patches ([w32-re.md "Engine layer"](w32-re.md#engine-layer-w32-engine-what-melange-020-patches-and-how)): the machine then plays exactly as 0.19 does and acks a `slots: 32` document
+  `err:w32_unavailable`. The automation verb `teams.w32` logs the layer's state (`[w32] status {...}`).
+- A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0, and no `slots: 32`) resolves to **absent**: the
   resolved document, its hash and the lobby agreement are those of a document without `teams`. A document without
   `teams` is byte-for-byte what 0.18 resolved.
 
@@ -78,12 +91,19 @@ right after the scheme apply (on every machine, and in a Wormsign replay of a re
 
 - The counts are planned from the start data's `NumberOfTeams` and the lobby's own counts (`teams::Plan`) and written to
   `GM.GameInitData`'s `NumOfWorms`. `FirstWorm` is left as the frontend set it, unless it is past the planned count.
-- For a count over 6, or with safe spawns, the engine's Init is made to call `melangeInitialise` (defined at the VM's
+- For a count over 6, with safe spawns, or with `slots: 32` (Melange 0.20, whatever the counts), the engine's Init is
+  made to call `melangeInitialise` (defined at the VM's
   creation, before the libraries load, so the strict loader's check holds) instead of `Initialise`. It wraps
   `lib_SetupMultiplayerTeam`, which creates worms 7 and 8 after the original made 1..6 (names: W1 or W2 + " II", or
   "Worm 7"/"Worm 8", at most 31 bytes; Energy of the team's 6th worm), and `lib_SetupMinesAndOildrums` (the spawn
   solver's first pass runs just before it), calls the level's `Initialise` and unwraps. The Erg deferred chunk still
   composes (it wraps the outer set-up). Modes that set worms up without `lib_SetupMultiplayerTeam` keep 6 or fewer.
+- **Modes covered.** With a count over 6 the wrap also clamps Wormpot's `SetSpecialistTeam` to 6 worms (its role table
+  breaks at 7 and 8; the extra worms get no extra role). With `slots: 32` (Melange 0.20) it installs the 32-slot Lua:
+  worm and inventory container names for 0..31 and `lib_GetWormName`, Survivor (one active worm per team past slot 15),
+  and MultiplayerDestruction / StatueDefend (a dead team's worms in 16..31 are unspawned too). Deathmatch-style modes
+  (stdvs) need nothing else. Other missions that count `0..15` themselves are not covered. See
+  [teams-re.md](teams-re.md#32-slot-lua-melange-020-w32-lua).
 - When the wrap cannot be put in place (the Init hook was off when the VM was created, for example a `rules.test demo`
   document frozen at that VM, or SimBridge is off), every count is held to 6 and the log says so.
 - The counts go back at **every match VM close** (the next round's VM writes them again), at a match VM without teams
@@ -130,8 +150,11 @@ every worm and moves only the ones whose place is invalid, the same way on every
   seeded from the logic seed and the rules hash; the engine's RNG is never used. Passes 1 and 1b place a worm in the
   spawn drop at g + 10 (it falls, as from the engine's own spawn) and one at rest at g + 1;
   the watchdog places at g + 1 (a worm written at rest does not fall).
-- The work is at most 8000 land sweeps per match, counted and never timed. Each invalid worm gets a fair share of what
-  is left (at least 200), and the column scan at most 1500. The wall time is measured and logged.
+- The work is at most 8000 land sweeps per match (8000 per 16 slots: 16000 with `slots: 32`, Melange 0.20), counted
+  and never timed. Each invalid worm gets a fair share of what is left (at least 200), and the column scan at most
+  1500. The wall time is measured and logged. A 16-slot match is solved exactly as in 0.19 (same moves, digest and
+  report); a 32-slot match walks slots 0-31 and the report has the same form. A map that cannot hold 32 worms at
+  spacing 20 leaves the rest at L6 `unsolved`, reported: a map limit, as in 0.19.
 
 ```
 [spawns] pass 1 (inside lib_SetupMinesAndOildrums; seed 1a2b3c4d): 16 worms, 14 kept, 2 moved, 0 unsolved; 6343 grid cells, 8 WORM knots; 412 sweeps, 3.1 ms

@@ -16,11 +16,13 @@ struct Ask {
     bool secondIsComputer = false;      // 2 teams: a human then a computer team
     std::array<uint8_t, 4> worms{};     // 0 = the Quick Game's own count
     std::string spawns;                 // "", "safe" or "engine" ("" = not given: the engine's own)
-    uint16_t skipPass1 = 0;             // spawnsDebug.skipPass1 as a slot mask
-    bool wantsTeamsFeature() const;     // worms or safe spawns: the teams:: apply is needed
+    int slots = 16;                     // slots: 16 (default) or 32; the worm cap of this Test
+    uint32_t skipPass1 = 0;             // spawnsDebug.skipPass1 as a slot mask (bit s = slot s, 0..slots-1)
+    bool wantsTeamsFeature() const;     // worms, safe spawns or slots 32: the teams:: apply is needed
 };
 
-// `online`: a net session is up (spawnsDebug is offline only). Returns false with `err` set.
-bool Parse(const json::Value& p, bool online, Ask* out, std::string* err);
+// `online`: a net session is up (spawnsDebug is offline only). `w32Ready`: this machine can hold 32 worms (slots 32 is
+// refused otherwise). Returns false with `err` set.
+bool Parse(const json::Value& p, bool online, Ask* out, std::string* err, bool w32Ready = true);
 
 }  // namespace melange::oasis::testteams

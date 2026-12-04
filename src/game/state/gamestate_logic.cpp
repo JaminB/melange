@@ -9,6 +9,11 @@
 
 #include "audio/bank_name.h"
 #include "game/state/gamestate_internal.h"
+#include "teams/w32/w32.h"
+
+namespace melange::gamestate {
+int Slots() { return teams::w32::Slots(); }
+}  // namespace melange::gamestate
 
 namespace melange::gamestate::detail {
 namespace {
@@ -220,7 +225,8 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
     int32_t v = -1;
     if (e.getInt && e.getInt("CurrentTeamIndex", &v) && v >= 0 && v < 4) mt.currentTeam = v;
     v = -1;
-    if (e.getInt && e.getInt("ActiveWormIndex", &v) && v >= 0 && v < 16) mt.activeWorm = v;
+    const int slots = Slots();
+    if (e.getInt && e.getInt("ActiveWormIndex", &v) && v >= 0 && v < slots) mt.activeWorm = v;
     Value(e, "TurnTime", VarType::Int, &mt.turnMs);
     Value(e, "TurnTimeRemaining", VarType::Int, &mt.turnMsLeft);
     Value(e, "RoundTime", VarType::Int, &mt.roundMs);
@@ -260,7 +266,8 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
         memcpy(t.voice, voice.c_str(), voice.size() + 1);
         out->teams[out->teamCount++] = t;
     }
-    for (int i = 0; i < 16; ++i) {
+    // The handle table grows in place to 32 (0x95b4e8 on) in a 32-slot match; never read past Slots().
+    for (int i = 0; i < slots; ++i) {
         const uintptr_t c = Container(l.wormHandles, i, l.wormVt);
         if (!c) continue;
         Worm w{};
@@ -483,7 +490,7 @@ int WalkEntities(const Layout& l, Entity* out, int max) {
         switch (ci.kind) {
             case EntityKind::Worm: {
                 const uint8_t slot = Rd<uint8_t>(obj + 0x30);
-                const uintptr_t c = slot < 16 ? Container(l.wormHandles, slot, l.wormVt) : 0;
+                const uintptr_t c = slot < Slots() ? Container(l.wormHandles, slot, l.wormVt) : 0;
                 if (!c) break;
                 x.pos = ReadVec(c + 0x38);
                 x.vel = ReadVec(c + 0x50);

@@ -8,7 +8,7 @@ that document: which fields exist, their types and ranges, and the weapons with 
 The tables under "Generated tables" below are written by `rules_fields_selftest --markdown`, and the self-test fails
 when they are out of date. Everything else on this page is written by hand.
 
-> The worms-per-team member (`teams`) is not a game style field: it is a separate member of the rules document
+> The worms-per-team member (`teams`, with its `worms`, `spawns` and `slots` keys) is not a game style field: it is a separate member of the rules document
 > (see [rules.md](rules.md), "Teams"). The catalog below does not list it.
 
 ## What a style holds
@@ -159,7 +159,10 @@ something before that moment, so the write may come too late for that reader. ld
 - `WindMaxStrength`: the HUD wind gauge is set up from it before the VM. Display only; the sim's wind cap is read
   later, after the write.
 - `Wins`: kept early-read to be safe. No traced run reached a round end, so when the round loop reads it is not
-  known; the core restores the style at match end rather than at VM close.
+  known; the core restores the style at match end rather than at VM close. Online it has no effect [V disassembly,
+  gt-w32-net-quad]: `GameLogicService::HandleEndOfGame` (0x4fb880) reads `Wins` (0x4fbfdf, `[SchemeData+0x114]`) but
+  replaces it with 1 when `AppDataService::IsLocalGame` (0x4d3ed0) is false (0x4fc10d `mov ebp, 1`), so a LocalNet or
+  Steam match ends after its first decided round.
 - Every other scalar (`Objects` and `HotSeat` included) is first read by the level script's `Initialise`, after the
   write. Weapon `ammo` and `crate` also feed the crate table before the VM, but the table is rebuilt at turn 1.
 

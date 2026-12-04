@@ -367,14 +367,14 @@ void WindowSize(int* w, int* h) { *w = 1024, *h = 768; }
 Timing GetTiming() { return {}; }
 }  // namespace render
 namespace mirage::pose {
-const void* g_poseOwner[16] = {};
+const void* g_poseOwner[32] = {};
 logic::Spec g_spec{};
 logic::Body g_body{};
 logic::Clips g_clips{};
 int g_poseFrames = -1, g_copySlot = -1;
 logic::M4 g_head{};
 Result Set(const void* owner, int slot, const logic::Spec& s, const logic::Body* body, const logic::Clips* clips, int frames) {
-    if (slot < 0 || slot > 15) return Result::Invalid;
+    if (slot < 0 || slot > 31) return Result::Invalid;
     if (g_poseOwner[slot] && g_poseOwner[slot] != owner) return Result::Busy;
     g_poseOwner[slot] = owner;
     g_spec = s;
@@ -385,7 +385,7 @@ Result Set(const void* owner, int slot, const logic::Spec& s, const logic::Body*
 }
 bool Clear(const void* owner, int slot) {
     bool any = false;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < 32; ++i)
         if ((slot < 0 || slot == i) && g_poseOwner[i] && (!owner || g_poseOwner[i] == owner)) g_poseOwner[i] = nullptr, any = true;
     return any;
 }
@@ -399,11 +399,11 @@ bool ClearCopy(const void*, int slot) {
     if (was) g_copySlot = -1;
     return was;
 }
-const void* g_stumpOwner[16] = {};
+const void* g_stumpOwner[32] = {};
 float g_stumpBind[3] = {};
 int g_stumpFrames = -1;
 Result SetStump(const void* owner, int slot, int part, const float bind[3], int frames) {
-    if (slot < 0 || slot > 15 || part != kStumpTail) return Result::Invalid;
+    if (slot < 0 || slot > 31 || part != kStumpTail) return Result::Invalid;
     if (g_stumpOwner[slot] && g_stumpOwner[slot] != owner) return Result::Busy;
     g_stumpOwner[slot] = owner;
     std::memcpy(g_stumpBind, bind, sizeof g_stumpBind);
@@ -412,7 +412,7 @@ Result SetStump(const void* owner, int slot, int part, const float bind[3], int 
 }
 bool ClearStump(const void* owner, int slot, int) {
     bool any = false;
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < 32; ++i)
         if ((slot < 0 || slot == i) && g_stumpOwner[i] && (!owner || g_stumpOwner[i] == owner)) g_stumpOwner[i] = nullptr, any = true;
     return any;
 }
@@ -505,6 +505,8 @@ void ForgetTexture(unsigned tex) { g_texForgotten.push_back(tex); }
 namespace gamestate {
 Snapshot g_snapshot{};
 bool g_readable = false;
+int g_slots = 16;
+int Slots() { return g_slots; }
 bool Read(Snapshot* s) {
     if (!g_readable) return false;
     *s = g_snapshot;
@@ -1296,6 +1298,25 @@ void TestGame() {
     s.match.inMatch = true;
     s.match.activeWorm = -1;
     ExpectEq(Eval(nullptr, "return wum.game.activeWorm()"), "nil", "no active worm between turns");
+
+    // Melange 0.20: wum.game.slots(), and a 32-slot match lists worms 16-31 and their turns.
+    ExpectEq(Eval(nullptr, "return math.type(wum.game.slots()), wum.game.slots()"), "integer	16", "slots(): 16 by default");
+    gamestate::g_slots = 32;
+    s.wormCount = 32;
+    for (int i = 0; i < 32; ++i) {
+        s.worms[i] = {};
+        s.worms[i].slot = static_cast<uint8_t>(i);
+        s.worms[i].team = static_cast<uint8_t>(i / 8);
+        s.worms[i].alive = s.worms[i].active = true;
+        s.worms[i].weapon = -1;
+        snprintf(s.worms[i].name, sizeof s.worms[i].name, "W%d", i);
+    }
+    s.match.activeWorm = 27;
+    ExpectEq(Eval(nullptr, "local w = wum.game.worms() return wum.game.slots(), #w, w[32].slot, w[32].team, w[32].name, w[17].slot"),
+             "32	32	31	3	W31	16", "a 32-slot match: 32 worms, slots 16-31 included");
+    ExpectEq(Eval(nullptr, "return wum.game.activeWorm()"), "27", "an active worm past slot 15");
+    gamestate::g_slots = 16;
+    s.wormCount = 0;
     gamestate::g_readable = false;
 
     // wum.game.landRay: arguments are checked before the engine is asked; each result maps to its Lua form.
@@ -1669,7 +1690,9 @@ void TestWormPose() {
              "clips wait for the worm's library");
     Expect(!mp::g_clips.On() && mp::g_body.pitch == 5, "the clips are dropped until the library is known");
     ExpectEq(Eval("pose", "return wum.render.wormPose(6, nil), wum.render.wormPose(9, nil)"), "true	true", "cleared");
-    const char* bad[] = {"wum.render.wormPose(16, {})", "wum.render.wormPose(1.5, {})", "wum.render.wormPose(1, 5)",
+    ExpectEq(Eval("pose", "return wum.render.wormPose(31, {}), wum.render.wormPose(31, nil)"), "true	true",
+             "slot 31 is a worm slot (Melange 0.20)");
+    const char* bad[] = {"wum.render.wormPose(32, {})", "wum.render.wormPose(1.5, {})", "wum.render.wormPose(1, 5)",
                          "wum.render.wormPose(1, {frames = 0})", "wum.render.wormPose(1, {root = 5})",
                          "wum.render.wormPose(1, {hide = {head = 'gone'}})", "wum.render.wormPose(1, {hide = {head = 5}})",
                          "wum.render.wormPose(1, {hide = 'stump'})", "wum.render.wormPose(1, {hide = {attachments = 'x'}})",
@@ -1679,7 +1702,7 @@ void TestWormPose() {
                          "wum.render.wormPose(1, {clips = 5})", "wum.render.wormPose(1, {clips = {5}})",
                          "wum.render.wormPose(1, {clips = {{time = 1}}})", "wum.render.wormPose(1, {clipMode = 'solo'})",
                          "wum.render.wormPose(1, {sliders = {HeadRotX = 'x'}})", "wum.render.wormStump(1, {})",
-                         "wum.render.wormStump(1, 5)", "wum.render.wormStump(16, {tail = true})",
+                         "wum.render.wormStump(1, 5)", "wum.render.wormStump(32, {tail = true})",
                          "wum.render.wormStump(1, {tail = 'yes'})", "wum.render.wormStump(1, {tail = true, cut = 2})",
                          "wum.render.wormStump(1, {tail = true, cut = -0.1})", "wum.render.wormStump(1, {tail = true, cut = 'x'})",
                          "wum.render.wormStump(1, {tail = true, frames = 601})"};

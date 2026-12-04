@@ -16,6 +16,7 @@ extern "C" {
 }
 
 #include "teams/core.h"
+#include "teams/w32/w32.h"
 
 namespace t = melange::teams;
 
@@ -123,6 +124,44 @@ void TestCounts() {
                "8/8/8/8 plays 4/4/4/4; safe spawns ask for the swap without the team wrap");
         m.Restore();
         Expect(f.Counts() == "1/2/3/4", "restored 1/2/3/4");
+    }
+    {   // 0.20 (w32): 32 slots always ask for the entry swap; the team wrap only for a count over 6. 16 slots as 0.19.
+        Fake f;
+        f.Frontend(4, {4, 4, 4, 4});
+        t::Machine m(&f);
+        g_swaps = 0;
+        t::Spec s32 = Worms({8, 8, 8, 8});
+        s32.slots = 32;
+        t::VmResult r = m.Apply(f.Base(), s32, &SwapOk, nullptr);
+        Expect(r.ok && !r.plan.clamped && f.Counts() == "8/8/8/8" && r.needWrap && g_swaps == 1 && g_swapWrapTeams && r.wrapTeams,
+               "32 slots: 8/8/8/8 plays with the team wrap: " + f.Counts());
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s6 = Worms({6, 6, 6, 6});
+        s6.slots = 32;
+        r = m.Apply(f.Base(), s6, &SwapOk, nullptr);
+        Expect(r.ok && f.Counts() == "6/6/6/6" && r.needWrap && g_swaps == 1 && !g_swapWrapTeams && !r.wrapTeams && !r.capped6,
+               "32 slots: 6/6/6/6 asks for the swap without the team wrap (engine spawns)");
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s2 = Worms({2, 2});
+        s2.slots = 32;
+        f.Frontend(2, {4, 4});
+        r = m.Apply(f.Base(), s2, &SwapOk, nullptr);
+        Expect(r.ok && r.needWrap && g_swaps == 1 && !r.wrapTeams, "32 slots: even 2/2 asks for the swap");
+        m.Restore();
+        g_swaps = 0;
+        f.Frontend(4, {4, 4, 4, 4});
+        r = m.Apply(f.Base(), Worms({4, 4, 4, 4}), &SwapOk, nullptr);
+        Expect(r.ok && !r.needWrap && g_swaps == 0, "16 slots, 4/4/4/4, engine spawns: no swap (0.19)");
+        m.Restore();
+        g_swaps = 0;
+        t::Spec s8 = Worms({8, 8, 8, 8});
+        s8.slots = 32;
+        r = m.Apply(f.Base(), s8, &SwapNo, nullptr);
+        Expect(r.ok && r.needWrap && g_swaps == 1 && r.capped6 && f.Counts() == "6/6/6/6",
+               "32 slots, the swap refused: every team is held to 6 (" + f.Counts() + ")");
+        m.Restore();
     }
     {   // 0 keeps the lobby's count
         Fake f;
@@ -271,6 +310,20 @@ void TestFnv() {
     const uint64_t a = t::TeamsFnv(2, c, 0);
     Expect(a == t::TeamsFnv(2, c, 0), "the teams fnv is deterministic");
     Expect(a != t::TeamsFnv(2, d, 0) && a != t::TeamsFnv(3, c, 0) && a != t::TeamsFnv(2, c, 1), "counts, n and the digest all count");
+    // 0.20: slots 16 keeps the 0.19 bytes (a golden computed by hand: FNV-1a 64 over n, four counts, eight digest bytes)
+    {
+        uint64_t h = 0xcbf29ce484222325ull;
+        auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
+        byte(2);
+        for (int v : {8, 8, 0, 0}) byte(static_cast<uint8_t>(v));
+        for (int i = 0; i < 8; ++i) byte(0);
+        Expect(a == h, "slots 16 folds exactly the 0.19 bytes");
+        Expect(a == t::TeamsFnv(2, c, 0, 16) && a == t::TeamsFnv(2, c, 0, 16, 0xdeadbeefu), "slots 16 ignores the patch-set fnv");
+        byte(32);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0x11223344u >> (8 * i)));
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u) == h, "slots 32 folds the slots byte and the patch-set fnv (u32 LE)");
+        Expect(t::TeamsFnv(2, c, 0, 32, 1) != t::TeamsFnv(2, c, 0, 32, 2) && t::TeamsFnv(2, c, 0, 32, 1) != a, "a different patch set or slots changes the fnv");
+    }
     Expect(t::Hex16(a).size() == 16 && t::Hex16(0) == "0000000000000000" && t::Hex16(0xabcull) == "0000000000000abc", "hex16");
 }
 
@@ -601,6 +654,176 @@ void TestSpecialistClamp() {
            "a level without Wormpot (no SetSpecialistTeam): runs: " + err);
     lua_close(L);
 }
+// ---------------------------------------------------------------- 0.20 w32 Lua (name helpers, Survivor, unspawn wrap, clamp)
+// A fake match VM: 4 teams x 8 worms in containers named by lib_GetWormContainerName (the 32-slot helper when installed,
+// else the stock 18-name one), run through melangeInitialise; `scenario` then sets global `out` (a string) from what it
+// calls after Initialise. Returns "ERR:..." on a Lua error.
+constexpr char kW32Base[] = R"LUA(
+cont = {}
+unspawned = {}
+data = {}
+function GetData(k) return data[k] end
+function SetData(k, v) data[k] = v end
+function SendIntMessage(m, i) if m == 'WXWormManager.UnspawnWorm' then unspawned[table.getn(unspawned) + 1] = i end end
+function SendMessage(m) end
+function lib_GetWormContainerName(i)
+  local t = {'Worm.Data00','Worm.Data01','Worm.Data02','Worm.Data03','Worm.Data04','Worm.Data05','Worm.Data06','Worm.Data07',
+             'Worm.Data08','Worm.Data09','Worm.Data10','Worm.Data11','Worm.Data12','Worm.Data13','Worm.Data14','Worm.Data15',
+             'Worm.Data16','Worm.Data17',''}
+  return t[i + 1]
+end
+function lib_GetWormInventoryName(i) if i > 15 then return '' end return 'Inventory.Worm' .. i end
+function lib_GetWormName(i)
+  if i < 0 then return '' end
+  if 16 < i then return '' end
+  return QueryContainer(lib_GetWormContainerName(i)).Name
+end
+function QueryContainer(n) return cont[n] end
+function EditContainer(n) return n, cont[n] end
+function CloseContainer(l) end
+function CopyContainer(src, dst)
+  local t = {}
+  for k, v in pairs(cont[src]) do t[k] = v end
+  cont[dst] = t
+end
+origContainerName = lib_GetWormContainerName
+origWormName = lib_GetWormName
+origInventoryName = lib_GetWormInventoryName
+function lib_SetupMultiplayer()
+  for i = 0, 31 do
+    cont[string_name(i)] = {Active = true, TeamIndex = math.floor(i / 8), Name = 'w' .. i}
+  end
+end
+function string_name(i)
+  local d = {[0]='00','01','02','03','04','05','06','07','08','09','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','25','26','27','28','29','30','31'}
+  return 'Worm.Data' .. d[i]
+end
+origSetupMultiplayer = lib_SetupMultiplayer
+function SetSpecialistTeam(n, team) specialistArg = n end
+origSpecialist = SetSpecialistTeam
+)LUA";
+
+std::string RunW32(bool wrapTeams, bool w32, const std::string& level, const std::string& scenario) {
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    luaopen_math(L);
+    luaopen_table(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err;
+    std::string all = std::string(kW32Base) + level + "\nlocal ok = melangeInitialise()\n" + scenario;
+    if (!Do(L, t::WrapChunk(wrapTeams, w32), "=melangeTeams", &err) || !Do(L, all, "=w32case", &err)) {
+        lua_close(L);
+        return "ERR:" + err;
+    }
+    lua_getglobal(L, "out");
+    std::string out = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(nil)";
+    lua_close(L);
+    return out;
+}
+
+void TestW32Lua() {
+    // chunk compiles in all four shapes
+    for (int w = 0; w <= 1; ++w)
+        for (int s = 0; s <= 1; ++s) {
+            lua_State* L = lua_open();
+            luaopen_base(L);
+            std::string err;
+            Expect(luaL_loadbuffer(L, t::WrapChunk(w != 0, s != 0).data(), t::WrapChunk(w != 0, s != 0).size(), "=c") == 0 &&
+                       !lua_pcall(L, 0, 0, 0),
+                   std::string("the wrap chunk compiles and runs: wrapTeams ") + (w ? "1" : "0") + " w32 " + (s ? "1" : "0"));
+            lua_close(L);
+        }
+    const std::string stdvs = "function Initialise() lib_SetupMultiplayer() end\n";
+    {   // slots 16: none of the 32-mode helpers appear
+        const std::string r = RunW32(false, false, stdvs,
+            "out = tostring(lib_GetWormContainerName == origContainerName) .. tostring(lib_GetWormName == origWormName) .. "
+            "tostring(lib_GetWormContainerName(18) == '') .. tostring(lib_GetWormContainerName(20) == nil)");
+        Expect(r == "truetruetruetrue", "slots 16: the name helpers are the originals: " + r);
+    }
+    {   // slots 32: helpers
+        const std::string r = RunW32(false, true, stdvs,
+            "out = lib_GetWormContainerName(0) .. ',' .. lib_GetWormContainerName(31) .. ',[' .. lib_GetWormContainerName(32) .. "
+            "'],' .. tostring(lib_GetWormContainerName(33)) .. ',' .. lib_GetWormInventoryName(0) .. ',' .. lib_GetWormInventoryName(31) .. "
+            "',[' .. lib_GetWormInventoryName(32) .. '],' .. tostring(lib_GetWormInventoryName(33)) .. ',' .. lib_GetWormName(31) .. ',[' .. "
+            "lib_GetWormName(32) .. '],[' .. lib_GetWormName(-1) .. '],' .. lib_GetWormName(16)");
+        Expect(r == "Worm.Data00,Worm.Data31,[],nil,Inventory.Worm00,Inventory.Worm31,[],nil,w31,[],[],w16",
+               "slots 32: container/inventory names 0..31, '' at 32, nil above; lib_GetWormName guard 31: " + r);
+    }
+    {   // Survivor (UpdateCounter, no Land_NewShape / Crate_Destroyed): slots 16+ that are not their team's lowest go inactive
+        const std::string surv = "function UpdateCounter() end\nfunction Initialise() lib_SetupMultiplayer()\n"
+            "for i = 0, 15 do local c = QueryContainer(lib_GetWormContainerName(i)) end end\n";
+        const std::string scn = "local n, list = 0, '' for i = 0, 31 do if cont[string_name(i)].Active then n = n + 1 "
+            "if i >= 16 then list = list .. i .. ',' end end end out = n .. '|' .. list .. '|' .. tostring(lib_SetupMultiplayer == origSetupMultiplayer)";
+        const std::string r = RunW32(false, true, surv, scn);
+        Expect(r == "18|16,24,|true", "Survivor 4x8 (the script's own 0..15 loop is not emulated): slots 16 and 24 (lowest of teams 2, 3) stay active past 15; lib_SetupMultiplayer restored: " + r);
+        const std::string r16 = RunW32(false, false, surv, scn);
+        Expect(r16 == "32|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,|true", "Survivor with slots 16: no post-step: " + r16);
+        // not Survivor (a level without UpdateCounter): worms are left alone
+        const std::string rs = RunW32(false, true, stdvs, scn);
+        Expect(rs == "32|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,|true", "a level that is not Survivor keeps every worm active: " + rs);
+    }
+    {   // Stale slots 16..31 (gt-w32-local): a 32-slot match resets Worm.Data16..31 before the set-up, so a slot this
+        // match does not fill (8/7/6/5 leaves 26..31) carries nothing of the last match; slots 0..15 are not touched
+        const std::string stale =
+            "for i = 0, 31 do cont[string_name(i)] = {Active = true, PlayedInGame = true, TeamIndex = 3, Name = 'old' .. i, Poison = 1} end\n"
+            "function lib_SetupMultiplayer() for i = 0, 25 do local l, e = EditContainer(string_name(i)) e.Active = true e.Name = 'w' .. i end end\n"
+            "function Initialise() lib_SetupMultiplayer() end\n";
+        const std::string blank = std::string("cont['") + t::w32::kBlankWorm + "'] = {Active = false, PlayedInGame = false, TeamIndex = 0, Name = ''}\n";
+        const std::string scn =
+            "local function d(i) local c = cont[string_name(i)] return c.Name .. ':' .. tostring(c.Active) .. ':' .. tostring(c.PlayedInGame) .. ':' .. tostring(c.Poison) .. ':' .. tostring(c.TeamIndex) end "
+            "out = d(15) .. '|' .. d(16) .. '|' .. d(25) .. '|' .. d(26) .. '|' .. d(31)";
+        const std::string rb = RunW32(false, true, blank + stale, scn);
+        Expect(rb == "w15:true:true:1:3|w16:true:false:nil:0|w25:true:false:nil:0|:false:false:nil:0|:false:false:nil:0",
+               "slots 32 with the boot blank: 16..31 copied from it before the set-up (26..31 blank), 0..15 untouched: " + rb);
+        const std::string rf = RunW32(false, true, stale, scn);
+        Expect(rf == "w15:true:true:1:3|w16:true:false:1:3|w25:true:false:1:3|:false:false:1:3|:false:false:1:3",
+               "slots 32 without the blank: Active, PlayedInGame and Name of 16..31 cleared field by field: " + rf);
+        const std::string r16 = RunW32(false, false, blank + stale, scn);
+        Expect(r16 == "w15:true:true:1:3|w16:true:true:1:3|w25:true:true:1:3|old26:true:true:1:3|old31:true:true:1:3",
+               "slots 16: Worm.Data16..31 are not touched: " + r16);
+    }
+    {   // MultiplayerDestruction: team 2 dies -> its worms 16..23 are unspawned, once
+        const std::string md =
+            "function UpdateCounter() end\nfunction Land_NewShape() end\ndead = {}\n"
+            "function DoOncePerTurnFunctions() for t = 0, 3 do if GetData('DestructionTeamDied.' .. t) == 0 and dead[t] then "
+            "for i = 0, 15 do local c = QueryContainer(lib_GetWormContainerName(i)) if c.TeamIndex == t then SendIntMessage('WXWormManager.UnspawnWorm', i) end end "
+            "SetData('DestructionTeamDied.' .. t, 1) end end end\n"
+            "function Initialise() lib_SetupMultiplayer() for t = 0, 3 do SetData('DestructionTeamDied.' .. t, 0) end end\n";
+        const std::string scn = "dead[2] = true DoOncePerTurnFunctions() local a = table.getn(unspawned) DoOncePerTurnFunctions() "
+            "dead[3] = true DoOncePerTurnFunctions() local l = '' for i = 1, table.getn(unspawned) do l = l .. unspawned[i] .. ',' end out = a .. '|' .. l";
+        const std::string r = RunW32(false, true, md, scn);
+        Expect(r == "8|16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,", "MultiplayerDestruction: team 2 then team 3 unspawn 16..23 and 24..31, each once: " + r);
+        const std::string r16 = RunW32(false, false, md, scn);
+        Expect(r16 == "0|", "MultiplayerDestruction with slots 16: no wrap (the original loop sees 0..15 only): " + r16);
+    }
+    {   // StatueDefend: g_TeamStatues goes to -1
+        const std::string sd =
+            "function UpdateCounter() end\nfunction Crate_Destroyed() end\n"
+            "function DoOncePerTurnFunctions() for t = 0, 3 do if g_TeamStatues[t + 1] == 0 then g_TeamStatues[t + 1] = -1 "
+            "for i = 0, 15 do local c = QueryContainer(lib_GetWormContainerName(i)) if c.TeamIndex == t then SendIntMessage('WXWormManager.UnspawnWorm', i) end end end end end\n"
+            "function Initialise() lib_SetupMultiplayer() g_TeamStatues = {1, 1, 1, 1} end\n";
+        const std::string scn = "g_TeamStatues[4] = 0 DoOncePerTurnFunctions() DoOncePerTurnFunctions() local l = '' "
+            "for i = 1, table.getn(unspawned) do l = l .. unspawned[i] .. ',' end out = l";
+        const std::string r = RunW32(false, true, sd, scn);
+        Expect(r == "24,25,26,27,28,29,30,31,", "StatueDefend: team 3's worms 24..31 unspawn once: " + r);
+    }
+    {   // Wormpot clamp: present only with a count over 6 (wrapTeams), in 16- and 32-mode
+        const std::string scn = "SetSpecialistTeam(8, 0) local a = specialistArg SetSpecialistTeam(4, 0) out = a .. ',' .. specialistArg .. ',' .. "
+            "tostring(SetSpecialistTeam == origSpecialist)";
+        Expect(RunW32(true, false, stdvs, scn) == "6,4,false", "clamp on with a count over 6, slots 16: " + RunW32(true, false, stdvs, scn));
+        Expect(RunW32(true, true, stdvs, scn) == "6,4,false", "clamp on with a count over 6, slots 32");
+        Expect(RunW32(false, false, stdvs, scn) == "8,4,true", "no clamp when no count is over 6, slots 16");
+        Expect(RunW32(false, true, stdvs, scn) == "8,4,true", "no clamp when no count is over 6, slots 32");
+        // a level without Wormpot (no SetSpecialistTeam): nothing breaks
+        lua_State* L = lua_open();
+        luaopen_base(L);
+        lua_register(L, t::kHookName, &LuaHook);
+        std::string err;
+        Expect(Do(L, t::WrapChunk(true, true), "=c", &err) && Do(L, "function Initialise() end\nmelangeInitialise()\n", "=call", &err),
+               "no SetSpecialistTeam / UpdateCounter / lib_SetupMultiplayer: runs: " + err);
+        lua_close(L);
+    }
+}
 }  // namespace
 
 int main() {
@@ -609,6 +832,7 @@ int main() {
     TestFnv();
     TestChunk();
     TestSpecialistClamp();
+    TestW32Lua();
     printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

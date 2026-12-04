@@ -42,6 +42,12 @@ struct Ack {
 };
 std::string BuildAck(const Ack& a);
 Ack ParseAck(std::string_view v);   // None for "" or a malformed value
+// The ack gate for teams.slots 32 (0.20): the error code this machine acks for a canonical document, "" when it can use
+// it. A document with teams.slots 32 on a machine whose 32-worm storage is not ready gets "w32_unavailable"
+// ("this machine can't hold 32 worms"); the start is then held like unknown_field.
+constexpr const char* kW32Unavailable = "w32_unavailable";
+constexpr const char* kW32UnavailableText = "this machine can't hold 32 worms";
+std::string SlotsGate(std::string_view canonical, bool w32Ready);
 
 // mlg.rules.applied: "1;<hash16>;<scheme fnv>" (0.18), or with a document that has teams (0.19)
 // "1;<hash16>;<scheme fnv>;<teams fnv>" (teams/core.h TeamsFnv). A 0.19 host reads both forms.

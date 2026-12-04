@@ -94,6 +94,7 @@ struct TeamsSpec {
     int worms[4] = {0, 0, 0, 0};   // padded with 0; all 0 when worms is absent
     bool anyWorms = false;         // some entry is not 0
     std::string spawns = "safe";
+    int slots = 16;                // 16 or 32; 16 resolves to absent
 };
 bool ParseTeams(const json::Value& teams, TeamsSpec* out, std::vector<Problem>* problems);
 

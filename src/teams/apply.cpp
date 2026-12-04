@@ -22,6 +22,7 @@
 #include "rules/doc.h"
 #include "spawns/spawns.h"
 #include "teams/core.h"
+#include "teams/w32/w32.h"
 #include "tools/json_read.h"
 
 namespace melange::teams {
@@ -66,6 +67,7 @@ Vm g_vm;
 bool g_installed = false;
 const void* g_lastFrozen = nullptr;
 bool g_frozenTeams = false;
+int g_frozenSlots = 16;
 bool g_testArmed = false;
 TestSpec g_test;
 
@@ -99,7 +101,24 @@ Spec ParseSpec(const std::string* canonical) {
     s.has = true;
     for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = t.worms[i];
     s.safeSpawns = t.spawns == "safe";
+    s.slots = t.slots;
     return s;
+}
+
+// Chooses the w32 mode for `want` slots (16 or 32): 32 only when the storage layer is ready. Returns what the match
+// walks. A refusal is logged; the plan then caps at 16 so no spawn is ever outside the 16 slots.
+int ChooseSlots(int want, const char* who) {
+    if (want == 32) {
+        if (w32::SetMode(32)) {
+            LOG_INFO("[teams] w32 mode 32 (ready) for %s", who);
+            jlog::Rec("teams", jlog::Level::Info, "w32_mode").Int("slots", 32).Str("who", who);
+            return 32;
+        }
+        LOG_ERROR("[teams] w32 mode 32 REFUSED for %s: the 32-worm storage layer is not ready here; the match plays with 16 slots", who);
+        jlog::Rec("teams", jlog::Level::Error, "w32_refused").Int("slots", 32).Str("who", who);
+    }
+    w32::SetMode(16);
+    return 16;
 }
 
 uintptr_t GameInitAddr() {
@@ -136,6 +155,9 @@ int LuaTeams(l5::State* L) {
             LOG_INFO("[teams] melangeInitialise: the level's Initialise returned %s (%s); mines hook %s; %d team(s) given worms 7-8",
                      g_vm.leftOk ? "ok" : "an ERROR (raised again for the engine)", g_vm.hasPcall ? "under pcall" : "no pcall in this VM",
                      g_vm.minesFired ? "ran" : "did not run", g_vm.teamsWrapped);
+        } else if (std::strcmp(op, "w32") == 0) {
+            LOG_INFO("[teams] w32 Lua installed: 32-slot name helpers, Survivor post-step %s, unspawn wrap %s",
+                     a.tonumber(L, 2) != 0 ? "on" : "off", a.tonumber(L, 3) == 1 ? "MultiplayerDestruction" : a.tonumber(L, 3) == 2 ? "StatueDefend" : "off");
         } else if (std::strcmp(op, "clamp") == 0) {
             LOG_INFO("[teams] Wormpot SetSpecialistTeam clamped to 6 worms (7-8 worms per team)");
         } else if (std::strcmp(op, "noinit") == 0) {
@@ -172,7 +194,12 @@ bool Swap(bool wrapTeams, void* user) {
     a.pushstring(c->L, kHookName);
     a.pushcclosure(c->L, &LuaTeams, 0);
     a.settable(c->L, l5::kGlobals);
-    const std::string chunk = WrapChunk(wrapTeams);
+    // melangeWormSlots (16 or 32): the worm containers the match has. A number, so the strict snapshot ignores it;
+    // Erg's generated chunks bound their worm loops by it (absent -> 16).
+    a.pushstring(c->L, "melangeWormSlots");
+    a.pushnumber(c->L, static_cast<float>(w32::Slots()));
+    a.settable(c->L, l5::kGlobals);
+    const std::string chunk = WrapChunk(wrapTeams, w32::Slots() == 32);
     bool ok = a.loadbuffer(c->L, chunk.data(), chunk.size(), "=melangeTeams") == 0 && a.pcall(c->L, 0, 0, 0) == 0;
     if (!ok) {
         const char* e = a.tostring(c->L, -1);
@@ -215,6 +242,9 @@ void OnFrame() {
         g_lastFrozen = f.get();
         OnFrozen(f ? &f->canonical : nullptr);
     }
+    // Mode 32 is kept only for a Test that is armed or frozen rules that ask for it (a disarmed Test goes back to 16).
+    if (!g_vm.live && !g_testArmed && w32::Mode() != 16 && !(g_frozenTeams && g_frozenSlots == 32) && w32::SetMode(16))
+        LOG_INFO("[teams] w32 mode 16 (nothing asks for 32 slots any more)");
     if (g_vm.live && g_vm.p.hasTeams && !g_vm.rep.published && ++g_vm.frames > 120) {
         LOG_WARN("[teams] the applied report did not follow Initialise (the Init hook did not run for this VM): reported now");
         PublishApplied(0);
@@ -239,6 +269,7 @@ void Install() {
     simbridge::SetAfterInit(&AfterInit);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     testcmd::Register("teams.status", &VerbStatus);
+    w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
 }
 
 void OnFrozen(const std::string* canonical) {
@@ -247,7 +278,15 @@ void OnFrozen(const std::string* canonical) {
         LOG_INFO("[teams] the frozen rules %s a teams member: the Init hook is %s", s.has ? "have" : "no longer have",
                  s.has ? "kept on" : "left to the sim mods");
     g_frozenTeams = s.has;
+    g_frozenSlots = s.has ? s.slots : 16;
     UpdateHookWanted();
+    if (!g_vm.live && !g_testArmed) {   // never change the mode under a running match; an armed Test's slots win   // never change the mode under a running match
+        if (s.has && s.slots == 32) ChooseSlots(32, "the frozen rules");
+        else if (w32::Mode() != 16) {
+            w32::SetMode(16);
+            LOG_INFO("[teams] w32 mode 16 (%s)", s.has ? "the frozen rules have 16 slots" : "the frozen rules are dropped");
+        }
+    }
     if (!s.has && !g_vm.live && !g_testArmed) LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
 }
 
@@ -256,6 +295,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.live = true;
     g_vm.p.vm = l5::ContextSerial();
     Spec s = ParseSpec(canonical);
+    bool testWas = g_testArmed;
     if (g_testArmed) {
         // A Test's own teams win over a frozen rules member; never summed or mixed.
         if (s.has)
@@ -265,11 +305,20 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         s.has = true;
         for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = g_test.worms[i];
         s.safeSpawns = g_test.safeSpawns;
+        s.slots = g_test.slots;
         if (g_test.skipPass1) spawns::SetDebugSkip(g_test.skipPass1);
         g_testArmed = false;
         g_test = TestSpec{};
         UpdateHookWanted();
     }
+    // The mode is normally set before the load (OnFrozen, the Test arm): the HUD and the WormManager are built in the load
+    // frame, before this VM (docs/w32-re.md Q1). A switch here is late: memory-safe (S sizes everything for 32), but the
+    // first HUD pass walked the old mode.
+    const int want = s.has ? s.slots : 16;
+    if (w32::Mode() != want && (want == 32 ? w32::Ready() : true))
+        LOG_WARN("[teams] w32 late switch %d -> %d at the match VM (%s)", w32::Mode(), want, testWas ? "the Test" : s.has ? "the applied rules" : "no teams");
+    s.slots = s.has ? ChooseSlots(s.slots, testWas ? "the Test" : "the applied rules") : ChooseSlots(16, "");
+    g_vm.p.slots = s.slots;
     if (!s.has) {
         // A restore that was missed (an abort path): this VM must not read our counts.
         LogRestore(g_machine.Restore(), "a match VM without teams");
@@ -292,11 +341,13 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.p.wrap = ctx.done;
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
-             fin.c_str(), r.plan.clamped ? " (16-worm cap)" : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? "on (mines hook only)" : "off",
+             fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? (s.slots == kMaxSlots ? "on (32 slots)" : "on (mines hook only)") : "off",
              r.firstFixed ? (", " + std::to_string(r.firstFixed) + " FirstWorm moved into range").c_str() : "", s.safeSpawns ? "armed" : "off");
     if (r.needWrap && !ctx.why.empty())
         LOG_WARN("[teams] the set-up wrap is not in place (%s)%s", ctx.why.c_str(),
-                 r.capped6 ? ": every team keeps at most 6 worms in this match" : ": the spawn solver falls back to after Initialise");
+                 r.capped6                ? ": every team keeps at most 6 worms in this match"
+                 : s.slots == kMaxSlots ? ": the 32-slot set-up fixes are not installed; the spawn solver falls back to after Initialise"
+                                          : ": the spawn solver falls back to after Initialise");
     jlog::Rec("teams", r.capped6 ? jlog::Level::Warn : jlog::Level::Info, "applied")
         .Uint("n", static_cast<uint64_t>(r.n)).Str("requested", req).Str("final", fin).Str("was", was)
         .Bool("clamped", r.plan.clamped).Bool("wrap", g_vm.p.wrap).Bool("wrapTeams", r.wrapTeams).Bool("capped6", r.capped6)
@@ -307,6 +358,10 @@ void OnVmClosed() {
     if (!g_vm.live) return;
     g_vm.live = false;
     LogRestore(g_machine.Restore(), "the match VM closed");
+    if (w32::Mode() != 16) {
+        w32::SetMode(16);
+        LOG_INFO("[teams] w32 mode 16 (the match VM closed)");
+    }
     g_vm.p = Policy{};
     g_vm.rep = Report{};
 }
@@ -315,8 +370,13 @@ void SetTestOverride(const TestSpec* t) {
     g_testArmed = t != nullptr;
     g_test = t ? *t : TestSpec{};
     UpdateHookWanted();
-    if (t) LOG_INFO("[teams] a Test's teams are armed for the next match VM: worms %d/%d/%d/%d, spawns %s", t->worms[0], t->worms[1], t->worms[2],
-                    t->worms[3], t->safeSpawns ? "safe" : "engine");
+    if (t) LOG_INFO("[teams] a Test's teams are armed for the next match VM: worms %d/%d/%d/%d, spawns %s, slots %d", t->worms[0], t->worms[1],
+                    t->worms[2], t->worms[3], t->safeSpawns ? "safe" : "engine", t->slots);
+    // The w32 mode is chosen here, on the main thread, before the load frame (docs/w32-re.md Q1.4); OnVmCreated only
+    // re-asserts it.
+    if (g_vm.live) return;
+    // A disarm (any thread) is undone by OnFrame on the main thread.
+    if (t && (t->slots == 32 || w32::Mode() != 16)) ChooseSlots(t->slots == 32 ? 32 : 16, "the Test (armed)");
 }
 bool TestOverrideArmed() { return g_testArmed; }
 
@@ -341,7 +401,8 @@ void PublishApplied(uint64_t solverDigest) {
     g_vm.rep.n = g_vm.p.n;
     for (int i = 0; i < kMaxTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
     g_vm.rep.digest = solverDigest;
-    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest));
+    g_vm.rep.slots = g_vm.p.slots;
+    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv()));
     LOG_INFO("[teams] applied: teams fnv %s (%d teams, %s worms, solver digest %016llx)", g_vm.rep.fnv16.c_str(), g_vm.p.n,
              Counts(g_vm.p.counts, g_vm.p.n).c_str(), static_cast<unsigned long long>(solverDigest));
     jlog::Rec("teams", jlog::Level::Info, "published").Str("fnv", g_vm.rep.fnv16).Hex("digest", solverDigest);
@@ -351,5 +412,6 @@ void PublishApplied(uint64_t solverDigest) {
 Report Applied() { return g_vm.live ? g_vm.rep : Report{}; }
 void SetPublishSink(PublishFn fn) { g_sink = fn; }
 bool RecordingFeature() { return g_vm.live && g_vm.p.hasTeams; }
+bool RecordingFeature32() { return g_vm.live && g_vm.p.slots == 32; }
 
 }  // namespace melange::teams

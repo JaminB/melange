@@ -541,6 +541,40 @@ peer. GameInitData is read in the match VM, which runs Lua 5.0 (no `#` operator)
 
 Every `lw-*.mjs` scenario also takes `--agent <id>` (the lease's agent name) and `--rules <name>` (the run's rules
 folder becomes `Melange/rules-lw-<name>...`, so a gate run starts from a clean draft without moving the Erg projects).
+On Melange 0.20 they also take `--spawns <va-spawns folder>` (the 32-slot checker,
+`melange-private-wt-w32/testmods/va-spawns`, reads 16-slot matches the same way). `lw-landsraad-teams.mjs` takes
+`--shots <label prefix>` and reads Landsraad's `TEAMS.cap32()`: with Landsraad 1.2 on a 32-slot core, All teams 8 is
+`{worms 8, spawns safe, slots 32}`, the preview reads "8/8/8/8 - 32 worms" and the 4-team Quick Game plays 8/8/8/8 in
+32-mode (checked with `teams.w32`); with Landsraad 1.1 the 0.19 expectations hold. `lw-net-quad.mjs` expects the
+16-worm cut, so on 0.20 it runs with Landsraad 1.1 (`w32-net-quad.mjs` is the Landsraad 1.2 quad). `lw-net-pair.mjs
+old` needs `<out>/../ls100`: `git archive origin/main plugins/landsraad/mod | tar -x -C <out>/../ls100`.
+
+### `w32-*.mjs` (Melange 0.20: 32 worms, 4 teams x 8)
+
+The 32-worm scenarios drive an Erg Test Quick Game (`level.test`, human teams, `slots: 32` for 32 worms) on
+Multi.DinerMight from one solo lease on W, with va-probe, va-spawns (the 32-slot checker, `melange-private-wt-w32`) and
+va-kit. Their default build is the integration build `melange-wt-020/dist-va-w32` (`pt build --out va-w32`); `--build`
+takes another. The layer's state comes from the automation verb `teams.w32` (`[w32] status {...}`: ready, mode, active,
+actors, budgets); every run counts the new `ASSERT` lines and fails on `kMaxWorms`, `m_nFreeActorListIndex` or
+`CommentService`. Each writes `<out>/<tag>.json` and `progress-<tag>.log`. What each found is in docs/w32-re.md.
+
+| Scenario | Phases | Proves |
+|---|---|---|
+| `w32-merge.mjs` | `smoke` | the integration smoke: 8/8/8/8 `slots: 32` starts with 32 active worms, mode 32 and 0 invalid spawns; quit: mode 16; then 4/4/4/4 without `slots` plays in mode 16 |
+| `w32-engine.mjs` | `a`, `b`, `c` | (a) 8/8/8/8 rotation: every slot 0..31 gets a turn, shots of slots 16+; (b) 4/4/4/4 without `slots` (the 16-slot identity, `--build` a 0.19 dist or `--worms32 0` for the baselines); (c) 2x8 in 32-mode |
+| `w32-actors.mjs` | `a`, `b`, `c`, `compare` | the 125-id actor table: the id stream against the vanilla allocator model (a, with `[Teams] W32ActorLog=1`), 8/8/8/8 under heavy fire (b: mines, cluster, air strike; also the budgets checks), the 4/4/4/4 control (c) |
+| `w32-budgets.mjs` | `rec`, `replay` | a 0.19 recording (`melange-wt-019/dist-va-lw-019`) replayed tick for tick on the 0.20 build |
+| `w32-entities.mjs` | step commands (`lease`, `give`, `place`, `fire`, `watch`, `release`, ...) | poison, the sentry gun and Bubble Trouble with worms in slots 16+ (`[Teams] W32Trace=1`) |
+| `w32-spike.mjs` | `A`, `B`, `C`, `D` | the spike's evidence on the scratch probe build (not a regression test) |
+| `w32-local.mjs` | `calib`, `rotation`, `stress`, `bubble`, `masskill`, `mixed`, `rec`, `refuse`, `perf`, `listing` (comma-separated share a lease); `rounds` and `results` only with `--mayEnd` | the offline game test (gt-w32-local): checker controls on slots 16+, a 34-turn 4x8 rotation, weapons stress with pools and address space (`--counts 4,4,4,4` for the control), Bubble Trouble from slot 16+, 21 kills in one turn, mixed counts, Wormsign record/replay (`--recQuit menu`) and the 0.19 refusal (`--build` the 0.19 dist), busy ms at 16 and 32 |
+| `w32-modes.mjs` | `cramped`, `mines`, `ergspots`, `ergbuild`, `ergknots`, `ergold`, `survivor`, `destruction`, `statue`, `wormpot`, `sandtide`, `kanly`, `loadcheck` (phases of one plugin set share a lease) | the modes and maps game test (gt-w32-modes): cramped maps at 4x8 (engine baseline, safe 0 invalid or a documented L6), a vanilla mine factory fire aimed at a worm 16+, 32-knot Erg levels (knots, teams, bad knots) and Caldera's published 16 knots, Survivor (one worm a team, the respawn into slot 17), MultiplayerDestruction and StatueDefend through the Versus route (random landscapes, which a Test cannot load) with a team eliminated, Wormpot OneShotOneKill / EnergyOrEnemy / SpecialistWorms on all 32, Sandtide 1.1.1's curse and break-out on slots 16+ (a staged teamClockMs 20000 copy), Kanly 4 turns |
+| `w32-ai.mjs` | `ai32`, `ai16`, `compare` (each phase its own lease) | the AI game test (gt-w32-ai): Landsraad 1.2 sets all teams to 8 (or 4) through its test copy, the Versus `versus4` route starts 1 human + 3 CPU, the CPU teams fight 3 turns each: the AIParams loop sets every CPU slot (8..31), CPU turns on slots 16..31 move and fire, each turn's thinking time (`[Teams] W32Trace=1`, set by the scenario), no AITurnAction / kMaxWorms assert, checker 0 invalid; `compare` puts the thinking times at 32 and 16 side by side |
+| `w32-net-pair.mjs` | `gate`, `eq`, `m32` (each its own pair lease, P1 or P2); `rec`, `replay` (solo leases on W) | the LocalNet pair and 0.19 compatibility test (gt-w32-net-pair): `gate` a 0.20 host's `slots: 32` document is acked `err:unknown_field` by a 0.19 joiner and the start is held, then the host's lower counts (Landsraad drops `slots`) start a 2x4 match; `gate` and `eq` play that 16-slot match both ways (0.20 host + 0.19 joiner, 0.19 host + 0.20 joiner) for 10 fired turns: `pt desync`, applied forms, teams fnv and spawn tables equal; `m32` both 0.20 with a Landsraad 1.1 joiner (no Lua error), 2x8 in 32-mode for 10 fired turns; `rec` records two 0.19 Tests (with and without `teams`), `replay` replays them on 0.20 with `compared == matched` in mode 16. Pass `--b20`, `--b19`, `--ls12`, `--ls11` for other builds and worktrees |
+| `w32-net-quad.mjs` | `quad` (one exclusive A+B+C+D lease, `lease-quad.mjs`, 45 min) | the LocalNet quad test (gt-w32-net-quad): the host's Landsraad 1.2 All teams 8 with 4 lobby members writes `slots: 32`; every peer's preview "8/8/8/8 - 32 worms", every member acks, the start is not held; 32-mode with 32 active on all four, checker 0 problems of 32, tables, spawns digests and applied forms equal; 12 fired turns (round 1 = slots 0, 8, 16, 24) by the active machine only, `pt desync` per pair, actors low-water >= 8, no TurnEndValFailed. Multi-round is not run: online matches have one round (docs/w32-re.md) |
+
+The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowEnd` / `allowWater` only where a test
+needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
+`w32-<task>-`, and the match never reaches its results screen (the lease is released after the last check).
 
 ## Reference runs
 

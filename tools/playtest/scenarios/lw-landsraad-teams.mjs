@@ -18,7 +18,9 @@
 // driven through the test copy (landsraad-lib.mjs makeTestCopy): the real F8 key opens it, Ctrl+Tab goes through the
 // panel's own key handler, and a stepper click is the same ST.TEAMS call the panel makes. The pause menu is the quit
 // route (the Steam save is sandboxed by the pt profile; pt release reports save.changed).
-// Flags: --out D (evidence), --build <dist>, --landsraad <plugin worktree>, --inst W.
+// Flags: --out D (evidence), --build <dist>, --landsraad <plugin worktree>, --inst W, --spawns <va-spawns folder>,
+// --shots <label prefix>. With Landsraad 1.2 on a 32-slot core (Melange 0.20) All teams 8 carries `slots: 32` and the
+// Quick Game with 4 teams plays 8/8/8/8 in 32-mode; with Landsraad 1.1 the 0.19 expectations hold (cut to 4/4/4/4).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -30,7 +32,8 @@ const DESK = "C:/Users/Jamin/Desktop";
 const WT = path.resolve(HERE, "..", "..", "..").replace(/\\/g, "/");
 const BUILD = a.build || `${WT}/dist-va-lw-019`;
 const LSWT = a.landsraad || `${DESK}/melange-plugins-landsraad-11`;
-const SPAWNS_MOD = `${DESK}/melange-private-wt-lw/testmods/va-spawns`;
+// --spawns: another va-spawns (the 32-slot checker of melange-private-wt-w32 for a Melange 0.20 gate)
+const SPAWNS_MOD = a.spawns || `${DESK}/melange-private-wt-lw/testmods/va-spawns`;
 const PROBE_MOD = `${DESK}/melange-private/testmods/va-probe`;
 const INST = String(a.inst || "W").toUpperCase();
 const OUT = String(a.out || `${process.env.TEMP?.replace(/\\/g, "/") || "C:/Temp"}/lw-landsraad-teams`).replace(/\\/g, "/");
@@ -44,7 +47,22 @@ let L = null, c = null, copy = null, m0 = null, shotN = 0;
 const arr = (x) => (Array.isArray(x) ? x : []);
 // pt lua gives back the JSON-decoded value of a wum.json.encode result: an object already, or a string
 const J = (v) => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };
-const lbl = (s) => `lw-gtB-${s}`.slice(0, 40);
+const lbl = (s) => `${a.shots || "lw-gtB"}-${s}`.slice(0, 40);
+// Landsraad 1.2 on a core that holds 32 worms (TEAMS.cap32) writes `slots: 32` itself when the counts of the teams that
+// could start need more than 16 (offline: 4 teams), so All teams 8 is {worms 8, spawns safe, slots 32}, its preview says
+// "8/8/8/8 - 32 worms" and a Quick Game with 4 teams plays 8/8/8/8 in 32-mode. Landsraad 1.1 (or a 16-slot core) keeps
+// the 0.19 texts and the cut to 4/4/4/4. CAP32 is read from the test copy at the first panel use.
+let CAP32 = null;
+const canon = (x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon(x[k])])) : x);
+const sameDoc = (x, y) => JSON.stringify(canon(x)) === JSON.stringify(canon(y));
+const ALL8 = () => (CAP32 ? { slots: 32, spawns: "safe", worms: 8 } : { spawns: "safe", worms: 8 });
+async function readCap32() {
+  if (CAP32 !== null) return CAP32;
+  const v = await lsj("local T=LANDSRAAD_DBG.ST.TEAMS return wum.json.encode({cap=(T.cap32 and T.cap32()) and true or false})");
+  CAP32 = v?.cap === true;
+  c.fact("landsraadCap32", CAP32);
+  return CAP32;
+}
 const saveJson = (name, v) => fs.writeFileSync(`${OUT}/${PHASE}-${name}`, typeof v === "string" ? v : JSON.stringify(v, null, 1));
 const total = (e) => e.reduce((x, y) => x + y, 0);
 const sumOf = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
@@ -269,12 +287,17 @@ async function phaseA() {
   const tab = await teamsTab();
   c.add("1.ctrl-tab-to-teams", tab.tab === "teams", JSON.stringify(tab.seen));
   await shot("tab");
+  await readCap32();
   const clicks = [];
   for (let i = 0; i < 5; i++) clicks.push((await lsj(CLICK_ALL(1))).all);
   const d1 = await docTeams();
-  c.add("1.all-teams-8", sameJson(clicks, [4, 5, 6, 7, 8]) && sameJson(d1.teams, { spawns: "safe", worms: 8 }), JSON.stringify({ clicks, teams: d1.teams }));
-  const want = ["With 2 teams: 8/8 (16 worms).", "With 3 teams: 6/5/5 (asked 8/8/8) - the game holds 16 worms.", "With 4 teams: 4/4/4/4 (asked 8/8/8/8) - the game holds 16 worms."];
-  c.add("1.preview-text", sameJson(d1.prev, want), JSON.stringify(d1.prev));
+  c.add("1.all-teams-8", sameJson(clicks, [4, 5, 6, 7, 8]) && sameDoc(d1.teams, ALL8()), JSON.stringify({ clicks, teams: d1.teams, cap32: CAP32 }));
+  const want = CAP32
+    ? ["With 2 teams: 8/8 - 16 worms (every player needs Melange 0.20).", "With 3 teams: 8/8/8 - 24 worms (every player needs Melange 0.20).", "With 4 teams: 8/8/8/8 - 32 worms (every player needs Melange 0.20)."]
+    : ["With 2 teams: 8/8 (16 worms).", "With 3 teams: 6/5/5 (asked 8/8/8) - the game holds 16 worms.", "With 4 teams: 4/4/4/4 (asked 8/8/8/8) - the game holds 16 worms."];
+  // with slots 32 the 2-team line may also take the plain 16-worm form (the core's plan cap for 2 teams)
+  const prevOk = sameJson(d1.prev, want) || (CAP32 && sameJson(d1.prev, ["With 2 teams: 8/8 (16 worms).", want[1], want[2]]));
+  c.add("1.preview-text", prevOk, JSON.stringify(d1.prev));
   await shot("all8");
   await ls('LANDSRAAD_DBG.SHELL.setQuery("preview") return true');
   await sleep(600);
@@ -290,10 +313,11 @@ async function phaseA() {
   const pp = await mcp("landsraad_propose", { title: "Teams 8 and 2", summary: "worms per team test" });
   const pst = await mcp("landsraad_proposal_status", {});
   c.add("1.mcp-propose", ps.s?.ok === true && pp.s?.status === "awaiting-host" && pst.s?.status === "pending",
-    JSON.stringify({ set: ps.s?.changes?.map((x) => x.path), propose: pp.s?.status, status: pst.s?.status }));
+    JSON.stringify({ set: ps.s?.changes?.map((x) => x.path), setOk: ps.s?.ok ?? null, propose: pp.s?.status ?? null, status: pst.s?.status ?? null,
+      texts: [ps, pp, pst].map((x) => `${x.isError ? "ERR " : ""}${String(x.text).slice(0, 200)}`) }));
   await mcp("landsraad_proposal_discard", {});
   const d1b = await docTeams();
-  c.add("1.draft-untouched-by-proposal", sameJson(d1b.teams, { spawns: "safe", worms: 8 }) && d1b.active === true, JSON.stringify({ teams: d1b.teams, active: d1b.active }));
+  c.add("1.draft-untouched-by-proposal", sameDoc(d1b.teams, ALL8()) && d1b.active === true, JSON.stringify({ teams: d1b.teams, active: d1b.active }));
 
   // ---- 1b. Versus, 2 human teams, 8/8
   m0 = await mark(L, INST);
@@ -325,13 +349,25 @@ async function phaseA() {
   // back to the main menu: close the popup, leave the screen (lose changes: Yes), leave Local Game
   await keys(L, INST, "key ESCAPE;wait 2500;key ESCAPE;wait 3000;key DOWN;wait 500;key RETURN;wait 4000;key ESCAPE;wait 3500");
 
-  // ---- 2. Quick Game, 4 teams, all teams 8 -> 4/4/4/4
+  // ---- 2. Quick Game, 4 teams, all teams 8 -> 4/4/4/4 (Landsraad 1.2 on a 32-slot core: 8/8/8/8 in 32-mode)
   const d2 = await docTeams();
-  c.add("2.draft-still-8-and-on", sameJson(d2.teams, { spawns: "safe", worms: 8 }) && d2.active === true, JSON.stringify(d2.teams));
+  c.add("2.draft-still-8-and-on", sameDoc(d2.teams, ALL8()) && d2.active === true, JSON.stringify(d2.teams));
   m0 = await mark(L, INST);
   r = await startMatch("q4");
   if (!c.add("2.quick-4-teams-start", r.ok, r.failed?.why || "match")) throw new Error("q4 clamp");
-  await judge("2.quick-clamp", [4, 4, 4, 4], { planRe: /\[teams\] 4 teams: requested 8\/8\/8\/8 -> 4\/4\/4\/4 \(16-worm cap\)/, shotName: "4x4-clamp" });
+  if (CAP32) {
+    await judge("2.quick-4x8", [8, 8, 8, 8], { planRe: /\[teams\] 4 teams: requested 8\/8\/8\/8 -> 8\/8\/8\/8/, shotName: "4x8-32" });
+    let s = null;
+    for (let i = 0; i < 3 && !s; i++) {
+      const w = await verb(L, INST, "teams.w32");
+      const l = [...w].reverse().find((x) => x.includes("[w32] status "));
+      if (l) { try { s = JSON.parse(l.slice(l.indexOf("[w32] status ") + 13)); } catch { /* */ } }
+      if (!s) await sleep(1500);
+    }
+    c.add("2.w32-mode-32", s?.ready === true && s?.mode === 32 && s?.active === 32, JSON.stringify(s && { ready: s.ready, mode: s.mode, active: s.active, activeMask: s.activeMask, actors: s.actors && { free: s.actors.free, lowWater: s.actors.lowWater, overflows: s.actors.overflows } }));
+  } else {
+    await judge("2.quick-clamp", [4, 4, 4, 4], { planRe: /\[teams\] 4 teams: requested 8\/8\/8\/8 -> 4\/4\/4\/4 \(16-worm cap\)/, shotName: "4x4-clamp" });
+  }
   c.add("2.quit", await quitMatch(), "menu");
 
   // ---- 4. per team 8/2, Versus
@@ -437,10 +473,11 @@ async function phaseB() {
 
   // ---- 9. mode switch and a built-in preset keep doc.teams
   await cleanDraft();
+  await readCap32();
   await lsj(CLICK_ALL(1)); for (let i = 0; i < 4; i++) await lsj(CLICK_ALL(1));
   const keep = await docTeams();
-  const want9 = { spawns: "safe", worms: 8 };
-  c.add("9.draft-all-8", sameJson(keep.teams, want9), JSON.stringify(keep.teams));
+  const want9 = ALL8();
+  c.add("9.draft-all-8", sameDoc(keep.teams, want9), JSON.stringify(keep.teams));
   const modes = await lsj("local o={} for _,m in ipairs(LANDSRAAD_DBG.ST.modes and LANDSRAAD_DBG.ST.modes() or {}) do o[#o+1]=m.id end return wum.json.encode(o)").catch(() => []);
   const ids = ["kanly/kanly", "sandtide/sandworms", "vanilla/FE.Scheme.Pro", "vanilla/FE.Scheme.Standard"];
   const sw = [];
@@ -448,7 +485,7 @@ async function phaseB() {
     const s = await lsj(`local ST=LANDSRAAD_DBG.ST local ok=ST.rebase("${id}","keep") return wum.json.encode({ok=ok, mode=ST.modeId(), teams=ST.doc().teams or "none"})`).catch((e) => ({ err: String(e.message || e).slice(0, 100) }));
     sw.push({ id, ...s });
   }
-  const swOk = sw.every((x) => x.ok === true && sameJson(x.teams, want9));
+  const swOk = sw.every((x) => x.ok === true && sameDoc(x.teams, want9));
   c.add("9.mode-switch-keeps-teams", swOk, JSON.stringify(sw));
   const bp = await lsj('local ST=LANDSRAAD_DBG.ST local l=ST.builtinPresets() local o={} for _,p in ipairs(l) do o[#o+1]=p.id end return wum.json.encode({mode=ST.modeId(), ids=o})');
   const sw2 = [];
@@ -457,9 +494,9 @@ async function phaseB() {
     sw2.push(o);
   }
   const loaded = sw2.flatMap((x) => arr(x.res));
-  c.add("9.builtin-preset-keeps-teams", loaded.length > 0 && loaded.every((x) => x.ok === true && sameJson(x.teams, want9)), JSON.stringify({ perMode: sw2.map((x) => `${x.mode}:${x.n}`), loaded: loaded.length, bad: loaded.filter((x) => !(x.ok === true && sameJson(x.teams, want9))) }));
+  c.add("9.builtin-preset-keeps-teams", loaded.length > 0 && loaded.every((x) => x.ok === true && sameDoc(x.teams, want9)), JSON.stringify({ perMode: sw2.map((x) => `${x.mode}:${x.n}`), loaded: loaded.length, bad: loaded.filter((x) => !(x.ok === true && sameDoc(x.teams, want9))) }));
   const rs = await lsj(`local ST=LANDSRAAD_DBG.ST local ok=ST.resetToMode() return wum.json.encode({ok=ok, teams=ST.doc().teams or "none"})`);
-  c.add("9.reset-to-mode-keeps-teams", rs.ok === true && sameJson(rs.teams, want9), JSON.stringify(rs));
+  c.add("9.reset-to-mode-keeps-teams", rs.ok === true && sameDoc(rs.teams, want9), JSON.stringify(rs));
   c.fact("modesListed", modes);
   c.fact("builtinPresets", bp);
   await openPanelF8(); await teamsTab();
@@ -478,10 +515,11 @@ async function phaseC() {
   await begin("gt-lw-local-real C: Wormsign replay of a 2x8 Quick Game");
   await cleanDraft();
   await openPanelF8(); await teamsTab();
+  await readCap32();
   for (let i = 0; i < 5; i++) await lsj(CLICK_ALL(1));
   await useRules(true);
   const d = await docTeams();
-  c.add("8.draft-all-8", sameJson(d.teams, { spawns: "safe", worms: 8 }), JSON.stringify(d.teams));
+  c.add("8.draft-all-8", sameDoc(d.teams, ALL8()), JSON.stringify(d.teams));
   await closePanel();
   // ---- record: Quick Game, 2 players, 8/8
   m0 = await mark(L, INST);

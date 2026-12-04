@@ -1,5 +1,7 @@
 #include "teams/core.h"
 
+#include "teams/w32/w32.h"
+
 #include <cstdio>
 
 namespace melange::teams {
@@ -48,13 +50,15 @@ VmResult Machine::Apply(uintptr_t init, const Spec& s, SwapFn swap, void* user) 
         r.was[i] = cur[i];
         r.lobby[i] = i < n ? b_.orig[i] : 0;
     }
-    r.plan = Plan(s.worms, r.lobby, n);
+    r.plan = Plan(s.worms, r.lobby, n, s.slots);
     bool over6 = false;
     for (int i = 0; i < n; ++i) {
         r.counts[i] = r.plan.counts[i];
         over6 = over6 || r.counts[i] > kVanillaPerTeam;
     }
-    r.needWrap = over6 || s.safeSpawns;
+    // 0.20 (w32): a 32-slot match always takes the melangeInitialise entry (it installs the 32-mode Lua fixes there);
+    // the team wrap (worms 7..8) is still asked only for a count over 6.
+    r.needWrap = over6 || s.safeSpawns || s.slots == kMaxSlots;
     const bool wrapped = r.needWrap && swap && swap(over6, user);
     r.wrapTeams = over6 && wrapped;
     if (over6 && !wrapped) {
@@ -127,12 +131,16 @@ std::string WormName(int k, std::string_view w1, std::string_view w2) {
     return Utf8Cut(base, kMaxWormNameBytes - kSuffix.size()) + std::string(kSuffix);
 }
 
-uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest) {
+uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest, int slots, uint32_t patchSetFnv) {
     uint64_t h = 0xcbf29ce484222325ull;
     auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
     byte(static_cast<uint8_t>(n));
     for (int i = 0; i < kMaxTeams; ++i) byte(static_cast<uint8_t>(counts ? counts[i] : 0));
     for (int i = 0; i < 8; ++i) byte(static_cast<uint8_t>(solverDigest >> (8 * i)));
+    if (slots == 32) {
+        byte(32);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(patchSetFnv >> (8 * i)));
+    }
     return h;
 }
 
@@ -142,19 +150,130 @@ std::string Hex16(uint64_t v) {
     return b;
 }
 
-std::string WrapChunk(bool wrapTeams) {
+namespace {
+// The 32-slot name tables as Lua table constructors: 'Worm.Data%02d' / 'Inventory.Worm%02d' for 0..31, then '' (the
+// string library is not open in the match VM, so they are spelled out). Index i + 1 is slot i, as in the originals.
+std::string W32NameTable(const char* prefix) {
+    std::string t = "{";
+    char b[48];
+    for (int i = 0; i < 32; ++i) {
+        snprintf(b, sizeof b, "\"%s%.2d\",", prefix, i);
+        t += b;
+    }
+    return t + "\"\"}";
+}
+
+// The 32-slot part of melangeInitialise (item 1-4 of MASTER 2.11), run once per VM before the level's Initialise.
+// The name helpers and the DoOncePerTurnFunctions wrap stay for the whole match (Worm_Died, SetupTeleportIn and the
+// unspawn wrap call them after Initialise); only lib_SetupMultiplayer is put back with the other temporary wraps.
+// Worm.Data16..31 are first reset to the blank clone made at boot (w32::kBlankWorm; without it: Active and PlayedInGame
+// false, Name ''). The level load gives slots 0..15 fresh containers every match, but 16..31 keep what the last 32-slot
+// match wrote, so a slot this match's set-up does not fill (8/7/6/5 leaves 26..31) carried an old worm's name, team and
+// flags: wum.game.worms listed it as a dead worm, and the Wormsign worm hash (every slot's bytes) depended on what the
+// process had played before (gt-w32-local, 2026-12-03: 8/8/8/8 then 8/7/6/5 listed 32 worms, 6 of them dead).
+std::string W32Install() {
+    std::string c = R"LUA(  if w32mode and not w32done then
+    w32done = true
+    local wn = )LUA" + W32NameTable("Worm.Data") + R"LUA(
+    local inv = )LUA" + W32NameTable("Inventory.Worm") + R"LUA(
+    local blank = ')LUA" + std::string(w32::kBlankWorm) + R"LUA('
+    local haveBlank = CopyContainer ~= nil and QueryContainer ~= nil and QueryContainer(blank) ~= nil
+    for i = 16, 31 do
+      if haveBlank then
+        CopyContainer(blank, wn[i + 1])
+      elseif EditContainer and CloseContainer then
+        local lock, e = EditContainer(wn[i + 1])
+        if lock then
+          if e then
+            e.Active = false
+            e.PlayedInGame = false
+            e.Name = ''
+          end
+          CloseContainer(lock)
+        end
+      end
+    end
+    lib_GetWormContainerName = function(i) return wn[i + 1] end
+    lib_GetWormInventoryName = function(i) return inv[i + 1] end
+    lib_GetWormName = function(i)
+      if i < 0 then return '' end
+      if i > 31 then return '' end
+      local c = QueryContainer(lib_GetWormContainerName(i))
+      return c.Name
+    end
+    local survivor = false
+    local kind = 0
+    if UpdateCounter then
+      if Land_NewShape then kind = 1 elseif Crate_Destroyed then kind = 2 else survivor = true end
+    end
+    if survivor and origSetup then
+      setupWrap = function()
+        origSetup()
+        local first = {}
+        for i = 0, 31 do
+          local w = QueryContainer(lib_GetWormContainerName(i))
+          if w and w.Active then
+            local t = w.TeamIndex
+            if first[t] == nil then
+              first[t] = i
+            elseif i >= 16 then
+              local lock, e = EditContainer(lib_GetWormContainerName(i))
+              e.Active = false
+              CloseContainer(lock)
+            end
+          end
+        end
+      end
+      lib_SetupMultiplayer = setupWrap
+    end
+    local doOnce = DoOncePerTurnFunctions
+    if kind > 0 and doOnce then
+      DoOncePerTurnFunctions = function()
+        local before = {}
+        for t = 0, 3 do
+          if kind == 1 then before[t] = GetData('DestructionTeamDied.' .. t)
+          elseif g_TeamStatues then before[t] = g_TeamStatues[t + 1] end
+        end
+        doOnce()
+        for t = 0, 3 do
+          local died = false
+          if kind == 1 then died = before[t] == 0 and GetData('DestructionTeamDied.' .. t) == 1
+          elseif g_TeamStatues then died = before[t] ~= nil and before[t] ~= -1 and g_TeamStatues[t + 1] == -1 end
+          if died then
+            for i = 16, 31 do
+              local c = QueryContainer(lib_GetWormContainerName(i))
+              if c and c.TeamIndex == t then SendIntMessage('WXWormManager.UnspawnWorm', i) end
+            end
+          end
+        end
+      end
+    end
+    hook("w32", survivor and 1 or 0, kind)
+  end
+)LUA";
+    return c;
+}
+
+}  // namespace
+
+std::string WrapChunk(bool wrapTeams, bool w32) {
     // Lua 5.0: lib_SetupMultiplayerTeam takes 20 fixed parameters (lib_help proto42), creates worms for NumWorms >= 1..6
     // and then counts TeamIndex up. The string library is not open in the match VM, so the names come from C.
     std::string c = wrapTeams ? "local wrapTeams = true\n" : "local wrapTeams = false\n";
+    c += w32 ? "local w32mode = true\n" : "local w32mode = false\n";
     c += R"LUA(local hook = melangeTeams
 local busy = false
+local w32done = false
 local clampDone = false
 function melangeInitialise()
   local init = Initialise
   if init == nil then hook("noinit") return end
   if busy or init == melangeInitialise then return end
   busy = true
+  local setupWrap = nil
+  local origSetup = lib_SetupMultiplayer
 )LUA";
+    if (w32) c += W32Install();
     // Wormpot's SetSpecialistTeam(NumWorms, Team) reads a 6x6 table: 7 or 8 worms index past it and raise "attempt to
     // compare number with nil", which ended the level's Initialise. With a count over 6 it is wrapped to see at most 6.
     if (wrapTeams)
@@ -203,6 +322,7 @@ function melangeInitialise()
   if pcall then ok, err = pcall(init) else init() end
   if teamWrap and lib_SetupMultiplayerTeam == teamWrap then lib_SetupMultiplayerTeam = origTeam end
   if minesWrap and lib_SetupMinesAndOildrums == minesWrap then lib_SetupMinesAndOildrums = origMines end
+  if setupWrap and lib_SetupMultiplayer == setupWrap then lib_SetupMultiplayer = origSetup end
   busy = false
   hook("leave", ok, pcall ~= nil)
   if not ok then error(err, 0) end

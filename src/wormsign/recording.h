@@ -33,7 +33,8 @@ struct Recording {
 };
 
 // Core features a recording's HEAD "fixes" may list and this build replays: "teams-1" (worms per team, Melange 0.19;
-// teams/apply.h). An older Melange takes them for sim fixes and refuses the recording.
+// teams/apply.h) and "worms-32" (a match with 32 worm slots, Melange 0.20). An older Melange takes them for sim fixes
+// and refuses the recording.
 bool IsCoreFeature(const std::string& name);
 
 // Decodes every chunk the player needs. False with *err for a file that cannot be replayed at all.
@@ -45,6 +46,7 @@ struct ArmEnv {
     bool anyContent = false;          // [Wormsign] ReplayAnyContent
     bool inLobby = false, online = false, inMatch = false;
     bool rulesAvailable = false;      // this build applies match rules (rules::ApplyReady)
+    bool w32Ready = false;            // this machine holds 32 worm slots (teams::w32::Ready, Melange 0.20)
 };
 // Why this recording cannot be armed here, or "" when it can.
 std::string ArmRefusal(const Recording& rec, const ArmEnv& env);

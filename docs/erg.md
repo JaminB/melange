@@ -50,9 +50,10 @@ A map's spawn mode is either:
 
 - **Random** (the default): worms land wherever the game's own random spawn logic puts them, same as an unedited
   map.
-- **Knots:** place numbered markers `WORM0`, `WORM1`, ... (up to 16, `WORM0`..`WORM15`); worm *i* always starts on marker *i*. The
+- **Knots:** place numbered markers `WORM0`, `WORM1`, ... (up to 32, `WORM0`..`WORM31`); worm *i* always starts on marker *i*. The
   generated setup covers the markers the map has, counting from `WORM0` up to the first gap, so a map with eight markers
-  behaves as before and a match of up to 16 worms needs 16. A worm without a marker (past the last, or after a gap) starts
+  behaves as before and a match of up to 16 worms needs 16 (up to 32 worms with Melange 0.20's 32 worm slots, which needs `WORM0`..`WORM31`).
+  The generated setup stops at the match's own worm slots (the Lua global `melangeWormSlots`, 16 or 32), so a map of 32 markers still plays a 16-slot match. A worm without a marker (past the last, or after a gap) starts
   at random, and the checks warn when a match needs more markers than the map has.
 - **Knots by team:** sixteen markers (`WORM0`..`WORM15`), four per team: team 1's worms start on `WORM0`..`WORM3`,
   team 2's on `WORM4`..`WORM7`, team 3's on `WORM8`..`WORM11` and team 4's on `WORM12`..`WORM15`, the first worm of a
@@ -64,6 +65,11 @@ A map's spawn mode is either:
   team 2's on `WORM12`..`WORM15`. Only markers the map has are used (the setup lists them), so put them next to the
   team's own four for a team of eight; a worm without a marker starts at random. A match of three or four teams holds at
   most 16 worms in all and keeps four per team on their own markers, as before.
+  **Eight worms per team (Melange 0.20):** a map with all 32 markers (`WORM0`..`WORM31`) gives each team eight: team 1's worms
+  on `WORM0`..`WORM7`, team 2's on `WORM8`..`WORM15`, team 3's on `WORM16`..`WORM23` and team 4's on `WORM24`..`WORM31`
+  (`WORM<8 x team + place>`), for 4 teams x 8 worms. Such a map does not use the spare-marker rule above; a map with
+  fewer than 32 markers keeps the four-per-team behaviour. Levels already published keep their loops over `0..15`: their
+  worms 16 to 31 get the engine's spawn and the safe-spawn solver, with no marker.
 - **Areas dealt per match** (Melange 0.15): named spawn areas, each in a group (for example four `sand` areas and one
   `palace`), with 1-8 markers each (at most 8 areas and 32 markers, `WORM0`..`WORM31`: area 1's markers first, then
   area 2's, and so on). At the start of every match Melange deals each team one area from the match's seed, so every

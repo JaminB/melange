@@ -19,5 +19,5 @@ std::string ReportJson();
 uint64_t WatchDigest();
 // Test only (level.test spawnsDebug.skipPass1, offline): pass 1 and 1b leave these slots alone in the next match VM
 // that runs the solver, so a bad place reaches the watchdog. Consumed by that VM.
-void SetDebugSkip(uint16_t slotMask);
+void SetDebugSkip(uint32_t slotMask);
 }  // namespace melange::spawns

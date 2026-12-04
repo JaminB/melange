@@ -570,13 +570,13 @@ std::string TeamsCanon(const Registry& reg, const std::string& teams, Resolved* 
     return r->canonical.substr(i + 8, r->canonical.find('}', i) - i - 7);
 }
 
-std::string PlanText(std::initializer_list<int> worms, int n, std::initializer_list<int> lobby = {}) {
+std::string PlanText(std::initializer_list<int> worms, int n, std::initializer_list<int> lobby = {}, int cap = 16) {
     int w[4] = {0, 0, 0, 0}, l[4] = {0, 0, 0, 0};
     int i = 0;
     for (int x : worms) w[i++] = x;
     i = 0;
     for (int x : lobby) l[i++] = x;
-    const auto r = melange::teams::Plan(w, l, n);
+    const auto r = melange::teams::Plan(w, l, n, cap);
     std::string s;
     const int shown = n < 1 ? 1 : n > 4 ? 4 : n;
     for (int k = 0; k < shown; ++k) s += (k ? "/" : "") + std::to_string(r.counts[k]);
@@ -611,6 +611,25 @@ void Teams(const Registry& reg) {
         Check(w.sha256 != none.sha256, "teams change the hash");
     }
 
+    // teams.slots (Melange 0.20): absent and 16 are the same document as 0.19's; 32 is kept, first in the canonical member.
+    {
+        Resolved s16, s32, w8, w8a;
+        Check(TeamsCanon(reg, R"({"worms":8,"spawns":"safe"})", &w8) == R"({"spawns":"safe","worms":[8,8,8,8]})", "0.19 golden canonical text");
+        Check(TeamsCanon(reg, R"({"worms":8,"slots":16})", &s16) == R"({"spawns":"safe","worms":[8,8,8,8]})", "slots 16 is not in the canonical form");
+        Check(s16.sha256 == w8.sha256 && s16.hash16 == w8.hash16 && s16.canonical == w8.canonical, "slots 16 hashes as 0.19");
+        Check(TeamsCanon(reg, R"({"slots":16})", &s16) == R"({"spawns":"safe"})", "slots 16 alone is safe spawns");
+        Check(TeamsCanon(reg, R"({"spawns":"engine","slots":16})", &s16).empty() && s16.sha256 == none.sha256, "engine + slots 16 is absent");
+        Check(TeamsCanon(reg, R"({"worms":8,"slots":32})", &s32) == R"({"slots":32,"spawns":"safe","worms":[8,8,8,8]})", "slots 32 first: " + TeamsCanon(reg, R"({"worms":8,"slots":32})", &s32));
+        Check(s32.sha256 != w8.sha256, "slots 32 changes the hash");
+        Check(TeamsCanon(reg, R"({"slots":32})", &s32) == R"({"slots":32,"spawns":"safe"})", "slots 32 alone");
+        Check(TeamsCanon(reg, R"({"slots":32,"spawns":"engine"})", &s32) == R"({"slots":32,"spawns":"engine"})", "slots 32 with engine spawns is kept");
+        Check(TeamsCanon(reg, R"({"spawns":"safe","slots":32,"worms":[8,8,8,8]})", &w8a) == R"({"slots":32,"spawns":"safe","worms":[8,8,8,8]})", "key order does not matter");
+        Resolved again;
+        Check(ValidateText(w8a.canonical, reg, &again).empty() && again.canonical == w8a.canonical, "the resolved form with slots round-trips");
+        const auto d = ValidateText(Doc("vanilla/FE.Scheme.Standard", R"("teams":{"slots":32,"spawns":"engine"})"), reg, &again);
+        Check(d.empty(), "validates");
+    }
+
     std::vector<Problem> p;
     auto bad = [&](const char* teams, const char* path, const char* code, const char* what) {
         Resolved x;
@@ -635,6 +654,17 @@ void Teams(const Registry& reg) {
     Check(h && h->allowed == std::vector<std::string>({"safe", "engine"}), "enum lists safe and engine");
     bad(R"({"spawns":true})", "teams.spawns", "enum", "bool spawns");
     bad(R"({"spwans":"safe"})", "teams.spwans", "unknown_field", "unknown teams key");
+    h = bad(R"({"slots":24})", "teams.slots", "enum", "slots 24");
+    Check(h && h->allowed == std::vector<std::string>({"16", "32"}), "the slots enum lists 16 and 32");
+    bad(R"({"slots":"32"})", "teams.slots", "enum", "string slots");
+    bad(R"({"slots":32.5})", "teams.slots", "enum", "fractional slots");
+    bad(R"({"slots":0})", "teams.slots", "enum", "slots 0");
+    {
+        Resolved x;
+        TeamsCanon(reg, R"({"nope":1})", &x, &p);
+        const Problem* k = Has(p, "teams.nope", "unknown_field");
+        Check(k && k->message.find("worms, spawns, slots") != std::string::npos, "the unknown teams key message lists worms, spawns, slots");
+    }
     bad("[8]", "teams", "type", "teams as an array");
     bad("8", "teams", "type", "teams as a number");
     {
@@ -650,7 +680,20 @@ void Teams(const Registry& reg) {
     using melange::teams::kMaxPerTeam;
     using melange::teams::kMaxTeams;
     using melange::teams::kMaxTotal;
-    Check(kMaxPerTeam == 8 && kMaxTotal == 16 && kMaxTeams == 4, "the team limits");
+    Check(kMaxPerTeam == 8 && kMaxTotal == 16 && kMaxTeams == 4 && melange::teams::kMaxSlots == 32, "the team limits");
+    Check(PlanText({8, 8, 8, 8}, 4, {}, 32) == "8/8/8/8 32", "cap 32: 8/8/8/8 stays: " + PlanText({8, 8, 8, 8}, 4, {}, 32));
+    Check(PlanText({8, 8, 8, 8}, 4, {}, 16) == "4/4/4/4 clamped 16", "cap 16: 8/8/8/8 -> 4/4/4/4");
+    Check(PlanText({8, 8, 8}, 3, {}, 32) == "8/8/8 24", "cap 32: 8/8/8 is 24: " + PlanText({8, 8, 8}, 3, {}, 32));
+    Check(PlanText({8, 8, 8}, 3, {}, 16) == "6/5/5 clamped 16", "cap 16: 6/5/5");
+    Check(PlanText({8, 8, 8, 8}, 4, {}, 24) == "4/4/4/4 clamped 16", "a cap that is not 16 or 32 counts as 16");
+    Check(PlanText({0, 0, 0, 0}, 4, {8, 8, 8, 8}, 32) == "8/8/8/8 32", "cap 32: the lobby's own counts");
+    {
+        int w[4] = {8, 8, 8, 8};
+        const auto a = melange::teams::Plan(w, nullptr, 4), b = melange::teams::Plan(w, nullptr, 4, 16);
+        bool same = a.total == b.total && a.clamped == b.clamped;
+        for (int i = 0; i < 4; ++i) same = same && a.counts[i] == b.counts[i] && a.requested[i] == b.requested[i];
+        Check(same, "the default cap is 16 (byte-identical to 0.19)");
+    }
     Check(PlanText({8, 8}, 2) == "8/8 16", "8/8 stays: " + PlanText({8, 8}, 2));
     Check(PlanText({8, 8, 8}, 3) == "6/5/5 clamped 16", "8/8/8 -> 6/5/5: " + PlanText({8, 8, 8}, 3));
     Check(PlanText({8, 8, 8, 8}, 4) == "4/4/4/4 clamped 16", "8/8/8/8 -> 4/4/4/4: " + PlanText({8, 8, 8, 8}, 4));
