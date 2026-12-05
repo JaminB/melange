@@ -41,8 +41,10 @@ struct Snapshot {
     uint64_t frame; uint32_t matchSerial;
     Match match;
     Team teams[4]; uint8_t teamCount;
-    Worm worms[16]; uint8_t wormCount;  // only slots with a valid container
+    Worm worms[32]; uint8_t wormCount;  // only slots with a valid container; slots 0..Slots()-1 (32 since Melange 0.20)
 };
+// The worm slots this match uses: 16, or 32 when the agreed rules say teams.slots 32 (Melange 0.20; teams::w32::Slots()).
+int Slots();
 bool Read(Snapshot* out);             // main thread; fault-guarded; false when !Available(); one read per frame
 bool Latest(Snapshot* out);           // any thread: a copy of the last snapshot taken (at most StateHz)
 void Want(uint32_t hz);               // ask for periodic snapshots (max over callers, 0..10); main thread;
@@ -80,4 +82,10 @@ struct LandHit {
 constexpr int kLandRaysPerFrame = 256;       // all callers together; more in one frame: Budget
 constexpr float kLandRayMaxLength = 4096.f;  // a longer segment is searched over its first 4096 units only
 LandRayResult LandRay(const Vec3& a, const Vec3& b, LandHit* out);  // Invalid: a non-finite coordinate
+// The same sweep for deterministic sim-side callers (the spawn solver, inside the match VM's Initialise and its sim
+// ticks): no frame budget (the caller counts its own) and no in-match test. It reads only the land frames and the
+// heightmap and puts the engine's query globals back, so the simulation never sees it (docs/teams-re.md Q7). Main thread.
+LandRayResult LandRaySim(const Vec3& a, const Vec3& b, LandHit* out);
+// Entities without the in-match test, for the same callers (the mines and drums exist inside Initialise). Main thread.
+int EntitiesSim(Entity* out, int max);
 }

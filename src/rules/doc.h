@@ -88,6 +88,16 @@ struct Resolved {
     std::string mode, schemeName;
 };
 
+// The "teams" member (docs/rules.md): worms is 1..8 for every team or up to 4 entries 0..8 (0 = the lobby's count), spawns
+// is "safe" (default) or "engine". Problems carry paths under "teams". False when there is any.
+struct TeamsSpec {
+    int worms[4] = {0, 0, 0, 0};   // padded with 0; all 0 when worms is absent
+    bool anyWorms = false;         // some entry is not 0
+    std::string spawns = "safe";
+    int slots = 16;                // 16 or 32; 16 resolves to absent
+};
+bool ParseTeams(const json::Value& teams, TeamsSpec* out, std::vector<Problem>* problems);
+
 // Validates an authoring (or resolved) document and, when there is no problem and `out` is given, resolves it.
 std::vector<Problem> Validate(const json::Value& doc, const Registry& reg, Resolved* out = nullptr);
 // The same from text: the 24 KB cap, then a strict parse (a duplicate key is reported with its path), then Validate.

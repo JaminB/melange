@@ -14,6 +14,7 @@ struct Recording {
     bool complete = false, online = false;
     std::string exeBuild, contentHash, melange, contributors;  // contributors: "name@version,..." in name order
     std::vector<std::string> fixes;                           // HEAD fixes: the agreed online sim fixes that ran
+    std::vector<std::string> features;                        // HEAD fixes that are core features this build replays (kCoreFeatures)
     std::vector<rec::Seed> seeds;
     std::vector<rec::Draw> draws;
     std::vector<rec::Input> inputs;                           // in call order (callT ascending)
@@ -31,6 +32,11 @@ struct Recording {
     bool ContribHashes(uint32_t tick, std::vector<uint64_t>* out) const;
 };
 
+// Core features a recording's HEAD "fixes" may list and this build replays: "teams-1" (worms per team, Melange 0.19;
+// teams/apply.h) and "worms-32" (a match with 32 worm slots, Melange 0.20). An older Melange takes them for sim fixes
+// and refuses the recording.
+bool IsCoreFeature(const std::string& name);
+
 // Decodes every chunk the player needs. False with *err for a file that cannot be replayed at all.
 bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err);
 
@@ -40,6 +46,7 @@ struct ArmEnv {
     bool anyContent = false;          // [Wormsign] ReplayAnyContent
     bool inLobby = false, online = false, inMatch = false;
     bool rulesAvailable = false;      // this build applies match rules (rules::ApplyReady)
+    bool w32Ready = false;            // this machine holds 32 worm slots (teams::w32::Ready, Melange 0.20)
 };
 // Why this recording cannot be armed here, or "" when it can.
 std::string ArmRefusal(const Recording& rec, const ArmEnv& env);

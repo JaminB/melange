@@ -89,7 +89,7 @@ struct State {
     std::vector<std::string> deaths;
     std::vector<Explosion> explosions;
     size_t explosionsSeen = 0;
-    Worm worms[sw::kMaxWorms];
+    Worm worms[sw::kMaxSlots];
     std::vector<Near> cache;
     uint32_t cachedAt = 0;
 };
@@ -188,7 +188,7 @@ void OnMessage(const bus::MessageView& m, void*) {
     }
     // a dying worm's own blast (worms blow up once they have died; a drowned one has sunk a little by then): a worm that
     // is not alive straight under or over the epicentre goes first
-    for (int s = 0; s < sw::kMaxWorms && sw::GetBackend(); ++s) {
+    for (int s = 0, sEnd = sw::Slots(); s < sEnd && sw::GetBackend(); ++s) {
         sw::WormInfo wi{};
         const bool read = sw::GetBackend()->Read(s, &wi) && wi.active;
         if (read ? sw::Alive(wi) : !g.worms[s].dead) continue;
@@ -214,7 +214,7 @@ void OnMessage(const bus::MessageView& m, void*) {
     g.explosions.push_back(x);
     const size_t idx = g.explosions.size() - 1;
     if (damage <= 0 || !sw::GetBackend()) return;
-    for (int s = 0; s < sw::kMaxWorms; ++s) {
+    for (int s = 0, sEnd = sw::Slots(); s < sEnd; ++s) {
         Worm& w = g.worms[s];
         sw::WormInfo wi{};
         if (!w.seen || w.dead || !sw::GetBackend()->Read(s, &wi) || !sw::Alive(wi)) continue;
@@ -298,7 +298,7 @@ void OnTick(uint32_t tick, void*) {
     if (tick - g.cachedAt >= kCacheEvery || tick < g.cachedAt) RefreshCache(tick);
     const bool first = g.turn >= 1 && g.spawns == "[]";
     jsonmini::Arr spawns;
-    for (int s = 0; s < sw::kMaxWorms; ++s) {
+    for (int s = 0, sEnd = sw::Slots(); s < sEnd; ++s) {
         sw::WormInfo wi{};
         if (!sw::GetBackend()->Read(s, &wi) || !wi.active) continue;
         Worm& w = g.worms[s];

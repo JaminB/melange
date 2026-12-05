@@ -27,6 +27,8 @@
 #include "core/log.h"
 #include "levels/factory.h"
 #include "levels/probe.h"
+#include "spawns/spawns.h"
+#include "teams/apply.h"
 #include "melange/gamestate.h"
 #include "lua/sim/bridge_internal.h"
 #include "lua/sim/sim_worms.h"
@@ -405,10 +407,10 @@ void LandRayOp(const Call& c, Result& r, void*) {
     r.json = jsonmini::Obj().Raw("rays", out.End()).UInt("tick", sim::Tick()).End();
 }
 
-// level.test.placeWorm {worm, pos?: [x, y, z], anchor?, release?}: at the next sim tick the worm in that slot (0-15,
-// wum.game.worms()' slot) stands at pos (world units, its feet): its data container's position is written and its
-// velocity zeroed, as the worm anchor (wum.sim.worm(slot):anchor) writes its pin, so a tester parks a worm on a step,
-// a roof or a mesa without walking it there. anchor: true also anchors it there (it stays through blasts until
+// level.test.placeWorm {worm, pos?: [x, y, z], anchor?, release?}: at the next sim tick the worm in that slot (0-15, or
+// 0-31 in a 32-slot Test; wum.game.worms()' slot) stands at pos (world units, its feet): its data container's position
+// is written and its velocity zeroed, as the worm anchor (wum.sim.worm(slot):anchor) writes its pin, so a tester parks
+// a worm on a step, a roof or a mesa without walking it there. anchor: true also anchors it there (it stays through blasts until
 // release: true, which lets the anchor go and moves nothing). Give pos a little over the ground: the worm settles. A
 // Test only, offline. `last` answers what the previous move did.
 void PlaceWorm(const Call& c, Result& r, void*) {
@@ -416,7 +418,7 @@ void PlaceWorm(const Call& c, Result& r, void*) {
     if (!rpc::ParseParams(c, &p, r)) return;
     double slot = -1;
     bool anchor = false, release = false;
-    if (!Num(p, "worm", 0, simworms::kMaxWorms - 1, -1, &slot, r)) return;
+    if (!Num(p, "worm", 0, simworms::Slots() - 1, -1, &slot, r)) return;
     if (const json::Value* v = p.Get("anchor"); v && !v->IsNull() && !rpc::Flag(p, "anchor", &anchor, r)) return;
     if (const json::Value* v = p.Get("release"); v && !v->IsNull() && !rpc::Flag(p, "release", &release, r)) return;
     const json::Value* pos = p.Get("pos");
@@ -502,7 +504,10 @@ void RoundTime(const Call& c, Result& r, void*) {
 // level.test.probe {}: the Test probe (worm spawns at turn 1, deaths with their causes, explosions) and the mine
 // factory's fires (each mine's spawn and rest) and its last on-demand trigger. Main thread.
 void Probe(const Call&, Result& r, void*) {
-    r.json = jsonmini::Obj().Raw("probe", levels::probe::ReportJson()).Raw("factory", levels::factory::FiresJson()).End();
+    const std::string spawnReport = spawns::ReportJson();   // the solver's report of the match playing (else the last); null when none ran
+    r.json = jsonmini::Obj().Raw("probe", levels::probe::ReportJson()).Raw("factory", levels::factory::FiresJson())
+                 .Bool("spawnsArmed", teams::SpawnsArmed())
+                 .Raw("spawnsReport", spawnReport.empty() ? std::string("null") : spawnReport).End();
 }
 }  // namespace
 

@@ -124,3 +124,14 @@ test("runTest: an earlier Test's end on the channel is not this run's", async ()
   assert.equal(r.final, "playing");
   assert.ok(!r.states.some((x) => x.state === "ended"));
 });
+
+test("runTest passes teams of up to 8 worms and spawns to level.test", async () => {
+  let asked: { teams?: { worms?: number }[]; spawns?: string } | undefined;
+  const erg = {
+    onTest() { return () => {}; },
+    async test(t?: { teams?: { worms?: number }[]; spawns?: string }) { asked = t; return { key: "Multi.DinerMight", state: "playing" }; },
+  };
+  const r = await runTest(erg as never, { timeoutMs: 2000, teams: [{ human: true, worms: 8 }, { human: true, worms: 8 }], spawns: "safe" });
+  assert.equal(r.final, "playing");
+  assert.deepEqual(asked, { teams: [{ human: true, worms: 8 }, { human: true, worms: 8 }], spawns: "safe" });
+});

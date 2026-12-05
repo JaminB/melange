@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { syntheticBlobs } from "../../../web/test/e2e/erg-mock.mjs";
 import { AddDetail, BUILTIN, EditorStore, SetDetail, place, type ErgSession, type Loaded, type Scene } from "../src/core";
 import { commit, detailInfo, resolvePoint } from "../src/lib/place-geom";
-import { runTest } from "../src/lib/place-wait";
+import { runTest, slotsFor, TEST_MAX_WORMS } from "../src/lib/place-wait";
 import { tools } from "../src/tools/place";
 import type { Session } from "../src/session";
 
@@ -124,4 +124,28 @@ test("runTest passes the clean-room options and reports what the game applied", 
   assert.deepEqual(dark.cleanRoom, { simMods: true, postfx: false });
   await runTest(erg, { timeoutMs: 100 });
   assert.deepEqual(seen, [{ cleanMods: true }, { tod: "NIGHT", postfx: false }, undefined]);
+});
+
+test("runTest asks for 32 worm slots when a Test's teams need more than 16 worms", async () => {
+  const seen: unknown[] = [];
+  const erg = { onTest() { return () => {}; }, async test(opts: unknown) { seen.push(opts); return { key: "Multi.k", state: "playing" }; } } as unknown as Pick<ErgSession, "test" | "onTest">;
+  const four = (n: number) => [0, 1, 2, 3].map(() => ({ worms: n }));
+  await runTest(erg, { timeoutMs: 100, teams: four(8) });
+  await runTest(erg, { timeoutMs: 100, teams: four(4) });
+  await runTest(erg, { timeoutMs: 100, teams: [{ worms: 8 }, { worms: 8 }, { worms: 1 }] });
+  await runTest(erg, { timeoutMs: 100, teams: four(4), slots: 32 });
+  assert.deepEqual(seen.map((o) => (o as { slots?: number }).slots), [32, undefined, 32, 32]);
+  assert.equal(slotsFor(), undefined);
+  assert.equal(slotsFor([{ worms: 8 }, { worms: 8 }]), undefined);
+  assert.equal(TEST_MAX_WORMS, 32);
+});
+
+test("place_spawn_knots takes WORM0-WORM31 in modes knots and teams, and refuses the rest", async () => {
+  const st = store();
+  const tool = tools.find((t) => t.name === "place_spawn_knots")!;
+  const sch = JSON.stringify(tool.inputSchema);
+  assert.match(sch, /"maximum":31/);
+  assert.match(sch, /"maxItems":32/);
+  const r = (await tool.handler(fake(st), { mode: "knots", spawns: [{ worm: 20, pos: [1, 5, 1] }, { worm: 31, pos: [2, 5, 2] }] })) as { placed?: unknown[] };
+  assert.ok(st.scene.details.some((d) => d.name === "WORM20") && st.scene.details.some((d) => d.name === "WORM31"), JSON.stringify(r).slice(0, 300));
 });

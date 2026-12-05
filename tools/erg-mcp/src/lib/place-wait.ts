@@ -3,6 +3,18 @@
 import type { ErgSession, TimeOfDay } from "../core";
 
 export interface TestTeam { human?: boolean; worms?: number; }
+/** level.test spawns: "safe" (the core spawn solver makes every spawn valid) or "engine" (the game's own, the default). */
+export type SpawnsMode = "safe" | "engine";
+/** The most worms one Test team can have (1-8) and the match's cap: 32 (Melange 0.20 with 32 worm slots, 4 x 8); a sum
+ * over 16 needs the 32-slot mode (slotsFor), and a Melange without it cuts the sum to 16 (8/8/8 plays 6/5/5). */
+export const TEST_MAX_WORMS_PER_TEAM = 8, TEST_MAX_WORMS = 32;
+
+/** The worm slots a Test of these teams asks for: 32 when more than 16 worms are requested, else undefined (the game's
+ * 16; nothing is sent, so an older server is not asked anything it does not know). The default team is four worms. */
+export function slotsFor(teams?: TestTeam[]): 32 | undefined {
+  if (!teams) return undefined;
+  return teams.reduce((n, t) => n + (t.worms ?? 4), 0) > 16 ? 32 : undefined;
+}
 
 export interface TestStep { state: string; key: string; detail: string; ms: number; }
 export type TestGoal = "playing" | "armed";
@@ -20,7 +32,7 @@ const STOPS: Record<TestGoal, ReadonlySet<string>> = {
 /** Starts the Test and waits for `goal` (or failed/ended) for at most `timeoutMs`. The subscription is made before the
  * call so no early state is missed; the call's own answer is the first state. */
 export async function runTest(erg: Pick<ErgSession, "test" | "onTest">,
-  opts: { tod?: TimeOfDay; goal?: TestGoal; timeoutMs: number; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[] }): Promise<TestRun> {
+  opts: { tod?: TimeOfDay; goal?: TestGoal; timeoutMs: number; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[]; spawns?: SpawnsMode; slots?: 16 | 32 }): Promise<TestRun> {
   const goal = opts.goal ?? "playing";
   const t0 = Date.now();
   const states: TestStep[] = [];
@@ -37,11 +49,14 @@ export async function runTest(erg: Pick<ErgSession, "test" | "onTest">,
   };
   const off = erg.onTest(add);
   try {
-    const t: { tod?: TimeOfDay; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[] } = {};
+    const t: { tod?: TimeOfDay; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[]; spawns?: SpawnsMode; slots?: 16 | 32 } = {};
     if (opts.tod) t.tod = opts.tod;
     if (opts.cleanMods !== undefined) t.cleanMods = opts.cleanMods;
     if (opts.postfx !== undefined) t.postfx = opts.postfx;
     if (opts.teams) t.teams = opts.teams;
+    if (opts.spawns) t.spawns = opts.spawns;
+    const slots = opts.slots ?? slotsFor(opts.teams);
+    if (slots) t.slots = slots;
     const r = await erg.test(Object.keys(t).length ? t : undefined);
     answered = true;
     add({ state: r.state, key: r.key, detail: "" });

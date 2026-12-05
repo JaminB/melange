@@ -41,3 +41,12 @@ test("teamsLine names the Quick Game start the teams make", () => {
   assert.match(four, /team 3 human, 2 worms/);
   assert.match(teamsLine([{ human: true }, { human: false, worms: 3 }]), /QuickStartHvC.*team 1 computer, 3 worms/);
 });
+
+test("teamsLine takes 8 worms a team and names safe spawns", () => {
+  const two = teamsLine([{ human: true, worms: 8 }, { human: true, worms: 8 }], "safe");
+  assert.match(two, /QuickStartHvH/);
+  assert.match(two, /team 1 human, 8 worms/);
+  assert.match(two, /safe spawns/);
+  assert.ok(!/safe spawns/.test(teamsLine([{ human: true, worms: 8 }, { human: true }], "engine")));
+  assert.match(teamsLine(undefined, "safe"), /QuickStartHvC.*safe spawns/);
+});

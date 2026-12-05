@@ -14,7 +14,7 @@ import {
   DEG, commit, detailInfo, findDetail, pointOut, pointToMap, resolvePoint, unitsSchema, vec3, type PointArgs, type Units,
 } from "../lib/place-geom";
 import { landTintPreview, projectMaterials, resolveFile, themeFile, tintFor } from "../lib/materials";
-import { runTest, type TestTeam } from "../lib/place-wait";
+import { runTest, type TestTeam, type SpawnsMode } from "../lib/place-wait";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { documentsDir } from "../oasis";
@@ -277,7 +277,7 @@ async function placeSpawnKnots(s: Session, a: { mode?: "random" | "knots" | "tea
   // resolve every point first; with balance the worm numbers are dealt again over them
   const items = (a.spawns ?? []).map((sp) => {
     if (seen.has(sp.worm)) throw new ToolError(`WORM${sp.worm} is given twice`);
-    if (sp.worm > 7 && mode !== "teams") throw new ToolError(`WORM${sp.worm}: knots spawns use WORM0-WORM7; WORM8-WORM15 are for mode teams (team floor(n / 4)'s worm n % 4)`);
+    if (sp.worm > 7 && mode !== "teams" && mode !== "knots") throw new ToolError(`WORM${sp.worm}: only the spawn modes knots and teams place knots past WORM7`);
     seen.add(sp.worm);
     const r = resolvePoint(store, sp, units, `WORM${sp.worm}`);
     // snap: tread moves a point a worm cannot stand on to the nearest one it can
@@ -301,7 +301,7 @@ async function placeSpawnKnots(s: Session, a: { mode?: "random" | "knots" | "tea
   }
   for (const it of items) {
     const sp = it.arg, map = it.map, dropped = it.dropped;
-    const name = TEAM_KNOTS[sp.worm];
+    const name = AREA_KNOTS[sp.worm];   // WORM0-WORM31 (TEAM_KNOTS stops at 15)
     const have = scene.details.find((d) => d.name === name);
     if (have) {
       cmds.push(new SetDetail(have.id, { pos: tidy(store.frames.toLocal(have.frame, map), 6) }, `Move ${name}`));
@@ -953,7 +953,7 @@ return tostring(wum.game.inMatch()) .. ";" .. tostring(m and m.turnsStarted or t
 /** test {map, noLevel}: the game's own map in a Quick Game with no Erg level, `turns` game turns watched (each human
  * turn firing the selected weapon with `fire`), its asserts and GL errors counted and diffed against the last Erg run. */
 async function runBaseline(s: Session, a: { map?: string; noLevel?: boolean; turns?: number; fire?: boolean | "bazooka"; fireMs?: number; tod?: TimeOfDay; timeoutSec?: number;
-  cleanMods?: boolean; postfx?: boolean; restart?: boolean; simMods?: "all" | "level-only"; teams?: TestTeam[]; gameDir?: string; perf?: boolean | number }) {
+  cleanMods?: boolean; postfx?: boolean; restart?: boolean; simMods?: "all" | "level-only"; teams?: TestTeam[]; spawns?: SpawnsMode; gameDir?: string; perf?: boolean | number }) {
   if (!a.map || !a.noLevel) throw new ToolError("a baseline Test is test {map: \"Multi.<map>\", noLevel: true}: the game's own map with no Erg level");
   if (!/^Multi\.[A-Za-z0-9_-]+$/.test(a.map)) throw new ToolError("map: a game level's key, Multi.<map> (list_bases lists them)");
   const conn = await s.ensure(), client = await s.client();
@@ -971,7 +971,7 @@ async function runBaseline(s: Session, a: { map?: string; noLevel?: boolean; tur
   const restarted = a.restart ? await backToMenu(s) : undefined;
   const run = await startAssertRun(s, a.map, "baseline");
   const erg = {
-    test: async (t?: { tod?: TimeOfDay; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[] }) => client.call<{ key: string; state: string; cleanRoom?: { simMods: boolean; postfx: boolean }; baseline?: boolean }>(
+    test: async (t?: { tod?: TimeOfDay; cleanMods?: boolean; postfx?: boolean; teams?: TestTeam[]; spawns?: SpawnsMode; slots?: 16 | 32 }) => client.call<{ key: string; state: string; cleanRoom?: { simMods: boolean; postfx: boolean }; baseline?: boolean }>(
       "level.test", { base: a.map, ...(t ?? {}) }, 120000).catch((e: Error) => {
       if (/project/.test(e.message) && !/base/.test(e.message)) throw new ToolError(`this game has no baseline Test (level.test {base}, Melange 0.13+): ${e.message}`);
       if (/must be at the frontend/.test(e.message)) throw new ToolError(`${e.message}: a match is running. Pass restart: true, or call end_match first`);
@@ -981,7 +981,7 @@ async function runBaseline(s: Session, a: { map?: string; noLevel?: boolean; tur
       if (m && typeof m.state === "string") fn({ state: m.state, key: m.key ?? "", detail: m.detail ?? "" });
     }),
   };
-  const started = await runTest(erg as unknown as Parameters<typeof runTest>[0], { tod: a.tod, timeoutMs: (a.timeoutSec ?? 60) * 1000, ...clean, teams: a.teams });
+  const started = await runTest(erg as unknown as Parameters<typeof runTest>[0], { tod: a.tod, timeoutMs: (a.timeoutSec ?? 60) * 1000, ...clean, teams: a.teams, spawns: a.spawns });
   if (started.final !== "playing") {
     if (run) dropAssertRun(run);
     return { ...started, baseline: a.map, note: "the baseline did not reach playing: nothing was counted" };
@@ -1053,11 +1053,12 @@ async function runBaseline(s: Session, a: { map?: string; noLevel?: boolean; tur
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 /** What the Test's match is: the Quick Game start the teams pick, with the worms each team was given. */
-export function teamsLine(teams?: TestTeam[]): string {
-  if (!teams) return "Quick Game (QuickStartHvC: a human team against a computer team) with the game's own Quick Game scheme; the scheme, turn time and team sizes are the game's, not chosen here";
+export function teamsLine(teams?: TestTeam[], spawns?: SpawnsMode): string {
+  const sp = spawns === "safe" ? ", safe spawns (the core solver)" : "";
+  if (!teams) return "Quick Game (QuickStartHvC: a human team against a computer team) with the game's own Quick Game scheme; the scheme, turn time and team sizes are the game's, not chosen here" + sp;
   const all = teams.every((t) => t.human !== false);
   const start = all ? ["", "", "QuickStartHvH", "QuickStartHvHvH", "QuickStartHvHvHvH"][teams.length] : "QuickStartHvC";
-  return `Quick Game (${start}: ${teams.map((t, i) => `team ${i} ${t.human === false ? "computer" : "human"}, ${t.worms ?? 4} worms`).join("; ")}) with the game's own Quick Game scheme and turn time`;
+  return `Quick Game (${start}: ${teams.map((t, i) => `team ${i} ${t.human === false ? "computer" : "human"}, ${t.worms ?? 4} worms`).join("; ")}) with the game's own Quick Game scheme and turn time${sp}`;
 }
 
 const modId: Schema = { type: "string", description: "Mod id: a-z, 0-9, '-' and '_' (it becomes the pack prefix; 'ergtest' is reserved)." };
@@ -1167,7 +1168,7 @@ export function waterShaderMods(gameDir: string | undefined): WaterShaderMod[] {
 export const tools: Tool[] = [
   {
     name: "place_spawn_knots",
-    description: "Set the spawn mode and place or move the spawn knots WORM0-WORM7 (WORM0-WORM15 in mode teams). mode 'knots' makes worm i start on knot i (a match needs all 8); 'teams' makes each worm start on WORM<4 x team + its place in the team> whatever slots the match deals (team 0 on WORM0-3, team 1 on WORM4-7, team 2 on WORM8-11, team 3 on WORM12-15), so with a castle per team every team spawns in its own castle (a 2-team game needs WORM0-7, four teams WORM0-15; Test's teams sets the match's teams and worms); 'areas' (Melange after 0.14.1) deals each team one of `areas` per match from the match's seed, the same on every machine (pattern: the order the groups are dealt in, e.g. ['sand', 'sand:opposite', 'palace', 'sand'] gives 2 teams two opposite sand areas, 3 teams + the palace; opposite: the area pairs facing each other), and a team's worms stand on its area's knots (area 0's knots WORM0.., then area 1's; at most 8 areas, 8 knots each, 32 in all) - give areas [{name, group, knots: [{xz}, ...]}], not spawns; the answer's deal lists what 2-4 teams get over 1000 seeds; 'random' leaves the game's random spawns (existing knots stay but are unused). Each spawn is a position [x,y,z] or xz (dropped onto the terrain). An existing WORMn is moved, a missing one added. One undo step. Answers the spawns, the knots still missing and warnings: a spawn whose turn camera may start inside a wall (ground within wallRadius at cameraRise above the ground it stands on) or that stands on ground under the water.",
+    description: "Set the spawn mode and place or move the spawn knots WORM0-WORM31 (a match needs all 8 in mode knots, WORM0-WORM15 in teams; Melange 0.20 matches of up to 32 worms use up to WORM31). mode 'knots' makes worm i start on knot i (a match needs all 8; a level with WORM0..WORM<K-1> covers its first min(K, 32) worms); 'teams' makes each worm start on WORM<4 x team + its place in the team> whatever slots the match deals (team 0 on WORM0-3, team 1 on WORM4-7, team 2 on WORM8-11, team 3 on WORM12-15), so with a castle per team every team spawns in its own castle (a 2-team game needs WORM0-7, four teams WORM0-15; Test's teams sets the match's teams and worms); 'areas' (Melange after 0.14.1) deals each team one of `areas` per match from the match's seed, the same on every machine (pattern: the order the groups are dealt in, e.g. ['sand', 'sand:opposite', 'palace', 'sand'] gives 2 teams two opposite sand areas, 3 teams + the palace; opposite: the area pairs facing each other), and a team's worms stand on its area's knots (area 0's knots WORM0.., then area 1's; at most 8 areas, 8 knots each, 32 in all) - give areas [{name, group, knots: [{xz}, ...]}], not spawns; the answer's deal lists what 2-4 teams get over 1000 seeds; 'random' leaves the game's random spawns (existing knots stay but are unused). Each spawn is a position [x,y,z] or xz (dropped onto the terrain). An existing WORMn is moved, a missing one added. One undo step. Answers the spawns, the knots still missing and warnings: a spawn whose turn camera may start inside a wall (ground within wallRadius at cameraRise above the ground it stands on) or that stands on ground under the water.",
     inputSchema: {
       type: "object", additionalProperties: false,
       properties: {
@@ -1185,9 +1186,9 @@ export const tools: Tool[] = [
         opposite: { type: "array", maxItems: SPAWN_AREA_LIMITS.areas, items: { type: "array", minItems: 2, maxItems: 2, items: { anyOf: [{ type: "string" }, { type: "integer" }] } },
           description: "Mode areas: pairs of areas facing each other, by name or index, e.g. [['SAND W', 'SAND E'], ['SAND N', 'SAND S']]; an area is in at most one pair." },
         spawns: {
-          type: "array", maxItems: 16, description: "The knots to place or move.",
+          type: "array", maxItems: 32, description: "The knots to place or move.",
           items: { type: "object", additionalProperties: false, required: ["worm"],
-            properties: { worm: { type: "integer", minimum: 0, maximum: 15, description: "0-7: WORM0-WORM7; with mode teams 0-15 (team floor(n / 4)'s worm n % 4)." }, ...pointProps,
+            properties: { worm: { type: "integer", minimum: 0, maximum: 31, description: "0-7: WORM0-WORM7; mode knots: worm i on WORMi up to 31; mode teams: 0-15 (team floor(n / 4)'s worm n % 4), or with all of WORM0-WORM31 present (Melange 0.20, 32 worm slots) team floor(n / 8)'s worm n % 8." }, ...pointProps,
               group: { type: "string", description: "With balance: a label such as the castle the spawn is in; a team's spawns are spread over different groups." } } },
         },
         balance: { anyOf: [{ type: "boolean" }, { type: "object", additionalProperties: false, properties: {
@@ -1581,13 +1582,14 @@ export const tools: Tool[] = [
         fire: { anyOf: [{ type: "boolean" }, { type: "string", enum: ["bazooka"] }], description: "Baseline: on each human turn, fire the worm's selected weapon (Input.Fire held fireMs through input.drive, whatever the window's focus). \"bazooka\" takes it from the weapon panel first (a right click opens the panel and a click takes its highlighted first cell, the bazooka, through the Automation module: test builds with the game window focused, gameDir or MELANGE_GAME_DIR). A worm with no weapon selected (the Quick Game's turns start with none) fires nothing: the answer lists each turn, the game's weapon index (nil: none) and whether it fired." },
         fireMs: { type: "integer", minimum: 50, maximum: 3000, description: "Baseline: how long fire is held, the shot's power (default 700)." },
         gameDir: { type: "string", description: "Baseline with fire \"bazooka\": the running game's folder, for its Automation command file (the weapon panel's clicks; default MELANGE_GAME_DIR)." },
+        spawns: { type: "string", enum: ["safe", "engine"], description: "Where the worms start (Melange 0.19+): \"safe\" runs the core spawn solver (every spawn made valid: on dry ground, not in a wall, spaced from the others; moved spawns are in `spawnsReport` of level.test.probe and the Melange.log [spawns] lines), \"engine\" the game's own (default). Pair it with teams of up to 8 worms (16 in all)." },
         teams: { type: "array", minItems: 2, maxItems: 4, items: { type: "object", additionalProperties: false, properties: {
           human: { type: "boolean", description: "A human team (default true): the tester steers its worms (game_play_turns, game_walk)." },
-          worms: { type: "integer", minimum: 1, maximum: 4, description: "Its worms (default the Quick Game's four)." } } },
+          worms: { type: "integer", minimum: 1, maximum: 8, description: "Its worms, 1-8 (default the Quick Game's four). Up to 32 worms play in all (Melange 0.20: a sum over 16 asks the game for 32 worm slots; on a Melange without them a larger sum is cut: the largest team drops by one, ties to the highest team, 8/8/8 plays 6/5/5)." } } },
           description: "The match's teams (Melange 0.13+ with team starts): 2-4 human teams (the Quick Game's 2-4 player starts, QuickStartHvH ... HvHvHvH) or a human team then a computer team (the default, QuickStartHvC), each with `worms` 1-4 (written into the match's set-up before the worms are dealt). E.g. [{human: true, worms: 2}, {human: true, worms: 2}, {human: true, worms: 2}, {human: true, worms: 2}]: four human teams of two, no computer team; with spawns.mode teams each team stands on its own knots (WORM<4 x team + place>). The baseline takes it too." } },
     },
     async handler(s, a0: { tod?: TimeOfDay; waitFor?: "playing" | "armed"; timeoutSec?: number; cleanMods?: boolean; postfx?: boolean; restart?: boolean; simMods?: "all" | "level-only";
-      expectHash?: string; source?: string; sync?: boolean; map?: string; noLevel?: boolean; turns?: number; fire?: boolean | "bazooka"; fireMs?: number; teams?: TestTeam[]; gameDir?: string;
+      expectHash?: string; source?: string; sync?: boolean; map?: string; noLevel?: boolean; turns?: number; fire?: boolean | "bazooka"; fireMs?: number; teams?: TestTeam[]; spawns?: SpawnsMode; gameDir?: string;
       suddenDeath?: boolean; baseline?: boolean; perf?: boolean | number; meshBanks?: string[] }) {
       if (a0.baseline) a0 = { map: "Multi.DinerMight", noLevel: true, fire: "bazooka", turns: 4, perf: true, ...a0 };
       if (a0.map !== undefined || a0.noLevel) {
@@ -1631,7 +1633,7 @@ export const tools: Tool[] = [
       // the game refuses a Test outside its frontend: say how to get there instead of its bare refusal
       // the match's asserts and GL errors, counted for test_asserts and a later baseline's compare
       const asserts = await startAssertRun(s, `Multi.ergtest_${p.id}`, "erg").catch(() => null);
-      let run = await runTest(p.erg, { tod, goal: a.waitFor, timeoutMs: sec * 1000, cleanMods: a.cleanMods, postfx: a.postfx, teams: a.teams }).catch((e: Error) => {
+      let run = await runTest(p.erg, { tod, goal: a.waitFor, timeoutMs: sec * 1000, cleanMods: a.cleanMods, postfx: a.postfx, teams: a.teams, spawns: a.spawns }).catch((e: Error) => {
         if (/must be at the frontend/.test(e.message))
           throw new ToolError(`${e.message}: a match is running. Pass restart: true to leave a Test match for the menu and test again in one call, or call end_match first (leaving writes the game's save, as its own Quit does)`);
         throw e;
@@ -1640,7 +1642,7 @@ export const tools: Tool[] = [
       // game refuses that Test (kAttractRefused); from the menu a second try starts it.
       for (let tries = 0; restarted && run.final === "failed" && /attract demo/.test(String(run.failed)) && tries < 2; tries++) {
         await new Promise((ok) => setTimeout(ok, 3000));
-        run = await runTest(p.erg, { tod, goal: a.waitFor, timeoutMs: sec * 1000, cleanMods: a.cleanMods, postfx: a.postfx, teams: a.teams });
+        run = await runTest(p.erg, { tod, goal: a.waitFor, timeoutMs: sec * 1000, cleanMods: a.cleanMods, postfx: a.postfx, teams: a.teams, spawns: a.spawns });
         restarted.retries = tries + 1;
       }
       if (asserts && run.key) asserts.label = run.key;
@@ -1656,7 +1658,7 @@ export const tools: Tool[] = [
         ...(look ? { look: look.look, ...(look.warnings.length ? { warnings: look.warnings } : {}) } : {}),
         ...(simMods.length ? suppressed ? { simMods, simModsNote: "these mods' sim code is suppressed in this Test match (clean room)" }
           : { simMods, simModsNote: "these mods' sim code runs in this match beside the level script" } : {}),
-        match: teamsLine(a.teams),
+        match: teamsLine(a.teams, a.spawns),
         next: "game_state, game_wait {turn}, game_camera while it plays",
         ...(run.timedOut ? { note: `no '${a.waitFor ?? "playing"}' state within ${sec} s: the Test may still be running; start the match from the game's menu if it is armed` } : {}) };
     },

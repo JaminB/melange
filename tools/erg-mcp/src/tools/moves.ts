@@ -629,11 +629,12 @@ export const tools: Tool[] = [
     inputSchema: { type: "object", additionalProperties: false, required: ["level"], properties: {
       modId: { type: "string" }, level: { type: "string" },
       scheme: { type: "string", description: "A game style's title or key (searched in the plugins' schemes files under gameDir\\Mods)." },
-      teams: { type: "array", minItems: 2, maxItems: 4, items: { type: "object", additionalProperties: false, properties: { human: { type: "boolean" }, worms: { type: "integer", minimum: 1, maximum: 4 } } } },
+      teams: { type: "array", minItems: 2, maxItems: 4, items: { type: "object", additionalProperties: false, properties: { human: { type: "boolean" }, worms: { type: "integer", minimum: 1, maximum: 8 } } } },
+      spawns: { type: "string", enum: ["safe", "engine"], description: "safe: the core spawn solver makes every spawn valid (Melange 0.19+); engine (default): the game's own." },
       gameDir: { type: "string", description: "The game's folder, to find the style's file and the log (default MELANGE_GAME_DIR)." },
       timeoutSec: { type: "integer", minimum: 5, maximum: 300 },
     } },
-    async handler(s: Session, a: { modId?: string; level: string; scheme?: string; teams?: { human?: boolean; worms?: number }[]; gameDir?: string; timeoutSec?: number }) {
+    async handler(s: Session, a: { modId?: string; level: string; scheme?: string; teams?: { human?: boolean; worms?: number }[]; spawns?: "safe" | "engine"; gameDir?: string; timeoutSec?: number }) {
       const conn = await s.ensure(), client = await s.client();
       if (!conn.methods.includes("level.test")) throw new ToolError("no level.test here: the game must run, at its main menu (Melange.exe --serve has no match)");
       const key = a.modId && !a.level.includes(".") ? `Multi.${a.level.startsWith(`${a.modId}_`) ? a.level : `${a.modId}_${a.level}`}` : a.level;
@@ -663,7 +664,7 @@ export const tools: Tool[] = [
         if (!scheme) throw new ToolError(`no game style '${a.scheme}' in the plugins of ${game} (found: ${seen.join(", ") || "none"}); is its plugin installed?`);
       }
       const t0 = Date.now(), states: { state: string; ms: number }[] = [];
-      const started = await client.call<{ key: string; state: string; packLevel?: boolean; scheme?: string }>("level.test", { level: key, ...(a.teams ? { teams: a.teams } : {}), ...(scheme ? { scheme: { name: scheme.name, fields: scheme.fields } } : {}) }, 120000)
+      const started = await client.call<{ key: string; state: string; packLevel?: boolean; scheme?: string }>("level.test", { level: key, ...(a.teams ? { teams: a.teams } : {}), ...(a.spawns ? { spawns: a.spawns } : {}), ...(scheme ? { scheme: { name: scheme.name, fields: scheme.fields } } : {}) }, 120000)
         .catch((e: Error) => {
           if (/give project/.test(e.message)) throw new ToolError(`this game's level.test takes no pack level (Melange 0.15+): ${e.message}`);
           throw new ToolError(`level.test refused ${key}: ${e.message}`);

@@ -163,6 +163,7 @@ class Oasis final : public Module {
         providers::InstallLevelTestOps();
         providers::InstallInputDrive();
         providers::InstallTestTools();
+        providers::InstallSpawns();
         providers::InstallCapture();
         providers::InstallWebPanels();
         providers::InstallWormsign();

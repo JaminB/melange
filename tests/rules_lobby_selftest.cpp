@@ -104,6 +104,44 @@ void TestApplied() {
     Check(CompareApplied(a, {"0123456789abcdef", "0000000000000000"}).find("scheme fnv") == 0, "fnv differs");
     Check(CompareApplied(a, {"-", "fedcba9876543210"}).find("applied no rules") == 0, "member applied nothing");
     Check(CompareApplied(a, {"1111111111111111", "fedcba9876543210"}).find("applied rules 1111") == 0, "other rules");
+
+    // 0.19 teams: the 4-field form only with a document that has teams; the 3-field form stays byte for byte 0.18's.
+    // Old18 is 0.18's parser (lobby_wire.cpp at df474c9): exactly three fields.
+    auto old18 = [](const std::string& v) {
+        std::vector<std::string> p;
+        size_t i = 0;
+        for (;;) {
+            const size_t j = v.find(';', i);
+            p.push_back(v.substr(i, j == std::string::npos ? std::string::npos : j - i));
+            if (j == std::string::npos) break;
+            i = j + 1;
+        }
+        auto hex16 = [](const std::string& s) {
+            if (s.size() != 16) return false;
+            for (char c : s)
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+            return true;
+        };
+        return p.size() == 3 && p[0] == "1" && (p[1] == "-" || hex16(p[1])) && (p[2].empty() || hex16(p[2]));
+    };
+    Check(old18(BuildApplied(a)) && old18("1;-;06700fb9958d34a7"), "the 3-field form (no teams) parses under 0.18's parser");
+    Applied t = a;
+    t.hasTeams = true;
+    t.teams16 = "00112233aabbccdd";
+    Check(BuildApplied(t) == "1;0123456789abcdef;fedcba9876543210;00112233aabbccdd", "applied text with teams");
+    Check(!old18(BuildApplied(t)), "0.18's parser refuses the 4-field form (only a document with teams writes it; 0.18 never acks one)");
+    Check(ParseApplied(BuildApplied(t), &p) && p.hasTeams && p.teams16 == t.teams16 && p.hash16 == t.hash16 && p.fnv16 == t.fnv16,
+          "applied round trip with teams");
+    Check(ParseApplied(BuildApplied(a), &p) && !p.hasTeams && p.teams16.empty(), "a 0.19 host reads the 3-field form");
+    Check(!ParseApplied("1;-;06700fb9958d34a7;00112233aabbccdd", &p), "teams without rules is malformed");
+    Check(!ParseApplied("1;0123456789abcdef;fedcba9876543210;xyz", &p), "bad teams fnv");
+    Check(!ParseApplied("1;0123456789abcdef;fedcba9876543210;00112233aabbccdd;1", &p), "five fields");
+    Check(CompareApplied(t, t).empty(), "equal applied with teams");
+    Applied t2 = t;
+    t2.teams16 = "ffffffffffffffff";
+    Check(CompareApplied(t, t2).find("teams fnv ffff") == 0, "teams fnv differs: " + CompareApplied(t, t2));
+    Check(CompareApplied(t, a).find("applied no teams") == 0, "member applied no teams: " + CompareApplied(t, a));
+    Check(CompareApplied(a, t).find("applied teams 0011") == 0, "member applied teams the host has not: " + CompareApplied(a, t));
 }
 
 void TestStatus() {
@@ -197,6 +235,29 @@ void TestHold() {
           "HoldNow: the poll's lines are kept after the publishing line: " + v.why);
 }
 
+// 0.20: the ack gate for teams.slots 32 (rules/lobby.cpp acks what SlotsGate says).
+void TestSlotsGate() {
+    const std::string doc16 = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard","teams":{"spawns":"safe","worms":[8,8,8,8]}})";
+    const std::string doc32 = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard","teams":{"slots":32,"spawns":"safe","worms":[8,8,8,8]}})";
+    Check(SlotsGate(doc32, false) == "w32_unavailable", "slots 32 without w32: w32_unavailable");
+    Check(SlotsGate(doc32, true).empty(), "slots 32 with w32 ready: no error");
+    Check(SlotsGate(doc16, false).empty() && SlotsGate("", false).empty() && SlotsGate("not json", false).empty(), "16 slots, empty and garbage pass the gate");
+    Check(SlotsGate(R"({"mode":"x"})", false).empty(), "no teams member passes");
+    Check(std::string(kW32UnavailableText) == "this machine can't hold 32 worms", "the message");
+    Ack a;
+    a.kind = AckKind::Error;
+    a.hash16 = "0123456789abcdef";
+    a.code = SlotsGate(doc32, false);
+    Check(BuildAck(a) == "1;0123456789abcdef;err:w32_unavailable", "the ack text: " + BuildAck(a));
+    const Ack b = ParseAck(BuildAck(a));
+    Check(b.kind == AckKind::Error && b.code == "w32_unavailable", "the ack parses");
+    Member self, bob;
+    self.name = "Host", self.self = true, self.hasMlg = true, self.version = "0.20.0", self.ack = "1;0123456789abcdef;ok";
+    bob.name = "Bob", bob.hasMlg = true, bob.version = "0.20.0", bob.ack = BuildAck(a);
+    const HoldVerdict v = EvaluateHold("0123456789abcdef", false, {self, bob});
+    Check(v.hold && v.why.find("Bob can't use these rules (w32_unavailable)") == 0, "the start is held like unknown_field: " + v.why);
+}
+
 void TestChanges() {
     Registry reg;
     Style s;
@@ -241,6 +302,7 @@ int main() {
     TestStatus();
     TestVersion();
     TestHold();
+    TestSlotsGate();
     TestChanges();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

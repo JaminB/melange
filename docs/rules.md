@@ -25,6 +25,7 @@ What a UI, a preset or a tool writes. Everything except `format` and `mode` is o
     "HolyHandGrenade": { "ammo": 1, "delay": 3, "crate": 5 },
     "HealthMystery":   { "crate": 40 }
   },
+  "teams": { "worms": [8, 6, 0, 4], "spawns": "safe" },
   "mods": { "sandtide": { "teamClockMs": 120000 } },
   "note": "free text"
 }
@@ -37,11 +38,134 @@ What a UI, a preset or a tool writes. Everything except `format` and `mode` is o
 | `mode` | A mode id from the registry (below): `vanilla/<style>`, `scheme/<style>` or `<mod>/<mode>`. The mode gives the base: its style's values, its locks and its match settings' defaults. |
 | `scheme` | Game style fields to change, by their `SchemeData` names ([rules-fields.md](rules-fields.md)). Bools are `true`/`false`; `AssistedShotLevel` is its string. |
 | `weapons` | Weapon entries to change, by their `SchemeData` names: `ammo` (-1 infinite, 0 absent, up to 99), `delay` (own-team turns greyed, 0-20) and `crate` (weight, 0-100). `"*"` applies first, then the named entries; `"*"` sets only `crate` on the 15 mystery entries, which take only `crate`. A weapon clone (`kWeaponAcidSpitter`) is refused: it shares its base's values ("Acid Spitter shares Bazooka's settings: edit Bazooka"). |
+| `teams` | Worms per team and the safe-spawn solver (Teams, below). |
 | `mods` | `<mod id>: {<setting>: <value>}`: match settings only. Player settings never enter a rules document. |
 | `note` | Free text, at most 280 characters. Not resolved. |
 | `x-*` | Any key starting `x-` (tooling metadata) is kept in the authoring form and ignored. |
 
 Any other top-level key is an error.
+
+## Teams
+
+```json
+"teams": { "worms": 8, "spawns": "safe", "slots": 32 }
+```
+
+- `worms` is a whole number 1 to 8 (every team) or an array of 1 to 4 whole numbers, each 0 to 8. In an array, entry `i`
+  is team `i + 1`; **0 keeps the lobby's own count** for that team, and a short array is padded with 0.
+- `spawns` is `"safe"` (the default whenever `teams` is present) or `"engine"` (the game's own spawn placement).
+- `slots` (Melange 0.20) is 16 (the default) or 32: the worm slots of the match, so four teams of 8 can play. Any other value
+  is `enum` at `teams.slots`. `slots: 16` resolves to absent, so a document with it hashes exactly as in 0.19; only
+  `slots: 32` is kept, and the canonical member is then `{"slots":32,"spawns":..,"worms":[..]}`.
+- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots`); a bad number is `range` (`min`, `max` given) at `teams.worms` or
+  `teams.worms[i]`; a bad `spawns` is `enum`.
+- **At most 16 worms play in a match, or 32 with `slots: 32`** (the engine's worm slots; every count is 1..8 and there are
+  4 teams). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
+  highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4 (with `slots: 32`: 8/8/8 stays 8/8/8 and 8/8/8/8 stays 8/8/8/8). 8/8 and 8/3/3/2 are not changed. The
+  count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
+  document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
+- **Team index is start order**: T1..T4 of the match's start data. Offline that is the set-up order. Online the game
+  deals the order when the match starts, and it is not the order of the names a lobby shows (the Net log's start data
+  names the players by string keys such as `ST:dbba1`): in LocalNet game tests (gt-lw-net-pair, 2026-12-01) the host
+  HostA played team 1 in five of eight matches against JoinB, and JoinB in the other three. A lobby cannot tell which
+  player will be team 1, so a lobby UI should label its rows "Team 1".."Team 4" and name nobody.
+- **The 32-worm gate.** A machine acks a document with `slots: 32` only when it can hold 32 worms (Melange 0.20 with its
+  32-slot storage ready). Otherwise it acks `err:w32_unavailable` ("this machine can't hold 32 worms") and the host's
+  start is held, exactly as it is for a Melange 0.19 or vanilla player, who reject or never ack the key (`unknown_field`).
+  The applied report (`mlg.rules.applied`) keeps its 4-field form; its teams fnv also folds the slots byte and the patch-set
+  fnv, but only for `slots: 32`, so a 16-slot match reports the same bytes as 0.19. Recordings of a 32-slot match list the
+  core feature `worms-32` in their HEAD fixes. What the 32-worm layer patches in the engine, how it switches per match
+  and the in-game evidence: [w32-re.md](w32-re.md).
+- **Turning the 32-worm layer off.** `[Teams] Worms32=0` in `Melange.ini` (default 1) installs none of the engine
+  patches ([w32-re.md "Engine layer"](w32-re.md#engine-layer-w32-engine-what-melange-020-patches-and-how)): the machine then plays exactly as 0.19 does and acks a `slots: 32` document
+  `err:w32_unavailable`. The automation verb `teams.w32` logs the layer's state (`[w32] status {...}`).
+- A member that changes nothing (`spawns: "engine"` with no `worms`, or with every entry 0, and no `slots: 32`) resolves to **absent**: the
+  resolved document, its hash and the lobby agreement are those of a document without `teams`. A document without
+  `teams` is byte-for-byte what 0.18 resolved.
+
+The resolved form of the member is `{"spawns": "safe"|"engine", "worms": [a, b, c, d]}`; `worms` is left out when no
+entry is set.
+
+**Applying the teams** (Melange 0.19, `src/teams/`; the method is in docs/teams-re.md). At every match VM creation,
+right after the scheme apply (on every machine, and in a Wormsign replay of a recording with rules):
+
+- The counts are planned from the start data's `NumberOfTeams` and the lobby's own counts (`teams::Plan`) and written to
+  `GM.GameInitData`'s `NumOfWorms`. `FirstWorm` is left as the frontend set it, unless it is past the planned count.
+- For a count over 6, with safe spawns, or with `slots: 32` (Melange 0.20, whatever the counts), the engine's Init is
+  made to call `melangeInitialise` (defined at the VM's
+  creation, before the libraries load, so the strict loader's check holds) instead of `Initialise`. It wraps
+  `lib_SetupMultiplayerTeam`, which creates worms 7 and 8 after the original made 1..6 (names: W1 or W2 + " II", or
+  "Worm 7"/"Worm 8", at most 31 bytes; Energy of the team's 6th worm), and `lib_SetupMinesAndOildrums` (the spawn
+  solver's first pass runs just before it), calls the level's `Initialise` and unwraps. The Erg deferred chunk still
+  composes (it wraps the outer set-up). Modes that set worms up without `lib_SetupMultiplayerTeam` keep 6 or fewer.
+- **Modes covered.** With a count over 6 the wrap also clamps Wormpot's `SetSpecialistTeam` to 6 worms (its role table
+  breaks at 7 and 8; the extra worms get no extra role). With `slots: 32` (Melange 0.20) it installs the 32-slot Lua:
+  worm and inventory container names for 0..31 and `lib_GetWormName`, Survivor (one active worm per team past slot 15),
+  and MultiplayerDestruction / StatueDefend (a dead team's worms in 16..31 are unspawned too). Deathmatch-style modes
+  (stdvs) need nothing else. Other missions that count `0..15` themselves are not covered. See
+  [teams-re.md](teams-re.md#32-slot-lua-melange-020-w32-lua).
+- When the wrap cannot be put in place (the Init hook was off when the VM was created, for example a `rules.test demo`
+  document frozen at that VM, or SimBridge is off), every count is held to 6 and the log says so.
+- The counts go back at **every match VM close** (the next round's VM writes them again), at a match VM without teams
+  and when the frozen document is dropped with no match VM up. Back at the frontend no count is ever over 6 (the team
+  table asserts on more). There is one backup of the frontend's counts: a count that no longer holds our last write is
+  the frontend's own, so a missed restore can never "restore" an 8.
+
+```
+[teams] 2 teams: requested 8/8 -> 8/8 (were 4/4); set-up wrap on (worms 7-8); safe spawns armed
+[teams] melangeInitialise: the level's Initialise returned ok (no pcall in this VM); mines hook ran; 2 team(s) given worms 7-8
+[teams] applied: teams fnv 3c2d...e1 (2 teams, 8/8 worms, solver digest 0000000000000000)
+[teams] restored (the match VM closed): worms per team 4/4/0/0 (2 entries put back)
+```
+
+The session log has `teams.applied` (requested, final, clamped, wrap), `teams.published` and `teams.restored`.
+`teams.status` (automation builds) logs the state. A recording of a match with teams lists `teams-1` in its header's
+`fixes`, so a Melange before 0.19 refuses to replay it.
+
+**Safe spawns** (`spawns: "safe"`, Melange 0.19, `src/spawns/`). A deterministic solver checks where the engine put
+every worm and moves only the ones whose place is invalid, the same way on every machine and in replays:
+
+- **Pass 1** runs inside the `lib_SetupMinesAndOildrums` wrap (the worms are placed, the mines and drums are not yet),
+  or at Init's end when the mode never calls that function (the log says so). **Pass 1b** runs at Init's end and
+  re-checks the distance to the mines, drums and sentries now placed. Then `mlg.rules.applied` is written with the
+  solver's digest (the teams fnv). **Pass 2**, a watchdog on a core sim tick (not behind the sim-mod gate), runs until
+  the first turn's turn clock starts or for 300 ticks. It moves a worm that drowns, stands in the water (feet under
+  water + 7), rests more than 60 under its predicted landing or, 25 ticks in, still hangs exactly where it was written
+  more than 5 over its landing (its body caught on a prop), at most twice per worm. Its moves go to Wormsign (the
+  `melange.rules` contributor) and the logs.
+- A place P is valid when (world units): G1 a sweep of the whole column from P + 20 finds ground g with a drop of at
+  most 600 (the engine deals no fall damage at the match start; G2-G7 are judged at the landing, so a knot in the air
+  over ground is kept); G2 30 units of headroom over g, and the feet not inside solid;
+  G3 g at least 40 over the water; G4 ground under 6 of 8 bearings at radius 8, no two opposite ones missing; G5 at
+  least 40 from every worm accepted before it; G6 at least 40 from a mine, drum or sentry; G7 10 inside the land's
+  bounds. A valid worm is never moved (knot spawns included).
+- An invalid worm takes the best candidate of the ladder: L1 the AI's walkable cells (not one more than 8 over the
+  land under it: it stands on a prop or a mesh the land sweep cannot see; inside the team's
+  `RAND SPAWN VOLUME` when the level has one), L2 the level's `WORMn` knots, L3 rings of 20/40/60 around them, L1b
+  the cells outside the box, L4 a column scan of the land (stepping under roofs and bridges), L5 the same with the
+  spacing relaxed to 30, then 20, then a 5-of-8 ledge (the engine's own place is kept when it passes the relaxed
+  rule), L6 the engine's place, reported unsolved. Candidates rank by their distance from the worms already placed (an
+  ally's distance counts double; distances saturate at 250), lower when solid hangs 32-120 over the place (the turn
+  camera) or when fewer than 5 of 8 bearings at radius 24 have ground (a post top), ties by the solver's own xorshift32
+  seeded from the logic seed and the rules hash; the engine's RNG is never used. Passes 1 and 1b place a worm in the
+  spawn drop at g + 10 (it falls, as from the engine's own spawn) and one at rest at g + 1;
+  the watchdog places at g + 1 (a worm written at rest does not fall).
+- The work is at most 8000 land sweeps per match (8000 per 16 slots: 16000 with `slots: 32`, Melange 0.20), counted
+  and never timed. Each invalid worm gets a fair share of what is left (at least 200), and the column scan at most
+  1500. The wall time is measured and logged. A 16-slot match is solved exactly as in 0.19 (same moves, digest and
+  report); a 32-slot match walks slots 0-31 and the report has the same form. A map that cannot hold 32 worms at
+  spacing 20 leaves the rest at L6 `unsolved`, reported: a map limit, as in 0.19.
+
+```
+[spawns] pass 1 (inside lib_SetupMinesAndOildrums; seed 1a2b3c4d): 16 worms, 14 kept, 2 moved, 0 unsolved; 6343 grid cells, 8 WORM knots; 412 sweeps, 3.1 ms
+[spawns] pass 1: slot 11 moved (G3) from (-12.0, 31.5, 200.4) to (88.4, 140.2, 260.0) by L1
+[spawns] report (passes 1 and 1b): 16 worms: 14 kept, 2 moved, 0 unsolved; 430 sweeps (412 in pass 1, 0 for L4), 3.4 ms; digest ...
+```
+
+The report is the session log's `spawns.report` record and the Oasis RPC `spawns.report`: every worm's slot, team,
+position in team, place before and after, reason codes, ladder level, spacing, ledge and sweeps, then the totals, the
+digests and the watchdog's state. `spawns.move` and `spawns.unsolved` records follow each write. With
+`spawns: "engine"` the solver does nothing.
 
 ## The resolved form
 
@@ -58,6 +182,8 @@ against their own registry:
 - `scheme` holds the 28 editable fields. `Special`, `Name`, `Permanent`, `Lock` and `AssistedShotSettings` are never
   written. A mode's `lock` values always win.
 - `weapons` holds all 58 entries as `[ammo, crate, delay]`. A mystery entry carries its style's own ammo and delay.
+- `teams` is present only when the member does something (see Teams): `{"spawns", "worms"}` with `worms` a 4-array,
+  and absent otherwise, so a document without it hashes as in 0.18.
 - `schemeName` is what `GM.SchemeData.Name` becomes: the mode's style key, so `wum.sim.scheme()` keeps working.
 - `mods` holds, for the mode's own mod, every match setting it declares (all its modes' `settings` and its
   `matchSettings`), and for every other enabled mod its `matchSettings`; unset values are the declared defaults.
@@ -88,7 +214,7 @@ against their own registry:
 | `too_large` | Over 24576 bytes |
 | `unknown_mode` | `mode` is missing or names no mode of the registry |
 | `mode_unavailable` | The mode's mod, a mod it requires, or its game style is not loaded |
-| `unknown_field` | An unknown top-level key, game style field or weapon value; `Special`; `ammo`/`delay` on a mystery entry |
+| `unknown_field` | An unknown top-level key, game style field, weapon value or `teams` key; `Special`; `ammo`/`delay` on a mystery entry |
 | `unknown_weapon` | Not one of the 58 weapon entries; a clone is named with the weapon it shares |
 | `unknown_mod` | `mods.<id>` names a mod that is not on |
 | `unknown_setting` | The mod declares no such match setting, or the setting belongs to another of its modes |
@@ -266,7 +392,7 @@ and every machine applies the same bytes.
 | `mlg.rules` | the owner (lobby data) | `1;<owner steam id>;<hash16>;<bytes>;<chunks>` |
 | `mlg.rules.<i>` | the owner (lobby data) | the canonical resolved document, cut every 7000 bytes (at most 4 chunks) |
 | `mlg.rules.ack` | each member, the owner too (member data) | `1;<hash16>;ok`, `1;<hash16>;err:<code>`, or `1;;off` with `[Rules] Enabled=0` |
-| `mlg.rules.applied` | each member, after each match VM's apply | `1;<hash16 or ->;<scheme fnv>` |
+| `mlg.rules.applied` | each member, after each match VM's apply | `1;<hash16 or ->;<scheme fnv>`; with a `teams` member `1;<hash16>;<scheme fnv>;<teams fnv>` |
 | `mlg.rules.status` | the owner (lobby data) | `1;<owner steam id>;drafting` or `...;proposed`; deleted when there is nothing to say |
 
 **Publishing (owner).** While its rules switch is on (`wum.rules.active`, the same switch as offline), the owner
@@ -309,8 +435,10 @@ during the match change nothing until the next lobby. The frozen document is dro
 lobby is left. If a machine's match VM is created before it saw the agreement point, it freezes then (logged "late").
 
 **The applied check.** After each match VM's apply, every machine writes `mlg.rules.applied` with the hash it applied
-(`-` for none) and the scheme fnv of `GM.SchemeData` read back. The host compares every member's value with its own for
-up to 60 s:
+(`-` for none) and the scheme fnv of `GM.SchemeData` read back. With a `teams` member (0.19) a fourth field holds the
+teams fnv (64-bit FNV-1a over the team count, the four final worm counts and the spawn solver's digest), and the value
+is written once the set-up and the solver's first pass have run, still inside the window; without one the value is
+byte for byte 0.18's. The host compares every member's value with its own for up to 60 s:
 
 ```
 [rules] lobby: reported applied 1;6c0da03a503480a2;40ba12ffe6f9666a

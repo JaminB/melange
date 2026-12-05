@@ -191,11 +191,11 @@ void TestSpade() {
     sw::KillOpts o;
     Expect(sw::KillPending(2, &o) && !o.explode && o.grave && o.throes == 40, "the kill options are kept for the engine hooks");
     uint8_t kh[sw::kKillHashBytes];
-    Expect(sw::KillHashBytes(kh, sizeof kh) == sw::kKillHashBytes && kh[20] == 1 && kh[21] == 2, "kill hash: stage and options");
+    Expect(sw::KillHashBytes(kh, sizeof kh) == sw::KillHashLen(16) && kh[20] == 1 && kh[21] == 2, "kill hash: stage and options");
     Expect(!sw::KillDying(2, nullptr), "posted, not yet confirmed by the engine");
     Expect(sw::KillDue(2, &o) && o.throes == 40 && sw::KillDying(2, &o) && !o.explode,
            "the engine's TimeToDie confirms it (the explosion and grave hooks read the options)");
-    Expect(sw::KillHashBytes(kh, sizeof kh) == sw::kKillHashBytes && kh[20] == 2, "kill hash: dying");
+    Expect(sw::KillHashBytes(kh, sizeof kh) == sw::KillHashLen(16) && kh[20] == 2, "kill hash: dying");
     worms.slots[2].w.active = false;  // the throes ended: the engine unspawned it
     core::Update();  // tick 9
     Expect(!sw::KillPending(2, nullptr) && !sw::AnyKillPending(), "the kill completed");

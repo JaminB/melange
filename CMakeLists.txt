@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Melange VERSION 0.18.0 LANGUAGES C CXX)
+project(Melange VERSION 0.20.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "Melange must be built for 32-bit x86 (WormsMayhem.exe is a 32-bit process). Use build.ps1.")
@@ -202,9 +202,13 @@ target_compile_definitions(oasis_auth_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMIN
 target_compile_options(oasis_auth_selftest PRIVATE /W4 /utf-8 /permissive- /Zi)
 target_link_libraries(oasis_auth_selftest PRIVATE oasis_core bcrypt)
 
+# The 32-worm storage layer (src/teams/w32) as the offline self-tests link it: w32_state.cpp, whose ForTestsForce sets the
+# mode. Self-tests that walk Slots() (sim API, game state, Wormsign) take it from here, so one line repoints them all.
+set(W32_TEST_SOURCES src/teams/w32/w32_state.cpp)
+
 # Game-state readers without the game: fake containers, descriptors, RTTI and task table; JSON and Oasis parameters.
 add_executable(gamestate_selftest tests/gamestate_selftest.cpp src/game/state/gamestate_logic.cpp
-    src/game/state/gamestate_json.cpp src/tools/json_read.cpp)
+    src/game/state/gamestate_json.cpp src/tools/json_read.cpp ${W32_TEST_SOURCES})
 target_include_directories(gamestate_selftest PRIVATE src src/sdk)
 target_compile_definitions(gamestate_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(gamestate_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -335,7 +339,7 @@ target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
 
 # The rules document (src/rules/doc.*): validation, resolution, canonical hash and schema; the registry of modes; the
 # draft file; spice.json "modes" / "matchSettings" (fixtures: tests/fixtures/rules).
-add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp
+add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp src/rules/teams_plan.cpp
     src/rules/draft.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_doc_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -623,7 +627,7 @@ add_executable(sim_selftest EXCLUDE_FROM_ALL
     tests/sim_selftest.cpp
     src/lua/sim/sim_env.cpp src/lua/sim/sim_api.cpp src/lua/sim/sim_events.cpp src/lua/sim/sim_rng.cpp
     src/lua/sim/sim_hash.cpp src/lua/sim/sim_weapons.cpp src/lua/sim/sim_level.cpp src/lua/sim/sim_worms.cpp
-    src/lua/sim/sim_land.cpp src/lua/sim/sim_melee.cpp
+    src/lua/sim/sim_land.cpp src/lua/sim/sim_melee.cpp ${W32_TEST_SOURCES}
     src/weapons/behaviour_core.cpp
     src/lua/sim/turnhold_core.cpp src/lua/sim/endturn_core.cpp src/wormsign/contrib.cpp
     src/core/jlog.cpp src/core/jlog_ring.cpp src/core/jlog_bus_filter.cpp
@@ -633,6 +637,36 @@ target_compile_definitions(sim_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CR
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(sim_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(sim_selftest PRIVATE lua50_ref bcrypt psapi shell32 ole32)
+
+# Worms per team (src/teams/core.*): the GameInitData counts on a fake buffer (write, restore, cap, missed restores),
+# the names of worms 7-8, the teams fnv, and the melangeInitialise wrap chunk in lua50_ref over a fake lib_help.
+add_executable(teams_selftest EXCLUDE_FROM_ALL
+    tests/teams_selftest.cpp src/teams/core.cpp src/rules/teams_plan.cpp)
+target_include_directories(teams_selftest PRIVATE src src/sdk)
+target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(teams_selftest PRIVATE lua50_ref)
+
+# The 32-worm layer without the game (src/teams/w32): the state contract (w32_state.cpp, what other self-tests link for
+# Slots()), the generated engine table's consistency and the Patcher over a fake image of #1077's bytes.
+add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp src/teams/w32/w32_state.cpp src/teams/w32/patcher.cpp src/teams/w32/actors.cpp
+    src/teams/w32/budgets.cpp)
+target_include_directories(w32_selftest PRIVATE src src/sdk)
+target_compile_definitions(w32_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(w32_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
+# level.test's teams / spawns / spawnsDebug parameters (src/oasis/rpc/level_test_teams.*): 1-8 worms, the errors.
+add_executable(level_test_teams_selftest EXCLUDE_FROM_ALL
+    tests/level_test_teams_selftest.cpp src/oasis/rpc/level_test_teams.cpp src/tools/json_read.cpp)
+target_include_directories(level_test_teams_selftest PRIVATE src src/sdk)
+target_compile_definitions(level_test_teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(level_test_teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
+# Safe spawns (src/spawns/solver.*): the solver against a fake land (heightfield, solid boxes, water, AI cells, knots).
+add_executable(spawns_selftest EXCLUDE_FROM_ALL tests/spawns_selftest.cpp src/spawns/solver.cpp)
+target_include_directories(spawns_selftest PRIVATE src src/sdk)
+target_compile_definitions(spawns_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(spawns_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 # dist/Mods/mega-bazooka (component F): the spice.json weapons array parses, sim/main.lua compiles under the
 # real Lua 5.0 dialect, and the shipped icon/HUD art matches the manifest's own size and format rules.
@@ -858,7 +892,8 @@ target_link_libraries(wormsign_format_selftest PRIVATE miniz)
 # codec (with a timed mutation run) and the FPU change log.
 add_executable(wormsign_contrib_selftest
     tests/wormsign_contrib_selftest.cpp
-    src/wormsign/contrib.cpp src/wormsign/detail.cpp src/wormsign/fpu.cpp
+    src/wormsign/contrib.cpp src/wormsign/detail.cpp src/wormsign/fpu.cpp src/wormsign/hash_worms.cpp
+    src/game/state/gamestate_logic.cpp ${W32_TEST_SOURCES}
     src/tools/json_read.cpp
     src/core/jlog.cpp src/core/jlog_ring.cpp src/core/jlog_bus_filter.cpp
     src/core/events.cpp src/core/game.cpp src/core/pe_laa.cpp src/tools/hash.cpp src/core/mem.cpp src/core/log.cpp)

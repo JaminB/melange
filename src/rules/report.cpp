@@ -135,6 +135,43 @@ bool DiffResolved(std::string_view a, std::string_view b, std::vector<Change>* o
             out->push_back(c);
         }
     }
+    {
+        // teams: worms.1..worms.4 ("" = the lobby's own count) and spawns (an absent member is the engine's own).
+        const Value* ta = Obj(da, "teams");
+        const Value* tb = Obj(db, "teams");
+        auto worm = [](const Value* t, size_t i) {
+            const Value* w = t ? t->Get("worms") : nullptr;
+            const std::string s = w && w->IsArray() && i < w->items.size() ? Scalar(w->items[i]) : std::string();
+            return s == "0" ? std::string() : s;   // 0 and absent both keep the lobby's count
+        };
+        auto spawns = [](const Value* t) {
+            const Value* v = t ? t->Get("spawns") : nullptr;
+            return v && v->IsString() ? "\"" + v->string + "\"" : std::string("\"engine\"");
+        };
+        for (size_t i = 0; i < 4; ++i) {
+            const std::string x = worm(ta, i), y = worm(tb, i);
+            if (x == y) continue;
+            Change c;
+            c.kind = "teams", c.key = "worms." + std::to_string(i + 1), c.path = "teams." + c.key, c.from = x, c.to = y;
+            out->push_back(c);
+        }
+        const std::string x = spawns(ta), y = spawns(tb);
+        if (x != y) {
+            Change c;
+            c.kind = "teams", c.key = "spawns", c.path = "teams.spawns", c.from = x, c.to = y;
+            out->push_back(c);
+        }
+        auto slots = [](const Value* t) {   // an absent key is 16
+            const Value* v = t ? t->Get("slots") : nullptr;
+            return v && v->IsInteger() ? Scalar(*v) : std::string("16");
+        };
+        const std::string sx = slots(ta), sy = slots(tb);
+        if (sx != sy) {
+            Change c;
+            c.kind = "teams", c.key = "slots", c.path = "teams.slots", c.from = sx, c.to = sy;
+            out->push_back(c);
+        }
+    }
     const Value* ma = Obj(da, "mods");
     const Value* mb = Obj(db, "mods");
     std::set<std::string> ids;
@@ -211,6 +248,21 @@ std::string ExplainResolved(std::string_view resolved, std::string_view name, co
             first = false;
         }
         t += line + "\n";
+    }
+    head = false;
+    for (const Change& c : ch) {
+        if (c.kind != "teams") continue;
+        if (!head) t += "Teams:\n", head = true;
+        if (c.key == "spawns") {
+            t += std::string("- ") + (Unquote(c.to) == "safe" ? "Safe spawns on" : "Safe spawns off") + "\n";
+            continue;
+        }
+        if (c.key == "slots") {
+            t += std::string("- ") + (c.to == "32" ? "Up to 32 worms" : "Up to 16 worms") + "\n";
+            continue;
+        }
+        auto cnt = [](const std::string& v) { return v.empty() || v == "0" ? std::string("the lobby's count") : v; };
+        t += "- Team " + c.key.substr(6) + " worms " + cnt(c.from) + " -> " + cnt(c.to) + "\n";
     }
     head = false;
     for (const Change& c : ch) {
