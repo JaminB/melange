@@ -1,0 +1,210 @@
+fn	addr	kind	tag	insn	detail	origin
+4a46f0	4a471f	CMP	T	cmp bl, 0xa	0xa	s@4a4716
+4a4800	4a4832	CMP	T	cmp bl, 0xa	0xa	s@4a4829
+4a4860	4a4892	CMP	T	cmp bl, 0xa	0xa	s@4a4889
+4a4920	4a4979	GLOBAL	T	mov dword ptr [0x90ea6c], eax	0x90ea6c	s@4a496f
+4a4920	4a497e	CMP	T	cmp eax, 0xa	0xa	s@4a496f
+4eba10	4ebfd2	CMP	T	cmp edi, 4	4	acc@4ebfc6
+4f51f0	4f524d	CMP	T	cmp esi, 4	4	acc@4f522b
+4f5280	4f52a9	CMP	T	cmp esi, 4	4	acc@4f5291
+4f5bd0	4f6115	CMP	T	cmp esi, 4	4	acc@4f60f6
+4f5bd0	4f61b5	CMP	A	cmp esi, 4	4	acc@4f6196
+4f66c0	4f66fa	IDX	T	mov byte ptr [esp + edx + 4], 1	esp + edx + 4	s@4f66f3
+4fb880	4fc084	CMP	A	cmp esi, 4	4	g@4fc03e
+4fb880	4fc096	CMP	A	cmp esi, 3	3	g@4fc03e
+4fb880	4fc09b	SWITCH	A	jmp dword ptr [esi*4 + 0x4fd9d4]	esi*4 + 0x4fd9d4	g@4fc03e
+50c240	50c245	CMP	T	cmp esi, 0x10	0x10	p:arg0<acc@5d65f6
+50c240	50c25e	IDX	T	mov esi, dword ptr [esi*4 + 0x95b548]	esi*4 + 0x95b548	p:arg0<acc@5d65f6
+524880	5248ee	FIELD	T	mov dword ptr [eax + 0x28], ecx	eax + 0x28	n:CurrentTeamIndex@5248ea
+54ff40	54ffe7	CMP	T	cmp al, 1	1	s@54ffc4
+55a3f0	55a450	CMP	T	cmp eax, 3	3	s@55a446
+55a3f0	55a459	SWITCH	T	jmp dword ptr [eax*4 + 0x55a5c8]	eax*4 + 0x55a5c8	s@55a446
+56d150	56d1ba	FIELD	A	mov byte ptr [esi + 0x6d], bl	esi + 0x6d	p:arg3<g@56e9eb
+56d150	56d1bd	FIELD	T	mov byte ptr [esi + 0x6e], al	esi + 0x6e	p:arg4<s@56e983
+56d150	56d288	IDX	A	inc byte ptr [eax + 0x95dfa4]	eax + 0x95dfa4	p:arg3<g@56e9eb
+58ee20	58efa5	CMP	T	cmp byte ptr [ecx + 0x127], 4	4	m@58efa5
+5901c0	59035d	CMP	A	cmp eax, 3	3	g@590356
+5901c0	590362	SWITCH	A	jmp dword ptr [eax*4 + 0x590b54]	eax*4 + 0x590b54	g@590356
+597ec0	597fd9	CMP	T	cmp eax, 3	3	s@597fd2
+597ec0	597fe2	SWITCH	T	jmp dword ptr [eax*4 + 0x598144]	eax*4 + 0x598144	s@597fd2
+59ae10	59b02b	IDX	T	cmp dword ptr [ebx*4 + 0x85e068], edi	ebx*4 + 0x85e068	acc@59b00c
+59ae10	59b038	IDX	T	mov ecx, dword ptr [ebx*4 + 0x91ff78]	ebx*4 + 0x91ff78	acc@59b00c
+59ae10	59b09e	FIELD	T	mov byte ptr [esi + 0x6a], bl	esi + 0x6a	acc@59b00c
+59ae10	59b0a1	IDX	T	cmp dword ptr [ebx*4 + 0x85e068], 0	ebx*4 + 0x85e068	acc@59b00c
+59ae10	59b0bd	IDX	T	cmp edi, dword ptr [ebx*4 + 0x85e068]	ebx*4 + 0x85e068	acc@59b00c
+59ae10	59b0ff	CMP	T	cmp ebx, 4	4	acc@59b00c
+5a58c0	5a599f	FIELD	A	mov byte ptr [edi + 0x64], cl	edi + 0x64	g@5a5999
+5aa330	5aa3e1	CMP	T	cmp bl, 4	4	s@5aa3d8
+5aa330	5aa4b2	CMP	T	cmp bl, 4	4	s@5aa4ac
+5aaac0	5aaec3	FIELD	A	mov byte ptr [edx + 0x2e39], al	edx + 0x2e39	g@5aaeb7
+5b3f00	5b3f0d	IDX	A*	mov eax, dword ptr [esi]	esi	p:arg1<g@5b4d70
+5b3f00	5b3f12	IDX	A*	mov ecx, dword ptr [ecx + edx*4 + 0xa0]	ecx + edx*4 + 0xa0	p:arg1<g@5b4d70
+5b3f60	5b3f8a	IDX	T*	mov ecx, dword ptr [edi + edx*4 + 0x70]	edi + edx*4 + 0x70	s@5b3f70
+5b3f60	5b3f92	IDX	T*	mov eax, dword ptr [ebp]	ebp	s@5b3f70
+5b3f60	5b3fad	IDX	T*	mov ecx, dword ptr [ebp + 4]	ebp + 4	s@5b3f70
+5b3f60	5b3fc7	IDX	T*	add dword ptr [ebp + 4], -4	ebp + 4	s@5b3f70
+5b3f60	5b3fcb	IDX	T*	mov eax, dword ptr [ebp]	ebp	s@5b3f70
+5b3f60	5b3fce	IDX	T*	cmp eax, dword ptr [ebp + 4]	ebp + 4	s@5b3f70
+5b3f60	5b3fdc	IDX	A*	mov eax, dword ptr [edi + edx*4]	edi + edx*4	g@5b3f7d
+5b3f60	5b3fe5	IDX	A*	mov edi, dword ptr [edi + ecx*4 + 0xa0]	edi + ecx*4 + 0xa0	g@5b3f7d
+5b40c0	5b40d7	CMP	T	cmp esi, 4	4	acc@5b40c7
+5b4180	5b42b5	IDX	A*	lea ecx, [ecx*4 + 0x955788]	ecx*4 + 0x955788	g@5b42a6
+5b4180	5b42bf	IDX	A*	lea edx, [edx*4 + 0x955800]	edx*4 + 0x955800	g@5b42a6
+5b4180	5b42c6	IDX	A*	fld dword ptr [ecx]	ecx	g@5b42a6
+5b4180	5b42cb	IDX	A*	fsub dword ptr [edx]	edx	g@5b42a6
+5b4180	5b42d1	IDX	A*	fld dword ptr [ecx + 8]	ecx + 8	g@5b42a6
+5b4180	5b42d7	IDX	A*	fsub dword ptr [edx + 8]	edx + 8	g@5b42a6
+5b4180	5b42e7	IDX	A*	lea eax, [eax*4 + 0x955788]	eax*4 + 0x955788	g@5b42a9
+5b4180	5b42f1	IDX	A*	lea ecx, [ecx*4 + 0x955800]	ecx*4 + 0x955800	g@5b42a9
+5b4180	5b42f8	IDX	A*	fld dword ptr [eax]	eax	g@5b42a9
+5b4180	5b42fa	IDX	A*	fadd dword ptr [ecx]	ecx	g@5b42a9
+5b4180	5b4300	IDX	A*	fld dword ptr [eax + 8]	eax + 8	g@5b42a9
+5b4180	5b4303	IDX	A*	fadd dword ptr [ecx + 8]	ecx + 8	g@5b42a9
+5b4f70	5b50b8	CMP	A	cmp al, 4	4	g@5b50b5
+5b4f70	5b50dc	IDX	A*	mov edi, dword ptr [esi + eax*4 + 4]	esi + eax*4 + 4	g@5b50d0
+5b4f70	5b50e0	IDX	A*	sub edi, dword ptr [esi + eax*4]	esi + eax*4	g@5b50d0
+5b4f70	5b50fa	IDX	A*	mov eax, dword ptr [esi + eax*4]	esi + eax*4	g@5b50d0
+5b4f70	5b510d	IDX	A*	mov edi, dword ptr [esi + eax*4 + 4]	esi + eax*4 + 4	g@5b50d0
+5b4f70	5b5111	IDX	A*	sub edi, dword ptr [esi + eax*4]	esi + eax*4	g@5b50d0
+5b4f70	5b512c	IDX	A*	mov edx, dword ptr [esi + ecx*4 + 4]	esi + ecx*4 + 4	g@5b50d0
+5b4f70	5b5130	IDX	A*	cmp edx, dword ptr [esi + ecx*4 + 8]	esi + ecx*4 + 8	g@5b50d0
+5b4f70	5b5142	IDX	A*	mov eax, dword ptr [edi + 4]	edi + 4	g@5b50d0
+5b4f70	5b5145	FIELD	T	mov dword ptr [eax], ebp	eax	s@5b508b
+5b4f70	5b5147	IDX	A*	add dword ptr [edi + 4], 4	edi + 4	g@5b50d0
+5b4f70	5b514f	IDX	T*	mov edx, dword ptr [esi + ecx*4 + 4]	esi + ecx*4 + 4	s@5b508b
+5b4f70	5b5157	IDX	T*	cmp edx, dword ptr [esi + 8]	esi + 8	s@5b508b
+5b4f70	5b5165	IDX	T*	mov ecx, dword ptr [esi + 4]	esi + 4	s@5b508b
+5b4f70	5b516e	IDX	T*	add dword ptr [esi + 4], 4	esi + 4	s@5b508b
+5b4f70	5b5195	IDX	T*	mov ecx, dword ptr [esi + 4]	esi + 4	s@5b508b
+5b4f70	5b5198	IDX	T*	sub ecx, dword ptr [esi]	esi	s@5b508b
+5b52b0	5b54f4	MEMBER	T	mov ebx, dword ptr [eax]	eax	acc@5b5524
+5b52b0	5b54fb	CMP	T	cmp ebx, 4	4	acc@5b5524
+5b52b0	5b5500	IDX	T	cmp byte ptr [esp + ebx + 0x1c], 0	esp + ebx + 0x1c	acc@5b5524
+5b52b0	5b5505	IDX	T	lea eax, [esp + ebx + 0x1c]	esp + ebx + 0x1c	acc@5b5524
+5b52b0	5b5560	FIELD	T	mov dword ptr [eax], ebx	eax	acc@5b5524
+5b52b0	5b5584	IDX	T	cmp byte ptr [esp + ebx + 0x1c], 0	esp + ebx + 0x1c	acc@5b558c
+5b52b0	5b55ba	IDX	A*	mov eax, dword ptr [esi + edx*4 + 4]	esi + edx*4 + 4	g@5b55b0
+5b52b0	5b55be	IDX	A*	cmp eax, dword ptr [esi + edx*4 + 8]	esi + edx*4 + 8	g@5b55b0
+5b52b0	5b55d0	IDX	A*	mov ecx, dword ptr [edi + 4]	edi + 4	g@5b55b0
+5b52b0	5b55d3	FIELD	T	mov dword ptr [ecx], ebx	ecx	acc@5b558c
+5b52b0	5b55d5	IDX	A*	add dword ptr [edi + 4], 4	edi + 4	g@5b55b0
+5b52b0	5b55da	CMP	T	cmp ebx, 4	4	acc@5b558c
+5b5630	5b58c2	MEMBER	T	mov bl, byte ptr [eax]	eax	acc@5b58ca
+5b5630	5b5906	IDX	T*	mov eax, dword ptr [esi + edx*4]	esi + edx*4	acc@5b58ca
+5b5630	5b592e	IDX	T*	mov ecx, dword ptr [esi]	esi	acc@5b58ca
+5b5630	5b5930	IDX	T*	mov eax, dword ptr [esi + 4]	esi + 4	acc@5b58ca
+5b5630	5b594a	IDX	T*	add dword ptr [esi + 4], -4	esi + 4	acc@5b58ca
+5b5630	5b594e	IDX	T*	mov ecx, dword ptr [esi + 4]	esi + 4	acc@5b58ca
+5b5630	5b5951	IDX	T*	cmp ecx, dword ptr [esi + 8]	esi + 8	acc@5b58ca
+5b5630	5b595f	IDX	T*	mov edx, dword ptr [esi + 4]	esi + 4	acc@5b58ca
+5b5630	5b5964	IDX	T*	add dword ptr [esi + 4], 4	esi + 4	acc@5b58ca
+5b5630	5b599c	FIELD	T	mov dword ptr [ecx], ebp	ecx	acc@5b58ca
+5b5bf0	5b5d65	IDX	T*	mov eax, dword ptr [ebx + edx*4 + 4]	ebx + edx*4 + 4	s@5b5d58
+5b5bf0	5b5d69	IDX	T*	cmp eax, dword ptr [ebx + edx*4 + 8]	ebx + edx*4 + 8	s@5b5d58
+5b5bf0	5b5d7b	IDX	T*	mov ecx, dword ptr [esi + 4]	esi + 4	s@5b5d58
+5b5bf0	5b5d80	IDX	T*	add dword ptr [esi + 4], 4	esi + 4	s@5b5d58
+5b5bf0	5b5d95	IDX	T*	mov eax, dword ptr [ebx + edx*4 + 4]	ebx + edx*4 + 4	s@5b5d84
+5b5bf0	5b5d99	IDX	T*	sub eax, dword ptr [ebx + edx*4]	ebx + edx*4	s@5b5d84
+5c83e0	5c8581	CMP	T	cmp eax, 3	3	s@5c857a
+5c83e0	5c8586	SWITCH	T	jmp dword ptr [eax*4 + 0x5c8650]	eax*4 + 0x5c8650	s@5c857a
+5c8820	5c8871	CMP	T	cmp edi, 4	4	acc@5c888b
+5ca1f0	5ca7fb	CMP	T	cmp esi, 4	4	acc@5ca815
+5d6160	5d63d3	FIELD	T	mov dword ptr [eax + 0x24], ebp	eax + 0x24	acc@5d63ca
+5d6160	5d63d6	CMP	T	cmp esi, 4	4	acc@5d63ca
+5d65c0	5d66a9	CMP	T	cmp edi, 4	4	acc@5d65f6
+5e7950	5e79ee	IDX	T	lea eax, [esp + edi*4 + 0x30]	esp + edi*4 + 0x30	acc@5e7ac4
+5e7950	5e7c39	IDX	T	lea eax, [esp + edi*4 + 0x28]	esp + edi*4 + 0x28	acc@5e7ac4
+5e7950	5e7c43	CMP	T	cmp edi, 4	4	acc@5e7ac4
+5e7950	5e7c70	IDX	T	fld dword ptr [esp + edi*4 + 0x4c]	esp + edi*4 + 0x4c	acc@5e7ac4
+5e7950	5e7c78	IDX	T	fld dword ptr [esp + edi*4 + 0x5c]	esp + edi*4 + 0x5c	acc@5e7ac4
+5e8300	5e8309	CMP	T	cmp edi, 4	4	acc@5e8325
+5e8300	5e833d	FIELD	T	mov dword ptr [esi + 0x9c], edi	esi + 0x9c	acc@5e8325
+5e8300	5e8349	FIELD	A	mov dword ptr [esi + 0xa0], eax	esi + 0xa0	g@5e832a
+5e8300	5e836d	MEMBER	T	mov ecx, dword ptr [esi + 0x9c]	esi + 0x9c	acc@5e8392
+5e84e0	5e8517	MEMBER	T	mov edx, dword ptr [esi + 0x9c]	esi + 0x9c	acc@5e8528
+5e8fa0	5e8ff6	MEMBER	T	mov ecx, dword ptr [esi + 0x9c]	esi + 0x9c	acc@5e9007
+5e97f0	5e982b	CMP	T	cmp esi, 4	4	s@5e9824
+5e97f0	5e984d	IDX	T	mov ecx, dword ptr [ebx + esi*4 + 0x78]	ebx + esi*4 + 0x78	s@5e9824
+5e97f0	5e9856	IDX	T	lea ecx, [esp + esi*4 + 0x14]	esp + esi*4 + 0x14	s@5e9824
+5e97f0	5e987b	IDX	T	add dword ptr [esp + esi*4 + 0x14], ecx	esp + esi*4 + 0x14	s@5e9824
+5e97f0	5e987f	IDX	T	lea eax, [esp + esi*4 + 0x14]	esp + esi*4 + 0x14	s@5e9824
+5e97f0	5e989f	IDX	T	mov dword ptr [esp + esi*4 + 0x14], 0	esp + esi*4 + 0x14	acc@5e9891
+5e97f0	5e98a8	CMP	T	cmp esi, 4	4	acc@5e9891
+5e9a00	5e9a43	CMP	T	cmp edi, 4	4	s@5e9a3c
+5e9a00	5e9a72	IDX	T	mov ecx, dword ptr [ebp + edi*4 + 0x78]	ebp + edi*4 + 0x78	s@5e9a3c
+5e9a00	5e9a7b	IDX	T	lea ecx, [esp + edi*4 + 0x10]	esp + edi*4 + 0x10	s@5e9a3c
+5e9a00	5e9a9d	IDX	T	lea ecx, [esp + edi*4 + 0x10]	esp + edi*4 + 0x10	s@5e9a3c
+5e9a00	5e9ac2	IDX	T	mov dword ptr [esp + esi*4 + 0x10], edi	esp + esi*4 + 0x10	acc@5e9ab4
+5e9a00	5e9ac7	CMP	T	cmp esi, 4	4	acc@5e9ab4
+5e9f10	5e9f9b	CMP	T	cmp esi, 4	4	s@5e9f94
+5e9f10	5e9fbd	IDX	T	mov ecx, dword ptr [ebx + esi*4 + 0x78]	ebx + esi*4 + 0x78	s@5e9f94
+5e9f10	5e9fc6	IDX	T	mov dword ptr [esp + esi*4 + 0x24], eax	esp + esi*4 + 0x24	s@5e9f94
+5e9f10	5e9fcf	IDX	T	mov dword ptr [esp + esi*4 + 0x24], 0x64	esp + esi*4 + 0x24	s@5e9f94
+5e9f10	5e9fd7	IDX	T	cmp dword ptr [esp + esi*4 + 0x24], 0	esp + esi*4 + 0x24	s@5e9f94
+5e9f10	5e9fde	IDX	T	mov dword ptr [esp + esi*4 + 0x24], 1	esp + esi*4 + 0x24	s@5e9f94
+5e9f10	5e9ff2	IDX	T	add dword ptr [esp + esi*4 + 0x24], edx	esp + esi*4 + 0x24	s@5e9f94
+5ead70	5eade2	IDX	T	cmp byte ptr [ebx + ebp + 0xdc], 0	ebx + ebp + 0xdc	acc@5eadfa
+5ead70	5eae93	CMP	T	cmp ebx, 4	4	acc@5eadfa
+5eb620	5eb680	IDX	T	mov ecx, dword ptr [esi + edi*4 + 0xac]	esi + edi*4 + 0xac	s@5eb679
+5eb620	5eb6b7	CMP	T	cmp edi, 4	4	s@5eb679
+5eb620	5eb6d9	IDX	T	mov ecx, dword ptr [esi + edi*4 + 0x118]	esi + edi*4 + 0x118	s@5eb679
+5eb620	5eb6e5	IDX	T	mov dword ptr [esp + edi*4 + 0x18], eax	esp + edi*4 + 0x18	s@5eb679
+5eb620	5eb6ee	IDX	T	mov dword ptr [esp + edi*4 + 0x18], 0x64	esp + edi*4 + 0x18	s@5eb679
+5eb620	5eb6f6	IDX	T	cmp dword ptr [esp + edi*4 + 0x18], 0	esp + edi*4 + 0x18	s@5eb679
+5eb620	5eb6fd	IDX	T	mov dword ptr [esp + edi*4 + 0x18], 1	esp + edi*4 + 0x18	s@5eb679
+5eb620	5eb70e	IDX	T	add dword ptr [esp + edi*4 + 0x18], edx	esp + edi*4 + 0x18	s@5eb679
+5eb620	5eb719	IDX	T	mov byte ptr [eax + esi + 0xdc], 1	eax + esi + 0xdc	s@5eb712
+5eb620	5eb734	IDX	T	mov ecx, dword ptr [esi + edi*4 + 0x118]	esi + edi*4 + 0x118	s@5eb679
+5eb620	5eb758	IDX	T	mov ecx, dword ptr [esi + edi*4 + 0x118]	esi + edi*4 + 0x118	s@5eb679
+5eb620	5eb7b9	FIELD	T	mov dword ptr [esi + 0xf0], edi	esi + 0xf0	s@5eb679
+5f7cf0	5f808c	CMP	T	cmp byte ptr [esi + 0x127], 4	4	m@5f808c
+5f7cf0	5f8140	IDX	T	mov ecx, dword ptr [eax + edx*4 + 0x20]	eax + edx*4 + 0x20	s@5f8136
+5fde50	5fde6e	CMP	T	cmp ebx, 4	4	s@5fde64
+5fde50	5fde89	FIELD	T	mov dword ptr [esi + 0x34], ebx	esi + 0x34	s@5fde64
+600b50	600b95	CMP	T	cmp bl, 3	3	s@600b8f
+600b50	600bae	IDX	T	cmp byte ptr [eax + 0x95dfa8], 0	eax + 0x95dfa8	s@600b8f
+600db0	600f08	CMP	T	cmp eax, 3	3	s@600f01
+600db0	600f0d	SWITCH	T	jmp dword ptr [eax*4 + 0x600fb8]	eax*4 + 0x600fb8	s@600f01
+6026a0	6027db	IDX	T	mov eax, dword ptr [esi + ecx*4 + 0x28]	esi + ecx*4 + 0x28	s@6027d4
+602ea0	602f62	IDX	T	mov edi, dword ptr [esi + eax*4 + 0x28]	esi + eax*4 + 0x28	s@602f5b
+60ddd0	60dddc	CMP	T	cmp eax, 0x7f	0x7f	acc@60ddea
+610c20	610c9c	FIELD	T	mov dword ptr [eax], edx	eax	s@610c91
+6128f0	612975	FIELD	T	mov dword ptr [eax], edx	eax	s@61296a
+613340	61358d	CMP	T	cmp edi, 3	3	s@61341a
+613340	613596	SWITCH	T	jmp dword ptr [edi*4 + 0x613674]	edi*4 + 0x613674	s@61341a
+6164b0	616628	IDX	T	mov dword ptr [eax + edx*4], ecx	eax + edx*4	acc@6164de
+618550	618aed	CMP	T	cmp eax, 3	3	s@618ae3
+618550	618af2	SWITCH	T	jmp dword ptr [eax*4 + 0x618bd8]	eax*4 + 0x618bd8	s@618ae3
+61a6b0	61a6d7	FIELD	T	mov dword ptr [eax + 0x10], edx	eax + 0x10	p:arg3<s@61341a
+61e0e0	61e74a	SHIFT	T	shl bl, cl	bl, cl	acc@61e74c
+61e0e0	61e7f3	CMP	T	cmp edi, 4	4	acc@61e74c
+631fe0	632108	IDX	T	cmp dword ptr [esp + esi*4 + 0x24], ecx	esp + esi*4 + 0x24	acc@6320f6
+631fe0	63211b	IDX	T	mov byte ptr [esp + esi + 0x14], cl	esp + esi + 0x14	acc@6320f6
+632190	6322b2	IDX	T	mov ecx, dword ptr [esp + esi*4 + 0x24]	esp + esi*4 + 0x24	acc@6322f7
+632190	632304	IDX	T	cmp dword ptr [esp + esi*4 + 0x24], 0	esp + esi*4 + 0x24	acc@6322f7
+632190	632323	IDX	T	mov byte ptr [esp + esi + 0x14], 1	esp + esi + 0x14	acc@6322f7
+632390	6324ca	IDX	T	cmp dword ptr [esp + esi*4 + 0x28], 0	esp + esi*4 + 0x28	acc@6324bd
+632390	6324e9	IDX	T	mov byte ptr [esp + esi + 0x18], 1	esp + esi + 0x18	acc@6324bd
+633400	6334de	IDX	T	inc dword ptr [esp + eax*4 + 0x28]	esp + eax*4 + 0x28	s@6334c2
+633400	6334e2	IDX	T	lea eax, [esp + eax*4 + 0x28]	esp + eax*4 + 0x28	s@6334c2
+633400	633518	IDX	T	cmp dword ptr [esp + esi*4 + 0x28], 0	esp + esi*4 + 0x28	acc@63350b
+633400	633537	IDX	T	mov byte ptr [esp + esi + 0x18], 1	esp + esi + 0x18	acc@63350b
+633b20	6343c5	IDX	T	add dword ptr [esi + edi*4 + 0x8c], eax	esi + edi*4 + 0x8c	s@634310
+633b20	6343d8	IDX	T	add dword ptr [esi + edi*4 + 0x8c], eax	esi + edi*4 + 0x8c	s@634310
+633b20	63453f	IDX	T	add dword ptr [edi + esi*4 + 0x8c], ebx	edi + esi*4 + 0x8c	s@6344ed
+633b20	634f1f	IDX	T	mov eax, dword ptr [ecx + ebx*4 + 0x6c]	ecx + ebx*4 + 0x6c	acc@634f8e
+633b20	63505d	IDX	T	cmp dword ptr [ecx + ebp*4 + 0x6c], -1	ecx + ebp*4 + 0x6c	acc@634f8e
+6897bf	6897d2	FIELD	T	mov byte ptr [ecx + 0x41], dl	ecx + 0x41	s@6897cc
+68a027	68a20c	MEMBER	T	movzx eax, byte ptr [edi]	edi	acc@68a210
+68a027	68a21b	MEMBER	T	mov bl, byte ptr [edi]	edi	acc@68a22b
+68a335	68a83a	MEMBER	T	movzx eax, byte ptr [esi]	esi	acc@68a83e
+68a335	68a849	MEMBER	T	mov bl, byte ptr [esi]	esi	acc@68a859
+691951	69197b	FIELD	T	mov dword ptr [eax + 8], ecx	eax + 8	p:arg1<s@5a72b3
+706432	706488	MEMBER	T	push dword ptr [ebp - 8]	ebp - 8	acc@70648b
+706432	706490	MEMBER	T	push dword ptr [ebp - 8]	ebp - 8	acc@706493
+708025	7080e8	CMP	T	cmp esi, 4	4	acc@708056
+708a97	708b13	MEMBER	T	push dword ptr [ebp - 4]	ebp - 4	acc@708b16
+7b88fc	7b8be1	CMP	T	cmp edi, 4	4	acc@7b8b90
+7b88fc	7b8c2c	CMP	T	cmp edi, 4	4	acc@7b8c32
+7b88fc	7b8c49	CMP	T	cmp edi, 4	4	acc@7b8c32
+7b88fc	7b8cc8	CMP	T	cmp edi, 4	4	acc@7b8c77
