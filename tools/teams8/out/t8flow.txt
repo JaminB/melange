@@ -1,0 +1,305 @@
+# t8flow: team-index data flow (tools/teams8/t8flow.py)
+# WormsMayhem.exe sha1 a2e3a569a798cf2f90185757578d013ec7a13dd1 (#1077), functions.tsv 30862 functions + 4102 gap regions (452121 bytes) decoded linearly
+
+# 90 functions, hits: ARG 51, CMP 51, FIELD 20, GLOBAL 1, IDX 116, MEMBER 12, SHIFT 1, SWITCH 8
+# returns-team getters found by pass 1: 
+# callees whose return value is pushed as a team/alliance argument: 41da85(T x1) 539320(T x1)
+== 493da0 (516 bytes, 1 callers)
+== 4a46f0 (117 bytes, 7 callers)
+   CMP    T  4a471f  cmp bl, 0xa                                      0xa                    <- s@4a4716
+== 4a4800 (93 bytes, 1 callers)
+   CMP    T  4a4832  cmp bl, 0xa                                      0xa                    <- s@4a4829
+== 4a4860 (93 bytes, 1 callers)
+   CMP    T  4a4892  cmp bl, 0xa                                      0xa                    <- s@4a4889
+== 4a4920 (1642 bytes, 2 callers)
+   GLOBAL T  4a4979  mov dword ptr [0x90ea6c], eax                    0x90ea6c               <- s@4a496f
+   CMP    T  4a497e  cmp eax, 0xa                                     0xa                    <- s@4a496f
+== 4b3820 (1174 bytes, 1 callers)
+== 4caf60 (1329 bytes, 1 callers)
+== 4eba10 (2399 bytes, 1 callers)
+   CMP    T  4ebfd2  cmp edi, 4                                       4                      <- acc@4ebfc6
+== 4f4df0 (472 bytes, 1 callers)
+== 4f51f0 (134 bytes, 1 callers)
+   CMP    T  4f524d  cmp esi, 4                                       4                      <- acc@4f522b
+== 4f5280 (51 bytes, 1 callers)
+   CMP    T  4f52a9  cmp esi, 4                                       4                      <- acc@4f5291
+== 4f5bd0 (1655 bytes, 1 callers)
+   CMP    T  4f6115  cmp esi, 4                                       4                      <- acc@4f60f6
+   CMP    A  4f61b5  cmp esi, 4                                       4                      <- acc@4f6196
+== 4f66c0 (118 bytes, 1 callers)
+   IDX    T  4f66fa  mov byte ptr [esp + edx + 4], 1                  esp + edx + 4          <- s@4f66f3
+== 4fb880 (8532 bytes, 1 callers)
+   CMP    A  4fc084  cmp esi, 4                                       4                      <- g@4fc03e
+   CMP    A  4fc096  cmp esi, 3                                       3                      <- g@4fc03e
+   SWITCH A  4fc09b  jmp dword ptr [esi*4 + 0x4fd9d4]                 esi*4 + 0x4fd9d4       <- g@4fc03e
+== 50c240 (137 bytes, 10 callers)
+   CMP    T  50c245  cmp esi, 0x10                                    0x10                   <- p:arg0<acc@5d65f6
+   IDX    T  50c25e  mov esi, dword ptr [esi*4 + 0x95b548]            esi*4 + 0x95b548       <- p:arg0<acc@5d65f6
+== 50d640 (477 bytes, 2 callers)
+== 50d900 (435 bytes, 5 callers)
+== 524880 (267 bytes, 3 callers)
+   FIELD  T  5248ee  mov dword ptr [eax + 0x28], ecx                  eax + 0x28             <- n:CurrentTeamIndex@5248ea
+== 54ff40 (589 bytes, 1 callers)
+   CMP    T  54ffe7  cmp al, 1                                        1                      <- s@54ffc4
+== 55a3f0 (469 bytes, 1 callers)
+   CMP    T  55a450  cmp eax, 3                                       3                      <- s@55a446
+   SWITCH T  55a459  jmp dword ptr [eax*4 + 0x55a5c8]                 eax*4 + 0x55a5c8       <- s@55a446
+== 56d150 (334 bytes, 1 callers)
+   FIELD  A  56d1ba  mov byte ptr [esi + 0x6d], bl                    esi + 0x6d             <- p:arg3<g@56e9eb
+   FIELD  T  56d1bd  mov byte ptr [esi + 0x6e], al                    esi + 0x6e             <- p:arg4<s@56e983
+   IDX    A  56d288  inc byte ptr [eax + 0x95dfa4]                    eax + 0x95dfa4         <- p:arg3<g@56e9eb
+== 56e850 (582 bytes, 1 callers)
+== 58ee20 (664 bytes, 1 callers)
+   CMP    T  58efa5  cmp byte ptr [ecx + 0x127], 4                    4                      <- m@58efa5
+== 5901c0 (2452 bytes, 0 callers)
+   CMP    A  59035d  cmp eax, 3                                       3                      <- g@590356
+   SWITCH A  590362  jmp dword ptr [eax*4 + 0x590b54]                 eax*4 + 0x590b54       <- g@590356
+== 597ec0 (644 bytes, 2 callers)
+   CMP    T  597fd9  cmp eax, 3                                       3                      <- s@597fd2
+   SWITCH T  597fe2  jmp dword ptr [eax*4 + 0x598144]                 eax*4 + 0x598144       <- s@597fd2
+== 59ae10 (846 bytes, 1 callers)
+   IDX    T  59b02b  cmp dword ptr [ebx*4 + 0x85e068], edi            ebx*4 + 0x85e068       <- acc@59b00c
+   IDX    T  59b038  mov ecx, dword ptr [ebx*4 + 0x91ff78]            ebx*4 + 0x91ff78       <- acc@59b00c
+   FIELD  T  59b09e  mov byte ptr [esi + 0x6a], bl                    esi + 0x6a             <- acc@59b00c
+   IDX    T  59b0a1  cmp dword ptr [ebx*4 + 0x85e068], 0              ebx*4 + 0x85e068       <- acc@59b00c
+   IDX    T  59b0bd  cmp edi, dword ptr [ebx*4 + 0x85e068]            ebx*4 + 0x85e068       <- acc@59b00c
+   CMP    T  59b0ff  cmp ebx, 4                                       4                      <- acc@59b00c
+== 5a58c0 (278 bytes, 1 callers)
+   FIELD  A  5a599f  mov byte ptr [edi + 0x64], cl                    edi + 0x64             <- g@5a5999
+== 5a7190 (442 bytes, 2 callers)
+== 5aa330 (1201 bytes, 1 callers)
+   CMP    T  5aa3e1  cmp bl, 4                                        4                      <- s@5aa3d8
+   CMP    T  5aa4b2  cmp bl, 4                                        4                      <- s@5aa4ac
+== 5aaac0 (2305 bytes, 5 callers)
+   FIELD  A  5aaec3  mov byte ptr [edx + 0x2e39], al                  edx + 0x2e39           <- g@5aaeb7
+== 5abc50 (1040 bytes, 2 callers)
+== 5ad640 (921 bytes, 2 callers)
+== 5b3d40 (297 bytes, 1 callers)
+== 5b3f00 (82 bytes, 1 callers)
+   IDX    A* 5b3f0d  mov eax, dword ptr [esi]                         esi                    <- p:arg1<g@5b4d70
+   IDX    A* 5b3f12  mov ecx, dword ptr [ecx + edx*4 + 0xa0]          ecx + edx*4 + 0xa0     <- p:arg1<g@5b4d70
+== 5b3f60 (199 bytes, 1 callers)
+   IDX    T* 5b3f8a  mov ecx, dword ptr [edi + edx*4 + 0x70]          edi + edx*4 + 0x70     <- s@5b3f70
+   IDX    T* 5b3f92  mov eax, dword ptr [ebp]                         ebp                    <- s@5b3f70
+   IDX    T* 5b3fad  mov ecx, dword ptr [ebp + 4]                     ebp + 4                <- s@5b3f70
+   IDX    T* 5b3fc7  add dword ptr [ebp + 4], -4                      ebp + 4                <- s@5b3f70
+   IDX    T* 5b3fcb  mov eax, dword ptr [ebp]                         ebp                    <- s@5b3f70
+   IDX    T* 5b3fce  cmp eax, dword ptr [ebp + 4]                     ebp + 4                <- s@5b3f70
+   IDX    A* 5b3fdc  mov eax, dword ptr [edi + edx*4]                 edi + edx*4            <- g@5b3f7d
+   IDX    A* 5b3fe5  mov edi, dword ptr [edi + ecx*4 + 0xa0]          edi + ecx*4 + 0xa0     <- g@5b3f7d
+== 5b40c0 (33 bytes, 1 callers)
+   CMP    T  5b40d7  cmp esi, 4                                       4                      <- acc@5b40c7
+== 5b4180 (1771 bytes, 2 callers)
+   IDX    A* 5b42b5  lea ecx, [ecx*4 + 0x955788]                      ecx*4 + 0x955788       <- g@5b42a6
+   IDX    A* 5b42bf  lea edx, [edx*4 + 0x955800]                      edx*4 + 0x955800       <- g@5b42a6
+   IDX    A* 5b42c6  fld dword ptr [ecx]                              ecx                    <- g@5b42a6
+   IDX    A* 5b42cb  fsub dword ptr [edx]                             edx                    <- g@5b42a6
+   IDX    A* 5b42d1  fld dword ptr [ecx + 8]                          ecx + 8                <- g@5b42a6
+   IDX    A* 5b42d7  fsub dword ptr [edx + 8]                         edx + 8                <- g@5b42a6
+   IDX    A* 5b42e7  lea eax, [eax*4 + 0x955788]                      eax*4 + 0x955788       <- g@5b42a9
+   IDX    A* 5b42f1  lea ecx, [ecx*4 + 0x955800]                      ecx*4 + 0x955800       <- g@5b42a9
+   IDX    A* 5b42f8  fld dword ptr [eax]                              eax                    <- g@5b42a9
+   IDX    A* 5b42fa  fadd dword ptr [ecx]                             ecx                    <- g@5b42a9
+   IDX    A* 5b4300  fld dword ptr [eax + 8]                          eax + 8                <- g@5b42a9
+   IDX    A* 5b4303  fadd dword ptr [ecx + 8]                         ecx + 8                <- g@5b42a9
+== 5b4d00 (169 bytes, 2 callers)
+== 5b4f70 (603 bytes, 1 callers)
+   CMP    A  5b50b8  cmp al, 4                                        4                      <- g@5b50b5
+   IDX    A* 5b50dc  mov edi, dword ptr [esi + eax*4 + 4]             esi + eax*4 + 4        <- g@5b50d0
+   IDX    A* 5b50e0  sub edi, dword ptr [esi + eax*4]                 esi + eax*4            <- g@5b50d0
+   IDX    A* 5b50fa  mov eax, dword ptr [esi + eax*4]                 esi + eax*4            <- g@5b50d0
+   IDX    A* 5b510d  mov edi, dword ptr [esi + eax*4 + 4]             esi + eax*4 + 4        <- g@5b50d0
+   IDX    A* 5b5111  sub edi, dword ptr [esi + eax*4]                 esi + eax*4            <- g@5b50d0
+   IDX    A* 5b512c  mov edx, dword ptr [esi + ecx*4 + 4]             esi + ecx*4 + 4        <- g@5b50d0
+   IDX    A* 5b5130  cmp edx, dword ptr [esi + ecx*4 + 8]             esi + ecx*4 + 8        <- g@5b50d0
+   IDX    A* 5b5142  mov eax, dword ptr [edi + 4]                     edi + 4                <- g@5b50d0
+   FIELD  T  5b5145  mov dword ptr [eax], ebp                         eax                    <- s@5b508b
+   IDX    A* 5b5147  add dword ptr [edi + 4], 4                       edi + 4                <- g@5b50d0
+   IDX    T* 5b514f  mov edx, dword ptr [esi + ecx*4 + 4]             esi + ecx*4 + 4        <- s@5b508b
+   IDX    T* 5b5157  cmp edx, dword ptr [esi + 8]                     esi + 8                <- s@5b508b
+   IDX    T* 5b5165  mov ecx, dword ptr [esi + 4]                     esi + 4                <- s@5b508b
+   IDX    T* 5b516e  add dword ptr [esi + 4], 4                       esi + 4                <- s@5b508b
+   IDX    T* 5b5195  mov ecx, dword ptr [esi + 4]                     esi + 4                <- s@5b508b
+   IDX    T* 5b5198  sub ecx, dword ptr [esi]                         esi                    <- s@5b508b
+== 5b5280 (37 bytes, 1 callers)
+== 5b52b0 (886 bytes, 1 callers)
+   MEMBER T  5b54f4  mov ebx, dword ptr [eax]                         eax                    <- acc@5b5524
+   CMP    T  5b54fb  cmp ebx, 4                                       4                      <- acc@5b5524
+   IDX    T  5b5500  cmp byte ptr [esp + ebx + 0x1c], 0               esp + ebx + 0x1c       <- acc@5b5524
+   IDX    T  5b5505  lea eax, [esp + ebx + 0x1c]                      esp + ebx + 0x1c       <- acc@5b5524
+   FIELD  T  5b5560  mov dword ptr [eax], ebx                         eax                    <- acc@5b5524
+   IDX    T  5b5584  cmp byte ptr [esp + ebx + 0x1c], 0               esp + ebx + 0x1c       <- acc@5b558c
+   IDX    A* 5b55ba  mov eax, dword ptr [esi + edx*4 + 4]             esi + edx*4 + 4        <- g@5b55b0
+   IDX    A* 5b55be  cmp eax, dword ptr [esi + edx*4 + 8]             esi + edx*4 + 8        <- g@5b55b0
+   IDX    A* 5b55d0  mov ecx, dword ptr [edi + 4]                     edi + 4                <- g@5b55b0
+   FIELD  T  5b55d3  mov dword ptr [ecx], ebx                         ecx                    <- acc@5b558c
+   IDX    A* 5b55d5  add dword ptr [edi + 4], 4                       edi + 4                <- g@5b55b0
+   CMP    T  5b55da  cmp ebx, 4                                       4                      <- acc@5b558c
+== 5b5630 (891 bytes, 1 callers)
+   MEMBER T  5b58c2  mov bl, byte ptr [eax]                           eax                    <- acc@5b58ca
+   IDX    T* 5b5906  mov eax, dword ptr [esi + edx*4]                 esi + edx*4            <- acc@5b58ca
+   IDX    T* 5b592e  mov ecx, dword ptr [esi]                         esi                    <- acc@5b58ca
+   IDX    T* 5b5930  mov eax, dword ptr [esi + 4]                     esi + 4                <- acc@5b58ca
+   IDX    T* 5b594a  add dword ptr [esi + 4], -4                      esi + 4                <- acc@5b58ca
+   IDX    T* 5b594e  mov ecx, dword ptr [esi + 4]                     esi + 4                <- acc@5b58ca
+   IDX    T* 5b5951  cmp ecx, dword ptr [esi + 8]                     esi + 8                <- acc@5b58ca
+   IDX    T* 5b595f  mov edx, dword ptr [esi + 4]                     esi + 4                <- acc@5b58ca
+   IDX    T* 5b5964  add dword ptr [esi + 4], 4                       esi + 4                <- acc@5b58ca
+   FIELD  T  5b599c  mov dword ptr [ecx], ebp                         ecx                    <- acc@5b58ca
+== 5b59b0 (563 bytes, 1 callers)
+== 5b5bf0 (617 bytes, 1 callers)
+   IDX    T* 5b5d65  mov eax, dword ptr [ebx + edx*4 + 4]             ebx + edx*4 + 4        <- s@5b5d58
+   IDX    T* 5b5d69  cmp eax, dword ptr [ebx + edx*4 + 8]             ebx + edx*4 + 8        <- s@5b5d58
+   IDX    T* 5b5d7b  mov ecx, dword ptr [esi + 4]                     esi + 4                <- s@5b5d58
+   IDX    T* 5b5d80  add dword ptr [esi + 4], 4                       esi + 4                <- s@5b5d58
+   IDX    T* 5b5d95  mov eax, dword ptr [ebx + edx*4 + 4]             ebx + edx*4 + 4        <- s@5b5d84
+   IDX    T* 5b5d99  sub eax, dword ptr [ebx + edx*4]                 ebx + edx*4            <- s@5b5d84
+== 5c83e0 (624 bytes, 4 callers)
+   CMP    T  5c8581  cmp eax, 3                                       3                      <- s@5c857a
+   SWITCH T  5c8586  jmp dword ptr [eax*4 + 0x5c8650]                 eax*4 + 0x5c8650       <- s@5c857a
+== 5c8820 (212 bytes, 3 callers)
+   CMP    T  5c8871  cmp edi, 4                                       4                      <- acc@5c888b
+== 5ca1f0 (4356 bytes, 1 callers)
+   CMP    T  5ca7fb  cmp esi, 4                                       4                      <- acc@5ca815
+== 5cb5a0 (547 bytes, 1 callers)
+== 5d6160 (697 bytes, 1 callers)
+   FIELD  T  5d63d3  mov dword ptr [eax + 0x24], ebp                  eax + 0x24             <- acc@5d63ca
+   CMP    T  5d63d6  cmp esi, 4                                       4                      <- acc@5d63ca
+== 5d65c0 (278 bytes, 1 callers)
+   CMP    T  5d66a9  cmp edi, 4                                       4                      <- acc@5d65f6
+== 5e41e0 (1759 bytes, 1 callers)
+== 5e4960 (780 bytes, 1 callers)
+== 5e7950 (1067 bytes, 1 callers)
+   IDX    T  5e79ee  lea eax, [esp + edi*4 + 0x30]                    esp + edi*4 + 0x30     <- acc@5e7ac4
+   IDX    T  5e7c39  lea eax, [esp + edi*4 + 0x28]                    esp + edi*4 + 0x28     <- acc@5e7ac4
+   CMP    T  5e7c43  cmp edi, 4                                       4                      <- acc@5e7ac4
+   IDX    T  5e7c70  fld dword ptr [esp + edi*4 + 0x4c]               esp + edi*4 + 0x4c     <- acc@5e7ac4
+   IDX    T  5e7c78  fld dword ptr [esp + edi*4 + 0x5c]               esp + edi*4 + 0x5c     <- acc@5e7ac4
+== 5e8300 (303 bytes, 3 callers)
+   CMP    T  5e8309  cmp edi, 4                                       4                      <- acc@5e8325
+   FIELD  T  5e833d  mov dword ptr [esi + 0x9c], edi                  esi + 0x9c             <- acc@5e8325
+   FIELD  A  5e8349  mov dword ptr [esi + 0xa0], eax                  esi + 0xa0             <- g@5e832a
+   MEMBER T  5e836d  mov ecx, dword ptr [esi + 0x9c]                  esi + 0x9c             <- acc@5e8392
+== 5e84e0 (120 bytes, 2 callers)
+   MEMBER T  5e8517  mov edx, dword ptr [esi + 0x9c]                  esi + 0x9c             <- acc@5e8528
+== 5e8fa0 (218 bytes, 1 callers)
+   MEMBER T  5e8ff6  mov ecx, dword ptr [esi + 0x9c]                  esi + 0x9c             <- acc@5e9007
+== 5e97f0 (521 bytes, 3 callers)
+   CMP    T  5e982b  cmp esi, 4                                       4                      <- s@5e9824
+   IDX    T  5e984d  mov ecx, dword ptr [ebx + esi*4 + 0x78]          ebx + esi*4 + 0x78     <- s@5e9824
+   IDX    T  5e9856  lea ecx, [esp + esi*4 + 0x14]                    esp + esi*4 + 0x14     <- s@5e9824
+   IDX    T  5e987b  add dword ptr [esp + esi*4 + 0x14], ecx          esp + esi*4 + 0x14     <- s@5e9824
+   IDX    T  5e987f  lea eax, [esp + esi*4 + 0x14]                    esp + esi*4 + 0x14     <- s@5e9824
+   IDX    T  5e989f  mov dword ptr [esp + esi*4 + 0x14], 0            esp + esi*4 + 0x14     <- acc@5e9891
+   CMP    T  5e98a8  cmp esi, 4                                       4                      <- acc@5e9891
+== 5e9a00 (345 bytes, 3 callers)
+   CMP    T  5e9a43  cmp edi, 4                                       4                      <- s@5e9a3c
+   IDX    T  5e9a72  mov ecx, dword ptr [ebp + edi*4 + 0x78]          ebp + edi*4 + 0x78     <- s@5e9a3c
+   IDX    T  5e9a7b  lea ecx, [esp + edi*4 + 0x10]                    esp + edi*4 + 0x10     <- s@5e9a3c
+   IDX    T  5e9a9d  lea ecx, [esp + edi*4 + 0x10]                    esp + edi*4 + 0x10     <- s@5e9a3c
+   IDX    T  5e9ac2  mov dword ptr [esp + esi*4 + 0x10], edi          esp + esi*4 + 0x10     <- acc@5e9ab4
+   CMP    T  5e9ac7  cmp esi, 4                                       4                      <- acc@5e9ab4
+== 5e9f10 (1053 bytes, 1 callers)
+   CMP    T  5e9f9b  cmp esi, 4                                       4                      <- s@5e9f94
+   IDX    T  5e9fbd  mov ecx, dword ptr [ebx + esi*4 + 0x78]          ebx + esi*4 + 0x78     <- s@5e9f94
+   IDX    T  5e9fc6  mov dword ptr [esp + esi*4 + 0x24], eax          esp + esi*4 + 0x24     <- s@5e9f94
+   IDX    T  5e9fcf  mov dword ptr [esp + esi*4 + 0x24], 0x64         esp + esi*4 + 0x24     <- s@5e9f94
+   IDX    T  5e9fd7  cmp dword ptr [esp + esi*4 + 0x24], 0            esp + esi*4 + 0x24     <- s@5e9f94
+   IDX    T  5e9fde  mov dword ptr [esp + esi*4 + 0x24], 1            esp + esi*4 + 0x24     <- s@5e9f94
+   IDX    T  5e9ff2  add dword ptr [esp + esi*4 + 0x24], edx          esp + esi*4 + 0x24     <- s@5e9f94
+== 5ead70 (310 bytes, 1 callers)
+   IDX    T  5eade2  cmp byte ptr [ebx + ebp + 0xdc], 0               ebx + ebp + 0xdc       <- acc@5eadfa
+   CMP    T  5eae93  cmp ebx, 4                                       4                      <- acc@5eadfa
+== 5eb620 (703 bytes, 2 callers)
+   IDX    T  5eb680  mov ecx, dword ptr [esi + edi*4 + 0xac]          esi + edi*4 + 0xac     <- s@5eb679
+   CMP    T  5eb6b7  cmp edi, 4                                       4                      <- s@5eb679
+   IDX    T  5eb6d9  mov ecx, dword ptr [esi + edi*4 + 0x118]         esi + edi*4 + 0x118    <- s@5eb679
+   IDX    T  5eb6e5  mov dword ptr [esp + edi*4 + 0x18], eax          esp + edi*4 + 0x18     <- s@5eb679
+   IDX    T  5eb6ee  mov dword ptr [esp + edi*4 + 0x18], 0x64         esp + edi*4 + 0x18     <- s@5eb679
+   IDX    T  5eb6f6  cmp dword ptr [esp + edi*4 + 0x18], 0            esp + edi*4 + 0x18     <- s@5eb679
+   IDX    T  5eb6fd  mov dword ptr [esp + edi*4 + 0x18], 1            esp + edi*4 + 0x18     <- s@5eb679
+   IDX    T  5eb70e  add dword ptr [esp + edi*4 + 0x18], edx          esp + edi*4 + 0x18     <- s@5eb679
+   IDX    T  5eb719  mov byte ptr [eax + esi + 0xdc], 1               eax + esi + 0xdc       <- s@5eb712
+   IDX    T  5eb734  mov ecx, dword ptr [esi + edi*4 + 0x118]         esi + edi*4 + 0x118    <- s@5eb679
+   IDX    T  5eb758  mov ecx, dword ptr [esi + edi*4 + 0x118]         esi + edi*4 + 0x118    <- s@5eb679
+   FIELD  T  5eb7b9  mov dword ptr [esi + 0xf0], edi                  esi + 0xf0             <- s@5eb679
+== 5f7cf0 (1253 bytes, 0 callers)
+   CMP    T  5f808c  cmp byte ptr [esi + 0x127], 4                    4                      <- m@5f808c
+   IDX    T  5f8140  mov ecx, dword ptr [eax + edx*4 + 0x20]          eax + edx*4 + 0x20     <- s@5f8136
+== 5fde50 (105 bytes, 1 callers)
+   CMP    T  5fde6e  cmp ebx, 4                                       4                      <- s@5fde64
+   FIELD  T  5fde89  mov dword ptr [esi + 0x34], ebx                  esi + 0x34             <- s@5fde64
+== 600b50 (216 bytes, 1 callers)
+   CMP    T  600b95  cmp bl, 3                                        3                      <- s@600b8f
+   IDX    T  600bae  cmp byte ptr [eax + 0x95dfa8], 0                 eax + 0x95dfa8         <- s@600b8f
+== 600db0 (517 bytes, 2 callers)
+   CMP    T  600f08  cmp eax, 3                                       3                      <- s@600f01
+   SWITCH T  600f0d  jmp dword ptr [eax*4 + 0x600fb8]                 eax*4 + 0x600fb8       <- s@600f01
+== 6026a0 (1482 bytes, 3 callers)
+   IDX    T  6027db  mov eax, dword ptr [esi + ecx*4 + 0x28]          esi + ecx*4 + 0x28     <- s@6027d4
+== 602ea0 (2597 bytes, 1 callers)
+   IDX    T  602f62  mov edi, dword ptr [esi + eax*4 + 0x28]          esi + eax*4 + 0x28     <- s@602f5b
+== 60ddd0 (182 bytes, 1 callers)
+   CMP    T  60dddc  cmp eax, 0x7f                                    0x7f                   <- acc@60ddea
+== 610c20 (213 bytes, 0 callers)
+   FIELD  T  610c9c  mov dword ptr [eax], edx                         eax                    <- s@610c91
+== 6128f0 (141 bytes, 2 callers)
+   FIELD  T  612975  mov dword ptr [eax], edx                         eax                    <- s@61296a
+== 613230 (263 bytes, 2 callers)
+== 613340 (817 bytes, 1 callers)
+   CMP    T  61358d  cmp edi, 3                                       3                      <- s@61341a
+   SWITCH T  613596  jmp dword ptr [edi*4 + 0x613674]                 edi*4 + 0x613674       <- s@61341a
+== 6164b0 (430 bytes, 0 callers)
+   IDX    T  616628  mov dword ptr [eax + edx*4], ecx                 eax + edx*4            <- acc@6164de
+== 618550 (1668 bytes, 0 callers)
+   CMP    T  618aed  cmp eax, 3                                       3                      <- s@618ae3
+   SWITCH T  618af2  jmp dword ptr [eax*4 + 0x618bd8]                 eax*4 + 0x618bd8       <- s@618ae3
+== 61a6b0 (48 bytes, 28 callers)
+   FIELD  T  61a6d7  mov dword ptr [eax + 0x10], edx                  eax + 0x10             <- p:arg3<s@61341a
+== 61b260 (2659 bytes, 1 callers)
+== 61e0e0 (2853 bytes, 0 callers)
+   SHIFT  T  61e74a  shl bl, cl                                       bl, cl                 <- acc@61e74c
+   CMP    T  61e7f3  cmp edi, 4                                       4                      <- acc@61e74c
+== 631fe0 (424 bytes, 2 callers)
+   IDX    T  632108  cmp dword ptr [esp + esi*4 + 0x24], ecx          esp + esi*4 + 0x24     <- acc@6320f6
+   IDX    T  63211b  mov byte ptr [esp + esi + 0x14], cl              esp + esi + 0x14       <- acc@6320f6
+== 632190 (504 bytes, 2 callers)
+   IDX    T  6322b2  mov ecx, dword ptr [esp + esi*4 + 0x24]          esp + esi*4 + 0x24     <- acc@6322f7
+   IDX    T  632304  cmp dword ptr [esp + esi*4 + 0x24], 0            esp + esi*4 + 0x24     <- acc@6322f7
+   IDX    T  632323  mov byte ptr [esp + esi + 0x14], 1               esp + esi + 0x14       <- acc@6322f7
+== 632390 (441 bytes, 2 callers)
+   IDX    T  6324ca  cmp dword ptr [esp + esi*4 + 0x28], 0            esp + esi*4 + 0x28     <- acc@6324bd
+   IDX    T  6324e9  mov byte ptr [esp + esi + 0x18], 1               esp + esi + 0x18       <- acc@6324bd
+== 633400 (409 bytes, 2 callers)
+   IDX    T  6334de  inc dword ptr [esp + eax*4 + 0x28]               esp + eax*4 + 0x28     <- s@6334c2
+   IDX    T  6334e2  lea eax, [esp + eax*4 + 0x28]                    esp + eax*4 + 0x28     <- s@6334c2
+   IDX    T  633518  cmp dword ptr [esp + esi*4 + 0x28], 0            esp + esi*4 + 0x28     <- acc@63350b
+   IDX    T  633537  mov byte ptr [esp + esi + 0x18], 1               esp + esi + 0x18       <- acc@63350b
+== 633b20 (6077 bytes, 0 callers)
+   IDX    T  6343c5  add dword ptr [esi + edi*4 + 0x8c], eax          esi + edi*4 + 0x8c     <- s@634310
+   IDX    T  6343d8  add dword ptr [esi + edi*4 + 0x8c], eax          esi + edi*4 + 0x8c     <- s@634310
+   IDX    T  63453f  add dword ptr [edi + esi*4 + 0x8c], ebx          edi + esi*4 + 0x8c     <- s@6344ed
+   IDX    T  634f1f  mov eax, dword ptr [ecx + ebx*4 + 0x6c]          ecx + ebx*4 + 0x6c     <- acc@634f8e
+   IDX    T  63505d  cmp dword ptr [ecx + ebp*4 + 0x6c], -1           ecx + ebp*4 + 0x6c     <- acc@634f8e
+== 6897bf (218 bytes, 1 callers)
+   FIELD  T  6897d2  mov byte ptr [ecx + 0x41], dl                    ecx + 0x41             <- s@6897cc
+== 68a027 (782 bytes, 2 callers)
+   MEMBER T  68a20c  movzx eax, byte ptr [edi]                        edi                    <- acc@68a210
+   MEMBER T  68a21b  mov bl, byte ptr [edi]                           edi                    <- acc@68a22b
+== 68a335 (1723 bytes, 2 callers)
+   MEMBER T  68a83a  movzx eax, byte ptr [esi]                        esi                    <- acc@68a83e
+   MEMBER T  68a849  mov bl, byte ptr [esi]                           esi                    <- acc@68a859
+== 691951 (52 bytes, 62 callers)
+   FIELD  T  69197b  mov dword ptr [eax + 8], ecx                     eax + 8                <- p:arg1<s@5a72b3
+== 706432 (410 bytes, 8 callers)
+   MEMBER T  706488  push dword ptr [ebp - 8]                         ebp - 8                <- acc@70648b
+   MEMBER T  706490  push dword ptr [ebp - 8]                         ebp - 8                <- acc@706493
+== 708025 (211 bytes, 1 callers)
+   CMP    T  7080e8  cmp esi, 4                                       4                      <- acc@708056
+== 708a97 (1349 bytes, 2 callers)
+   MEMBER T  708b13  push dword ptr [ebp - 4]                         ebp - 4                <- acc@708b16
+== 7b88fc (1190 bytes, 0 callers)
+   CMP    T  7b8be1  cmp edi, 4                                       4                      <- acc@7b8b90
+   CMP    T  7b8c2c  cmp edi, 4                                       4                      <- acc@7b8c32
+   CMP    T  7b8c49  cmp edi, 4                                       4                      <- acc@7b8c32
+   CMP    T  7b8cc8  cmp edi, 4                                       4                      <- acc@7b8c77

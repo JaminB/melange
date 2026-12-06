@@ -1,0 +1,186 @@
+# t8sites.tsv: the classified site list for 8 teams (task re-t8). Checked by t8check.py against the exe.
+# src: L = sweep-teams8 1.5 loop list, C = sweep-teams8 appendix compare, N = found by t8flow/t8scan/reading
+# class: BOUND (team count 4), ASSERT (non-fatal assert on a team index), SWITCH (4 cases on a team index),
+#        ARRAY (array of 4 indexed by team), STORAGE (Rm handle table), ALLIANCE (alliance count, stays 4),
+#        HUD (vanilla HUD, stays 4 and is guarded), GID (GameInitData slot count, stays 4), NET, OTHER (not a team value)
+# act:   S storage patch (always on) - R relocation - B per-match bound byte 4->8 - H hook or cave - G guard (skip for team >= 4)
+#        KEEP leave as is on purpose - NONE nothing to do
+# must:  Y = wrong memory or wrong behaviour at team index >= 4 unless fixed; n = cosmetic or benign
+# addr	src	class	act	must	set	note
+4ebfd2	L	BOUND	B	Y	bounds	GameLogic: reset TeamPersist +0x14 (rounds won) for each team (acc 50c160)
+4f524d	L	BOUND	B	Y	bounds	GameLogic 4f51f0: per-team loop (acc 50bff0, 50c160)
+4f52a9	L	BOUND	B	Y	bounds	GameLogic 4f5280: per-team loop (acc 50bf60)
+4f5fca	L	BOUND	B	Y	containers	GameLogic 4f5bd0: copies "Inventory%d.WeaponDelays" per team; needs containers 4..7 (see 493e8b)
+4f6115	L	BOUND	B	Y	bounds	GameLogic 4f5bd0: Inventory.Team per team (acc 50c5b0)
+4f61b5	L	ALLIANCE	KEEP	n	-	GameLogic 4f5bd0: Inventory.Alliance loop (acc 50c720)
+59b0ff	L	BOUND	G	Y	init	WormLogic 59ae10: default team setup, static tables 0x85e068/0x91ff78 of 4; teams 4..7 come from Melange, keep 4
+5b40d7	L	BOUND	B	Y	bounds	WormManager 5b40c0: per-team loop (acc 50bf60)
+5b4579	L	OTHER	NONE	n	-	WormManager 5b4180: 3 placement tries
+5b54d1	L	ARRAY	H	Y	wormmgr	WormManager 5b52b0: fills stack u8 uTeamPending[4] at [esp+0x1c]; next local at +0x24
+5b557a	L	ALLIANCE	KEEP	n	-	WormManager 5b52b0: GroupFirstTeamIndex loop over 4 alliances
+5b55da	L	ARRAY	H	Y	wormmgr	WormManager 5b52b0: second loop over uTeamPending[4]
+5d63d6	L	BOUND	B	Y	bounds	Wormpot 5d6160: per-team loop (acc 50bff0)
+5d66a9	L	BOUND	B	Y	bounds	Wormpot 5d65c0: per-team secret weapon (acc 50bff0, 50c690, 50c520)
+5e98a8	L	HUD	KEEP	n	hud	EnergyBarManager 5e97f0: stack int[4] at [esp+0x14]; vanilla bars stay 0..3
+5e99a6	L	HUD	KEEP	n	hud	EnergyBarManager 5e97f0: stack [esp+0x24][4]
+5e99b1	L	HUD	KEEP	n	hud	EnergyBarManager 5e97f0: bar loop
+5e9ac7	L	HUD	KEEP	n	hud	EnergyBarManager 5e9a00: stack [esp+0x10][4]
+5e9b1a	L	HUD	KEEP	n	hud	EnergyBarManager 5e9a00: bar loop
+5e9c0d	L	HUD	KEEP	n	hud	EnergyBarManager 5e9b60: bar loop over member +0x78[4]
+5ea306	L	HUD	KEEP	n	hud	EnergyBarManager 5e9f10: stack [esp+0x34][4]
+5ea311	L	HUD	KEEP	n	hud	EnergyBarManager 5e9f10: bar loop
+5eae93	L	HUD	KEEP	n	hud	HealthPreview 5ead70: member +0xdc u8[4]
+61e7f3	L	BOUND	KEEP	n	hud	PCPostProcess 61e0e0: per-team outline colour, mask 1<<i in a u8; colours repeat per alliance, keep 4
+62ff0e	L	BOUND	KEEP	n	results	Leaderboards 62fc30: stats upload per team; AI matches write no stats (owner decision), gate the call
+70651e	L	GID	KEEP	n	net	NetService 706432: looks the current team's owner key (team +0x18) up in the 4 GameInitData slots
+708fb6	L	NET	H	Y	net	NetService 708a97 SurrenderPlayer: slot i of 4 is treated as team i (cmp [ebp-4],i at 708c63)
+7b8be1	L	BOUND	B	n	bounds	7b88fc: rounds-won log loop (acc 50c0d0)
+7b8c49	L	BOUND	B	Y	bounds	7b88fc: rounds-won apply loop (acc 50c160, 50c0d0)
+7b8cc8	L	BOUND	B	n	bounds	7b88fc: rounds-won log loop (acc 50c0d0)
+493dda	C	OTHER	NONE	n	-	weapon availability value (and eax,2)
+4cb1e8	C	GID	KEEP	n	init	GameInitData team count assert; NumberOfTeams stays <= 4
+4fc096	C	ALLIANCE	KEEP	n	-	GameLogic 4fb880: FE.Red/Blue.. switch on the alliance
+55a450	C	SWITCH	H	Y	containers	GirderKit 55a3f0: "Inventory0..3.WeaponDelays" switch on team; default asserts and skips
+58efa5	C	ASSERT	B	n	bounds	assert team < kMaxTeams
+59035d	C	ALLIANCE	KEEP	n	-	alliance compare
+597fd9	C	SWITCH	H	Y	init	WeaponFactory 597ec0: GameInitData custom weapon per team (4 blocks); default 598116 asserts and returns
+5985e4	C	OTHER	NONE	n	-	weapon field [edi+0x58]
+5988f5	C	OTHER	NONE	n	-	weapon field [edi+0x1c]
+5aa3e1	C	ASSERT	B	n	bounds	assert team < kMaxTeams
+5aa4b2	C	ASSERT	B	n	bounds	assert team < kMaxTeams
+5abac0	C	OTHER	NONE	n	-	worm state value
+5abad4	C	OTHER	NONE	n	-	worm state value
+5abd35	C	OTHER	NONE	n	-	worm field [ebp+0xe8]
+5abdce	C	OTHER	NONE	n	-	resource type check
+5ad827	C	OTHER	NONE	n	-	worm field [edi+0xf0]
+5b3e75	C	BOUND	B	Y	bounds	WormManager 5b3e70: cmp edi,4; ja guard on the team argument
+5b4673	C	OTHER	NONE	n	-	resource type check
+5b46b6	C	OTHER	NONE	n	-	resource type check
+5b50b8	C	ALLIANCE	KEEP	n	-	WormManager 5b4f70: alliance bound
+5b54fb	C	BOUND	B	Y	wormmgr	WormManager 5b52b0: GroupFirstTeamIndex value < 4 (a team index)
+5b5596	C	ALLIANCE	KEEP	n	-	WormManager 5b52b0: alliance bound
+5c8581	C	SWITCH	H	Y	containers	Crate 5c83e0: per-team switch; default 5c85b9 asserts then uses a stale pointer
+5c8871	C	ASSERT	B	n	bounds	assert team < kMaxTeams
+5ca383	C	OTHER	NONE	n	-	3 tries
+5ca4aa	C	OTHER	NONE	n	-	3 tries
+5ca7fb	C	ASSERT	B	n	bounds	assert team < kMaxTeams
+5ca8af	C	OTHER	NONE	n	-	3 tries
+5e0c5a	C	OTHER	NONE	n	-	random % 5 comment switch
+5e7c43	C	ASSERT	G	Y	hud	EnergyBarEntity 5e7950: "uTeamIndex<4" before stack arrays [esp+team*4+0x30]
+5e982b	C	ASSERT	G	Y	hud	EnergyBarManager 5e97f0: assert guarding stack and member arrays of 4
+5e9a43	C	ASSERT	G	Y	hud	EnergyBarManager 5e9a00: same
+5e9f9b	C	ASSERT	G	Y	hud	EnergyBarManager 5e9f10: same
+5eb6b7	C	ASSERT	G	Y	hud	HealthPreview 5eb620: assert, then [esp+team*4+0x18], +0xdc[team], +0x118[team]
+5f697f	C	OTHER	NONE	n	-	resource type check
+5f7e37	C	OTHER	NONE	n	-	resource type check
+5f808c	C	ASSERT	B	n	bounds	ScannerHud 5f7cf0: assert team < kMaxTeams
+5fde6e	C	ASSERT	G	Y	hud	WormHealthName 5fde50: assert, class has member +0x7c[4] by team
+600b95	C	ASSERT	R	Y	arrays	Sentry 600b50: "uTeam <= 3" then static u8[4] 0x95dfa8
+600f08	C	SWITCH	H	Y	containers	WeaponPanel 600db0: per-team switch; default 600f40
+603797	C	OTHER	NONE	n	-	panel field [edi+0x2c]
+61358d	C	SWITCH	G	n	results	WormStatsSource 613340: per-team switch; stats are not written in AI matches
+6135ac	C	OTHER	NONE	n	-	stat field [esi+0x50]
+618760	C	OTHER	NONE	n	results	RoundStatsSummary 618550: row counter, at most 4 rows
+61877e	C	OTHER	NONE	n	results	RoundStatsSummary 618550: row counter
+6188ff	C	OTHER	NONE	n	results	RoundStatsSummary 618550: row counter
+618aed	C	SWITCH	G	n	results	RoundStatsSummary 618550: per-team switch; results show the top 4
+61b5dc	C	OTHER	NONE	n	-	counter
+61e10e	C	OTHER	NONE	n	-	resource type check
+62fe3d	C	SWITCH	KEEP	n	results	Leaderboards 62fc30: GameInitData name offsets +0x30/+0x98/+0xf8/+0x150 by team; not called in AI matches
+635181	C	GID	KEEP	n	results	RankedMatchStat 633b20: uNumTeams 2..4 assert on GameInitData.NumberOfTeams
+706523	C	GID	KEEP	n	net	NetService 706432: exit test of the slot loop 70651e
+7b8c2c	C	BOUND	B	Y	bounds	7b88fc: team bound in the rounds-won apply
+50d4c1	N	STORAGE	R	Y	storage	Rm init 50d350: lea of Team.Data table 0x95b528
+50d503	N	STORAGE	R	Y	storage	Rm init: Inventory.Team table 0x95b588
+50d545	N	STORAGE	R	Y	storage	Rm init: TeamPersist.Data table 0x95b538
+50d559	N	BOUND	S	Y	storage	Rm init: team loop bound 4 -> 8 (always on, like w32 S rows)
+50d5af	N	ALLIANCE	KEEP	n	-	Rm init: Inventory.Alliance loop
+50b260	N	STORAGE	R	Y	storage	Rm release 50b1f0: Team.Data table (end compare at 50b278)
+50b272	N	STORAGE	R	Y	storage	Rm release: TeamPersist table (end compare at 50b290)
+50b28a	N	STORAGE	R	Y	storage	Rm release: Inventory.Team table (end compare at 50b2a2)
+50bf7e	N	STORAGE	R	Y	storage	accessor 50bf60 load from 0x95b528
+50c02f	N	STORAGE	R	Y	storage	accessor 50bff0 load from 0x95b528
+50cafe	N	STORAGE	R	Y	storage	accessor 50cae0 load from 0x95b528
+50cbae	N	STORAGE	R	Y	storage	accessor 50cb90 load from 0x95b528
+50c0ee	N	STORAGE	R	Y	storage	accessor 50c0d0 load from 0x95b538
+50c19f	N	STORAGE	R	Y	storage	accessor 50c160 load from 0x95b538
+50c53e	N	STORAGE	R	Y	storage	accessor 50c520 load from 0x95b588
+50c5ef	N	STORAGE	R	Y	storage	accessor 50c5b0 load from 0x95b588
+4f66fa	N	ARRAY	H	Y	arrays	GameLogic 4f66c0: stack u8[4] at [esp+4] indexed by the worm's team; team >= 4 overwrites the return address
+493e8b	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays"
+4f4e4f	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays"
+4f5f05	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays" (loop 4f5fca)
+50d6df	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays"
+50d97c	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays"
+54ff40	N	SWITCH	H	Y	containers	if-chain on team over the 4 WeaponDelays literals
+601070	N	ARRAY	H	Y	containers	WeaponPanel: 4 WeaponDelays handles unrolled into members +0x28..+0x34
+6027db	N	ARRAY	G	Y	containers	WeaponPanel 6026a0: [this+team*4+0x28]
+602f62	N	ARRAY	G	Y	containers	WeaponPanel 602ea0: [this+team*4+0x28]
+56c364	N	ARRAY	R	Y	arrays	Sentry: static u8[4] 0x95dfa8 by team
+56d290	N	ARRAY	R	Y	arrays	Sentry: static u8[4] 0x95dfa8 by team
+600bae	N	ARRAY	R	Y	arrays	Sentry 600b50: static u8[4] 0x95dfa8 by team
+5b3f80	N	ARRAY	KEEP	Y	wormmgr	WormManager team vector [8] at +0x6c: lea [t+t*2+0x1b] is already right for 8 once the alliance vectors move
+5b514b	N	ARRAY	KEEP	Y	wormmgr	team vector, same form
+5b5902	N	ARRAY	KEEP	Y	wormmgr	team vector, same form
+5b56f5	N	ARRAY	KEEP	Y	wormmgr	team vector, add eax,9 form
+5b5d5f	N	ARRAY	KEEP	Y	wormmgr	team vector, add eax,9 form
+5b5d8f	N	ARRAY	KEEP	Y	wormmgr	team vector, add eax,9 form
+5b3f8a	N	ARRAY	KEEP	Y	wormmgr	team vector, [+r*4+0x70] form
+5b5c66	N	BOUND	B	Y	wormmgr	WormManager 5b5bf0: count-down mov ebp,4 over the team vectors (lea esi,[ebx+0x70])
+5b3f05	N	ARRAY	H	Y	wormmgr	alliance vector at +0x9c: lea [a+a*2+0x27] (disp8) must become disp 0x9c (disp32): cave
+5b3fd8	N	ARRAY	H	Y	wormmgr	alliance vector, lea [a+a*2+0x27]
+5b5823	N	ARRAY	H	Y	wormmgr	alliance vector, lea [a+a*2+0x27]
+5b50d6	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b50f4	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b5107	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b5126	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b55b4	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b587a	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b3f12	N	ARRAY	R	Y	wormmgr	alliance vector, disp 0xa0
+5b3fe5	N	ARRAY	R	Y	wormmgr	alliance vector, disp 0xa0
+5b54e3	N	ARRAY	R	Y	wormmgr	alliance vector, lea disp
+5b4036	N	ARRAY	R	Y	wormmgr	WormManager 5b4030: unrolled 4 alliance vectors (to 5b4070)
+5b5424	N	ARRAY	R	Y	wormmgr	WormManager 5b52b0: unrolled 4 alliance vectors (to 5b54ae)
+5b2b39	N	ARRAY	H	Y	wormmgr	ctor: vector iterator over the 4 team vectors (count 4 -> 8)
+5b2b58	N	ARRAY	R	Y	wormmgr	ctor: vector iterator over the 4 alliance vectors (new offset)
+5b3159	N	ARRAY	R	Y	wormmgr	dtor: alliance vectors
+5b3170	N	ARRAY	H	Y	wormmgr	dtor: team vectors (count 4 -> 8)
+5b4a69	N	ARRAY	S	Y	wormmgr	WormManager allocation: push 0x1f0 in the exe, 0x270 with the w32 engine set (which owns this operand), 0x2a0 for 8 teams
+6343c5	N	ARRAY	G	n	results	RankedMatchStat 633b20: [obj+team*4+0x8c]; not run in AI matches, gate the service
+6343d8	N	ARRAY	G	n	results	RankedMatchStat: same array
+63453f	N	ARRAY	G	n	results	RankedMatchStat: same array
+6334de	N	ARRAY	G	n	results	RankedMatchStat 633400: stack array of 4 by team
+5e79ee	N	ARRAY	G	Y	hud	EnergyBarEntity 5e7950: lea [esp+team*4+0x30]
+5e83e2	N	ARRAY	G	Y	hud	EnergyBarEntity 5e8300: stack table of 4 "HUD.Energy.Visible.Team0x" names by team
+5eb719	N	ARRAY	G	Y	hud	HealthPreview 5eb620: byte [this+team+0xdc]
+5fd56e	N	ASSERT	G	Y	hud	WormHealthName 5fd4e0: m_uTeamIndex<4 then [this+team*4+0x7c]
+5f8140	N	ARRAY	G	Y	hud	ScannerHud 5f7cf0: [pColourMap+team*4+0x20] (an IntegerArray resource) is passed to 50cae0 as a team index; clamp or map team 4..7
+61814d	N	BOUND	KEEP	n	results	MatchStatsSummary 617d90: "WXFE.MatchStatsList.Team%u" rows, top 4
+4fa15d	N	BOUND	B	Y	bounds	GameLogic 4fa150: count-down mov esi,4 over teams of one alliance
+4fa1c0	N	BOUND	B	Y	bounds	GameLogic 4fa1a0: count-down mov esi,4 over teams of one alliance
+706afe	N	GID	KEEP	n	net	NetService 706954: "WXNET.Team%d.Ready" for 4 lobby slots
+7080e8	N	GID	KEEP	n	net	NetService 708025: "WXNET.Player%dTalking" for 4 lobby players (acc 50bf60 with slot index at 708056)
+4a471f	N	ASSERT	NONE	n	-	AI: "uTeamIndex < 10" assert, no array
+4a4832	N	ASSERT	NONE	n	-	AI: "uTeamIndex < 10" assert, no array
+4a4892	N	ASSERT	NONE	n	-	AI: "uTeamIndex < 10" assert, no array
+4a497e	N	ASSERT	NONE	n	-	AI: c_uThinkingTeamIndex < 10, scalar global 0x90ea6c
+4f7bff	N	SWITCH	H	Y	init	GameLogic 4f7b10 (called per team from 4fa150): 4-case switch on the team over the GameInitData custom weapon refs (+0x84..); default 4f7c7a
+617a67	N	SWITCH	KEEP	n	results	MatchStatsSummary 617970: 4-case switch over the GameInitData team blocks (+0x68, +0xd0, +0x128, +0x180)
+62f060	N	GID	KEEP	n	results	Leaderboards 62ef40: loop to GameInitData.NumberOfTeams with a 4-case name switch
+5f4c23	N	SWITCH	KEEP	n	hud	5f4ba0: HUD.MiniBackR/G/.. selector 0..3; default 5f4c6f; selector not traced to a team (open item)
+67c67f	N	SWITCH	H	Y	init	GameInitData per-slot accessor +0x2c/+0x94/+0xf4/+0x14c (team name; callers 619a90 StatsSummary, 70ccb6 NetNameStorage, 708a97): the default case asserts and returns the index itself as the value
+67c6c8	N	SWITCH	H	Y	init	GameInitData per-slot accessor +0x30/+0x98/+0xf8/+0x150 (owner key; callers 706432, 708a97): the default case asserts and returns the index itself as the value
+67c74f	N	SWITCH	H	Y	init	GameInitData per-slot accessor +0x68/+0xd0/+0x128/+0x180: the default case asserts and returns the index itself as the value
+67c798	N	SWITCH	H	Y	init	GameInitData per-slot accessor +0x70/+0xd8/+0x130/+0x188: the default case asserts and returns the index itself as the value
+67c7e1	N	SWITCH	H	Y	init	GameInitData per-slot accessor setter +0x70..: the default case asserts and returns the index itself as the value
+67c836	N	SWITCH	H	Y	init	GameInitData per-slot accessor +0x34/+0x9c/+0xfc/+0x154: the default case asserts and returns the index itself as the value
+67c882	N	SWITCH	H	Y	init	GameInitData per-slot accessor setter +0x34..: the default case asserts and returns the index itself as the value
+67c92d	N	SWITCH	H	Y	init	GameInitData per-slot accessor setter +0x68..: the default case asserts and returns the index itself as the value
+50bf65	N	BOUND	S	Y	storage	accessor 50bf60: its own team bound check, 4 -> 8 with the table
+50c00c	N	BOUND	S	Y	storage	accessor 50bff0: its own team bound check, 4 -> 8 with the table
+50cae5	N	BOUND	S	Y	storage	accessor 50cae0: its own team bound check, 4 -> 8 with the table
+50cb95	N	BOUND	S	Y	storage	accessor 50cb90: its own team bound check, 4 -> 8 with the table
+50c0d5	N	BOUND	S	Y	storage	accessor 50c0d0: its own team bound check, 4 -> 8 with the table
+50c17c	N	BOUND	S	Y	storage	accessor 50c160: its own team bound check, 4 -> 8 with the table
+50c525	N	BOUND	S	Y	storage	accessor 50c520: its own team bound check, 4 -> 8 with the table
+50c5cc	N	BOUND	S	Y	storage	accessor 50c5b0: its own team bound check, 4 -> 8 with the table

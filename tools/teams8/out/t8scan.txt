@@ -1,0 +1,548 @@
+# t8scan: structural scans (tools/teams8/t8scan.py)
+# WormsMayhem.exe sha1 a2e3a569a798cf2f90185757578d013ec7a13dd1 (#1077), functions.tsv 30862 functions + 4102 gap regions (452121 bytes) decoded linearly
+
+## A. accessor calls with a constant index
+
+## B. vector iterators over 4 elements (ptr, element size, count)
+== 4b6950 (170 bytes)
+   4b69bf  dtor  size 4 x4  ptr [esi + 0x40]  fn 0x539850
+   4b69d6  dtor  size 4 x4  ptr [esi + 0x20]  fn 0x539850
+== 4b6b10 (199 bytes)
+   4b6b51  ctor  size 4 x4  ptr [esi + 0x20]  fn 0x43d0b0
+   4b6b6d  ctor  size 4 x4  ptr [esi + 0x40]  fn 0x43d0b0
+== 509620 (262 bytes)
+   5096b8  ctor  size 4 x4  ptr [esi + 0x9c]  fn 0x43d0b0
+   5096d7  ctor  size 4 x4  ptr [esi + 0xb0]  fn 0x43d0b0
+== 509730 (299 bytes)
+   50977a  dtor  size 4 x4  ptr [esi + 0xb0]  fn 0x539850
+   509794  dtor  size 4 x4  ptr [esi + 0x9c]  fn 0x539850
+== 50db60 (201 bytes)
+   50dbc3  ctor  size 4 x4  ptr [esi + 0x34]  fn 0x43d0b0
+== 50dc30 (187 bytes)
+   50dc77  dtor  size 4 x4  ptr [esi + 0x34]  fn 0x539850
+== 560010 (97 bytes)
+   560052  ctor  size 4 x4  ptr [esi + 0x74]  fn 0x43d0b0
+== 560080 (86 bytes)
+   5600b2  dtor  size 4 x4  ptr [esi + 0x74]  fn 0x539850
+== 5b2af0 (638 bytes)
+   5b2b39  ctor  size 0xc x4  ptr [esi + 0x6c]  fn 0x471860
+   5b2b58  ctor  size 0xc x4  ptr [esi + 0x9c]  fn 0x471860
+== 5b2d70 (1080 bytes)
+   5b3159  dtor  size 0xc x4  ptr [esi + 0x9c]  fn 0x60c1f0
+   5b3170  dtor  size 0xc x4  ptr [esi + 0x6c]  fn 0x60c1f0
+== 5e91d0 (333 bytes)
+   5e928b  ctor  size 4 x4  ptr [esi + 0x78]  fn 0x43d0b0
+== 5e9320 (433 bytes)
+   5e9381  dtor  size 4 x4  ptr [esi + 0x78]  fn 0x539850
+== 5ea990 (436 bytes)
+   5eaa0a  ctor  size 4 x4  ptr [esi + 0xac]  fn 0x43d0b0
+   5eaa5b  ctor  size 4 x4  ptr [esi + 0x118]  fn 0x43d0b0
+== 5eab50 (364 bytes)
+   5eac15  dtor  size 4 x4  ptr [esi + 0x118]  fn 0x539850
+   5eac5d  dtor  size 4 x4  ptr [esi + 0xac]  fn 0x539850
+== 5fd120 (484 bytes)
+   5fd158  dtor  size 4 x4  ptr [esi + 0x7c]  fn 0x539850
+== 5fd960 (475 bytes)
+   5fdaad  ctor  size 4 x4  ptr [esi + 0x7c]  fn 0x43d0b0
+== 5ffb00 (782 bytes)
+   5ffb51  ctor  size 4 x4  ptr [esi + 0x28]  fn 0x4054ba
+== 5ffe10 (1089 bytes)
+   600205  dtor  size 4 x4  ptr [esi + 0x28]  fn 0x4194bb
+== 6183c0 (219 bytes)
+   618422  ctor  size 4 x4  ptr [eax + 4]  fn 0x40310c
+   618462  ctor  size 4 x4  ptr [eax + 4]  fn 0x40310c
+== 7cb848 (22 bytes)
+   7cb858  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7cb85e (22 bytes)
+   7cb86e  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7cfe3b (24 bytes)
+   7cfe4d  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7cfe53 (24 bytes)
+   7cfe65  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7cffe4 (22 bytes)
+   7cfff4  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7d3ff8 (22 bytes)
+   7d4008  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7d6ef3 (22 bytes)
+   7d6f03  dtor  size 0xc x4  ptr dword ptr [ebp - 0x10]  fn 0x60c1f0
+== 7d6f09 (24 bytes)
+   7d6f1b  dtor  size 0xc x4  ptr dword ptr [ebp - 0x10]  fn 0x60c1f0
+== 7d94ed (22 bytes)
+   7d94fd  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7d9567 (24 bytes)
+   7d9579  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7d959b (24 bytes)
+   7d95ad  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7da20d (22 bytes)
+   7da21d  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x539850
+== 7da35e (22 bytes)
+   7da36e  dtor  size 4 x4  ptr dword ptr [ebp - 0x10]  fn 0x4194bb
+== 7de3e0 (18185 bytes)
+   7e1e93  ctor  size 4 x4  ptr 0x95b528  fn 0x4054ba
+   7e1ec3  ctor  size 4 x4  ptr 0x95b538  fn 0x4054ba
+   7e1f23  ctor  size 4 x4  ptr 0x95b588  fn 0x4054ba
+   7e1f53  ctor  size 4 x4  ptr 0x95b598  fn 0x4054ba
+== 7e2b60 (69676 bytes)
+   7eeb43  ctor  size 4 x4  ptr 0x961578  fn 0x43d0b0
+== 8067e0 (20 bytes)
+   8067ee  dtor  size 4 x4  ptr 0x95b528  fn 0x4194bb
+== 806800 (20 bytes)
+   80680e  dtor  size 4 x4  ptr 0x95b538  fn 0x4194bb
+== 806840 (20 bytes)
+   80684e  dtor  size 4 x4  ptr 0x95b588  fn 0x4194bb
+== 806860 (20 bytes)
+   80686e  dtor  size 4 x4  ptr 0x95b598  fn 0x4194bb
+== 80c800 (20 bytes)
+   80c80e  dtor  size 4 x4  ptr 0x961578  fn 0x539850
+
+## C. GameInitData readers (class 0x969228 / assert strings): offsets inside the team blocks
+== 4b6be0 (787 bytes)  team blocks read: T1 
+   offsets: +50 +58
+   +0x14 loads/compares (NumberOfTeams candidates): 4b6c80
+== 4b7040 (825 bytes)  team blocks read: T1 
+   offsets: +50 +58 +5c
+   +0x14 loads/compares (NumberOfTeams candidates): 4b70e3
+== 4bd790 (223 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 4bd823
+== 4be910 (4253 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +35 +38 +48 +50 +68 +70 +9c +b8 +d0 +d8 +fc +118 +128 +130 +154 +170 +180 +188 +18 +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 4bea94 4bebf6 4bec1c 4bf3f0
+== 4bf9f0 (3100 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +2c +34 +38 +48 +4a +58 +68 +94 +f4 +14c +18 +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 4bfc42 4bfd63 4bfd8a 4bff1b 4bff60 4bffa3 4bffe3 4c02ca
+== 4c0640 (4260 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +2c +34 +38 +40 +44 +48 +4a +68 +9c +fc +154 +18 +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 4c0740 4c07a9 4c0a72 4c0c21
+== 4caf60 (1329 bytes)  team blocks read: T1  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +3c +28
+   +0x14 loads/compares (NumberOfTeams candidates): 4cb2de 4cb320
+== 4cb4a0 (1211 bytes)  team blocks read: T1  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +3c +48 +4a +68 +18 +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 4cb5c3 4cb680 4cb6a6
+== 4cc000 (347 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 4cc094
+== 4e5b80 (76 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 4e5ba0
+== 4f7b10 (439 bytes)  team blocks read: T1 T2 T3  Ally/+0x18..0x28
+   offsets: +50 +84 +cc +ec +144 +24
+   +0x14 loads/compares (NumberOfTeams candidates): 4f7c11
+== 4f9150 (686 bytes)  team blocks read: T1 
+   offsets: +89 +8a
+   +0x14 loads/compares (NumberOfTeams candidates): 4f9240 4f9266
+== 597ec0 (644 bytes)  team blocks read: T1 T2 T3  Ally/+0x18..0x28
+   offsets: +30 +38 +84 +cc +ec +127 +144 +18
+   +0x14 loads/compares (NumberOfTeams candidates): 597f90 597fef 59800a 598025 598040
+== 5c83e0 (624 bytes)  team blocks read: T1 T2 T3  Ally/+0x18..0x28
+   offsets: +48 +7c +84 +cc +ec +118 +127 +144 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 5c8593 5c859e 5c85a9 5c85b4 5c861b
+== 600db0 (517 bytes)  team blocks read: T1 T2 T3 
+   offsets: +84 +cc +ec +144
+   +0x14 loads/compares (NumberOfTeams candidates): 600f1a 600f25 600f30 600f3b 600f54
+== 613340 (817 bytes)  team blocks read: T1 T2 T3 
+   offsets: +50 +6c +84 +cc +ec +127 +144
+   +0x14 loads/compares (NumberOfTeams candidates): 6135a3
+== 619a90 (943 bytes)  team blocks read: T1 T3  Ally/+0x18..0x28
+   offsets: +3c +40 +44 +127 +20 +24
+   +0x14 loads/compares (NumberOfTeams candidates): 619b24
+== 61b260 (2659 bytes)  team blocks read: T1 T3  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +3c +40 +44 +48 +4c +50 +58 +5c +60 +64 +68 +6c +7c +80 +127 +18 +1c +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 61b2f0 61b3e8 61b57a
+== 62ef40 (551 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +30 +34 +38 +98 +f8 +150 +20
+   +0x14 loads/compares (NumberOfTeams candidates): 62f031 62f059 62f0ca
+== 62fc30 (773 bytes)  team blocks read: T1 
+   offsets: +3c +48 +58 +68 +6e
+   +0x14 loads/compares (NumberOfTeams candidates): 62fdf0
+== 6311c0 (2071 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +58 +64 +94 +98 +f4 +f8 +14c +150 +18 +20
+   +0x14 loads/compares (NumberOfTeams candidates): 631220
+== 631fe0 (424 bytes)  team blocks read: T1 
+   offsets: +58 +68 +6c +72 +7c
+   +0x14 loads/compares (NumberOfTeams candidates): 632036 63205c
+== 632190 (504 bytes)  team blocks read: T1 
+   offsets: +72
+   +0x14 loads/compares (NumberOfTeams candidates): 6321e6 63220c
+== 632390 (441 bytes)  team blocks read: T1  Ally/+0x18..0x28
+   offsets: +58 +68 +6b +72 +24
+   +0x14 loads/compares (NumberOfTeams candidates): 6323f0 632416
+== 632550 (1243 bytes)  team blocks read: T1  Ally/+0x18..0x28
+   offsets: +58 +6b +24
+   +0x14 loads/compares (NumberOfTeams candidates): 6325d7 6325fe
+== 632a40 (1227 bytes)  team blocks read: T1 
+   offsets: +58
+   +0x14 loads/compares (NumberOfTeams candidates): 632ac7 632aee
+== 632f20 (1227 bytes)  team blocks read: T1 
+   offsets: +58
+   +0x14 loads/compares (NumberOfTeams candidates): 632fa7 632fce
+== 633400 (409 bytes)  team blocks read: T1 T3 
+   offsets: +58 +68 +72 +11e +127
+   +0x14 loads/compares (NumberOfTeams candidates): 633461 633487
+== 633b20 (6077 bytes)  team blocks read: T1 T2 T3  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +3c +40 +44 +50 +54 +58 +5c +60 +64 +6c +7c +bc +cc +d0 +d4 +d8 +dc +e0 +e8 +ec +f0 +f4 +127 +18 +20 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 633c13 6340c8 6343f2 6345c4 6347f7
+== 6645fe (8 bytes)  team blocks read: - 
+== 664606 (6 bytes)  team blocks read: - 
+== 66460c (52 bytes)  team blocks read: - 
+== 668f92 (8750 bytes)  team blocks read: - 
+== 67683f (6039 bytes)  team blocks read: - 
+== 706432 (410 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 7065a6
+== 708a97 (1349 bytes)  team blocks read: T1 
+   offsets: +38 +52 +72 +8c
+   +0x14 loads/compares (NumberOfTeams candidates): 708c4c
+== 70933a (1261 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +44 +4e +58 +68 +6c +94 +d0 +d4 +f4 +128 +12c +180 +184 +18 +1c +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 709457 709460 7096f4
+== 70ccb6 (305 bytes)  team blocks read: -  Ally/+0x18..0x28
+   offsets: +28
+== 72dbef (1225 bytes)  team blocks read: T1 
+   offsets: +30 +40
+   +0x14 loads/compares (NumberOfTeams candidates): 72e029 72e042
+== 72e0b8 (1220 bytes)  team blocks read: T1 
+   offsets: +44 +48 +70
+   +0x14 loads/compares (NumberOfTeams candidates): 72e1a6 72e1c0
+== 72e57c (1123 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 72e693 72e6ab
+== 72e9df (1123 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 72eaf6 72eb0e
+== 72ff41 (15121 bytes)  team blocks read: T1 T2 T3 T4  IsLocal Ally/+0x18..0x28
+   offsets: +2c +34 +38 +3c +40 +44 +50 +54 +5c +60 +64 +68 +6c +70 +74 +78 +7c +80 +84 +88 +8c +94 +9c +a0 +a4 +a8 +ac +b8 +bc +c4 +c8 +cc +d0 +d4 +d8 +dc +e0 +e4 +e8 +ec +f0 +f4 +fc +100 +104 +108 +10c +114 +118 +11c +120 +124 +128 +12c +130 +134 +138 +13c +140 +144 +148 +14c +154 +158 +15c +160 +164 +170 +174 +17c +180 +184 +188 +18c +18d +18e +18f +18 +1c +20 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 730614 730654 730b76 731340 731b72 731d2d 732288 732a8e 73321a 733618
+== 73617b (148 bytes)  team blocks read: T2 
+   offsets: +a8
+   +0x14 loads/compares (NumberOfTeams candidates): 7361bf 7361f8
+== 73620f (231 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +34 +9c +fc +154
+   +0x14 loads/compares (NumberOfTeams candidates): 7362aa 7362b3
+== 737633 (160 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +68 +a8 +d0 +128 +180
+   +0x14 loads/compares (NumberOfTeams candidates): 737688
+== 737bf9 (397 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +34 +68 +9c +a8 +d0 +fc +128 +180
+   +0x14 loads/compares (NumberOfTeams candidates): 737ca1
+== 738770 (161 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +68 +a8 +d0 +128 +180
+   +0x14 loads/compares (NumberOfTeams candidates): 7387c4
+== 738811 (184 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +2c +30 +94 +98 +a8 +f4 +f8 +14c +150
+   +0x14 loads/compares (NumberOfTeams candidates): 738852
+== 7388c9 (201 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +30 +98 +a8 +f8 +150
+   +0x14 loads/compares (NumberOfTeams candidates): 73891b
+== 742ab0 (2799 bytes)  team blocks read: - 
+   +0x14 loads/compares (NumberOfTeams candidates): 742bee 742e3f
+== 749be0 (7077 bytes)  team blocks read: T1  Ally/+0x18..0x28
+   offsets: +34 +38 +3c +3e +40 +44 +48 +4c +4f +50 +1a +20 +23 +26
+   +0x14 loads/compares (NumberOfTeams candidates): 74a43c
+== 769c51 (118 bytes)  team blocks read: T2 
+   offsets: +a8 +ac
+== 7b5658 (4319 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +2c +30 +34 +38 +3c +40 +44 +48 +4c +50 +54 +58 +5c +60 +64 +68 +74 +78 +7c +80 +88 +8c +94 +98 +9c +a0 +a4 +a8 +ac +b0 +b4 +b8 +bc +c0 +c4 +c8 +d0 +dc +e0 +e4 +e8 +f0 +f4 +f8 +fc +100 +104 +108 +10c +110 +114 +118 +11c +120 +124 +128 +134 +138 +13c +140 +148 +14c +150 +154 +158 +15c +160 +164 +168 +16c +170 +174 +178 +17c +180
+== 7b6737 (1082 bytes)  team blocks read: T1 T2 T4  Ally/+0x18..0x28
+   offsets: +30 +31 +32 +34 +40 +9a +c0 +15c +18 +24 +28
+   +0x14 loads/compares (NumberOfTeams candidates): 7b682a 7b6862 7b6972
+== 7b6da6 (307 bytes)  team blocks read: T1 T2 T3 
+   offsets: +64 +a8 +134
+== 7b826d (303 bytes)  team blocks read: - 
+== 7b88fc (1190 bytes)  team blocks read: T1 T4 
+   offsets: +64 +68 +78 +168
+   +0x14 loads/compares (NumberOfTeams candidates): 7b8ba8 7b8c40 7b8c46 7b8c8f
+== 7b9099 (305 bytes)  team blocks read: T1 
+   offsets: +50
+   +0x14 loads/compares (NumberOfTeams candidates): 7b9133 7b9177 7b919b
+== 7b91ca (1585 bytes)  team blocks read: T1 T2 T3 T4  Ally/+0x18..0x28
+   offsets: +2c +30 +34 +38 +3c +40 +44 +48 +4c +50 +54 +58 +5c +60 +64 +68 +70 +74 +78 +7c +80 +84 +88 +8c +94 +98 +9c +a0 +a4 +a8 +ac +b0 +b4 +b8 +bc +c0 +c4 +c8 +cc +d0 +d8 +dc +e0 +e4 +e8 +ec +f0 +f4 +f8 +fc +100 +104 +108 +10c +110 +114 +118 +11c +120 +124 +128 +130 +134 +138 +13c +140 +144 +148 +14c +150 +154 +158 +15c +160 +164 +168 +16c +170 +174 +178 +17c +180 +188 +18 +20 +24 +28
+== 7b9b90 (240 bytes)  team blocks read: - 
+== 7ba79a (274 bytes)  team blocks read: T1  Ally/+0x18..0x28
+   offsets: +2c +64 +1c +24 +28
+== 7bc7a2 (748 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +34 +48 +4c +78 +9a +138 +168
+   +0x14 loads/compares (NumberOfTeams candidates): 7bc7b8 7bc9f6 7bca2f
+== 7bcab9 (2634 bytes)  team blocks read: T1 T2 T3 T4 
+   offsets: +40 +4c +50 +54 +58 +6c +70 +78 +79 +94 +ac +ec +fc +11c +124 +128 +134 +138 +140 +144 +148 +14c +154 +15c +180
+== 7e2b60 (69676 bytes)  team blocks read: - 
+== 80dc02 (10 bytes)  team blocks read: - 
+# 66 functions
+
+## D. code references to per-team resource names
+81ca7c "TEAMBASE"  code: 4765a0@476752
+8206e4 "TEAMBASE3 CODE TM03"  code: 487c80@48814b
+8206f8 "TEAMBASE2 CODE TM02"  code: 487c80@4880fb
+82070c "TEAMBASE1 CODE TM01"  code: 487c80@4880ab
+820720 "TEAMBASE0 CODE TM00"  code: 487c80@48805b
+820734 "TEAMBASE4"  code: 487c80@487fc7
+821cb0 "Inventory%d.WeaponDelays"  code: 493da0@493e8b 4f4df0@4f4e4f 4f5bd0@4f5f05 50d640@50d6df 50d900@50d97c
+82957a "(BWXFE.TeamInfo02:1"  code: -
+829590 "WXFE.TeamInfo02:0"  code: 4be910@4beee7 4c0640@4c0bc3
+8295a4 "WXFE.TeamInfo01:3"  code: 4be910@4beed7 4c0640@4c0bb3
+8295b8 "WXFE.TeamInfo01:2"  code: 4be910@4beec7 4c0640@4c0ba3
+8295cc "WXFE.TeamInfo01:1"  code: 4be910@4beeb7 4c0640@4c0b93
+8295e0 "WXFE.TeamInfo01:0"  code: 4be910@4beea7 4c0640@4c0b83
+8295f4 "WXFE.HandicapAllies:1"  code: 4be910@4bee8a 4c0640@4c0b00
+82960c "WXFE.HandicapAllies:2"  code: 4be910@4bee83 4c0640@4c0af9
+829624 "WXFE.HandicapAllies:0"  code: 4be910@4bee7c 4c0640@4c0af2
+82963c "WXFE.TeamInfo03:2"  code: 4be910@4bee34 4bf9f0@4c0279 4c4790@4c4d3b 4c5c90@4c625f
+829650 "WXFE.TeamInfo03:1"  code: 4be910@4bee24 4bf9f0@4c0269 4c4790@4c4d2b 4c5c90@4c624f
+829664 "WXFE.TeamInfo03:0"  code: 4be910@4bee14 4bf9f0@4c0259 4c4790@4c4d1b 4c5c90@4c623f
+829678 "WXFE.TeamInfo02:3"  code: 4be910@4bee04 4bf9f0@4c0249 4c4790@4c4d0b 4c5c90@4c622f
+82968c "WXFE.TeamInfo02:2"  code: 4be910@4bedf4 4bf9f0@4c0239 4c4790@4c4cfb 4c5c90@4c621f
+8296a0 "WXFE.TeamInfo03:3"  code: 4be910@4bede4 4bf9f0@4c0229 4c4790@4c4ceb 4c5c90@4c620f
+829964 "WXFE.HandicapAllies:6"  code: 4c0640@4c0b4e
+82997c "WXFE.HandicapAllies:5"  code: 4c0640@4c0b3e
+829994 "WXFE.HandicapAllies:4"  code: 4c0640@4c0b2e
+8299ac "WXFE.HandicapAllies:3"  code: 4c0640@4c0b1e
+82abd0 "WXFE.HandicapAllies:7"  code: 4cbb20@4cbea4
+83199c "Bundl%.2d.xom"  code: 4d7aa0@4d7c76
+8319c4 "Run at: %.2d:%.2d:%.2d on %.2d/%.2d/%.4d"  code: 4d7aa0@4d7ba4 5393d0@539521
+834700 "Team 4"  code: 4e8580@4e9262 4e8580@4e92a9
+834708 "Team 3"  code: 4e8580@4e8f3c 4e8580@4e8f83
+834710 "Team 2"  code: 4e8580@4e8c16 4e8580@4e8c5d
+83473c "Team 1"  code: 4e8580@4e88fd 4e8580@4e8944
+8371dc "Inventory.Alliance%02d"  code: 4fdc90@4fefc8
+851c68 "Inventory.Alliance%.2d"  code: 50d350@50d575
+851c80 "TeamPersist.Data%.2d"  code: 50d350@50d51b
+851c98 "Inventory.Team%.2d"  code: 50d350@50d4d9
+851cac "Team.Data%.2d"  code: 50d350@50d497
+851cbc "AIParams.Worm%.2d"  code: 50d350@50d449
+851cd0 "Inventory.Worm%.2d"  code: 50d350@50d407
+851ce4 "Worm.Data%.2d"  code: 50d350@50d3c5
+8586cc "Inventory3.WeaponDelays"  code: 54ff40@550017 55a3f0@55a59a 601070@60110e
+8586e4 "Inventory2.WeaponDelays"  code: 54ff40@55000c 55a3f0@55a588 601070@6010f8
+8586fc "Inventory1.WeaponDelays"  code: 54ff40@54fff4 55a3f0@55a571 601070@6010e2
+858714 "Inventory0.WeaponDelays"  code: 54ff40@54ffdd 55a3f0@55a464 601070@6010cc
+865d77 "<HUD.Energy.Visible.Team03"  code: -
+865d94 "HUD.Energy.Visible.Team02"  code: 5e8300@5e83f7 5ebfa0@5ec19c 5fdb70@5fddee
+865db0 "HUD.Energy.Visible.Team01"  code: 5e8300@5e83ef 5ebfa0@5ec183 5fdb70@5fddba
+865dcc "HUD.Energy.Visible.Team00"  code: 5e8300@5e83e7 5ebfa0@5ec16a 5fdb70@5fdd86
+866000 "PodiumPosition.Team3"  code: 5e9f10@5ea18c
+866018 "PodiumPosition.Team2"  code: 5e9f10@5ea15e
+866030 "PodiumPosition.Team1"  code: 5e9f10@5ea130
+866048 "PodiumPosition.Team0"  code: 5e9f10@5ea102
+86607c "HUD.Counter.Team03"  code: 5ea400@5ea59a 5ebfa0@5ec315 632a40@632b51
+866090 "HUD.Counter.Team02"  code: 5ea400@5ea532 5ebfa0@5ec2e1 632a40@632b3a
+8660a4 "HUD.Counter.Team01"  code: 5ea400@5ea4ca 5ebfa0@5ec2ad 632a40@632b23
+8660b8 "HUD.Counter.Team00"  code: 5ea400@5ea465 5ebfa0@5ec279 632a40@632b0c
+86b954 "WXFE.MatchStatsList.Team%u"  code: 617970@6179fe 617d90@617e20
+86f008 "DestructionTeamDied.3"  code: 631fe0@6320c0
+86f020 "DestructionTeamDied.2"  code: 631fe0@6320a9
+86f038 "DestructionTeamDied.1"  code: 631fe0@632092
+86f050 "DestructionTeamDied.0"  code: 631fe0@63207b
+87bed4 "AllyTeam0"  code: -  data ptr: 933148
+87bee0 "AllyTeam1"  code: -  data ptr: 933118
+87beec "AllyTeam2"  code: -  data ptr: 9330e8
+87bef8 "AllyTeam3"  code: -  data ptr: 9330b8
+89b604 "WXNET.Team%d.Ready"  code: 706954@706995 706954@706a80 706954@706b14
+89fdb0 "WXFE.MatchStatsDetail.Team4"  code: 728c20@728cdf
+89fdcc "WXFE.MatchStatsDetail.Team3"  code: 728c20@728cd8
+89fde8 "WXFE.MatchStatsDetail.Team2"  code: 728c20@728cd1
+89fe04 "WXFE.MatchStatsDetail.Team1"  code: 728c20@728cca
+89fe20 "WXFE.MatchStatsDetail.Team0"  code: 728c20@728cc3
+8a48d4 "TeamInfo04.tga"  code: -  data ptr: 94908c
+8a48e4 "WXFE.HandicapAllies"  code: -  data ptr: 949084
+8a48f8 "TeamInfo03.tga"  code: -  data ptr: 949078
+8a4908 "WXFE.TeamInfo03"  code: -  data ptr: 949070
+8a4918 "TeamInfo02.tga"  code: -  data ptr: 949064
+8a4928 "WXFE.TeamInfo02"  code: -  data ptr: 94905c
+8a4938 "TeamInfo01.tga"  code: -  data ptr: 949050
+8a4948 "WXFE.TeamInfo01"  code: -  data ptr: 949048
+8a4958 "TeamInfo00.tga"  code: -  data ptr: 94903c
+
+## E. compares against 10 next to the AI "uTeamIndex < 10" asserts
+== 4a46f0 (117 bytes)
+   4a46f9  cmp     esi, 0x64
+   4a471f  cmp     bl, 0xa
+== 4a4800 (93 bytes)
+   4a480a  cmp     esi, 0x64
+   4a4832  cmp     bl, 0xa
+== 4a4860 (93 bytes)
+   4a486a  cmp     esi, 0x64
+   4a4892  cmp     bl, 0xa
+== 4a4920 (1642 bytes)
+   4a497e  cmp     eax, 0xa
+   4a49a0  cmp     eax, 0x64
+
+## F. every 4-case jump table (cmp r,3; ja; jmp [r*4+table]) and its selector
+420823 in 4207f0  dword ptr [ebp*4 + 0x420864]   <- cmp ebp, dword ptr [ecx - 4]
+4219fe in 4219f0  dword ptr [edx*4 + 0x421a30]   <- cmp edx, dword ptr [eax]
+42250a in 422500  dword ptr [eax*4 + 0x4225a0]   <- mov eax, dword ptr [edx]
+422f7b in 422f60  dword ptr [eax*4 + 0x422fb8]   <- cmp eax, ebx
+42e201 in 42e1f0  dword ptr [eax*4 + 0x42e2b8]   <- add eax, -5
+48f5da in 48f3c0  dword ptr [eax*4 + 0x48f9bc]   <- mov eax, dword ptr [esi + 0x1c]
+48f606 in 48f3c0  dword ptr [eax*4 + 0x48f9cc]   <- lea eax, [ebp - 3]
+492437 in 492210  dword ptr [eax*4 + 0x4924fc]   <- movzx eax, al
+4b6dac in 4b6be0  dword ptr [edi*4 + 0x4b6ef4]   <- call eax
+4b7214 in 4b7040  dword ptr [edi*4 + 0x4b737c]   <- call eax
+4beca1 in 4be910  dword ptr [eax*4 + 0x4bf9b0]   <- cmp eax, 4
+4bfeff in 4bf9f0  dword ptr [eax*4 + 0x4c060c]   <- mov eax, dword ptr [esp + 0x48]
+4c0b17 in 4c0640  dword ptr [eax*4 + 0x4c16f4]   <- mov eax, dword ptr [esp + 0x3c]
+4c3442 in 4c2e35  dword ptr [eax*4 + 0x4c357c]   <- lea eax, [ebx - 1]
+4ca54d in 4c9eb0  dword ptr [edi*4 + 0x4caf38]   <- xor edi, edi
+4ca6e1 in 4c9eb0  dword ptr [edi*4 + 0x4caf48]   <- call 0x4bcb50
+4cc423 in 4cc2e0  dword ptr [eax*4 + 0x4cc5f0]   <- mov eax, dword ptr [edi + 0x40]
+4f7c04 in 4f7b10  dword ptr [eax*4 + 0x4f7cc8]   <- mov eax, dword ptr [esp + 8]
+4fc09b in 4fb880  dword ptr [esi*4 + 0x4fd9d4]   <- cmp esi, 4
+503d30 in 503d20  dword ptr [eax*4 + 0x503ef8]   <- mov eax, dword ptr [esi + 0x2c]
+50a703 in 50a4c0  dword ptr [ebp*4 + 0x50a914]   <- 
+50cc1f in 50cb90  dword ptr [eax*4 + 0x50cc5c]   <- movzx eax, byte ptr [esi + 0x6c]
+519f86 in 519ed0  dword ptr [eax*4 + 0x51a4f4]   <- mov eax, dword ptr [esp + 0x70]
+534272 in 534260  dword ptr [eax*4 + 0x5343ec]   <- mov eax, dword ptr [esi + 0x60]
+55a459 in 55a3f0  dword ptr [eax*4 + 0x55a5c8]   <- movzx eax, byte ptr [eax + 0x127]
+56b471 in 56b2d0  dword ptr [eax*4 + 0x56b51c]   <- movzx eax, byte ptr [esp + 0x2c]
+574b4f in 574b30  dword ptr [eax*4 + 0x574bfc]   <- mov eax, dword ptr [esi + 0x38]
+577186 in 576fc0  dword ptr [edx*4 + 0x577514]   <- shr edx, 6
+57ca33 in 57c890  dword ptr [eax*4 + 0x57cab8]   <- 
+590362 in 5901c0  dword ptr [eax*4 + 0x590b54]   <- movzx eax, byte ptr [eax + 0x6c]
+597fe2 in 597ec0  dword ptr [eax*4 + 0x598144]   <- movzx eax, byte ptr [edi + 0x127]
+598257 in 598160  dword ptr [eax*4 + 0x5983d8]   <- mov eax, dword ptr [esp + 0x40]
+5988fe in 5983f0  dword ptr [eax*4 + 0x5998b4]   <- mov eax, dword ptr [edi + 0x1c]
+5c1e92 in 5c1e20  dword ptr [eax*4 + 0x5c2024]   <- mov eax, dword ptr [edi + 0x148]
+5c8586 in 5c83e0  dword ptr [eax*4 + 0x5c8650]   <- movzx eax, byte ptr [ebx + 0x127]
+5cd04c in 5cccf0  dword ptr [eax*4 + 0x5cd970]   <- movsx eax, byte ptr [0x9553c4]
+5d4a3d in 5d49b0  dword ptr [eax*4 + 0x5d4b3c]   <- mov eax, dword ptr [edi + 0x68]
+5dd2c1 in 5dd2b0  dword ptr [eax*4 + 0x5dd420]   <- mov eax, dword ptr [esi + 0x68]
+5e3574 in 5e2a40  dword ptr [eax*4 + 0x5e3b74]   <- and eax, 3
+5e36fa in 5e2a40  dword ptr [eax*4 + 0x5e3b9c]   <- and eax, 3
+5e7fc2 in 5e7d80  dword ptr [eax*4 + 0x5e8198]   <- mov eax, dword ptr [ebx + 0xa0]
+5eb9cd in 5eb8e0  dword ptr [eax*4 + 0x5ebbbc]   <- lea eax, [edx - 1]
+5f4c28 in 5f4ba0  dword ptr [eax*4 + 0x5f4d00]   <- mov eax, dword ptr [esp + 0x1c]
+600f0d in 600db0  dword ptr [eax*4 + 0x600fb8]   <- movzx eax, byte ptr [ebp + 0x127]
+613596 in 613340  dword ptr [edi*4 + 0x613674]   <- call 0x638889
+617a6c in 617970  dword ptr [esi*4 + 0x617d78]   <- call 0x638889
+618af2 in 618550  dword ptr [eax*4 + 0x618bd8]   <- movzx eax, byte ptr [esi + 0x127]
+625479 in 625430  dword ptr [eax*4 + 0x6257a4]   <- add eax, -2
+627bc6 in 6277a0  dword ptr [eax*4 + 0x627d64]   <- add eax, -2
+62f065 in 62ef40  dword ptr [esi*4 + 0x62f168]   <- xor esi, esi
+79d504 in 79d2b0  dword ptr [eax*4 + 0x79da80]   <- xor eax, eax
+# 51 switches
+
+## G. count-down loops of 3 or 4 (mov r,N ... dec r / sub r,1; jne back)
+#    * = the function is team-tagged (calls a team accessor, reads worm+0x127 or checks GameInitData)
+  429196 in 429170  mov ebx, 4 ... 4291a5 dec ebx; 4291fd jne back to 4291a0
+  429450 in 4293a0  mov ebx, 4 ... 42945a dec ebx; 4294b6 jne back to 429455
+  429500 in 4293a0  mov ebx, 4 ... 42950a dec ebx; 429562 jne back to 429505
+  429848 in 429750  mov ebx, 4 ... 429855 dec ebx; 4298bf jne back to 429850
+  43fe82 in 43fa70  mov ebp, 3 ... 43ff44 sub ebp, 1; 43ff4b jne back to 43fe87
+  48bb34 in 48bae0  mov ebp, 3 ... 48bb53 sub ebp, 1; 48bb56 jne back to 48bb40
+  4b6a06 in 4b6a00  mov ebx, 4 ... 4b6a47 sub ebx, 1; 4b6a4a jne back to 4b6a10
+  4f3001 in 4f2fe0  mov edi, 4 ... 4f300e dec edi; 4f305b ja back to 4f3006
+  4f7a8b in 4f79a0  mov edi, 4 ... 4f7a98 dec edi; 4f7adf ja back to 4f7a90
+* 4fa15d in 4fa150  mov esi, 4 ... 4fa162 dec esi; 4fa18a ja back to 4fa162
+* 4fa1c0 in 4fa1a0  mov esi, 4 ... 4fa1c5 dec esi; 4fa21d ja back to 4fa1c5
+  4fe34a in 4fdc90  mov esi, 4 ... 4fe370 sub esi, 1; 4fe373 jne back to 4fe360
+  5098f5 in 509860  mov ebp, 4 ... 509913 sub ebp, 1; 509916 jne back to 509900
+  50991e in 509860  mov ebp, 4 ... 509936 sub ebp, 1; 509939 jne back to 509923
+  5099ec in 509960  mov ebx, 4 ... 509a08 sub ebx, 1; 509a0b jne back to 5099f1
+  509a13 in 509960  mov ebx, 4 ... 509a2f sub ebx, 1; 509a32 jne back to 509a18
+  50a9bc in 50a930  mov ebp, 4 ... 50a9d8 sub ebp, 1; 50a9db jne back to 50a9c1
+  50aa10 in 50a930  mov ebp, 4 ... 50aa28 sub ebp, 1; 50aa2b jne back to 50aa15
+  50dbef in 50db60  mov ebp, 4 ... 50dc07 sub ebp, 1; 50dc0a jne back to 50dbf4
+  50dd2c in 50dcf0  mov edi, 4 ... 50dd48 sub edi, 1; 50dd4b jne back to 50dd31
+  54ab85 in 54ab80  mov edi, 3 ... 54ab9f sub edi, 1; 54aba2 jne back to 54ab90
+  54abb5 in 54abb0  mov edi, 3 ... 54abcf sub edi, 1; 54abd2 jne back to 54abc0
+  55936c in 5590e0  mov ebx, 4 ... 559461 sub ebx, 1; 559464 jne back to 559371
+  55fa5e in 55f9e0  mov ebx, 4 ... 55fa8d sub ebx, 1; 55faa3 jne back to 55fa74
+  55faa8 in 55f9e0  mov ebx, 4 ... 55fac9 sub ebx, 1; 55fadf jne back to 55fab0
+  56060e in 560590  mov ebp, 4 ... 560645 sub ebp, 1; 560648 jne back to 560613
+  59fdd2 in 59fc10  mov edi, 3 ... 59fde6 sub edi, 1; 59fde9 jne back to 59fdd7
+  5a1021 in 5a0f30  mov ebx, 3 ... 5a1039 sub ebx, 1; 5a103c jne back to 5a1026
+* 5a5741 in 5a49a0  mov edi, 3 ... 5a577d sub edi, 1; 5a5780 jne back to 5a5755
+* 5b5c66 in 5b5bf0  mov ebp, 4 ... 5b5c8d sub ebp, 1; 5b5c90 jne back to 5b5c70
+  5e92b3 in 5e91d0  mov ebp, 4 ... 5e92cb sub ebp, 1; 5e92ce jne back to 5e92b8
+  5e9599 in 5e9590  mov ebp, 4 ... 5e9601 sub ebp, 1; 5e9604 jne back to 5e95a0
+  5e9747 in 5e9680  mov edi, 4 ... 5e97a2 sub edi, 1; 5e97a5 jne back to 5e9757
+  5eaade in 5ea990  mov ebp, 4 ... 5eaaf6 sub ebp, 1; 5eaaf9 jne back to 5eaae3
+  5eacc8 in 5eacc0  mov ebp, 4 ... 5eacef sub ebp, 1; 5eacf2 jne back to 5eacd0
+  623481 in 6233e0  mov edi, 3 ... 623494 dec edi; 6234fc jg back to 623490
+  790b0c in 790af0  mov ebp, 3 ... 790b24 sub ebp, 1; 790b27 jne back to 790b11
+  7c0c96 in 7c0b60  mov ebp, 4 ... 7c0cbf sub ebp, 1; 7c0cc2 jne back to 7c0ca0
+  7c0f76 in 7c0e80  mov ebp, 4 ... 7c0faf sub ebp, 1; 7c0fb2 jne back to 7c0f80
+# 39 count-down loops
+
+## H. every count-up loop bounded by 3 or 4 in the whole image (cmp x,4; jb/jl/jne back - cmp x,3; jbe/jle back)
+#    with what the loop body touches: accessor calls, indexed operands, strings
+420cc4 in 420ae0  cmp dword ptr [edx + ecx*8], 4; jne  (21 insns)  
+445341 in 445310  cmp edx, 3; jl  (13 insns)  
+4825bd in 482530  cmp ebp, 3; jb  (17 insns)  
+4909b9 in 490980  cmp eax, 4; jl  (4 insns)  
+4a206b in 4a1cf0  cmp eax, 3; jl  (29 insns)  
+4bdba9 in 4bd870  cmp esi, 4; jb  (77 insns)  "WXNET.Display.Player%i.Nick" "(((HRESULT)(hRes)) >= 0)" "pCtr != 0" "WXMsg.CopyString^%s^GS.Selec" "WXMsg.CreatePopUp$WXNETP.Kic"
+4c12c5 in 4c0640  cmp eax, 3; jb  (535 insns)  "WXFE.ListLRArrows:0" "m_pszData" "WXFE.ListLRArrows:1" "FE.PopulateTable$WXTeamSetti" "WXMsg.SetDataResource^WXFE.T"
+4cfb91 in 4cf620  cmp eax, 4; jb  (238 insns)  "m_pszData" "FETXT.Themes" "FETXT.Prebuilt" "FETXT.Worms3DSection"
+4ebfd2 in 4eba10  cmp edi, 4; jb  (7 insns)  acc 50c160
+4f524d in 4f51f0  cmp esi, 4; jb  (15 insns)  acc 50bff0 acc 50c160
+4f52a9 in 4f5280  cmp esi, 4; jb  (10 insns)  acc 50bf60
+4f5fca in 4f5bd0  cmp ebx, 4; jb  (73 insns)  "Inventory%d.WeaponDelays"
+4f6115 in 4f5bd0  cmp esi, 4; jb  (15 insns)  acc 50c5b0
+4f61b5 in 4f5bd0  cmp esi, 4; jb  (15 insns)  acc 50c720
+4f765e in 4f73c0  cmp eax, 3; jb  (141 insns)  "nRefs != 0xffff" stack[esp+eax*4+0x14] "STATUE SPAWN %d_%d" "GameLogic.ResetCrateParamete" "Custom" "Crate.Type" "Crate.Spawn"
+50a801 in 50a4c0  cmp ebp, 4; jl  (108 insns)  [edi+ebp*4+0x9c] "FE.Font" [ebp*4+0x50a914]
+50aad8 in 50a930  cmp edi, 4; jl  (34 insns)  
+50d559 in 50d350  cmp esi, 4; jb  (67 insns)  "Team.Data%.2d" [esi*4+0x95b528] "Inventory.Team%.2d" [esi*4+0x95b588] "TeamPersist.Data%.2d" [esi*4+0x95b538]
+50d5af in 50d350  cmp esi, 4; jb  (23 insns)  "Inventory.Alliance%.2d"
+55968e in 5590e0  cmp edi, 4; jb  (93 insns)  [edi+edi*2+0x72] [esi+edx*4] [edi+edi*2+0x75]
+59b0ff in 59ae10  cmp ebx, 4; jb  (78 insns)  acc 50bff0 [ebx*4+0x85e068] [ebx*4+0x91ff78] "m_pszData" acc 50c5b0
+5ae966 in 5ae4f0  cmp esi, 4; jb  (61 insns)  
+5b40d7 in 5b40c0  cmp esi, 4; jb  (7 insns)  acc 50bf60
+5b4579 in 5b4180  cmp ebx, 3; jb  (96 insns)  
+5b54d1 in 5b52b0  cmp edi, 4; jl  (7 insns)  stack[esp+edi+0x1c]
+5b557a in 5b52b0  cmp al, 4; jb  (40 insns)  stack[esp+ebx+0x1c] "(uTeamPending[ GroupFirstTea" acc 50bf60 "(pTeamData->GetAlliedGroup()"
+5b55da in 5b52b0  cmp ebx, 4; jl  (26 insns)  stack[esp+ebx+0x1c] acc 50bf60 "pTeamData->GetAlliedGroup() " [eax+eax*2] [esi+edx*4+4] [esi+edx*4+8] [esi+edx*4]
+5d63d6 in 5d6160  cmp esi, 4; jb  (7 insns)  acc 50bff0
+5d66a9 in 5d65c0  cmp edi, 4; jb  (64 insns)  acc 50bff0 acc 50c690 acc 50c520 [esi*4+0x90c920] "' for team " "Wormpot : Set Super Secret W"
+5d6cbc in 5d6bc0  cmp edi, 3; jb  (6 insns)  [ebp+edi*4] stack[esp+edx+0x3c] stack[esp+edi*4+0x3c]
+5d70bd in 5d6bc0  cmp edi, 3; jb  (168 insns)  stack[esp+edi*4+0x3c] [eax*4+0x5d7110] "Low.Gravity.OnValue" "(((HRESULT)(hRes)) >= 0)" "Low.Gravity.Multiplier" "Blimp" "Land.Indestructable"
+5e98a8 in 5e97f0  cmp esi, 4; jb  (7 insns)  acc 50bf60 stack[esp+esi*4+0x14]
+5e99a6 in 5e97f0  cmp esi, 4; jb  (7 insns)  stack[esp+esi*4+0x24]
+5e99b1 in 5e97f0  cmp ebp, 4; jb  (29 insns)  "pTask" stack[esp+esi*4+0x24]
+5e9ac7 in 5e9a00  cmp esi, 4; jb  (7 insns)  acc 50bf60 stack[esp+esi*4+0x10]
+5e9b1a in 5e9a00  cmp edi, 4; jb  (21 insns)  "pTask" stack[esp+edi*4+0x10]
+5e9c0d in 5e9b60  cmp edi, 4; jb  (30 insns)  "pTask"
+5e9e30 in 5e9cc0  cmp edi, 4; jb  (75 insns)  "m_pszData" [edi+esi+0x8c] "pTask"
+5ea306 in 5e9f10  cmp edi, 4; jb  (8 insns)  stack[esp+edi*4+0x34]
+5ea311 in 5e9f10  cmp ebp, 4; jb  (100 insns)  "pTask" "pObj->GetClass()->IsKindOf(&" stack[esp+ebp*4+0x24] "m_pszData" stack[esp+edi*4+0x34]
+5ea6b9 in 5ea400  cmp ebp, 4; jb  (37 insns)  "pTask"
+5eae93 in 5ead70  cmp ebx, 4; jb  (51 insns)  [ebx+ebp+0xdc] acc 50bf60 "locator2"
+5ebf85 in 5ebe40  cmp edi, 4; jb  (17 insns)  [esi+eax*4+0x68]
+5f779d in 5f7000  cmp ebx, 4; jb  (14 insns)  [eax+ebx*8]
+61814d in 617d90  cmp esi, 4; jb  (261 insns)  "nRefs != 0xffff" "WXFE.MatchStatsList.Team%u" "(((HRESULT)(hRes)) >= 0)" "pCtr != 0" "uNumColumns == ikNumColumns" [esi+ebp*4+0x20] [esi+ebx*4+0x20]
+61be1f in 61bd60  cmp ecx, 4; jb  (7 insns)  
+61e7f3 in 61e0e0  cmp edi, 4; jb  (52 insns)  acc 50cae0
+624ea4 in 624de0  cmp edi, 4; jb  (40 insns)  [edx+esi+0x718] [ecx+edi*8] [ecx+edi*8+4] [eax+esi+0x718]
+62ff0e in 62fc30  cmp eax, 4; jb  (220 insns)  acc 50bff0 "GameOver.GameType" "pGameType!=0" "Challenge" "Deathmatch" "GM.GameInitData" "GameInit != 0"
+6326ca in 632550  cmp esi, 4; jb  (28 insns)  stack[esp+esi*4+0x24] "Statue count for team "
+6329df in 632550  cmp esi, 4; jb  (38 insns)  "   Drew for position " " :   Position " "   Team "
+632bb6 in 632a40  cmp esi, 4; jb  (28 insns)  stack[esp+esi*4+0x34] "Land Health for team "
+632ebf in 632a40  cmp esi, 4; jb  (38 insns)  "   Drew for position " " :   Position " "   Team "
+633096 in 632f20  cmp esi, 4; jb  (28 insns)  stack[esp+esi*4+0x34] "Worms Left for team "
+63339f in 632f20  cmp esi, 4; jb  (38 insns)  "   Drew for position " " :   Position " "   Team "
+69c55c in 69c526  cmp esi, 3; jl  (14 insns)  
+69c565 in 69c526  cmp ebx, 3; jl  (20 insns)  
+6a42d0 in 6a4290  cmp eax, 4; jne  (7 insns)  
+6de2db in 6de27f  cmp ecx, 4; jb  (5 insns)  
+70651e in 706432  cmp edi, 4; jl  (9 insns)  
+708fb6 in 708a97  cmp dword ptr [ebp + 8], 4; jl  (329 insns)  " on this turn" "NetService : Surrendering te" "ms @ time " " Ending turn in " "NetService : Surrendered tea" " Ending turn immediately" "NetService::SurrenderPlayer "
+71012d in 70ffc9  cmp eax, 3; jle  (39 insns)  
+719536 in 71924d  cmp dword ptr [ebp - 0xc], 3; jb  (71 insns)  [edi+ecx*4]
+719f8b in 719d86  cmp edi, 3; jb  (60 insns)  [ebp+eax+0x4c] [ebp+eax+0x30] [ebp+eax+0x3c]
+71a015 in 719d86  cmp esi, 3; jb  (24 insns)  [ebp+esi*4+0x4c]
+72cfb3 in 72cf37  cmp eax, 4; jb  (3 insns)  [ecx+eax*4]
+7376c8 in 737633  cmp eax, 4; jb  (3 insns)  [ebp+eax*4-0x10]
+738979 in 7388c9  cmp edi, 4; jb  (32 insns)  
+747557 in 7472cc  cmp dword ptr [ebp - 4], 3; jb  (129 insns)  "WXMsg.SetDataResource^WXD.Te" "WXMsg.WormControl$Attachment" "WXMsg.Request^AttachSelected" "Nothing"
+74c5a7 in 74c4e1  cmp ecx, 4; jb  (10 insns)  
+74c5ef in 74c4e1  cmp ecx, 4; jb  (10 insns)  
+74c61e in 74c4e1  cmp edx, 4; jb  (12 insns)  [ebp+edx*4-0x14]
+75bcce in 75bbcf  cmp ecx, 4; jb  (4 insns)  
+75d314 in 75d2ed  cmp ecx, 4; jb  (4 insns)  
+767db9 in 767d92  cmp ecx, 4; jb  (4 insns)  
+76acc7 in 76abd2  cmp dword ptr [ebp - 8], 3; jb  (52 insns)  [esi+eax*4+0x128] "WXFE.ListNavigation"
+7b8be1 in 7b88fc  cmp edi, 4; jb  (37 insns)  acc 50c0d0 " rounds won:"
+7b8c49 in 7b88fc  cmp edi, 4; jb  (20 insns)  acc 50c160 acc 50c0d0
+7b8cc8 in 7b88fc  cmp edi, 4; jb  (37 insns)  acc 50c0d0 " rounds won:"
+7bd735 in 7bd71c  cmp esi, 4; jb  (8 insns)  
+7c0e4d in 7c0d20  cmp esi, 4; jl  (13 insns)  [ebx+esi*4] [eax*2+0x8b835c]
+7c125b in 7c1080  cmp esi, 4; jl  (13 insns)  [ebx+esi*4]
+7c16e0 in 7c14f0  cmp esi, 4; jl  (19 insns)  [ebp+esi*4]
+7c2874 in 7c2670  cmp ecx, 4; jl  (79 insns)  
+7c2ae4 in 7c28e0  cmp ecx, 4; jl  (79 insns)  
+# 85 loops
