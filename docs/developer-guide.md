@@ -1265,6 +1265,56 @@ modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player 
 Melange 0.18 adds `melange.wormdamage` the same way.
 Melange 0.18 adds `melange.wormmove` (the move scales) the same way, so a 0.17 and a 0.18 peer differ at tick 0 too.
 
+## Stock AI trace (test only)
+
+`[CpuTest] StockTrace=1` makes the game's own CPU AI say what it decided and did, as `[aitrace]` lines in
+`Melange.log`. It exists for the Mentat calibration (the stock CPU1..CPU5 reference that Mentat's levels are fitted to and
+tested against) and is never on by default. The `[CpuTest]` keys are not written into `Melange.ini`: add them by hand, or
+with `pt deploy --ini CpuTest.StockTrace=1`. The section is not `[AI]`, which belongs to `wum.ai`.
+
+| Key | Default | What it does |
+|---|---|---|
+| `StockTrace` | 0 | Installs five logging mid hooks on the AI (build #1077 only, at start-up). With 0, nothing is installed and no `[aitrace]` line is written |
+| `AiTestLog` | 0 | With `StockTrace=1`: also sets the game's own `/AITEST` flag, so the game writes `AIPlanLog.txt` in its folder (every plan it scored, with the score) |
+
+The hooks only read: none writes game memory, posts a message or draws from the sim RNG. A replay of a match recorded
+with the trace on matches every tick with the trace off, and the reverse. The hook sites are byte-checked: a site that differs
+logs `[aitrace] hook <name> at <address>: unexpected bytes, not hooked`. They are not the `[Teams] W32Trace=1` sites,
+so both keys can be on together.
+
+Every line except `installed` carries `t=<turn of the match> simT=<sim ms> worm=<slot> team=<team>`:
+
+| Line | When | Fields |
+|---|---|---|
+| `installed: <n> of 5 hooks (...; AiTestLog=<0/1>)` | start-up (WARN) | |
+| `match <serial>: ...` | every match start (WARN) | |
+| `think-start` | `FUN_004b2fe0` (a CPU turn starts thinking; a Rethink thinks again) | `rng` (the sim LCG at 0x96d034) |
+| `think-done` | the first frame the think reads finished (`AIService::Update`) | `rng`, `tworm`/`tteam` (the game's thinking worm) |
+| `plan` | the chosen plan, just before its Action call (`FUN_0049a7d0`) | `class` (`CAIPlanAttackBazooka`, `CAIPlanCollectCrate`, ...), `score`, `family` (attack, move, skip, other); attack: `wep`/`wname`, `tgt` (target index), `tworm` (target worm, -1 for a target that is not a worm), `tpos`, `bestmiss`, `movefirst`/`mpos`; move: `mpos`, `crate` (weapon, health, utility, ...), `tworm` |
+| `plan ... class=none family=noplan` | no possible plan (`FUN_00499ad0`) | `why` (skip, locked-refire, locked-wait, placement, worm-select), `locked` (the weapon the turn is locked to; 67 = none) |
+| `act` | every action AITurnEntity applies, before it applies it (`FUN_004b5de0`) | `n` (index in the turn), `class` (`SetWeapon`, `Path`, `FireWeapon`, ...), `type` (the game's own name), the parameters below, `ptworm` (the plan's target worm) |
+
+| Action | Parameters |
+|---|---|
+| `SetWeapon` | `wep` (weapon id), `wname` |
+| `SetAimAngle` | `angle` (radians) |
+| `SetWeaponFuse` | `fuse` |
+| `SetLaunchVelocity` | `vel` (the exact vector the AI fires; `AI.LaunchVelocity`) |
+| `SetStrikeTarget`, `SetStrikeDirection` | `pos`, `dir` |
+| `SetWormOrientation` | `dir` |
+| `FireWeapon`, `SendFireWeaponDirect` | `wep`/`wname` and `wsrc` (set: this turn's `SetWeapon`; plan; worm: the worm's selected weapon), `delay` (ms), `at` (where the worm should stand), `check` |
+| `Path` | `nodes`, `path` (`kind@x,y,z;...`: walk-rethink, walk-skip, walk-keep, jump, backflip, jump-up, jump-up-noat, jetpack, parachute-start, parachute, rope, super-sheep, delay) |
+| `StrafeTowards`, `WormSelect` | `tworm` (and `f`) |
+| `Delay` | `ms` |
+| `DetonateWhenGoingAwayFrom`, `MoveForwardTillInMeleeRange` | `pos` |
+| `SetCamera` | `camera` |
+| `Rethink`, `SendSomeInput`, `StrikeOnTargetDelay`, `WaitForSuperAirstrikeReady` | none |
+
+`tools/playtest/lib/aitrace.mjs` turns the lines into per-turn intent records keyed by (turn, team, worm): `records(lines)`
+(thinks, plans, actions, fires, strikes, weapons, path nodes, target worms), `thinkTrace` and `compareThinks` (run to run),
+and `audit` (every turn has a plan and actions, every fire a weapon id, every strike plan a target point). The game test is
+`tools/playtest/scenarios/trace-stock.mjs`.
+
 ## Building from source
 
 You need:
