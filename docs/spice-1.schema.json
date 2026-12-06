@@ -313,12 +313,110 @@
       "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/matchSetting" },
       "description": "Melange 0.18: host-decided, sim-affecting settings that apply in every match while the mod is on (wum.sim.setting). A key is unique across the mod's modes and matchSettings. Melange 0.17 and older ignore it."
     },
+    "ai": {
+      "type": "object", "additionalProperties": false, "required": ["version"],
+      "description": "Melange 0.21: hints for computer players (docs/spice.md, the ai block). A block that breaks these rules is dropped by Melange with a warning and never fails the mod; the Store rejects it. At most 32 KB as canonical JSON.",
+      "properties": {
+        "version": { "const": 1 },
+        "weapons": {
+          "type": "object", "maxProperties": 128,
+          "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+          "additionalProperties": { "$ref": "#/$defs/aiWeapon" }
+        },
+        "mechanics": {
+          "type": "array", "maxItems": 32,
+          "items": {
+            "type": "object", "required": ["id", "kind"],
+            "properties": {
+              "id": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9_-]*([.][A-Za-z0-9_-]+)+$" },
+              "kind": { "$ref": "#/$defs/aiToken" },
+              "mode": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "note": { "$ref": "#/$defs/aiNoteRef" },
+              "advice": { "type": "string", "minLength": 1, "maxLength": 200 }
+            },
+            "additionalProperties": { "$ref": "#/$defs/aiFree" }
+          }
+        },
+        "levels": {
+          "type": "object", "maxProperties": 64,
+          "propertyNames": { "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "hazards": {
+                "type": "array", "maxItems": 32,
+                "items": {
+                  "type": "object", "required": ["kind"],
+                  "properties": { "kind": { "$ref": "#/$defs/aiToken" }, "note": { "$ref": "#/$defs/aiNoteRef" } },
+                  "additionalProperties": { "$ref": "#/$defs/aiFree" }
+                }
+              }
+            },
+            "additionalProperties": { "$ref": "#/$defs/aiFree" }
+          }
+        }
+      }
+    },
+
     "defaultEnabled": {
       "type": "boolean", "default": true,
       "description": "Honoured only the first time Thumper sees this mod id. Shipped samples set this to false."
     }
   },
   "$defs": {
+    "aiToken": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+    "aiNoteRef": { "type": "string", "maxLength": 113, "pattern": "^[a-z0-9][a-z0-9_-]{0,63}[.][A-Za-z0-9_][A-Za-z0-9_.-]{0,47}$", "description": "<mod>.<key>: a note the mod's sim publishes with wum.sim.note(key, value)." },
+    "aiDistance": { "type": "number", "minimum": 0, "maximum": 10000 },
+    "aiFree": {
+      "description": "Free data: any JSON but null, nested at most 4 deep, at most 32 entries per object or array, strings 1-200 bytes.",
+      "type": ["boolean", "number", "string", "array", "object"],
+      "maxLength": 200, "minLength": 1, "maxItems": 32, "maxProperties": 32
+    },
+    "aiWeapon": {
+      "type": "object",
+      "description": "Keys Melange 0.21 does not know are ignored with a warning.",
+      "properties": {
+        "roles": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "$ref": "#/$defs/aiToken" } },
+        "fire": { "type": "string", "enum": ["tap", "charge", "charge-auto", "hold", "press-again"] },
+        "strike": {
+          "type": "object", "additionalProperties": false, "required": ["when"],
+          "properties": { "when": { "$ref": "#/$defs/aiToken" }, "reach": { "$ref": "#/$defs/aiDistance" } }
+        },
+        "dig": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "reachMin": { "$ref": "#/$defs/aiDistance" }, "reachMax": { "$ref": "#/$defs/aiDistance" },
+            "radius": { "$ref": "#/$defs/aiDistance" }, "strokeTicks": { "type": "integer", "minimum": 0, "maximum": 10000 },
+            "endsTurn": { "type": "boolean" }
+          }
+        },
+        "once": {
+          "type": "object", "additionalProperties": false, "required": ["per", "effect"],
+          "properties": {
+            "per": { "type": "string", "enum": ["team", "worm", "match"] },
+            "effect": { "$ref": "#/$defs/aiToken" },
+            "note": { "$ref": "#/$defs/aiNoteRef" }
+          }
+        },
+        "value": {
+          "type": "object", "minProperties": 1, "maxProperties": 16,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 100 }
+        },
+        "extraBursts": {
+          "type": "array", "minItems": 1, "maxItems": 16,
+          "items": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -10000, "maximum": 10000 } }
+        },
+        "poison": { "type": "boolean" },
+        "fuse": {
+          "oneOf": [
+            { "type": "string", "enum": ["impact", "timed", "adjustable", "none"] },
+            { "type": "number", "minimum": 0, "maximum": 60000 }
+          ]
+        },
+        "note": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
     "depString": {
       "type": "string",
       "pattern": "^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?(\\s*(=|>=|<=|>|<|\\^|~)\\s*\\d+\\.\\d+\\.\\d+)?$",

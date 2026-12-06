@@ -396,6 +396,37 @@ int GameUi(lua_State* L) {
     }
     return 1;
 }
+NotesProvider g_notesProvider = nullptr;
+
+// wum.game.notes([mod]): the sim's latest note per key. With a mod id: {key = value, ...}; without: {mod = {key = value}}.
+// A fresh copy per call.
+int GameNotes(lua_State* L) {
+    const char* mod = lua_isnoneornil(L, 1) ? nullptr : luaL_checkstring(L, 1);
+    const std::vector<NoteView> notes = g_notesProvider ? g_notesProvider(mod) : std::vector<NoteView>{};
+    lua_newtable(L);
+    const int top = lua_gettop(L);
+    for (const NoteView& n : notes) {
+        json::Value v;
+        json::Error e;
+        if (!json::Parse(n.json, &v, &e)) continue;
+        if (!mod) {
+            lua_getfield(L, top, n.mod.c_str());
+            if (lua_isnil(L, -1)) {
+                lua_pop(L, 1);
+                lua_newtable(L);
+                lua_pushvalue(L, -1);
+                lua_setfield(L, top, n.mod.c_str());
+            }
+        } else {
+            lua_pushvalue(L, top);
+        }
+        PushJson(L, v);
+        lua_setfield(L, -2, n.key.c_str());
+        lua_pop(L, 1);
+    }
+    return 1;
+}
+
 int GameTick(lua_State* L) {
     lua_pushinteger(L, Game().tick);
     return 1;
@@ -564,7 +595,7 @@ void Shared(lua_State* L, int wum) {
                                      {"turn", GameTurn}, {"tick", GameTick}, {"worms", GameWorms}, {"teams", GameTeams},
                                      {"activeWorm", GameActiveWorm}, {"slots", GameSlots}, {"theme", GameTheme},
                                      {"landRay", GameLandRay},
-                                     {"match", GameMatch}, {"ui", GameUi},
+                                     {"match", GameMatch}, {"ui", GameUi}, {"notes", GameNotes},
                                      {nullptr, nullptr}};
     struct Ns {
         const char* name;
@@ -774,4 +805,5 @@ void StorageFlush(ModRec* m, bool force) {
         m->storageDirty = true;
     }
 }
+void SetNotesProvider(NotesProvider p) { g_notesProvider = p; }
 }  // namespace melange::sandbox

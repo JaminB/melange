@@ -294,6 +294,52 @@ Not verified in a running game (built and tested offline against a fake engine o
   `kWeaponMine` are guesses. A name that is not in the table logs a warning instead of replacing anything.
 - Online with other players, and spectators: the HUD swap is by file name, so it follows whatever the local HUD loads.
 
+## The AI contract
+
+Melange 0.21. A computer player (the Mentat plugin, or any AI plugin) must play a weapon it has never seen: a clone, a
+re-stat, a scripted weapon from a plugin released after the AI. It builds its view of a weapon from layers, and a
+plugin author decides how much to say.
+
+**Layer 1: what the weapon's data says (always there, no plugin work).** After a match's Init, every weapon container
+holds its final fields, every re-stat by a plugin included: the aim class (aimed, powered, targeting, bomber, homing,
+walker, flyer, melee, gun), the ballistics (power, gravity, wind, mass), the fuse (life time, adjustable fuse and
+bounce), what detonates it, damage, impulse and radii, bomblets (recursively), and the turn flags (ends the turn,
+retreat time). An AI derives a descriptor from those fields (`wum.sim.weapon(name):get(field)` on the sim side;
+`wum.sim.weapons.list()` names the clones and their bases). A clone with a script the AI does not know still has its
+base's numbers, which is the same assumption the stock CPU makes.
+
+**Layer 2: what the plugin declares (opt-in).** A weapon's script can do what no field says: a second fire press that
+detonates, extra explosions, poison, a once-per-team execution, digging. The plugin says so in its
+[`spice.json` `ai` block](spice.md#ai-hints-for-computer-players): `roles`, `fire`, `strike`, `dig`, `once`, `value`,
+`extraBursts`, `poison`, `fuse` and `note` per weapon container, plus `mechanics` (a mode's zones and clocks) and
+`levels` (a level's hazards). The block is static and inside the content hash.
+
+**Live facts: notes.** What changes during a match (who has used the execution, where the sand line is, a team's clock)
+the plugin's sim publishes with `wum.sim.note(key, value)`; the AI reads `wum.game.notes(mod)` or the `melange.note`
+event. A hint names the note it depends on as `"<mod>.<key>"` (`"once": {"note": "kindjal.execUsed"}`). See
+[lua-api.md](lua-api.md#ai-hints-and-notes).
+
+**Resolution order.** The AI's view of a weapon, first match wins:
+
+1. The plugin's **layer 2 hint** for that container, when the hint comes from the exact `mod@version` the match runs or
+   the same major version.
+2. An **adapter** the AI ships for that `mod@version`, which reads the plugin's existing messages (for plugins that
+   predate notes).
+3. The **layer 1 descriptor** from the live container fields.
+4. The AI's **model of the base class** (a clone inherits its base's family), weighted by what it has learned about
+   that weapon in play.
+5. **Unknown kind** (an aim class the AI cannot operate): never chosen.
+
+**Fallback.** Every layer is optional. No `ai` block, a block dropped for a mistake (a warning in `Melange.log`, the mod
+still loads), a key the AI does not know, a note that never comes: the AI drops to the next layer, and in the end to
+the base-class model. An AI never refuses a match because of missing hints, and a plugin never fails to load because
+of a bad one.
+
+**For plugin authors.** Start with nothing: layer 1 already covers a re-stat or a clone that only changes numbers. Add
+an `ai` entry when the weapon's script changes how it is used (a press-again detonation, extra bursts, a once-only
+effect), and publish a note for every fact the hint names. Keep hints true to the version they ship with: the block is
+versioned with the plugin and an AI trusts it only for that version's major.
+
 ## Online behaviour
 
 - A match only creates clones when **every** peer's content matches (the same rule M2 already uses for sim

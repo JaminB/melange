@@ -140,7 +140,7 @@ set_source_files_properties(${CMAKE_BINARY_DIR}/generated/oasis_web.rc PROPERTIE
 set(ERG_SERVICE_SOURCES
     src/erg/scene.cpp src/erg/patch.cpp src/erg/names.cpp src/erg/jsonio.cpp src/erg/xomutil.cpp src/erg/load.cpp
     src/erg/build.cpp src/erg/bank.cpp src/erg/install.cpp src/erg/project.cpp src/erg/service.cpp src/erg/pack.cpp src/erg/luagen.cpp src/erg/voxels.cpp src/erg/objects.cpp src/erg/hmp.cpp
-    src/erg/preview.cpp src/erg/stamp.cpp src/levels/manifest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
+    src/erg/preview.cpp src/erg/stamp.cpp src/levels/manifest.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp
     src/core/log.cpp)
 
 # Every .cpp under src/ is compiled into the plugin.
@@ -234,7 +234,7 @@ add_executable(oasis_standalone_selftest
     tests/oasis_standalone_selftest.cpp
     src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp src/oasis/standalone/json_write.cpp
     src/oasis/standalone/wormsign_provider.cpp src/wormsign/format.cpp src/wormsign/records.cpp src/store/compat.cpp
-    src/oasis/standalone/lua_check.cpp src/oasis/standalone/water_sim.cpp src/mods/spice.cpp src/tools/json_read.cpp src/core/log.cpp)
+    src/oasis/standalone/lua_check.cpp src/oasis/standalone/water_sim.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(oasis_standalone_selftest PRIVATE src src/sdk)
 target_compile_definitions(oasis_standalone_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(oasis_standalone_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -258,7 +258,7 @@ foreach(v 0_4_0 0_3_1 9_0_0)
     add_library(fake_asi_${v} SHARED tests/fixtures/launcher/fake_dll.c tests/fixtures/launcher/fake_asi_${v}.rc)
 endforeach()
 add_executable(launcher_selftest tests/launcher_selftest.cpp ${LAUNCHER_CORE_SOURCES}
-    src/mods/spice.cpp src/levels/live_policy.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp res/stock.rc)
+    src/mods/spice.cpp src/mods/spice_ai.cpp src/levels/live_policy.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp res/stock.rc)
 add_dependencies(launcher_selftest fake_dinput8_reshade fake_dinput8_microsoft fake_dinput8_other fake_asi_0_4_0 fake_asi_0_3_1 fake_asi_9_0_0)
 target_include_directories(launcher_selftest PRIVATE src src/sdk)
 target_compile_definitions(launcher_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -340,7 +340,7 @@ target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
 # The rules document (src/rules/doc.*): validation, resolution, canonical hash and schema; the registry of modes; the
 # draft file; spice.json "modes" / "matchSettings" (fixtures: tests/fixtures/rules).
 add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp src/rules/teams_plan.cpp
-    src/rules/draft.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/rules/draft.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_doc_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -369,7 +369,7 @@ target_link_libraries(rules_lobby_selftest PRIVATE melange_xom bcrypt)
 
 # Reading and keeping rules (src/rules/report.*, presets.*): diff, explain, setting values and the presets folder.
 add_executable(rules_api_selftest tests/rules_api_selftest.cpp src/rules/report.cpp src/rules/presets.cpp src/rules/doc.cpp src/rules/fields.cpp
-    src/rules/registry.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/rules/registry.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_api_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_api_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -406,7 +406,7 @@ add_executable(weapons_manifest_selftest
     tests/weapons_manifest_selftest.cpp
     src/weapons/manifest.cpp
     src/weapons/schema.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(weapons_manifest_selftest PRIVATE src src/sdk)
@@ -420,7 +420,7 @@ add_executable(erg_scene_selftest
     tests/erg_scene_selftest.cpp
     src/erg/scene.cpp src/erg/patch.cpp src/erg/names.cpp src/erg/jsonio.cpp src/erg/luagen.cpp
     src/levels/manifest.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(erg_scene_selftest PRIVATE src src/sdk)
@@ -446,7 +446,7 @@ add_executable(levels_selftest
     src/levels/roots.cpp src/levels/csh.cpp src/levels/gate_policy.cpp src/levels/hidden.cpp src/levels/live_policy.cpp src/levels/test_arm.cpp src/levels/manifest.cpp
     src/erg/names.cpp src/erg/scene.cpp src/erg/patch.cpp src/erg/jsonio.cpp src/erg/luagen.cpp
     src/assets/crcsafe_math.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/hash.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
@@ -459,7 +459,7 @@ target_link_libraries(levels_selftest PRIVATE melange_xom bcrypt)
 add_executable(erg_pack_selftest
     tests/erg_pack_selftest.cpp
     src/erg/pack.cpp src/erg/luagen.cpp src/erg/names.cpp src/erg/scene.cpp src/erg/patch.cpp src/erg/jsonio.cpp
-    src/levels/manifest.cpp src/mods/spice.cpp
+    src/levels/manifest.cpp src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(erg_pack_selftest PRIVATE src src/sdk)
 target_compile_definitions(erg_pack_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -507,7 +507,7 @@ add_executable(weapons_registry_selftest
     src/weapons/registry_core.cpp
     src/weapons/manifest.cpp
     src/weapons/schema.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(weapons_registry_selftest PRIVATE src src/sdk)
@@ -525,7 +525,7 @@ add_executable(weapons_behaviour_selftest
     src/weapons/schema.cpp
     src/lua/sim/tweak.cpp
     src/lua/engine50.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/mem.cpp
     src/core/game.cpp src/core/pe_laa.cpp src/tools/hash.cpp
@@ -560,7 +560,7 @@ target_link_libraries(lua54_selftest PRIVATE lua54)
 
 add_executable(thumper_selftest
     tests/thumper_selftest.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(thumper_selftest PRIVATE src src/sdk)
@@ -570,7 +570,7 @@ target_compile_options(thumper_selftest PRIVATE /W4 /utf-8 /permissive-)
 add_executable(store_selftest
     tests/store_selftest.cpp
     src/store/index.cpp src/store/zipcheck.cpp src/store/install.cpp src/store/fetch.cpp src/store/compat.cpp
-    src/levels/live_policy.cpp src/levels/hidden.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/levels/live_policy.cpp src/levels/hidden.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(store_selftest PRIVATE src src/sdk)
 target_compile_definitions(store_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(store_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -630,6 +630,7 @@ add_executable(sim_selftest EXCLUDE_FROM_ALL
     src/lua/sim/sim_land.cpp src/lua/sim/sim_melee.cpp ${W32_TEST_SOURCES}
     src/weapons/behaviour_core.cpp
     src/lua/sim/turnhold_core.cpp src/lua/sim/endturn_core.cpp src/wormsign/contrib.cpp
+    src/lua/sim/sim_notes.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp
     src/core/jlog.cpp src/core/jlog_ring.cpp src/core/jlog_bus_filter.cpp
     src/core/events.cpp src/core/game.cpp src/core/pe_laa.cpp src/tools/hash.cpp src/core/mem.cpp src/core/log.cpp)
 target_include_directories(sim_selftest PRIVATE src src/sdk ${CMAKE_BINARY_DIR}/generated)
@@ -682,7 +683,7 @@ add_executable(mega_bazooka_selftest EXCLUDE_FROM_ALL
     tests/mega_bazooka_selftest.cpp
     src/weapons/manifest.cpp
     src/weapons/schema.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(mega_bazooka_selftest PRIVATE src src/sdk ${stb_SOURCE_DIR})
@@ -754,7 +755,7 @@ target_link_libraries(postfx_selftest PRIVATE opengl32 gdi32 user32)
 # from a synthetic LOCAL.XOM plus scheme and preset files, and every error case.
 add_executable(schemes_selftest EXCLUDE_FROM_ALL
     tests/schemes_selftest.cpp
-    src/schemes/builder.cpp src/erg/xomutil.cpp src/erg/scene.cpp src/erg/jsonio.cpp src/mods/spice.cpp src/tools/json_read.cpp src/core/log.cpp)
+    src/schemes/builder.cpp src/erg/xomutil.cpp src/erg/scene.cpp src/erg/jsonio.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(schemes_selftest PRIVATE src src/sdk)
 target_compile_definitions(schemes_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(schemes_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -763,7 +764,7 @@ target_link_libraries(schemes_selftest PRIVATE melange_xom)
 # The music module's data side without the game: spice.json "music" parsing, the MP3 frame scanner, the FSB4 bank
 # writer, the shuffle rule and the CreateFileA path matcher.
 add_executable(music_selftest EXCLUDE_FROM_ALL
-    tests/music_selftest.cpp src/music/bank.cpp src/mods/spice.cpp src/tools/json_read.cpp src/core/log.cpp)
+    tests/music_selftest.cpp src/music/bank.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(music_selftest PRIVATE src src/sdk)
 target_compile_definitions(music_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(music_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -994,7 +995,7 @@ add_executable(spotify_selftest tests/spotify_selftest.cpp src/tools/json_read.c
 # netfeed (wum.net, Melange 0.18.0) without the game or the network: the registry (and that sources_table.h is current),
 # the pattern matcher, path and query checks, the cache key, token buckets, Retry-After and cooldowns, the consent grant
 # hash, spice.json "network" parsing, the decoders on tests/fixtures/netfeed and the engine against a fake transport.
-add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
+add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp
     src/core/log.cpp src/core/secrets.cpp src/netfeed/decode.cpp src/netfeed/engine.cpp)
 target_include_directories(netfeed_selftest PRIVATE src src/sdk)
 target_compile_definitions(netfeed_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -1036,7 +1037,7 @@ target_link_libraries(lua54_cli PRIVATE lua54)
 add_executable(import_selftest tests/import_selftest.cpp
     src/erg/names.cpp src/erg/luagen.cpp src/erg/scene.cpp src/erg/xomutil.cpp src/erg/jsonio.cpp src/erg/patch.cpp
     src/levels/manifest.cpp src/assets/crcsafe_math.cpp src/assets/crcsafe_file.cpp
-    src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(import_selftest PRIVATE src src/sdk)
 target_compile_definitions(import_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(import_selftest PRIVATE /W4 /utf-8 /permissive-)

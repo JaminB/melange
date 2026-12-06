@@ -295,6 +295,10 @@ int RulesRegistry(lua_State* L) {
         lua_setfield(L, -2, "match");
         PushPlayerSettings(L, me.id);
         lua_setfield(L, -2, "player");
+        if (!me.ai.empty()) {   // Melange 0.21: the spice.json "ai" block, a fresh copy per call (read-only to the mod)
+            PushDoc(L, me.ai);
+            lua_setfield(L, -2, "ai");
+        }
         lua_rawseti(L, -2, ++i);
     }
     lua_setfield(L, -2, "mods");

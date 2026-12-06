@@ -58,6 +58,7 @@ struct ModEntry {
     std::string id, name, version;
     bool enabled = false;
     std::vector<SettingDecl> matchSettings;
+    std::string ai;   // Melange 0.21: its spice.json "ai" block as canonical JSON, "" for none (mods/spice_ai.h)
 };
 
 // A weapon clone (spice.json "weapons"): it shares its base's ammo, crate and delay.

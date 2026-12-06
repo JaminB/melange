@@ -2088,6 +2088,7 @@ void TestTurnHold() {
 #include "sim_spade_cases.inc"
 #include "sim_endturn_cases.inc"
 #include "sim_damage_cases.inc"
+#include "sim_notes_cases.inc"
 
 int main() {
     melange::log::SetTap(&Tap);
@@ -2165,6 +2166,7 @@ int main() {
     TestSpade();
     TestEndTurn();
     TestDamage();
+    TestNotes();
     printf("sim_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

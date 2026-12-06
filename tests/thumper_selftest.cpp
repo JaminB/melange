@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "mods/spice.h"
+#include "mods/spice_ai.h"
+#include "tools/json_read.h"
 
 using melange::mods::State;
 using melange::spice::Dep;
@@ -558,6 +560,166 @@ void TestResolveStableOrder() {
     }
     Expect(stable, "resolve: output order is identical across 100 shuffled input orders");
 }
+// ---------------------------------------------------------------------------------------------
+// The "ai" block (Melange 0.21, mods/spice_ai.h)
+// ---------------------------------------------------------------------------------------------
+std::string AiManifest(const char* id, const std::string& aiJson) {
+    return std::string(R"({"spiceVersion": 1, "id": ")") + id +
+           R"(", "version": "1.0.0", "name": "AI", "melange": {"range": ">=0.21.0"}, "kind": "content")" +
+           (aiJson.empty() ? "" : ", \"ai\": " + aiJson) + "}";
+}
+
+melange::spice::ai::Checked CheckText(const std::string& text) {
+    melange::json::Value v;
+    melange::json::Error e;
+    if (!melange::json::Parse(text, &v, &e)) {
+        melange::spice::ai::Checked c;
+        c.dropped = "test: bad JSON " + e.text;
+        return c;
+    }
+    return melange::spice::ai::Check(v);
+}
+
+// The design's sample block (docs/spice.md "AI hints"), every v1 key in use.
+const char* kAiSample = R"({
+  "version": 1,
+  "weapons": {
+    "kWeaponGraveSpade": {
+      "roles": ["melee", "dig", "execute"],
+      "fire": "tap",
+      "strike": {"when": "worm-in-reach", "reach": 20},
+      "dig": {"reachMin": 36, "reachMax": 84, "radius": 22, "strokeTicks": 18, "endsTurn": false},
+      "once": {"per": "team", "effect": "kill", "note": "kindjal.execUsed"},
+      "value": {"kill": 1.0, "dig": 0.1}
+    },
+    "kWeaponAcidFlask": {"extraBursts": [[40, 0, 0], [-40, 0, 0]], "poison": true, "fuse": "impact"},
+    "kWeaponAcidSpitter": {"poison": true},
+    "kWeaponSheep": {"fire": "press-again", "note": "Buddy Bomb: fire again detonates"},
+    "kWeaponGrenade": {"fuse": 3000}
+  },
+  "mechanics": [
+    {"id": "sandtide.line", "mode": "sandtide/sandworms", "kind": "zone", "avoid": "below",
+     "note": "sandtide.line", "weight": "clock-dependent"},
+    {"id": "sandtide.clock", "mode": "sandtide/sandworms", "kind": "team-clock", "note": "sandtide.clock",
+     "advice": "decide fast; turn time costs the team clock"},
+    {"id": "sandtide.breakout", "kind": "escape", "inputs": ["Input.Jump", "aimPitch", "Input.Jump"],
+     "bands": [[-0.436, "gnaw"], [0.175, "rend"], [0.698, "heave"], [9, "shard"]], "cost": {"health": 0.5}}
+  ],
+  "levels": {"caldera": {"hazards": [{"kind": "mine-factory", "note": "foldspace.minefactory"}]}}
+})";
+
+void TestAiBlock() {
+    namespace ai = melange::spice::ai;
+    {
+        const ai::Checked c = CheckText(kAiSample);
+        Expect(c.present && c.dropped.empty() && c.ignored.empty(), "ai: the sample block is kept: " + c.dropped);
+        Expect(c.canonical.rfind(R"({"levels":{"caldera":{"hazards":[{"kind":"mine-factory","note":"foldspace.minefactory"}]}},"mechanics":[)", 0) == 0,
+               "ai: canonical form, members sorted: " + c.canonical.substr(0, 120));
+        Expect(c.canonical.find(R"("value":{"dig":0.10000000000000001,"kill":1})") != std::string::npos,
+               "ai: integers without a fraction, other numbers with 17 digits");
+        Expect(c.canonical.find(' ') == std::string::npos || c.canonical.find("Buddy Bomb") != std::string::npos,
+               "ai: no whitespace outside strings");
+        // Canonical is stable: a reordered, re-spaced copy gives the same text.
+        const ai::Checked again = CheckText(R"({"weapons":{"kWeaponGrenade":{"fuse":3000}},"version":1})");
+        const ai::Checked again2 = CheckText(R"({ "version" : 1 , "weapons" : { "kWeaponGrenade" : { "fuse" : 3000.0 } } })");
+        Expect(!again.canonical.empty() && again.canonical == again2.canonical, "ai: canonical text ignores order and spacing");
+    }
+    {
+        // Unknown keys are ignored with a warning; the rest is kept.
+        const ai::Checked c = CheckText(R"({"version":1,"future":{"x":1},"weapons":{"kWeaponBazooka":{"fire":"charge","laser":true}}})");
+        Expect(c.dropped.empty() && c.ignored.size() == 2 && c.canonical == R"({"version":1,"weapons":{"kWeaponBazooka":{"fire":"charge"}}})",
+               "ai: unknown keys ignored (" + std::to_string(c.ignored.size()) + "): " + c.canonical);
+    }
+    struct Bad {
+        const char* json;
+        const char* why;   // a part of the reason
+    };
+    const Bad bad[] = {
+        {R"([1,2])", "must be an object"},
+        {R"({"weapons":{}})", "ai.version"},
+        {R"({"version":2})", "ai.version"},
+        {R"({"version":"1"})", "ai.version"},
+        {R"({"version":1,"weapons":[]})", "ai.weapons: must be an object"},
+        {R"({"version":1,"weapons":{"1bad":{}}})", "weapon container name"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"fire":"spam"}}})", "fire: must be one of"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"roles":[]}}})", "roles"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"roles":["Melee"]}}})", "a role is"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"roles":["dig","dig"]}}})", "listed twice"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"strike":{"reach":2}}}})", "strike.when"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"strike":{"when":"near","reach":-1}}}})", "reach: must be 0 to"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"dig":{"reachMin":9,"reachMax":3}}}})", "must not be above reachMax"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"dig":{"strokeTicks":1.5}}}})", "whole number"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"once":{"effect":"kill"}}}})", "once.per"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"once":{"per":"team","effect":"kill","note":"nodot"}}}})", "\"<mod>.<key>\""},
+        {R"({"version":1,"weapons":{"kWeaponX":{"value":{"kill":101}}}})", "must be 0 to 100"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"extraBursts":[[1,2]]}}})", "[x, y, z]"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"poison":"yes"}}})", "true or false"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"fuse":"slow"}}})", "fuse"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"fuse":70000}}})", "fuse"},
+        {R"({"version":1,"weapons":{"kWeaponX":{"note":""}}})", "1 to 200 bytes"},
+        {R"({"version":1,"mechanics":{}})", "ai.mechanics"},
+        {R"({"version":1,"mechanics":[{"kind":"zone"}]})", "id"},
+        {R"({"version":1,"mechanics":[{"id":"a.b","kind":"zone"},{"id":"a.b","kind":"zone"}]})", "listed twice"},
+        {R"({"version":1,"mechanics":[{"id":"a.b"}]})", "kind"},
+        {R"({"version":1,"mechanics":[{"id":"a.b","kind":"zone","x":null}]})", "null"},
+        {R"({"version":1,"mechanics":[{"id":"a.b","kind":"zone","x":[[[[[1]]]]]}]})", "nested too deep"},
+        {R"({"version":1,"levels":{"Bad Slug":{}}})", "level slug"},
+        {R"({"version":1,"levels":{"caldera":{"hazards":[{"note":"a.b"}]}}})", "kind"},
+        {"{\"version\":1,\"weapons\":{\"kWeaponX\":{\"note\":\"\xff\"}}}", "UTF-8"},
+    };
+    for (const Bad& b : bad) {
+        const ai::Checked c = CheckText(b.json);
+        Expect(c.canonical.empty() && c.dropped.find(b.why) != std::string::npos,
+               std::string("ai: dropped ") + b.json + " -> '" + c.dropped + "' (wants '" + b.why + "')");
+    }
+    {
+        // Over 32 KB in canonical form: dropped.
+        std::string big = R"({"version":1,"weapons":{)";
+        for (int i = 0; i < 128; ++i) {
+            if (i) big += ",";
+            big += "\"kWeapon" + std::to_string(i) + "\":{\"note\":\"" + std::string(199, 'x') + "\",\"roles\":[\"a\",\"b\"],\"fire\":\"press-again\",\"poison\":true,\"fuse\":\"adjustable\"}";
+        }
+        big += "}}";
+        const ai::Checked c = CheckText(big);
+        Expect(c.canonical.empty() && c.dropped.find("at most 32768") != std::string::npos, "ai: over 32 KB is dropped: " + c.dropped);
+    }
+    {
+        Expect(ai::ValidNoteKey("execUsed") && ai::ValidNoteKey("line.y") && ai::ValidNoteKey(std::string(48, 'k')) &&
+                   !ai::ValidNoteKey("") && !ai::ValidNoteKey(".x") && !ai::ValidNoteKey("a b") && !ai::ValidNoteKey(std::string(49, 'k')),
+               "ai: note keys");
+        Expect(ai::ValidNoteRef("kindjal.execUsed") && ai::ValidNoteRef("sandtide.clock.ms") && !ai::ValidNoteRef("kindjal") &&
+                   !ai::ValidNoteRef("Kindjal.x") && !ai::ValidNoteRef("kindjal."),
+               "ai: note references");
+    }
+    // Through Parse: a good block is on the manifest, a bad one is dropped and the mod still loads.
+    {
+        Manifest m;
+        std::vector<Error> errs;
+        const bool ok = Parse(Fixture("ai-good", AiManifest("ai-good", kAiSample)), &m, &errs);
+        Expect(ok && errs.empty() && !m.ai.empty() && m.aiDropped.empty() && m.ai == CheckText(kAiSample).canonical,
+               "ai: parse keeps a valid block");
+    }
+    {
+        Manifest m;
+        std::vector<Error> errs;
+        const bool ok = Parse(Fixture("ai-bad", AiManifest("ai-bad", R"({"version":1,"weapons":{"kWeaponX":{"fire":7}}})")), &m, &errs);
+        Expect(ok && errs.empty() && m.ai.empty() && m.aiDropped.find("ai.weapons.kWeaponX.fire") != std::string::npos,
+               "ai: a malformed block is dropped and the mod still parses: " + m.aiDropped);
+    }
+    {
+        Manifest m;
+        std::vector<Error> errs;
+        const bool ok = Parse(Fixture("ai-junk", AiManifest("ai-junk", R"("not an object")")), &m, &errs);
+        Expect(ok && errs.empty() && m.ai.empty() && !m.aiDropped.empty(), "ai: a block of the wrong type never fails the mod");
+    }
+    {
+        Manifest m;
+        std::vector<Error> errs;
+        const bool ok = Parse(Fixture("ai-none", AiManifest("ai-none", "")), &m, &errs);
+        Expect(ok && m.ai.empty() && m.aiDropped.empty(), "ai: no block, nothing on the manifest");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -574,6 +736,7 @@ int main() {
     TestVehicleMeshes();
     TestResolveBasics();
     TestResolveStableOrder();
+    TestAiBlock();
 
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

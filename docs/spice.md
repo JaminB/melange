@@ -55,6 +55,7 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `modes`, `matchSettings` | Melange 0.18: game modes for the Rules, and host-decided match settings; see [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). Melange 0.17 and older ignore both. |
 | `aiCatalog` | Melange 0.21: the AI levels and personas a brain mod plays (the rules document's `teams.ai`); see [`aiCatalog`](#aicatalog-ai-levels-and-personas-melange-021). Melange 0.20 and older ignore it. |
 | `defaultEnabled` | Honoured only the first time Thumper ever sees this mod id (default `true`). The shipped samples set it to `false`. |
+| `ai` | Melange 0.21: hints for computer players about the mod's weapons, mechanics and levels. Optional; a bad block is dropped with a warning and never fails the mod. See [`ai`](#ai-hints-for-computer-players). |
 
 | Before: `unsafe` mod switched on | After: the consent modal |
 |---|---|
@@ -503,6 +504,81 @@ risk, whether it needs a key or a contact, its rate, size cap, terms and attribu
 `src/netfeed/sources.json` by `python scripts/gen_net_sources.py`. A plugin published in the Store lists the same ids,
 and the Store repeats them as `versions[].network`: the Store page shows "Fetches public data from: ..." in the
 install confirm and a `[network]` badge, and the Mods page shows the badge for any installed mod that declares sources.
+
+## `ai`: hints for computer players
+
+Melange 0.21. An AI plugin (Mentat) reads most of what it needs about a weapon from the weapon's own fields after the
+match starts (aim class, power, fuse, damage, bomblets; see [The AI contract](weapons.md#the-ai-contract)). The `ai`
+block covers what those numbers cannot say: a scripted weapon, a once-per-match effect, a mode's hazard. It is static
+data, versioned with the plugin.
+
+```json
+"ai": {
+  "version": 1,
+  "weapons": {
+    "kWeaponGraveSpade": {
+      "roles": ["melee", "dig", "execute"],
+      "fire": "tap",
+      "strike": {"when": "worm-in-reach", "reach": 20},
+      "dig": {"reachMin": 36, "reachMax": 84, "radius": 22, "strokeTicks": 18, "endsTurn": false},
+      "once": {"per": "team", "effect": "kill", "note": "kindjal.execUsed"},
+      "value": {"kill": 1.0, "dig": 0.1}
+    },
+    "kWeaponAcidFlask":   {"extraBursts": [[40, 0, 0], [-40, 0, 0]], "poison": true, "fuse": "impact"},
+    "kWeaponSheep":       {"fire": "press-again", "note": "Buddy Bomb: fire again detonates"}
+  },
+  "mechanics": [
+    {"id": "sandtide.line", "mode": "sandtide/sandworms", "kind": "zone", "avoid": "below", "note": "sandtide.line"},
+    {"id": "sandtide.clock", "mode": "sandtide/sandworms", "kind": "team-clock", "note": "sandtide.clock",
+     "advice": "decide fast; turn time costs the team clock"}
+  ],
+  "levels": {"caldera": {"hazards": [{"kind": "mine-factory", "note": "foldspace.minefactory"}]}}
+}
+```
+
+**Version 1.** `version` must be `1`. Top-level keys:
+
+| Key | Shape |
+|---|---|
+| `weapons` | An object of at most 128 entries, keyed by weapon container name (`kWeaponBazooka`, a clone's `kWeapon...` name; `^[A-Za-z][A-Za-z0-9_]{0,63}$`). A plugin may describe vanilla weapons it changes as well as its own clones. |
+| `mechanics` | An array of at most 32 objects. `id` (`"<mod>.<name>"`, unique) and `kind` (a token) are required; `mode` (a mode id), `note` (a note name), `advice` (text) are checked; any other key is free data (below). |
+| `levels` | An object of at most 64 entries keyed by level slug. Each may have `hazards`: an array of at most 32 objects with a required `kind` and an optional `note`; other keys are free data. |
+
+A weapon entry may have:
+
+| Key | Shape | Meaning |
+|---|---|---|
+| `roles` | 1-8 unique tokens | What the weapon is for: `melee`, `dig`, `execute`, `area`, `utility`, `movement`, ... (open set; AIs ignore roles they do not know). |
+| `fire` | `tap`, `charge`, `charge-auto`, `hold`, `press-again` | How it is fired: a press; a charged release; a charge that fires itself at full power; held while it acts; fired again to trigger (Buddy Bomb). |
+| `strike` | `{when, reach?}` | When a melee strike lands: a condition token (`worm-in-reach`) and the reach in world units. |
+| `dig` | `{reachMin?, reachMax?, radius?, strokeTicks?, endsTurn?}` | A digging stroke: distances and radius in world units, the stroke's length in ticks, whether digging ends the turn. |
+| `once` | `{per, effect, note?}` | A once-only effect: `per` is `team`, `worm` or `match`; `effect` a token (`kill`); `note` the note that says who has used it. |
+| `value` | 1-16 `token: 0..100` | Relative worth of each effect, for the AI's scoring. |
+| `extraBursts` | 1-16 `[x, y, z]` | Explosions the weapon's script adds, as offsets from the main one. |
+| `poison` | boolean | It poisons. |
+| `fuse` | `impact`, `timed`, `adjustable`, `none`, or 0-60000 ms | Its fuse when the container's fields do not tell. |
+| `note` | text, 1-200 bytes | A free-text remark for a person or an AI. |
+
+Tokens are 1-32 of `a-z`, `0-9` and `-`, starting with a letter. Distances are 0 to 10000. A **note name** is
+`"<mod>.<key>"`: the note `<mod>`'s sim publishes with `wum.sim.note(key, value)` (see
+[lua-api.md](lua-api.md#wumsimnote)). **Free data** (other keys of a mechanic, a level, a hazard) is any JSON except
+`null`, nested at most 4 deep, at most 32 entries per object or array, strings at most 200 bytes. Every string must be
+UTF-8. The whole block, in the canonical form below, is at most 32 KB.
+
+**Errors never fail the mod.** A block that breaks any rule above is dropped as a whole, with a warning in
+`Melange.log` (`[spice] <id>: the ai block is dropped: ai.weapons.kWeaponX.fire: must be one of ...`); the mod loads
+as if it had no block. A key this version does not know (at the top level or in a weapon entry) is ignored with a
+warning and the rest is kept, so a block written for a later version still gives what this build understands.
+
+**Reading it.** What is kept is stored as canonical JSON (members sorted by key, no whitespace). Client mods read it as
+`wum.rules.registry().mods[i].ai` (a fresh table per call, `nil` when the mod has none); sim mods read a content mod's
+block with `wum.sim.hints(mod)` (see [lua-api.md](lua-api.md#wumsimhints)).
+
+**Hashing.** `spice.json` is inside a content mod's content hash byte for byte, so the block is too: two players with
+different hints for the same weapon do not match. A manifest without an `ai` block hashes exactly as before, so adding
+this feature changes no released plugin's hash and Melange 0.20 players still match.
+
+The Store schema is [`spice-1.schema.json`](spice-1.schema.json) (`ai`).
 
 ## Resolution
 

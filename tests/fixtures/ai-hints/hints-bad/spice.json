@@ -1,0 +1,13 @@
+{
+  "spiceVersion": 1,
+  "id": "hints-bad",
+  "version": "1.0.0",
+  "name": "AI hints test (malformed)",
+  "description": "Test mod whose ai block is malformed: Melange drops the block with a warning and loads the mod.",
+  "authors": ["Melange"],
+  "melange": { "range": ">=0.21.0" },
+  "kind": "client-only",
+  "defaultEnabled": false,
+  "entry": { "client": "client/init.lua" },
+  "ai": { "version": 1, "weapons": { "kWeaponBazooka": { "fire": "sideways", "roles": "attack" } } }
+}

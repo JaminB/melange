@@ -196,7 +196,7 @@ Registry BuildRegistry(std::vector<Style> styles, const std::vector<ModInput>& m
     }
 
     for (const ModInput& in : mods) {
-        reg.mods.push_back({in.id, in.name, in.version, in.enabled, in.matchSettings});
+        reg.mods.push_back({in.id, in.name, in.version, in.enabled, in.matchSettings, in.aiHints});
         if (in.enabled)
             for (const Clone& c : in.clones) reg.clones.push_back(c);
         if (in.enabled && in.hasAi) reg.ai.push_back({in.id, in.version, in.ai});

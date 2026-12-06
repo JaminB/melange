@@ -39,4 +39,8 @@ inline constexpr const char kUi[] = "melange.ui";      // {weaponPanel, pause, r
 // a level sets one (the colour 0-255, the rest 0-1), {on = false} when the match ends
 inline constexpr const char kLevelSea[] = "melange.level.sea";
 inline constexpr const char kLevelHaze[] = "melange.level.haze";
+
+// wum.sim.note (every listener, Melange 0.21): {mod, key, seq, value} for every note a sim mod changed, in call order; seq
+// counts the match's changes from 1 (the same on every peer); value is absent when the key was cleared.
+inline constexpr const char kNote[] = "melange.note";
 }  // namespace melange::sandbox::ev

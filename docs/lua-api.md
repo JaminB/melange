@@ -99,6 +99,9 @@ Names:
     held the next turn start with `wum.sim.holdTurn` (`ticks` is the hold's length, or at the end the ticks held;
     `tick` the sim tick; `roundMsLeft` the round clock, which does not run during the hold). See the developer guide's
     [sim scripts](developer-guide.md#the-turn-start-hold).
+  - `melange.note` `{mod, key, seq, value}` (Melange 0.21): a sim mod changed a note with `wum.sim.note`; `value` is
+    absent when the key was cleared. Sent in call order, the same on every machine. See
+    [AI hints and notes](#ai-hints-and-notes).
   - `melange.turn` `{index, team, worm, mine, ai, online}`: a turn started (after the game state snapshot of that
     frame); see `wum.game.turn()`. `melange.ui` `{weaponPanel, pause, readyIntro}`: one of `wum.game.ui()`'s flags
     changed. (Melange 0.12)
@@ -181,6 +184,7 @@ Read-only game state.
 | `wum.game.slots()` | The worm slots of the current match: `16`, or `32` when the agreed rules say `teams.slots: 32` (four teams of eight; see [rules.md](rules.md)). Slots run from 0 to `slots() - 1`; `wum.game.worms()`, `wum.game.turn().worm` and `wum.game.activeWorm()` use the same slots. Melange 0.20; on an older core use `(wum.game.slots and wum.game.slots()) or 16`. |
 | `wum.game.theme()` | The level theme of the current match as the game names it (for example `"SPACE"`), or `nil` outside a match. |
 | `wum.game.match()` | The current match's clocks and levels, or `nil` outside a match (and on an unrecognised build or with `[GameState] Enabled=0`). See [below](#wumgamematch). |
+| `wum.game.notes([mod])` | Melange 0.21: the latest note per key that sim mods published with `wum.sim.note` in this match. With a mod id: `{key = value, ...}` for that mod; without: `{mod = {key = value, ...}, ...}`. A fresh copy per call; empty outside a match and before any note. See [AI hints and notes](#ai-hints-and-notes). |
 | `wum.game.landRay(x0, y0, z0, x1, y1, z1)` | Casts the segment from `(x0, y0, z0)` to `(x1, y1, z1)` against the land with the game's own collision code. On a hit it returns `t, nx, ny, nz`: `t` from 0 to 1 along the segment (the point is `p0 + t * (p1 - p0)`) and the unit outward surface normal there. A miss returns `nil`. See below for the details and the other results. |
 
 **`wum.game.landRay` in detail.** It runs the straight sweep the game's camera uses for its own ray casts, against the
@@ -1232,7 +1236,7 @@ is not built), `io`, `not-in-lobby`, `not-found`, `exists`, `full`, `bad-name`, 
 
 | Name | Description |
 |---|---|
-| `wum.rules.registry()` | `{modes, fields, mods, teams, ai}`. `teams`: `{maxPerTeam = 8, maxTotal = 16, maxSlots = 32, maxTeams, aiReady, slots = {16, 32}, spawns = {"safe", "engine"}}` (`maxTotal` is the default cap; `slots` lists the `teams.slots` values; Melange 0.21: `maxTeams` is 8 when this machine's 8-team layer is in place, else 4, and `aiReady` is true when its AI-team layer is: the roster's ack gate, [rules.md "AI teams"](rules.md#ai-teams)). `ai` (0.21): the enabled brain mods' catalogues ([spice.md "aiCatalog"](spice.md#aicatalog-ai-levels-and-personas-melange-021)), each `{mod, version, levels = {{level, label, god}}, personas = {{id, label, speech?, teamNames, wormNames, cosmetics = {look = asset}, hidden}}}`. `modes`: `{id, title, blurb, scheme, mod, kind ("vanilla", "scheme" or "declared"), hasCard, card?, available, why?, featured = {{field, label?}}, lock = {field = value}, requires, settings, presets = {{id, label, values}}}`. `fields`: the game style catalog, `{name, type ("int", "bool", "enum", "strenum"), min, max, step, unit, group, label, help, earlyRead, editable, options?}`. `mods`: `{id, name, version, enabled, match, player}` with the mod's match settings and its (loaded) player settings. A setting is `{key, type ("int", "bool", "enum"), default, min, max, step, unit?, options?, labels?, label, help?, group?, when?}`. `nil, "not-ready"` before the registry exists. |
+| `wum.rules.registry()` | `{modes, fields, mods, teams, ai}`. `teams`: `{maxPerTeam = 8, maxTotal = 16, maxSlots = 32, maxTeams, aiReady, slots = {16, 32}, spawns = {"safe", "engine"}}` (`maxTotal` is the default cap; `slots` lists the `teams.slots` values; Melange 0.21: `maxTeams` is 8 when this machine's 8-team layer is in place, else 4, and `aiReady` is true when its AI-team layer is: the roster's ack gate, [rules.md "AI teams"](rules.md#ai-teams)). `ai` (0.21): the enabled brain mods' catalogues ([spice.md "aiCatalog"](spice.md#aicatalog-ai-levels-and-personas-melange-021)), each `{mod, version, levels = {{level, label, god}}, personas = {{id, label, speech?, teamNames, wormNames, cosmetics = {look = asset}, hidden}}}`. `modes`: `{id, title, blurb, scheme, mod, kind ("vanilla", "scheme" or "declared"), hasCard, card?, available, why?, featured = {{field, label?}}, lock = {field = value}, requires, settings, presets = {{id, label, values}}}`. `fields`: the game style catalog, `{name, type ("int", "bool", "enum", "strenum"), min, max, step, unit, group, label, help, earlyRead, editable, options?}`. `mods`: `{id, name, version, enabled, match, player, ai?}` with the mod's match settings and its (loaded) player settings, and (Melange 0.21) its `spice.json` `ai` block as a table, absent when it has none or the block was dropped ([AI hints and notes](#ai-hints-and-notes)). A setting is `{key, type ("int", "bool", "enum"), default, min, max, step, unit?, options?, labels?, label, help?, group?, when?}`. `nil, "not-ready"` before the registry exists. |
 | `wum.rules.draft()` | `doc, rev`: the host's working document (`nil` when there is none) and its revision, which every accepted change raises by one. |
 | `wum.rules.setDraft(doc[, {baseRev = n}])` | Validates `doc` and stores it as the draft: `true, rev, hash16`. With `baseRev`, the write is refused when the draft moved meanwhile: `false, "conflict", {rev = current}`; without it the last writer wins. `false, "invalid", problems` for a bad document, `false, "not-host"` for a joiner. In a lobby the owner's draft is published to the other players while "use these rules" is on (`wum.rules.active`). Needs `permissions.rules`. |
 | `wum.rules.validate(doc)` | `true, {}, resolved, hash16` or `false, problems`. No side effects. |
@@ -1264,6 +1268,67 @@ or the Oasis RPC); `{type = "external", source, rev}` after an Oasis `rules.set`
 status changed; `{type = "hold", holding, why}` when the owner's start hold changed; `{type = "applied", ok, hash16, mode,
 round}` after each match VM got its rules; and `{type = "mismatch", count}` when the host found a machine that applied
 something else. The state is checked a few times a second while some mod listens; the first check only records it.
+
+## AI hints and notes
+
+Melange 0.21. How a computer player learns what a plugin's weapons and mechanics do. Two channels, both read-only to
+the AI:
+
+- **Hints** are static: a plugin's `spice.json` [`ai` block](spice.md#ai-hints-for-computer-players). Client mods read
+  it as `wum.rules.registry().mods[i].ai`; sim mods read it with `wum.sim.hints`.
+- **Notes** are live facts a plugin's sim publishes during a match ("team 0 used the execution", "the sand line is at
+  y = 12"). The sim writes them with `wum.sim.note`; client mods read them with `wum.game.notes` and the `melange.note`
+  event.
+
+[weapons.md](weapons.md#the-ai-contract) says how an AI combines these with what it reads from the weapons themselves.
+
+### `wum.sim.hints`
+
+Sim side (Lua 5.0). `wum.sim.hints([mod])` returns a fresh table copy of the content mod `mod`'s `ai` block (the
+calling mod's own without an argument), or `nil` when that mod has no block or is not in the session's content set. The
+blocks are frozen at the match's first `hints` call, so every machine reads the same: `spice.json` is inside the
+content hash, so peers that play together have the same blocks. Numbers arrive as the VM's floats. A non-string `mod`
+raises. Check `if wum.sim.hints then` on an older core.
+
+### `wum.sim.note`
+
+Sim side (Lua 5.0). `wum.sim.note(key, value)` publishes `value` under `key` for client mods. It is presentation
+only, like `wum.sim.announce`: every machine runs the sim, so every client sees the same notes in the same order, and
+nothing the match reads changes.
+
+- `key`: 1 to 48 of `A-Z a-z 0-9 _ . -`, not starting with `.` or `-`; anything else raises. A note is named
+  `"<mod>.<key>"` elsewhere (an `ai` block's `note` fields).
+- `value`: a table, string, number or boolean, at most 1024 bytes as JSON; `nil` clears the key. A table whose keys are
+  exactly 1..n becomes an array, any other table an object (number keys become strings); nested at most 8 deep. A value
+  it cannot carry (a function, a boolean key, a key clash such as `1` and `"1"`, a string that is not UTF-8, over 1 KB)
+  returns `nil, reason`.
+- The latest value per key wins. A mod has at most 64 keys at once (a new key past that returns `nil, reason`; clear one
+  with `nil` to free a slot).
+- Returns `true`. A call that changes nothing (the same value again, clearing a key that is not set) is accepted and
+  sends no event.
+- **Determinism.** The call only reads the value (no allocation in the match VM, no table write, no random draw) and
+  keeps the note outside the VM, so the Wormsign hashes, the replay and the match are byte for byte the same with or
+  without it. Do not branch sim logic on whether a note was accepted unless every machine would decide alike (they do:
+  the limits depend only on the calls).
+- Notes are kept for the match and forgotten when its Lua VM closes.
+
+### `wum.game.notes` and `melange.note`
+
+Client side (Lua 5.4). `wum.game.notes(mod)` returns `{key = value}` for one mod, `wum.game.notes()` every mod's,
+`{mod = {key = value}}`. Every change also arrives as the event `melange.note` `{mod, key, seq, value}`, in the order
+the sim made the changes: `seq` counts the match's changes from 1 and is the same on every machine; `value` is absent
+when the key was cleared. Events are delivered at the next frame, like every other event; `wum.game.notes` already has
+the change.
+
+```lua
+-- sim (kindjal): who has used the execution
+wum.sim.note("execUsed", {t0 = true})
+-- client (an AI plugin)
+wum.events.on("melange.note", function(_, e)
+  if e.mod == "kindjal" and e.key == "execUsed" then used = e.value or {} end
+end)
+local spade = wum.game.notes("kindjal").execUsed
+```
 
 ## `wum.wormsign`
 

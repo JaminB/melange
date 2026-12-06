@@ -2087,7 +2087,7 @@ int main() {
         {"shader textures", TestShaderTextures},
         {"input", TestInput}, {"audio", TestAudio},
         {"owner events", TestOwnerEvents}, {"media", TestMedia}, {"peer", TestPeer}, {"mod input", TestModInput},
-        {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn},
+        {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn}, {"game notes", TestGameNotes},
         {"spotify", TestSpotify}, {"net", TestNet}, {"rules", TestRules},
         {"mcp tools", TestMcp}, {"ai", TestAi},
         {"docs", TestDocs}};

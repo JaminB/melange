@@ -25,6 +25,7 @@
 #include "core/secrets.h"
 #include "lua/sandbox_internal.h"
 #include "lua/sim/bridge_internal.h"
+#include "lua/sim/sim_notes.h"
 #include "melange/bus.h"
 #include "melange/draw.h"
 #include "melange/jlog.h"
@@ -394,6 +395,12 @@ void DoRescan() {
 
     ApplyWeapons(next);
     ApplyLevels(next);
+
+    // Melange 0.21: wum.sim.hints reads the content set's "ai" blocks (frozen at a match's first read).
+    std::vector<std::pair<std::string, std::string>> hints;
+    for (const Entry& e : next)
+        if (e.sessionActive && e.contentRelevant && !e.manifest.ai.empty()) hints.emplace_back(e.manifest.id, e.manifest.ai);
+    simnotes::SetHints(std::move(hints));
 
     std::vector<std::string> simIds;
     for (const Entry& e : next)

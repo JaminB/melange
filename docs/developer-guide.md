@@ -906,6 +906,8 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.endTurn()` | Ends the turn in play now, the way its timer running out does, on every machine alike (Melange 0.18); see [Ending the turn](#ending-the-turn) |
 | `wum.sim.carve(x, y, z, radius)`, `carveLine(x0, y0, z0, x1, y1, z1, radius[, step])` | Removes land without an explosion (Melange 0.16); see [Carving the land](#carving-the-land) |
 | `wum.sim.melee.claim/on/off/held/reach/mode/strike/result/list` | Takes over a vanilla melee weapon's fire input and hits (Melange 0.16); see [Melee weapons](#melee-weapons-wumsimmelee) |
+| `wum.sim.hints([mod])` | Melange 0.21: a copy of a content mod's `spice.json` `ai` block (the calling mod's own without an argument), or `nil`; the same on every machine. See [lua-api.md](lua-api.md#wumsimhints) |
+| `wum.sim.note(key, value)` | Melange 0.21: publishes a live fact for client mods (`wum.game.notes`, `melange.note`): latest value per key, at most 1 KB as JSON and 64 keys per mod, `nil` clears. Presentation only: the match, Wormsign and replays are untouched. See [lua-api.md](lua-api.md#wumsimnote) |
 | `wum.sim.announce(text[, seconds])` | Shows `text` (at most 160 bytes of UTF-8) centred near the top of the screen for `seconds` (0.5 to 15, default 4), up to three at once (a fourth replaces the oldest); returns `true`. Every machine runs the sim, so every player sees it. It only draws ([SimAnnounce], after the engine's HUD): the match, Wormsign and replays are untouched, so it is safe in deterministic code. Melange 0.14; check `if wum.sim.announce then` |
 
 

@@ -88,6 +88,7 @@ void Build() {
         in.matchSettings = m.matchSettings;
         in.hasAi = m.hasAiCatalog;
         in.ai = m.aiCatalog;
+        in.aiHints = m.ai;
         for (const spice::Weapon& w : m.weapons) {
             const std::string base = BaseKey(w.base);
             if (!base.empty()) in.clones.push_back({w.name, w.textName, base, m.id});

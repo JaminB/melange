@@ -47,3 +47,29 @@ void TestGameTurn() {
     ExpectEq(Eval(nullptr, "return tostring(wum.game.online())"), "true", "online follows Game().online");
     g = saved;
 }
+
+// wum.game.notes (Melange 0.21): the sim's notes through the provider (sim_notes.cpp in the game).
+std::vector<sandbox::NoteView> FakeNotes(const char* mod) {
+    std::vector<sandbox::NoteView> all = {{"kindjal", "execUsed", R"({"t0":true})"},
+                                          {"sandtide", "clock", R"({"cursed":[false,true],"ms":[1200,0]})"},
+                                          {"sandtide", "line", R"({"y":-12.5})"}};
+    std::vector<sandbox::NoteView> out;
+    for (auto& n : all)
+        if (!mod || n.mod == mod) out.push_back(n);
+    return out;
+}
+
+void TestGameNotes() {
+    ExpectEq(Eval(nullptr, "local n = wum.game.notes(); return type(n) .. ',' .. tostring(next(n))"), "table,nil",
+             "no provider: wum.game.notes() is an empty table");
+    sandbox::SetNotesProvider(&FakeNotes);
+    ExpectEq(Eval(nullptr, "local n = wum.game.notes('sandtide'); return n.line.y .. ',' .. n.clock.ms[1] .. ',' .. "
+                           "tostring(n.clock.cursed[2]) .. ',' .. tostring(n.execUsed)"),
+             "-12.5,1200,true,nil", "one mod's notes by key");
+    ExpectEq(Eval(nullptr, "local n = wum.game.notes(); return tostring(n.kindjal.execUsed.t0) .. ',' .. n.sandtide.line.y"),
+             "true,-12.5", "every mod's notes by mod, then key");
+    ExpectEq(Eval(nullptr, "local n = wum.game.notes('nobody'); return tostring(next(n))"), "nil", "a mod with no notes");
+    ExpectEq(Eval(nullptr, "wum.game.notes('sandtide').line.y = 1; return wum.game.notes('sandtide').line.y"), "-12.5",
+             "each call returns a fresh copy");
+    sandbox::SetNotesProvider(nullptr);
+}

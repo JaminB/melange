@@ -11,6 +11,7 @@
 #include <unordered_set>
 
 #include "core/log.h"
+#include "mods/spice_ai.h"
 #include "netfeed/registry.h"
 #include "tools/json_read.h"
 
@@ -1858,6 +1859,17 @@ bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manife
     // Melange 0.18.0: after "kind" (a content mod may not fetch).
     if (const json::Value* net = v.Get("network"))
         if (!ParseNetwork(*net, out, errs)) ok = false;
+    // Melange 0.21: AI hints. A bad block is dropped with a warning; it never fails the mod.
+    if (const json::Value* aiv = v.Get("ai")) {
+        ai::Checked c = ai::Check(*aiv);
+        for (const std::string& w : c.ignored) LOG_WARN("[spice] %s: %s", out->id.c_str(), w.c_str());
+        if (!c.dropped.empty()) {
+            LOG_WARN("[spice] %s: the ai block is dropped: %s", out->id.c_str(), c.dropped.c_str());
+            out->aiDropped = c.dropped;
+        } else {
+            out->ai = std::move(c.canonical);
+        }
+    }
     return ok;
 }
 }  // namespace

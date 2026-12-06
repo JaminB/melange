@@ -45,6 +45,9 @@ void TestRules() {
     ExpectEq(E("rl-read", "local r = wum.rules.registry() local n = 0 for _, f in ipairs(r.fields) do if f.name == 'TurnTime' then n = f.max end end "
                           "local st for _, m in ipairs(r.mods) do if m.id == 'sandtide' then st = m end end return #r.fields > 20, n > 0, #st.match, st.version"),
              "true\ttrue\t9\t1.1.0", "registry: fields and mods");
+    ExpectEq(E("rl-read", "local k, s for _, m in ipairs(wum.rules.registry().mods) do if m.id == 'kindjal' then k = m elseif m.id == 'sandtide' then s = m end end "
+                          "local g = k.ai.weapons.kWeaponGraveSpade return k.ai.version, g.roles[3], g.once.note, tostring(s.ai)"),
+             "1	execute	kindjal.execUsed	nil", "registry: a mod's ai block (Melange 0.21), absent when it has none");
     ExpectEq(E("rl-read", "local t for _, m in ipairs(wum.rules.registry().mods) do if m.id == 'sandtide' then t = m end end "
                           "local p = t.player return #p, p[1].key, p[1].label, p[2].key, tostring(p[2].label)"),
              "2\thudScale\tHUD size\tcaptions\tnil", "registry: a player setting carries its spice label (absent when none)");
