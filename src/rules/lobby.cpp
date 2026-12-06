@@ -39,6 +39,7 @@
 #include "rules/draft.h"
 #include "rules/lobby_wire.h"
 #include "rules/registry.h"
+#include "rules/roster_caps.h"
 #include "teams/apply.h"
 #include "teams/w32/w32.h"
 #include "version.h"
@@ -290,8 +291,20 @@ void MemberTick() {
         Resolved r;
         const auto problems = ValidateText(canonical, *reg, &r);
         Plan plan;
-        std::string pwhy;
-        if (!problems.empty()) {
+        std::string pwhy, rwhy;
+        // The roster's gate first (Melange 0.21): a machine without the AI layer, the brain mod at the document's version
+        // or the 8-team layer acks its own code, not the validation's (docs/rules.md "AI teams").
+        wire::RosterCaps caps;
+        caps.aiReady = roster::AiLayerReady();
+        caps.teams8Ready = roster::Teams8Ready();
+        caps.online = true;
+        caps.members.push_back(wire::PlayerKey(hl::Me()));
+        for (uint64_t id : hl::Members()) caps.members.push_back(wire::PlayerKey(id));   // every member other than us
+        const std::string rgate = wire::RosterGate(canonical, *reg, caps, &rwhy);
+        if (!rgate.empty()) {
+            d.error = rgate;   // held exactly like unknown_field (0.20 peers)
+            d.message = rwhy;
+        } else if (!problems.empty()) {
             d.error = problems.front().code.empty() ? "invalid" : problems.front().code;
             d.message = problems.front().path + ": " + problems.front().message;
             if (problems.size() > 1) d.message += " (+" + std::to_string(problems.size() - 1) + " more)";

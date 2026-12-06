@@ -1388,7 +1388,7 @@
       }
     },
     "teams": {
-      "description": "worms per team (start order) and the safe-spawn solver; at most 16 worms in all, 32 with slots 32 (docs/rules.md)",
+      "description": "worms per team (start order), the safe-spawn solver and the AI roster; at most 16 worms in all, 32 with slots 32 (docs/rules.md)",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1425,6 +1425,119 @@
             16,
             32
           ]
+        },
+        "max": {
+          "description": "the teams a match may have: 4 (default) or 8 (every player needs Melange 0.21's 8-team layer)",
+          "enum": [
+            4,
+            8
+          ]
+        },
+        "sides": {
+          "description": "up to 4 sides (alliances), each a list of human player keys (online, ST:dbba0) or frontend team numbers 1-4 (offline)",
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9:_.-]{1,32}$"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4
+                }
+              ]
+            }
+          }
+        },
+        "ai": {
+          "description": "AI teams in roster order (they start after the humans); needs the brain mod on every machine (docs/rules.md, AI teams)",
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "level",
+              "persona",
+              "seed",
+              "worms"
+            ],
+            "properties": {
+              "name": {
+                "description": "the team's name (invented), 1-31 bytes",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 31
+              },
+              "owner": {
+                "description": "the lobby member key whose machine plays it (offline: absent = this machine)",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9:_.-]{1,32}$"
+              },
+              "level": {
+                "description": "1-5 mirror the stock CPU levels, 6 is God",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "persona": {
+                "description": "a persona id of the brain mod's aiCatalog",
+                "type": "string"
+              },
+              "seed": {
+                "description": "the team's seed",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16777215
+              },
+              "worms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "side": {
+                "description": "the side (alliance) 1-4; absent = a side of its own",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "brain": {
+                "description": "the brain mod (default mentat)",
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,64}$"
+              }
+            }
+          }
+        },
+        "takeover": {
+          "description": "seat takeover: an AI plays a disconnected or AFK human's seat (needs the brain mod on every machine)",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "level": {
+              "description": "the level a taken seat plays at (default 3)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "afkTurns": {
+              "description": "idle own turns before an AFK takeover (default 2)",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
         }
       }
     },

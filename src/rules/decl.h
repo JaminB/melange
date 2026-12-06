@@ -57,4 +57,34 @@ struct ModeDecl {
 // Limits a manifest may not exceed.
 constexpr size_t kMaxModes = 8, kMaxModeSettings = 32, kMaxMatchSettings = 32, kMaxPresets = 16, kMaxOptions = 32;
 
+// A brain mod's AI catalogue (Melange 0.21, spice.json "aiCatalog"; docs/spice.md "aiCatalog"): the difficulty levels it
+// plays and its personas. The rules document's teams.ai entries name a level and a persona from it (docs/rules.md "AI
+// teams"); core reads the persona's speech bank and cosmetics preset when it creates the team. Core has no brain: any
+// mod may declare a catalogue, and a roster entry's `brain` names the mod (default "mentat").
+constexpr int kAiMinLevel = 1, kAiMaxLevel = 6;   // 1..5 mirror the stock CPU1..CPU5, 6 is God
+constexpr size_t kMaxAiPersonas = 32, kMaxAiNames = 64, kMaxAiNameBytes = 31, kMaxAiCosmetics = 8;
+// The cosmetics a persona preset may set: lib_SetupMultiplayerTeam's per-team look (string asset names).
+inline constexpr const char* kAiCosmeticKeys[] = {"grave", "flag", "hat", "glasses", "tash", "gloves"};
+
+struct AiLevelDecl {
+    int level = 0;        // 1..6
+    std::string label;    // "CPU 3", "God"
+};
+
+struct AiPersonaDecl {
+    std::string id;                                            // ^[a-z][a-z0-9-]{0,31}$
+    std::string label;                                         // display text
+    std::string speech;                                        // the game speech bank the team uses (Ti_Speech)
+    std::vector<std::string> teamNames, wormNames;             // name pools (invented names only), 1..31 bytes each
+    std::vector<std::pair<std::string, std::string>> cosmetics;   // kAiCosmeticKeys -> asset name, in declaration order
+    bool hidden = false;                                       // not offered in a UI (test personas); still valid in a document
+    int line = 0;
+};
+
+struct AiCatalogDecl {
+    std::vector<AiLevelDecl> levels;       // ascending, distinct, within 1..6
+    std::vector<AiPersonaDecl> personas;   // distinct ids
+    int line = 0;
+};
+
 }  // namespace melange::rules

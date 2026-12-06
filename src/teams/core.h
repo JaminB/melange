@@ -15,8 +15,8 @@ namespace melange::teams {
 // GM.GameInitData (0x190, build #1077; docs/teams-re.md Q9): NumberOfTeams u32 at +0x14; per team NumOfWorms u32 and
 // FirstWorm i32 (the team's start-worm index, rotated per match by SetUpStartGame; no engine read in the match VM).
 constexpr uint32_t kTeamsAt = 0x14;
-constexpr uint32_t kWormsAt[kMaxTeams] = {0x34, 0x9c, 0xfc, 0x154};
-constexpr uint32_t kFirstAt[kMaxTeams] = {0x6c, 0xd4, 0x12c, 0x184};
+constexpr uint32_t kWormsAt[kEngineTeams] = {0x34, 0x9c, 0xfc, 0x154};
+constexpr uint32_t kFirstAt[kEngineTeams] = {0x6c, 0xd4, 0x12c, 0x184};
 constexpr int kVanillaPerTeam = 6;          // vanilla lib_SetupMultiplayerTeam creates worms 1..6; the frontend never holds more
 constexpr size_t kMaxWormNameBytes = 31;    // Melange's readers keep 31 bytes (WormInfo.name[32]; teams-re.md Q10)
 
@@ -29,7 +29,7 @@ struct Mem {
 // The frozen document's "teams" member as the apply reads it.
 struct Spec {
     bool has = false;                        // the document has a teams member
-    int worms[kMaxTeams] = {0, 0, 0, 0};     // 0 = the lobby's count
+    int worms[kEngineTeams] = {0, 0, 0, 0};     // 0 = the lobby's count
     bool safeSpawns = false;                 // spawns "safe"
     int slots = 16;                          // the plan cap: 16, or 32 (teams.slots; the caller checks w32::Ready)
 };
@@ -38,10 +38,10 @@ struct Spec {
 // back. An entry that differs from our last write is a new original from the frontend.
 struct Backup {
     uintptr_t init = 0;                      // the GameInitData written
-    int32_t orig[kMaxTeams] = {}, wrote[kMaxTeams] = {};
-    bool touched[kMaxTeams] = {};            // we wrote this count and have not put it back
-    int32_t origFirst[kMaxTeams] = {}, wroteFirst[kMaxTeams] = {};
-    bool touchedFirst[kMaxTeams] = {};
+    int32_t orig[kEngineTeams] = {}, wrote[kEngineTeams] = {};
+    bool touched[kEngineTeams] = {};            // we wrote this count and have not put it back
+    int32_t origFirst[kEngineTeams] = {}, wroteFirst[kEngineTeams] = {};
+    bool touchedFirst[kEngineTeams] = {};
     bool Held() const;
 };
 
@@ -50,10 +50,10 @@ struct VmResult {
     bool hasTeams = false;                   // the document has teams: the counts were planned (maybe unchanged)
     bool ok = false;                         // GameInitData was read and written
     int n = 0;                               // NumberOfTeams
-    int lobby[kMaxTeams] = {};               // the frontend's counts (the originals)
-    int was[kMaxTeams] = {};                 // what GameInitData held at this VM's creation
+    int lobby[kEngineTeams] = {};               // the frontend's counts (the originals)
+    int was[kEngineTeams] = {};                 // what GameInitData held at this VM's creation
     PlanResult plan;                         // requested, counts (before the 6-cap), clamped
-    int counts[kMaxTeams] = {};              // what was written (what plays)
+    int counts[kEngineTeams] = {};              // what was written (what plays)
     bool needWrap = false;                   // the plan has a count over 6, safe spawns or 32 slots: the entry swap was asked for
     bool wrapTeams = false;                  // the team wrap (worms 7..8) is in place
     bool capped6 = false;                    // the wrap was needed for a count over 6 but is not in place: counts held to 6
@@ -64,7 +64,7 @@ struct VmResult {
 struct RestoreResult {
     bool any = false;                        // something was held
     int restored = 0, kept = 0;              // entries put back; entries the frontend changed since (left alone)
-    int32_t now[kMaxTeams] = {};             // the counts after
+    int32_t now[kEngineTeams] = {};             // the counts after
 };
 
 // The counts' state machine: driven at match VM creation and close and when the frozen document changes.
@@ -94,7 +94,7 @@ std::string Utf8Cut(std::string_view s, size_t maxBytes);
 // the solver's pass-1 digest (u64 little-endian; 0 until the solver exists). With slots 32 (0.20) it also folds the slots
 // byte and the w32 patch-set fnv (u32 little-endian), so a peer with a different patch table shows as a mismatch; with
 // slots 16 the bytes are exactly 0.19's.
-uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest, int slots = 16, uint32_t patchSetFnv = 0);
+uint64_t TeamsFnv(int n, const int counts[kEngineTeams], uint64_t solverDigest, int slots = 16, uint32_t patchSetFnv = 0);
 std::string Hex16(uint64_t v);
 
 // The Lua 5.0 chunk, run on the match VM at its creation, that defines melangeInitialise (the entry Init calls instead of

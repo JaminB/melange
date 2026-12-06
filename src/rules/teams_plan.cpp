@@ -2,7 +2,7 @@
 
 namespace melange::teams {
 
-PlanResult Plan(const int worms[kMaxTeams], const int lobby[kMaxTeams], int nTeams, int cap) {
+PlanResult Plan(const int* worms, const int* lobby, int nTeams, int cap) {
     if (cap != kMaxSlots) cap = kMaxTotal;
     PlanResult r;
     const int n = nTeams < 1 ? 1 : nTeams > kMaxTeams ? kMaxTeams : nTeams;

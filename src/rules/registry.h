@@ -23,6 +23,8 @@ struct ModInput {
     std::vector<SettingDecl> matchSettings;
     std::vector<std::string> schemeKeys;     // the style keys its "schemes" added (enabled mods only)
     std::vector<Clone> clones;               // its weapon clones (base = catalog key)
+    bool hasAi = false;                      // spice.json "aiCatalog" (Melange 0.21): a brain mod
+    AiCatalogDecl ai;
 };
 
 struct RegistryError {

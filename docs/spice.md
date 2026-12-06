@@ -53,6 +53,7 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `mcp` | Melange 0.18: `{tools, instructions?}`, the mod's AI/MCP tools, client mods. `tools` is a `melange-mcp-tools-1` file, `instructions` a Markdown guide for the model (at most 4 KB). Both are relative paths. See [mcp.md](mcp.md). |
 | `graphics` | Client-side rendering requests, honoured for any mod kind: `anisotropy`, `trilinearFilter`, `lodBias` (texture clarity), `shadowMapSize`, and `textureTags`, a texture-tag table for the mod's GLSL replacements (a relative path to a `.json` file, no `..`) — see [Graphics layer](developer-guide.md#texture-tags) and [`graphics.textureTags`](#graphicstexturetags-texture-tags). |
 | `modes`, `matchSettings` | Melange 0.18: game modes for the Rules, and host-decided match settings; see [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). Melange 0.17 and older ignore both. |
+| `aiCatalog` | Melange 0.21: the AI levels and personas a brain mod plays (the rules document's `teams.ai`); see [`aiCatalog`](#aicatalog-ai-levels-and-personas-melange-021). Melange 0.20 and older ignore it. |
 | `defaultEnabled` | Honoured only the first time Thumper ever sees this mod id (default `true`). The shipped samples set it to `false`. |
 
 | Before: `unsafe` mod switched on | After: the consent modal |
@@ -276,6 +277,44 @@ A mod takes part in two ways, both ignored by Melange 0.17 and older (Thumper th
   (`[rules] mode ...`).
 - The sim reads the resolved values with `wum.sim.setting(key)`; guard it on older Melange:
   `local v = wum.sim.setting and wum.sim.setting("teamClockMs") or 180000`.
+
+## `aiCatalog`: AI levels and personas (Melange 0.21)
+
+A **brain mod** plays the AI teams of a rules document's roster ([rules.md "AI teams"](rules.md#ai-teams)). Core has no
+brain of its own: any enabled mod with an `aiCatalog` is one, and a roster entry names it with `brain` (default
+`"mentat"`). The catalogue lists the levels it plays and its personas; the rules document's `ai[i].level` and
+`ai[i].persona` must be among them, and core reads the persona's speech bank and cosmetics when it creates the team.
+Melange 0.20 and older ignore the key, so a manifest can carry it and still load there.
+
+```json
+"aiCatalog": {
+  "levels": [
+    {"level": 1, "label": "CPU 1"}, {"level": 2, "label": "CPU 2"}, {"level": 3, "label": "CPU 3"},
+    {"level": 4, "label": "CPU 4"}, {"level": 5, "label": "CPU 5"}, {"level": 6, "label": "God"}
+  ],
+  "personas": [
+    {"id": "fremen", "label": "Fremen", "speech": "<a game speech bank>",
+     "names": {"teams": ["House Varkesh"], "worms": ["Oskel", "Tavrin"]},
+     "cosmetics": {"grave": "<asset>", "hat": "<asset>"}},
+    {"id": "neutral", "label": "Neutral", "hidden": true}
+  ]
+}
+```
+
+| Key | Rule |
+|---|---|
+| `levels` | 1 to 6 entries, `{level, label}`: `level` 1-6 (1-5 mirror the stock CPU1..CPU5, 6 is God), in ascending order, each once; `label` 1-40 characters. |
+| `personas` | 1 to 32 entries. |
+| `personas[i].id` | 1-32 characters of `a-z`, `0-9` and `-`, starting with a letter; unique. The rules document names it in `ai[i].persona`. |
+| `personas[i].label` | 1-40 characters, for a UI. Dune faction terms are fine as labels. |
+| `personas[i].speech` | Optional: the game speech bank the team uses (`Ti_Speech`), 1-64 characters. |
+| `personas[i].names` | Optional `{teams, worms}`: name pools of at most 64 names each, 1-31 bytes, no duplicates. **Invented names only**: never a Dune character's or house's name. |
+| `personas[i].cosmetics` | Optional: the team's look, `{grave, flag, hat, glasses, tash, gloves}` (any subset), each an asset name of 1-64 characters. |
+| `personas[i].hidden` | Optional bool: not offered in a UI (a test persona); still valid in a document. |
+
+Any other key, or a value that breaks a rule, is a load error with its path (`aiCatalog.personas[0].id`). Only an
+**enabled** mod's catalogue is in the registry (`wum.rules.registry().ai`); the brain mod's version goes into a roster
+document's `deps`, so every machine must run the same version (`err:ai_unavailable` otherwise).
 
 ## `music`: sudden-death music
 

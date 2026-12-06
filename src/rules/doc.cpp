@@ -2,6 +2,7 @@
 #include "rules/doc.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <set>
 #include <utility>
@@ -166,6 +167,31 @@ const Clone* Registry::FindClone(std::string_view name) const {
     for (const Clone& c : clones)
         if (c.name == name || (c.name.size() > 7 && c.name.compare(0, 7, "kWeapon") == 0 && c.name.substr(7) == name)) return &c;
     return nullptr;
+}
+const AiCatalog* Registry::FindAi(std::string_view mod) const {
+    for (const AiCatalog& c : ai)
+        if (c.mod == mod) return &c;
+    return nullptr;
+}
+const AiPersonaDecl* AiCatalog::FindPersona(std::string_view id) const {
+    for (const AiPersonaDecl& p : decl.personas)
+        if (p.id == id) return &p;
+    return nullptr;
+}
+bool AiCatalog::HasLevel(int level) const {
+    for (const AiLevelDecl& l : decl.levels)
+        if (l.level == level) return true;
+    return false;
+}
+const std::string& AiEntry::Brain() const {
+    static const std::string kDef = kDefaultBrain;
+    return brain.empty() ? kDef : brain;
+}
+bool ValidPlayerKey(std::string_view k) {
+    if (k.empty() || k.size() > 32) return false;
+    for (unsigned char c : k)
+        if (!(std::isalnum(c) || c == ':' || c == '_' || c == '.' || c == '-')) return false;
+    return true;
 }
 std::vector<const SettingDecl*> Registry::MatchSettings(std::string_view mod) const {
     std::vector<const SettingDecl*> out;
@@ -353,10 +379,250 @@ std::string ProblemsJson(const std::vector<Problem>& problems) {
 // ---------------------------------------------------------------------------------------------------------------
 // Validate and resolve
 // ---------------------------------------------------------------------------------------------------------------
+namespace {
+constexpr const char* kTeamsKeys = "worms, spawns, slots, max, sides, ai, takeover";
+
+// An integer member of an object: absent (`*present` false), or a whole number within lo..hi (else type / range).
+bool IntIn(const Value& obj, const char* key, const std::string& path, int64_t lo, int64_t hi, bool required, const char* what,
+           Out& o, int64_t* out, bool* present = nullptr) {
+    const Value* v = obj.Get(key);
+    if (present) *present = v != nullptr;
+    const std::string p = path + "." + key;
+    if (!v) {
+        if (required) o.Add(p, "type", p + " is required: " + what);
+        return !required;
+    }
+    if (!v->IsInteger()) {
+        o.Add(p, "type", p + " must be a whole number: " + what);
+        return false;
+    }
+    if (v->number < static_cast<double>(lo) || v->number > static_cast<double>(hi)) {
+        o.Range(p, p + " must be " + std::to_string(lo) + " to " + std::to_string(hi) + ": " + what, lo, hi);
+        return false;
+    }
+    *out = static_cast<int64_t>(v->number);
+    return true;
+}
+
+bool ParseSides(const Value& v, const std::string& path, TeamsSpec* t, Out& o) {
+    if (!v.IsArray()) {
+        o.Add(path, "type", path + " must be an array of up to 4 sides, each a list of player keys (offline: team numbers 1-4)");
+        return false;
+    }
+    if (v.items.size() > static_cast<size_t>(kMaxSides)) {
+        o.Add(path, "too_many_sides", path + " has " + std::to_string(v.items.size()) + " sides; there are at most 4 (the game's alliance colours)");
+        return false;
+    }
+    bool ok = true, anyNum = false, anyStr = false;
+    std::set<std::string> seen;
+    for (size_t i = 0; i < v.items.size(); ++i) {
+        const Value& side = v.items[i];
+        const std::string sp = path + "[" + std::to_string(i) + "]";
+        if (!side.IsArray() || side.items.empty() || side.items.size() > 4) {
+            o.Range(sp, sp + " must be a list of 1 to 4 player keys (offline: team numbers 1-4)", 1, 4);
+            ok = false;
+            continue;
+        }
+        std::vector<std::string> keys;
+        for (size_t j = 0; j < side.items.size(); ++j) {
+            const Value& k = side.items[j];
+            const std::string kp = sp + "[" + std::to_string(j) + "]";
+            std::string key;
+            if (k.IsString()) {
+                if (!ValidPlayerKey(k.string)) {
+                    o.Add(kp, "type", kp + " must be a player key such as \"ST:dbba0\" (1-32 of A-Z a-z 0-9 : _ . -)");
+                    ok = false;
+                    continue;
+                }
+                key = k.string;
+                anyStr = true;
+            } else if (k.IsInteger()) {
+                if (k.number < 1 || k.number > 4) {
+                    o.Range(kp, kp + " must be a frontend team number 1 to 4", 1, 4);
+                    ok = false;
+                    continue;
+                }
+                key = std::to_string(static_cast<int>(k.number));
+                anyNum = true;
+            } else {
+                o.Add(kp, "type", kp + " must be a player key (online) or a team number 1-4 (offline)");
+                ok = false;
+                continue;
+            }
+            if (!seen.insert(key).second) {
+                o.Add(kp, "duplicate_key", kp + ": " + key + " is on more than one side (or listed twice)");
+                ok = false;
+                continue;
+            }
+            keys.push_back(key);
+        }
+        t->sides.push_back(std::move(keys));
+    }
+    if (anyNum && anyStr) {
+        o.Add(path, "type", path + " mixes player keys and team numbers: use keys online, team numbers offline");
+        ok = false;
+    }
+    t->sidesNumeric = anyNum && !anyStr;
+    if (ok)
+        for (auto& keys : t->sides) {
+            if (t->sidesNumeric) std::sort(keys.begin(), keys.end(), [](const std::string& a, const std::string& b) { return std::stoi(a) < std::stoi(b); });
+            else std::sort(keys.begin(), keys.end());
+        }
+    return ok;
+}
+
+bool ParseAi(const Value& v, const std::string& path, TeamsSpec* t, Out& o) {
+    if (!v.IsArray()) {
+        o.Add(path, "type", path + " must be an array of AI teams");
+        return false;
+    }
+    if (v.items.size() > 8) {
+        o.Add(path, "too_many_teams", path + " has " + std::to_string(v.items.size()) + " AI teams; a match has at most 8 teams");
+        return false;
+    }
+    bool ok = true;
+    static const char* kKeys[] = {"name", "owner", "level", "persona", "seed", "worms", "side", "brain"};
+    for (size_t i = 0; i < v.items.size(); ++i) {
+        const Value& e = v.items[i];
+        const std::string ep = path + "[" + std::to_string(i) + "]";
+        if (!e.IsObject()) {
+            o.Add(ep, "type", ep + " must be an object {name, level, persona, seed, worms[, owner, side, brain]}");
+            ok = false;
+            continue;
+        }
+        bool eok = true;
+        for (const auto& [k, x] : e.members)
+            if (std::none_of(std::begin(kKeys), std::end(kKeys), [&](const char* a) { return k == a; })) {
+                o.Add(ep + "." + k, "unknown_field", "'" + k + "' is not an AI team field (name, owner, level, persona, seed, worms, side, brain)");
+                eok = false;
+            }
+        AiEntry a;
+        const Value* nm = e.Get("name");
+        if (!nm || !nm->IsString()) {
+            o.Add(ep + ".name", "type", ep + ".name is required: the team's name, 1-31 bytes");
+            eok = false;
+        } else if (nm->string.empty() || nm->string.size() > kMaxAiNameBytes || !NoControl(nm->string)) {
+            o.Range(ep + ".name", ep + ".name must be 1-31 bytes, no line breaks", 1, static_cast<int64_t>(kMaxAiNameBytes));
+            eok = false;
+        } else {
+            a.name = nm->string;
+        }
+        int64_t n = 0;
+        bool present = false;
+        if (IntIn(e, "level", ep, kAiMinLevel, kAiMaxLevel, true, "1-5 mirror the stock CPU levels, 6 is God", o, &n)) a.level = static_cast<int>(n);
+        else eok = false;
+        if (IntIn(e, "seed", ep, 0, kMaxAiSeed, true, "the team's seed, below 2^24", o, &n)) a.seed = n;
+        else eok = false;
+        if (IntIn(e, "worms", ep, 1, 8, true, "the team's worms", o, &n)) a.worms = static_cast<int>(n);
+        else eok = false;
+        if (IntIn(e, "side", ep, 1, kMaxSides, false, "the side (alliance) it plays on; absent = a side of its own", o, &n, &present)) {
+            if (present) a.side = static_cast<int>(n);
+        } else {
+            eok = false;
+        }
+        const Value* pv = e.Get("persona");
+        if (!pv || !pv->IsString()) {
+            o.Add(ep + ".persona", "type", ep + ".persona is required: a persona id of the brain mod's aiCatalog");
+            eok = false;
+        } else {
+            a.persona = pv->string;
+        }
+        if (const Value* ov = e.Get("owner")) {
+            if (!ov->IsString() || !ValidPlayerKey(ov->string)) {
+                o.Add(ep + ".owner", "ai_owner", ep + ".owner must be a lobby member's player key such as \"ST:dbba0\"");
+                eok = false;
+            } else {
+                a.owner = ov->string;
+            }
+        }
+        if (const Value* bv = e.Get("brain")) {
+            bool idOk = bv->IsString() && !bv->string.empty() && bv->string.size() <= 64;
+            if (idOk)
+                for (unsigned char c : bv->string) idOk = idOk && (std::islower(c) || std::isdigit(c) || c == '_' || c == '-');
+            if (!idOk) {
+                o.Add(ep + ".brain", "type", ep + ".brain must be a mod id (default \"mentat\")");
+                eok = false;
+            } else if (bv->string != kDefaultBrain) {
+                a.brain = bv->string;   // the default resolves to absent
+            }
+        }
+        if (eok) t->ai.push_back(std::move(a));
+        ok = ok && eok;
+    }
+    return ok;
+}
+
+bool ParseTakeover(const Value& v, const std::string& path, TeamsSpec* t, Out& o) {
+    if (!v.IsObject()) {
+        o.Add(path, "type", path + " must be an object {on, level, afkTurns}");
+        return false;
+    }
+    bool ok = true;
+    for (const auto& [k, x] : v.members)
+        if (k != "on" && k != "level" && k != "afkTurns") {
+            o.Add(path + "." + k, "unknown_field", "'" + k + "' is not a takeover field (on, level, afkTurns)");
+            ok = false;
+        }
+    TakeoverSpec s;
+    if (const Value* on = v.Get("on")) {
+        if (!on->IsBool()) {
+            o.Add(path + ".on", "type", path + ".on must be true or false");
+            ok = false;
+        } else {
+            s.on = on->boolean;
+        }
+    }
+    int64_t n = 0;
+    bool present = false;
+    if (IntIn(v, "level", path, kAiMinLevel, kAiMaxLevel, false, "the level a taken seat plays at (default 3)", o, &n, &present)) {
+        if (present) s.level = static_cast<int>(n);
+    } else {
+        ok = false;
+    }
+    if (IntIn(v, "afkTurns", path, 1, kMaxAfkTurns, false, "idle own turns before an AFK takeover (default 2)", o, &n, &present)) {
+        if (present) s.afkTurns = static_cast<int>(n);
+    } else {
+        ok = false;
+    }
+    if (ok) t->takeover = s;
+    return ok;
+}
+
+// The counts a document alone can check: AI teams plus the humans its sides name (at least 1) against max, and the sides
+// in use once there are more than 4 teams.
+bool CheckRosterCounts(const TeamsSpec& t, Out& o) {
+    if (t.ai.empty()) return true;
+    size_t humans = 0;
+    for (const auto& s : t.sides) humans += s.size();
+    const size_t teams = t.ai.size() + (humans < 1 ? 1 : humans);
+    if (teams > static_cast<size_t>(t.max)) {
+        o.Add("teams.ai", "too_many_teams",
+              "teams.ai: " + std::to_string(t.ai.size()) + " AI team(s) and " + std::to_string(humans < 1 ? 1 : humans) +
+                  " human team(s) are more than teams.max (" + std::to_string(t.max) + (t.max == 4 ? ", the default; max 8 allows 8)" : ")"));
+        return false;
+    }
+    if (teams > 4) {
+        std::set<int> used;
+        for (size_t i = 0; i < t.sides.size(); ++i) used.insert(static_cast<int>(i) + 1);
+        size_t own = t.sides.empty() ? 1 : 0;   // no sides: the humans are at least one side
+        for (const AiEntry& a : t.ai) {
+            if (a.side) used.insert(a.side);
+            else ++own;
+        }
+        if (used.size() + own > static_cast<size_t>(kMaxSides)) {
+            o.Add("teams.sides", "too_many_sides",
+                  "teams: " + std::to_string(used.size() + own) + " sides with more than 4 teams; at most 4 (give AI teams a side 1-4)");
+            return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
 bool ParseTeams(const json::Value& tv, TeamsSpec* out, std::vector<Problem>* problems) {
     Out o{problems};
     if (!tv.IsObject()) {
-        o.Add("teams", "type", "teams must be an object (worms, spawns, slots)");
+        o.Add("teams", "type", "teams must be an object (worms, spawns, slots, max, sides, ai, takeover)");
         return false;
     }
     TeamsSpec t;
@@ -411,14 +677,67 @@ bool ParseTeams(const json::Value& tv, TeamsSpec* out, std::vector<Problem>* pro
                 o.Enum(path, path + " must be 16 or 32 (the worm slots: 32 lets four teams of 8 play)", {"16", "32"});
                 ok = false;
             }
+        } else if (k == "max") {
+            if (v.IsInteger() && (v.number == 4 || v.number == 8)) {
+                t.max = static_cast<int>(v.number);
+            } else {
+                o.Enum(path, path + " must be 4 or 8 (the teams a match may have; 8 needs Melange 0.21's 8-team layer)", {"4", "8"});
+                ok = false;
+            }
+        } else if (k == "sides") {
+            ok = ParseSides(v, path, &t, o) && ok;
+        } else if (k == "ai") {
+            ok = ParseAi(v, path, &t, o) && ok;
+        } else if (k == "takeover") {
+            ok = ParseTakeover(v, path, &t, o) && ok;
         } else {
-            o.Add(path, "unknown_field", "'" + k + "' is not a teams field (worms, spawns, slots)");
+            o.Add(path, "unknown_field", "'" + k + "' is not a teams field (" + std::string(kTeamsKeys) + ")");
             ok = false;
         }
     }
     t.anyWorms = haveWorms && (t.worms[0] || t.worms[1] || t.worms[2] || t.worms[3]);
+    if (ok) ok = CheckRosterCounts(t, o);
     if (ok && out) *out = t;
     return ok;
+}
+
+std::string TeamsCanonical(const TeamsSpec& t) {
+    if (t.spawns == "engine" && !t.anyWorms && t.slots == 16 && !t.HasRoster()) return "";   // a no-op member resolves to absent
+    // Members in byte order: ai, max, sides, slots, spawns, takeover, worms. Every 0.21 member is absent when unused, so a
+    // 0.20 member writes exactly its 0.20 bytes.
+    std::string c = "{";
+    if (!t.ai.empty()) {
+        c += "\"ai\":[";
+        for (size_t i = 0; i < t.ai.size(); ++i) {
+            const AiEntry& a = t.ai[i];
+            c += i ? ",{" : "{";
+            if (!a.brain.empty()) c += "\"brain\":" + Quote(a.brain) + ",";
+            c += "\"level\":" + std::to_string(a.level) + ",\"name\":" + Quote(a.name);
+            if (!a.owner.empty()) c += ",\"owner\":" + Quote(a.owner);
+            c += ",\"persona\":" + Quote(a.persona) + ",\"seed\":" + std::to_string(a.seed);
+            if (a.side) c += ",\"side\":" + std::to_string(a.side);
+            c += ",\"worms\":" + std::to_string(a.worms) + "}";
+        }
+        c += "],";
+    }
+    if (t.max != 4) c += "\"max\":" + std::to_string(t.max) + ",";
+    if (!t.sides.empty()) {
+        c += "\"sides\":[";
+        for (size_t i = 0; i < t.sides.size(); ++i) {
+            c += i ? ",[" : "[";
+            for (size_t j = 0; j < t.sides[i].size(); ++j) c += (j ? "," : "") + (t.sidesNumeric ? t.sides[i][j] : Quote(t.sides[i][j]));
+            c += "]";
+        }
+        c += "],";
+    }
+    if (t.slots == 32) c += "\"slots\":32,";
+    c += "\"spawns\":" + Quote(t.spawns);
+    if (t.takeover.on)
+        c += ",\"takeover\":{\"afkTurns\":" + std::to_string(t.takeover.afkTurns) + ",\"level\":" + std::to_string(t.takeover.level) + ",\"on\":true}";
+    if (t.anyWorms)
+        c += ",\"worms\":[" + std::to_string(t.worms[0]) + "," + std::to_string(t.worms[1]) + "," + std::to_string(t.worms[2]) + "," +
+             std::to_string(t.worms[3]) + "]";
+    return c + "}";
 }
 
 std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* out) {
@@ -582,16 +901,51 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
         }
     }
 
-    // Teams: worms per team (1..8, at most 16 in all: teams::Plan clamps) and the safe-spawn solver.
+    // Teams: worms per team (1..8, at most 16 in all: teams::Plan clamps) and the safe-spawn solver; Melange 0.21's roster
+    // (ai, sides, max, takeover) is checked against the brain mods' aiCatalog here.
     std::string teamsCanon;   // the canonical member; empty = absent
+    std::set<std::string> brains;   // the brain mods the roster needs (deps)
     if (const Value* tv = doc.Get("teams")) {
         TeamsSpec t;
-        if (ParseTeams(*tv, &t, &problems) && !(t.spawns == "engine" && !t.anyWorms && t.slots == 16)) {   // a no-op member resolves to absent
-            teamsCanon = std::string("{") + (t.slots == 32 ? "\"slots\":32," : "") + "\"spawns\":" + Quote(t.spawns);
-            if (t.anyWorms)
-                teamsCanon += ",\"worms\":[" + std::to_string(t.worms[0]) + "," + std::to_string(t.worms[1]) + "," +
-                              std::to_string(t.worms[2]) + "," + std::to_string(t.worms[3]) + "]";
-            teamsCanon += "}";
+        if (ParseTeams(*tv, &t, &problems)) {
+            bool rosterOk = true;
+            auto brain = [&](const std::string& id, const std::string& path) -> const AiCatalog* {
+                const AiCatalog* c = reg.FindAi(id);
+                if (!c) {
+                    o.Add(path, "ai_unavailable", path + ": no enabled mod '" + id + "' with an aiCatalog (AI teams need the brain mod on every machine)");
+                    rosterOk = false;
+                    return nullptr;
+                }
+                brains.insert(id);
+                return c;
+            };
+            for (size_t i = 0; i < t.ai.size(); ++i) {
+                const AiEntry& a = t.ai[i];
+                const std::string ep = "teams.ai[" + std::to_string(i) + "]";
+                const AiCatalog* c = brain(a.Brain(), a.brain.empty() ? ep : ep + ".brain");
+                if (!c) continue;
+                if (!c->FindPersona(a.persona)) {
+                    std::vector<std::string> ids;
+                    for (const AiPersonaDecl& p : c->decl.personas) ids.push_back(p.id);
+                    o.Enum(ep + ".persona", ep + ".persona must be one of " + c->mod + "'s personas: " + Join(ids), ids);
+                    rosterOk = false;
+                }
+                if (!c->HasLevel(a.level)) {
+                    std::vector<std::string> lv;
+                    for (const AiLevelDecl& l : c->decl.levels) lv.push_back(std::to_string(l.level));
+                    o.Enum(ep + ".level", ep + ".level must be one of " + c->mod + "'s levels: " + Join(lv), lv);
+                    rosterOk = false;
+                }
+            }
+            if (t.takeover.on) {
+                if (const AiCatalog* c = brain(kDefaultBrain, "teams.takeover"); c && !c->HasLevel(t.takeover.level)) {
+                    std::vector<std::string> lv;
+                    for (const AiLevelDecl& l : c->decl.levels) lv.push_back(std::to_string(l.level));
+                    o.Enum("teams.takeover.level", "teams.takeover.level must be one of " + c->mod + "'s levels: " + Join(lv), lv);
+                    rosterOk = false;
+                }
+            }
+            if (rosterOk) teamsCanon = TeamsCanonical(t);
         }
     }
 
@@ -650,6 +1004,7 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
         if (!style->mod.empty()) dep(style->mod);
         for (const auto& r : mode->requiresMods) dep(r);
         for (const auto& [id, _] : mods) dep(id);
+        for (const auto& id : brains) dep(id);
     }
     if (resolvedForm && mode) {
         const Value* sn = doc.Get("schemeName");
@@ -662,7 +1017,9 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
                 auto it = deps.find(id);
                 if (it == deps.end()) o.Add("deps." + id, "deps", "this machine has no part for '" + id + "' in this document");
                 else if (!v.IsString() || v.string != it->second)
-                    o.Add("deps." + id, "deps", id + " is " + (v.IsString() ? v.string : std::string("?")) + " in the document but " + it->second + " here");
+                    // A brain mod at another version is the roster's ack gate code (docs/rules.md, AI teams).
+                    o.Add("deps." + id, brains.count(id) ? "ai_unavailable" : "deps",
+                          id + " is " + (v.IsString() ? v.string : std::string("?")) + " in the document but " + it->second + " here");
             }
             for (const auto& [id, ver] : deps)
                 if (!dv->Get(id)) o.Add("deps." + id, "deps", "the document does not list " + id + " " + ver);
@@ -819,6 +1176,32 @@ std::string SettingSchema(const SettingDecl& s) {
 }  // namespace
 
 namespace {
+// teams.ai: with a registry the persona and level enums are its brain mods' (one oneOf branch per catalogue).
+std::string AiSchema(const Registry* regp) {
+    auto entry = [](const char* brainSchema, const std::string& persona, const std::string& level, bool needBrain = false) {
+        return std::string(R"J({"type":"object","additionalProperties":false,"required":["name","level","persona","seed","worms")J") +
+               (needBrain ? ",\"brain\"" : "") + R"J(],"properties":{"name":{"description":"the team's name (invented), 1-31 bytes","type":"string","minLength":1,"maxLength":31},"owner":{"description":"the lobby member key whose machine plays it (offline: absent = this machine)","type":"string","pattern":"^[A-Za-z0-9:_.-]{1,32}$"},"level":)J" +
+               level + R"J(,"persona":)J" + persona + R"J(,"seed":{"description":"the team's seed","type":"integer","minimum":0,"maximum":16777215},"worms":{"type":"integer","minimum":1,"maximum":8},"side":{"description":"the side (alliance) 1-4; absent = a side of its own","type":"integer","minimum":1,"maximum":4},"brain":)J" +
+               brainSchema + "}}";
+    };
+    const std::string head = R"J({"description":"AI teams in roster order (they start after the humans); needs the brain mod on every machine (docs/rules.md, AI teams)","type":"array","maxItems":8,"items":)J";
+    if (!regp || regp->ai.empty())
+        return head + entry(R"J({"description":"the brain mod (default mentat)","type":"string","pattern":"^[a-z0-9_-]{1,64}$"})J",
+                            R"J({"description":"a persona id of the brain mod's aiCatalog","type":"string"})J",
+                            R"J({"description":"1-5 mirror the stock CPU levels, 6 is God","type":"integer","minimum":1,"maximum":6})J") +
+               "}";
+    jm::Arr branches;
+    for (const AiCatalog& c : regp->ai) {
+        jm::Arr ids, levels;
+        for (const AiPersonaDecl& p : c.decl.personas) ids.Str(p.id);
+        for (const AiLevelDecl& l : c.decl.levels) levels.Raw(std::to_string(l.level));
+        const std::string brain = c.mod == kDefaultBrain ? jm::Obj().Raw("enum", jm::Arr().Str(c.mod).End()).End()
+                                                         : jm::Obj().Str("const", c.mod).End();
+        branches.Raw(entry(brain.c_str(), jm::Obj().Raw("enum", ids.End()).End(), jm::Obj().Raw("enum", levels.End()).End(), c.mod != kDefaultBrain));
+    }
+    return head + jm::Obj().Raw("oneOf", branches.End()).End() + "}";
+}
+
 std::string BuildSchema(const Registry* regp) {
     static const Registry kEmpty;
     const Registry& reg = regp ? *regp : kEmpty;
@@ -856,7 +1239,7 @@ std::string BuildSchema(const Registry* regp) {
         .Raw("scheme", jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", scheme.End()).End())
         .Raw("weapons", jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", weapons.End()).End())
         .Raw("teams", jm::Obj()
-                          .Str("description", "worms per team (start order) and the safe-spawn solver; at most 16 worms in all, 32 with slots 32 (docs/rules.md)")
+                          .Str("description", "worms per team (start order), the safe-spawn solver and the AI roster; at most 16 worms in all, 32 with slots 32 (docs/rules.md)")
                           .Str("type", "object")
                           .Bool("additionalProperties", false)
                           .Raw("properties",
@@ -864,6 +1247,10 @@ std::string BuildSchema(const Registry* regp) {
                                    .Raw("worms", R"J({"description":"1..8 for every team, or up to 4 entries 0..8 (0 keeps the lobby's count)","oneOf":[{"type":"integer","minimum":1,"maximum":8},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":8}}]})J")
                                    .Raw("spawns", R"({"description":"safe (default) solves every spawn; engine keeps the game's own","enum":["safe","engine"]})")
                                    .Raw("slots", R"J({"description":"the worm slots: 16 (default) or 32 (four teams of 8; every player needs Melange 0.20)","enum":[16,32]})J")
+                                   .Raw("max", R"J({"description":"the teams a match may have: 4 (default) or 8 (every player needs Melange 0.21's 8-team layer)","enum":[4,8]})J")
+                                   .Raw("sides", R"J({"description":"up to 4 sides (alliances), each a list of human player keys (online, ST:dbba0) or frontend team numbers 1-4 (offline)","type":"array","maxItems":4,"items":{"type":"array","minItems":1,"maxItems":4,"items":{"oneOf":[{"type":"string","pattern":"^[A-Za-z0-9:_.-]{1,32}$"},{"type":"integer","minimum":1,"maximum":4}]}}})J")
+                                   .Raw("ai", AiSchema(regp))
+                                   .Raw("takeover", R"J({"description":"seat takeover: an AI plays a disconnected or AFK human's seat (needs the brain mod on every machine)","type":"object","additionalProperties":false,"properties":{"on":{"type":"boolean"},"level":{"description":"the level a taken seat plays at (default 3)","type":"integer","minimum":1,"maximum":6},"afkTurns":{"description":"idle own turns before an AFK takeover (default 2)","type":"integer","minimum":1,"maximum":10}}})J")
                                    .End())
                           .End())
         .Raw("mods", regp ? jm::Obj().Str("type", "object").Bool("additionalProperties", false).Raw("properties", mods.End()).End()

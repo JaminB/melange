@@ -99,7 +99,7 @@ Spec ParseSpec(const std::string* canonical) {
         return s;
     }
     s.has = true;
-    for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = t.worms[i];
+    for (int i = 0; i < kEngineTeams; ++i) s.worms[i] = t.worms[i];
     s.safeSpawns = t.spawns == "safe";
     s.slots = t.slots;
     return s;
@@ -224,7 +224,7 @@ void LogRestore(const RestoreResult& r, const char* why) {
     LOG_INFO("[teams] restored (%s): worms per team %d/%d/%d/%d (%d entries put back%s)", why, r.now[0], r.now[1], r.now[2], r.now[3],
              r.restored, r.kept ? (", " + std::to_string(r.kept) + " changed by the game since and left").c_str() : "");
     jlog::Rec("teams", jlog::Level::Info, "restored").Str("why", why).Uint("restored", static_cast<uint64_t>(r.restored))
-        .Uint("kept", static_cast<uint64_t>(r.kept)).Str("now", Counts(r.now, kMaxTeams));
+        .Uint("kept", static_cast<uint64_t>(r.kept)).Str("now", Counts(r.now, kEngineTeams));
 }
 
 void AfterInit(l5::State* L, int result) {
@@ -303,7 +303,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
                      g_test.worms[1], g_test.worms[2], g_test.worms[3], g_test.safeSpawns ? "safe" : "engine");
         s = Spec{};
         s.has = true;
-        for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = g_test.worms[i];
+        for (int i = 0; i < kEngineTeams; ++i) s.worms[i] = g_test.worms[i];
         s.safeSpawns = g_test.safeSpawns;
         s.slots = g_test.slots;
         if (g_test.skipPass1) spawns::SetDebugSkip(g_test.skipPass1);
@@ -337,7 +337,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         return;
     }
     g_vm.p.n = r.n;
-    for (int i = 0; i < kMaxTeams; ++i) g_vm.p.counts[i] = r.counts[i];
+    for (int i = 0; i < kEngineTeams; ++i) g_vm.p.counts[i] = r.counts[i];
     g_vm.p.wrap = ctx.done;
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
@@ -399,7 +399,7 @@ void PublishApplied(uint64_t solverDigest) {
     if (!g_vm.live || !g_vm.p.hasTeams || g_vm.rep.published) return;
     g_vm.rep.published = true;
     g_vm.rep.n = g_vm.p.n;
-    for (int i = 0; i < kMaxTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
+    for (int i = 0; i < kEngineTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
     g_vm.rep.digest = solverDigest;
     g_vm.rep.slots = g_vm.p.slots;
     g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv()));

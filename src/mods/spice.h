@@ -74,6 +74,9 @@ struct Manifest {
     std::vector<rules::SettingDecl> matchSettings;   // "matchSettings": host-decided, sim-affecting, in every match
     std::string rulesPermission = "none";            // permissions.rules: "none" or "edit" (may write the host's rules draft)
     bool modSettingsPermission = false;              // permissions.modSettings: may read/write other mods' player settings
+    // Melange 0.21 "aiCatalog" (docs/spice.md): the AI levels and personas a brain mod plays; 0.20 and older ignore the key.
+    bool hasAiCatalog = false;
+    rules::AiCatalogDecl aiCatalog;
 };
 struct Error { std::string field; int line = 0, col = 0; std::string text; };
 bool Parse(const std::wstring& dir, Manifest* out, std::vector<Error>* errs);  // synthesises the implicit manifest

@@ -49,6 +49,29 @@ constexpr const char* kW32Unavailable = "w32_unavailable";
 constexpr const char* kW32UnavailableText = "this machine can't hold 32 worms";
 std::string SlotsGate(std::string_view canonical, bool w32Ready);
 
+// The roster's ack gate (Melange 0.21; docs/rules.md "AI teams"): the error code this machine acks for a canonical
+// document with teams.ai, sides, max or takeover, "" when it can use it (or the document has no roster). In this order:
+//   ai_unavailable      ai or takeover, and no AI layer here, or a brain mod is not enabled here at the document's version
+//   teams8_unavailable  max 8, and no 8-team layer here
+//   ai_owner            online: an AI team has no owner, or its owner is not a lobby member
+//   too_many_teams      online: the lobby's humans plus the AI teams are more than max
+//   too_many_sides      online: more than 4 sides once there are more than 4 teams
+// The start is then held exactly like unknown_field (the code 0.20 peers ack for the same document). `why` gets a line
+// for the host's banner.
+constexpr const char* kAiUnavailable = "ai_unavailable";
+constexpr const char* kTeams8Unavailable = "teams8_unavailable";
+constexpr const char* kAiOwner = "ai_owner";
+struct RosterCaps {
+    bool aiReady = false;               // rules/roster_caps.h AiLayerReady()
+    bool teams8Ready = false;           // rules/roster_caps.h Teams8Ready()
+    bool online = false;                // a lobby: owners must be members, and the member count is known
+    std::vector<std::string> members;   // every lobby member's player key (PlayerKey), this machine included
+};
+std::string RosterGate(std::string_view canonical, const Registry& reg, const RosterCaps& caps, std::string* why = nullptr);
+// The game's player key of a Steam id: "ST:" and the low 32 bits in lowercase hex ("ST:dbba0"; the net start data's
+// Ti_Player, 0x402660).
+std::string PlayerKey(uint64_t steamId);
+
 // mlg.rules.applied: "1;<hash16>;<scheme fnv>" (0.18), or with a document that has teams (0.19)
 // "1;<hash16>;<scheme fnv>;<teams fnv>" (teams/core.h TeamsFnv). A 0.19 host reads both forms.
 struct Applied {

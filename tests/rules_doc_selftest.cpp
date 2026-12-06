@@ -5,6 +5,8 @@
 // tests/fixtures/rules/mods/sandtide/spice.json.
 //   rules_doc_selftest              run the checks (exit code 0 = all passed)
 //   rules_doc_selftest --resolved   print the resolved Sandworms document the expected-bytes fixture holds
+//   rules_doc_selftest --schema     print the static schema (docs/rules-1.schema.json, pretty-printed with 2 spaces)
+//   rules_doc_selftest --v020       print the SHA-256 each tests/rules_doc_v020.inc document resolves to here
 #include <windows.h>
 
 #include <algorithm>
@@ -113,16 +115,19 @@ ModInput Input(const sp::Manifest& m, bool enabled) {
     in.enabled = enabled;
     in.modes = m.modes;
     in.matchSettings = m.matchSettings;
+    in.hasAi = m.hasAiCatalog;
+    in.ai = m.aiCatalog;
     return in;
 }
 
 struct World {
     Registry reg;
     std::vector<RegistryError> errors;
-    sp::Manifest sandtide;
+    sp::Manifest sandtide, mentat;
 };
 
-World MakeWorld(bool sandtideOn = true, bool extraMatchSettings = false) {
+// mentat: 0 = not installed, 1 = enabled (tests/fixtures/rules/mods/mentat, an aiCatalog), 2 = installed but off.
+World MakeWorld(bool sandtideOn = true, bool extraMatchSettings = false, int mentat = 0) {
     World w;
     std::vector<sp::Error> errs;
     Check(sp::Parse(Widen(kRoot + "/tests/fixtures/rules/mods/sandtide"), &w.sandtide, &errs) && errs.empty(),
@@ -159,6 +164,12 @@ World MakeWorld(bool sandtideOn = true, bool extraMatchSettings = false) {
     ModInput st = Input(w.sandtide, sandtideOn);
     if (sandtideOn) st.schemeKeys = {"FETXT.Scheme.Sandworms"};
     mods.push_back(st);
+    if (mentat) {
+        std::vector<sp::Error> merrs;
+        Check(sp::Parse(Widen(kRoot + "/tests/fixtures/rules/mods/mentat"), &w.mentat, &merrs) && merrs.empty() && w.mentat.hasAiCatalog,
+              "the Mentat fixture with an aiCatalog loads" + (merrs.empty() ? std::string() : ": " + merrs[0].field + " " + merrs[0].text));
+        mods.push_back(Input(w.mentat, mentat == 1));
+    }
     w.reg = BuildRegistry(std::move(styles), mods, nullptr, &w.errors);
     return w;
 }
@@ -571,14 +582,14 @@ std::string TeamsCanon(const Registry& reg, const std::string& teams, Resolved* 
 }
 
 std::string PlanText(std::initializer_list<int> worms, int n, std::initializer_list<int> lobby = {}, int cap = 16) {
-    int w[4] = {0, 0, 0, 0}, l[4] = {0, 0, 0, 0};
+    int w[8] = {}, l[8] = {};
     int i = 0;
     for (int x : worms) w[i++] = x;
     i = 0;
     for (int x : lobby) l[i++] = x;
     const auto r = melange::teams::Plan(w, l, n, cap);
     std::string s;
-    const int shown = n < 1 ? 1 : n > 4 ? 4 : n;
+    const int shown = n < 1 ? 1 : n > 8 ? 8 : n;
     for (int k = 0; k < shown; ++k) s += (k ? "/" : "") + std::to_string(r.counts[k]);
     return s + (r.clamped ? " clamped " : " ") + std::to_string(r.total);
 }
@@ -680,7 +691,8 @@ void Teams(const Registry& reg) {
     using melange::teams::kMaxPerTeam;
     using melange::teams::kMaxTeams;
     using melange::teams::kMaxTotal;
-    Check(kMaxPerTeam == 8 && kMaxTotal == 16 && kMaxTeams == 4 && melange::teams::kMaxSlots == 32, "the team limits");
+    Check(kMaxPerTeam == 8 && kMaxTotal == 16 && kMaxTeams == 8 && melange::teams::kEngineTeams == 4 && melange::teams::kMaxSlots == 32,
+          "the team limits (0.21: a plan covers 8 teams; GameInitData keeps 4)");
     Check(PlanText({8, 8, 8, 8}, 4, {}, 32) == "8/8/8/8 32", "cap 32: 8/8/8/8 stays: " + PlanText({8, 8, 8, 8}, 4, {}, 32));
     Check(PlanText({8, 8, 8, 8}, 4, {}, 16) == "4/4/4/4 clamped 16", "cap 16: 8/8/8/8 -> 4/4/4/4");
     Check(PlanText({8, 8, 8}, 3, {}, 32) == "8/8/8 24", "cap 32: 8/8/8 is 24: " + PlanText({8, 8, 8}, 3, {}, 32));
@@ -705,7 +717,7 @@ void Teams(const Registry& reg) {
     Check(PlanText({0, 0, 0, 0}, 4, {8, 8, 8, 8}) == "4/4/4/4 clamped 16", "the lobby's own counts are clamped too");
     Check(PlanText({8, 8, 8, 8}, 3) == "6/5/5 clamped 16", "four configured, three start: 6/5/5");
     Check(PlanText({0}, 1) == "1 1", "no lobby counts: at least 1");
-    Check(PlanText({5}, 0) == "5 5" && PlanText({5, 5, 5, 5, 5}, 9) == "4/4/4/4 clamped 16", "nTeams is held to 1..4");
+    Check(PlanText({5}, 0) == "5 5" && PlanText({5, 5, 5, 5, 5}, 9) == "3/3/3/2/2/1/1/1 clamped 16", "nTeams is held to 1..8: " + PlanText({5, 5, 5, 5, 5}, 9));
     {
         int w[4] = {8, 8, 8, 8};
         const auto r2 = melange::teams::Plan(w, nullptr, 3);
@@ -713,9 +725,363 @@ void Teams(const Registry& reg) {
               "requested keeps the pre-cap counts, unused teams are 0");
     }
 }
+#include "rules_doc_v020.inc"
+
+// ---------------------------------------------------------------- 0.21: the frozen 0.20 Plan and the roster
+// teams::Plan exactly as Melange 0.20.0 shipped it (src/rules/teams_plan.cpp at 3725d0d, kMaxTeams 4). Never edit.
+namespace plan020 {
+constexpr int kMaxPerTeam = 8, kMaxTotal = 16, kMaxSlots = 32, kMaxTeams = 4;
+struct PlanResult {
+    int counts[kMaxTeams] = {0, 0, 0, 0};
+    int requested[kMaxTeams] = {0, 0, 0, 0};
+    bool clamped = false;
+    int total = 0;
+};
+PlanResult Plan(const int worms[kMaxTeams], const int lobby[kMaxTeams], int nTeams, int cap) {
+    if (cap != kMaxSlots) cap = kMaxTotal;
+    PlanResult r;
+    const int n = nTeams < 1 ? 1 : nTeams > kMaxTeams ? kMaxTeams : nTeams;
+    for (int i = 0; i < n; ++i) {
+        int c = worms && worms[i] > 0 ? worms[i] : lobby ? lobby[i] : 0;
+        c = c < 1 ? 1 : c > kMaxPerTeam ? kMaxPerTeam : c;
+        r.requested[i] = r.counts[i] = c;
+        r.total += c;
+    }
+    while (r.total > cap) {
+        int big = 0;
+        for (int i = 1; i < n; ++i)
+            if (r.counts[i] >= r.counts[big]) big = i;
+        if (r.counts[big] <= 1) break;
+        --r.counts[big];
+        --r.total;
+        r.clamped = true;
+    }
+    return r;
+}
+}  // namespace plan020
+
+// For n <= 4 the 0.21 Plan equals the 0.20 one: every n 1..4, every document count 0..8 and every lobby count 0..8 of
+// the n teams that start (and a null lobby), at caps 16 and 32 (and 24, which counts as 16). Entries past n are 0 and
+// the counts past index 3 stay 0.
+void PlanEquals020() {
+    long long cases = 0, diffs = 0;
+    std::string first;
+    for (int cap : {16, 32, 24}) {
+        for (int n = 1; n <= 4; ++n) {
+            int pw = 1, pl = 1;
+            for (int i = 0; i < n; ++i) pw *= 9, pl *= 9;
+            for (int wi = 0; wi < pw; ++wi) {
+                int w4[4] = {}, w8[8] = {};
+                for (int i = 0, x = wi; i < n; ++i, x /= 9) w4[i] = w8[i] = x % 9;
+                for (int li = -1; li < pl; ++li) {   // -1: no lobby counts (null)
+                    int l4[4] = {}, l8[8] = {};
+                    if (li >= 0)
+                        for (int i = 0, x = li; i < n; ++i, x /= 9) l4[i] = l8[i] = x % 9;
+                    const auto a = plan020::Plan(w4, li < 0 ? nullptr : l4, n, cap);
+                    const auto b = melange::teams::Plan(w8, li < 0 ? nullptr : l8, n, cap);
+                    bool same = a.clamped == b.clamped && a.total == b.total;
+                    for (int i = 0; i < 4; ++i) same = same && a.counts[i] == b.counts[i] && a.requested[i] == b.requested[i];
+                    for (int i = 4; i < 8; ++i) same = same && b.counts[i] == 0 && b.requested[i] == 0;
+                    ++cases;
+                    if (!same && !diffs++)
+                        first = "n " + std::to_string(n) + " cap " + std::to_string(cap) + " worms " + std::to_string(wi) + " lobby " + std::to_string(li);
+                }
+            }
+        }
+    }
+    // Calls the 0.20 apply could make with more than 4 teams were held to 4; the 0.21 callers that walk GameInitData pass
+    // at most kEngineTeams, so this only documents the change.
+    Check(diffs == 0 && cases > 80000000, "the 0.21 Plan equals the frozen 0.20 Plan for n <= 4 (" + std::to_string(cases) + " cases, " +
+                                              std::to_string(diffs) + " differ" + (first.empty() ? "" : ", first: " + first) + ")");
+    printf("plan020: %lld cases compared, %lld differ\n", cases, diffs);
+}
+
+// 0.20 documents resolve to the bytes 0.20 hashed, with and without a brain mod installed.
+void V020Hashes() {
+    for (int mentat : {0, 1, 2}) {
+        World w = MakeWorld(true, false, mentat);
+        for (const V020& v : kV020) {
+            Resolved r;
+            const auto p = ValidateText(v.doc, w.reg, &r);
+            Check(p.empty() && r.sha256 == v.sha256, std::string("0.20 document hashes as in 0.20 (mentat ") + std::to_string(mentat) + "): " + v.doc +
+                                                         " -> " + r.sha256 + " " + Dump(p));
+            Check(r.canonical.find("\"ai\"") == std::string::npos && r.canonical.find("\"max\"") == std::string::npos &&
+                      r.canonical.find("\"sides\"") == std::string::npos && r.canonical.find("\"takeover\"") == std::string::npos &&
+                      r.canonical.find("mentat") == std::string::npos,
+                  std::string("no 0.21 member and no brain dependency in a 0.20 document: ") + v.doc);
+        }
+    }
+}
+
+const char* kRosterTeams = R"({
+  "worms": [8, 8, 0, 0],
+  "spawns": "safe",
+  "slots": 32,
+  "max": 8,
+  "sides": [["ST:dbba0"], ["ST:dbba1"]],
+  "ai": [
+    {"name": "House Varkesh", "owner": "ST:dbba0", "level": 3, "persona": "fremen", "seed": 917253, "worms": 4, "side": 1},
+    {"name": "House Morvane", "owner": "ST:dbba1", "level": 6, "persona": "reaver", "seed": 55120, "worms": 4, "side": 2}
+  ],
+  "takeover": {"on": true, "level": 3, "afkTurns": 2}
+})";
+
+std::string RosterDoc(const std::string& teams, const std::string& mode = "vanilla/FE.Scheme.Standard") {
+    return Doc(mode, "\"teams\":" + teams);
+}
+
+void Roster() {
+    World w = MakeWorld(true, false, 1);
+    const Registry& reg = w.reg;
+    Check(reg.ai.size() == 1 && reg.ai[0].mod == "mentat" && reg.ai[0].version == "1.0.0" && reg.ai[0].decl.levels.size() == 6 &&
+              reg.ai[0].decl.personas.size() == 4,
+          "the registry holds Mentat's aiCatalog");
+    const AiCatalog* c = reg.FindAi("mentat");
+    Check(c && c->HasLevel(6) && !c->HasLevel(7) && c->FindPersona("fremen") && !c->FindPersona("house"), "FindAi, HasLevel, FindPersona");
+    const AiPersonaDecl* fr = c ? c->FindPersona("fremen") : nullptr;
+    Check(fr && fr->speech == "FixtureSpeechA" && fr->teamNames.size() == 2 && fr->wormNames.size() == 4 && fr->cosmetics.size() == 2 &&
+              fr->cosmetics[0].first == "grave" && !fr->hidden && c->FindPersona("neutral")->hidden,
+          "a persona's speech bank, name pools, cosmetics preset and hidden flag");
+    Check(MakeWorld(true, false, 2).reg.ai.empty() && MakeWorld().reg.ai.empty(), "a disabled or missing brain mod adds no catalogue");
+    {
+        const auto lines = Describe(reg);
+        Check(!lines.empty() && lines.back().find("mentat 1.0.0 aiCatalog: levels 1 2 3 4 5 6; personas fremen reaver tactician neutral(hidden)") == 0,
+              "Describe lists the catalogue: " + (lines.empty() ? std::string() : lines.back()));
+    }
+
+    // The design's sample (DESIGN 3.14) resolves to its canonical form: sorted keys, sides sorted, defaults filled.
+    Resolved r;
+    auto p = ValidateText(RosterDoc(kRosterTeams), reg, &r);
+    const std::string want =
+        R"("teams":{"ai":[{"level":3,"name":"House Varkesh","owner":"ST:dbba0","persona":"fremen","seed":917253,"side":1,"worms":4},)"
+        R"({"level":6,"name":"House Morvane","owner":"ST:dbba1","persona":"reaver","seed":55120,"side":2,"worms":4}],"max":8,)"
+        R"("sides":[["ST:dbba0"],["ST:dbba1"]],"slots":32,"spawns":"safe","takeover":{"afkTurns":2,"level":3,"on":true},"worms":[8,8,0,0]})";
+    Check(p.empty() && r.canonical.find(want) != std::string::npos, "the roster's canonical member: " + r.canonical.substr(0, 40) + "... " + Dump(p));
+    Check(r.canonical.find(R"("deps":{"mentat":"1.0.0"})") != std::string::npos, "a roster depends on the brain mod's version");
+    {
+        Resolved again;
+        Check(ValidateText(r.canonical, reg, &again).empty() && again.canonical == r.canonical && again.sha256 == r.sha256,
+              "the resolved roster round-trips");
+        // Another order, the default brain written out and the sides' keys reordered: the same bytes.
+        const std::string reordered = R"({"takeover":{"afkTurns":2,"on":true},"ai":[{"worms":4,"side":1,"seed":917253,"persona":"fremen","level":3,"owner":"ST:dbba0","name":"House Varkesh","brain":"mentat"},)"
+                                      R"({"brain":"mentat","name":"House Morvane","owner":"ST:dbba1","level":6,"persona":"reaver","seed":55120,"worms":4,"side":2}],)"
+                                      R"("sides":[["ST:dbba0"],["ST:dbba1"]],"max":8,"slots":32,"worms":[8,8]})";
+        Check(ValidateText(RosterDoc(reordered), reg, &again).empty() && again.sha256 == r.sha256, "key order, brain \"mentat\" and defaults do not change the hash");
+    }
+    {
+        Resolved a, b;
+        ValidateText(RosterDoc(R"({"sides":[["ST:b","ST:a"],["ST:c"]]})"), reg, &a);
+        ValidateText(RosterDoc(R"({"sides":[["ST:a","ST:b"],["ST:c"]]})"), reg, &b);
+        Check(!a.sha256.empty() && a.sha256 == b.sha256 && a.canonical.find(R"("sides":[["ST:a","ST:b"],["ST:c"]])") != std::string::npos,
+              "a side's keys are sorted; the sides keep their order");
+        ValidateText(RosterDoc(R"({"sides":[[3,1],[2]]})"), reg, &a);
+        Check(a.canonical.find(R"("sides":[[1,3],[2]])") != std::string::npos, "offline sides are team numbers, sorted, written as numbers: " + a.canonical);
+    }
+
+    // Every new member is absent when unused: the document is then exactly the 0.20 one.
+    {
+        Resolved none, x;
+        ValidateText(Doc("vanilla/FE.Scheme.Standard", R"("teams":{"worms":8})"), reg, &none);
+        for (const char* t : {R"({"worms":8,"ai":[]})", R"({"worms":8,"max":4})", R"({"worms":8,"sides":[]})", R"({"worms":8,"takeover":{"on":false}})",
+                              R"({"worms":8,"takeover":{"on":false,"level":5,"afkTurns":3}})", R"({"worms":8,"takeover":{}})",
+                              R"({"worms":8,"ai":[],"max":4,"sides":[],"takeover":{"on":false}})"}) {
+            Check(ValidateText(RosterDoc(t), reg, &x).empty() && x.sha256 == none.sha256 && x.canonical == none.canonical,
+                  std::string("an unused roster member is absent: ") + t);
+        }
+        Resolved bare;
+        ValidateText(Doc("vanilla/FE.Scheme.Standard"), reg, &bare);
+        for (const char* t : {R"({"spawns":"engine","ai":[]})", R"({"spawns":"engine","max":4,"takeover":{"on":false},"sides":[]})"})
+            Check(ValidateText(RosterDoc(t), reg, &x).empty() && x.sha256 == bare.sha256, std::string("a no-op member with unused roster members is absent: ") + t);
+        Check(ValidateText(RosterDoc(R"({"spawns":"engine","max":8})"), reg, &x).empty() && x.canonical.find(R"("teams":{"max":8,"spawns":"engine"})") != std::string::npos,
+              "max 8 alone is kept (it is not a no-op)");
+        Check(ValidateText(RosterDoc(R"({"spawns":"engine","takeover":{"on":true}})"), reg, &x).empty() &&
+                  x.canonical.find(R"("teams":{"spawns":"engine","takeover":{"afkTurns":2,"level":3,"on":true}})") != std::string::npos &&
+                  x.canonical.find(R"("deps":{"mentat":"1.0.0"})") != std::string::npos,
+              "takeover alone is kept with its defaults and depends on the brain mod: " + x.canonical);
+        Check(ValidateText(RosterDoc(R"({"max":8})"), reg, &x).empty() && x.canonical.find("mentat") == std::string::npos,
+              "max 8 without AI does not depend on the brain mod");
+    }
+
+    // Validation codes.
+    std::vector<Problem> q;   // the last bad() call's problems (the returned pointer points into it)
+    auto bad = [&](const Registry& rg, const std::string& teams, const char* path, const char* code, const char* what) {
+        Resolved x;
+        q = ValidateText(RosterDoc(teams), rg, &x);
+        const Problem* h = Has(q, path, code);
+        Check(h && x.canonical.empty(), std::string(what) + ": expected " + code + " at " + path + ", got " + Dump(q));
+        return h;
+    };
+    const std::string ok1 = R"("name":"House Varkesh","level":3,"persona":"fremen","seed":7,"worms":4)";
+    auto ai = [&](const std::string& extra) { return std::string(R"({"ai":[{)") + ok1 + extra + "}]}"; };
+    Check(ValidateText(RosterDoc(ai("")), reg, &r).empty(), "a minimal AI entry validates");
+    const Problem* h = bad(reg, R"({"ai":[{"name":"A","level":0,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].level", "range", "level 0");
+    Check(h && h->hasRange && h->min == 1 && h->max == 6, "the level range is 1..6");
+    bad(reg, R"({"ai":[{"name":"A","level":7,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].level", "range", "level 7");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"fremen","seed":16777216,"worms":4}]})", "teams.ai[0].seed", "range", "seed 2^24");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"fremen","seed":-1,"worms":4}]})", "teams.ai[0].seed", "range", "seed -1");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"fremen","seed":7,"worms":9}]})", "teams.ai[0].worms", "range", "worms 9");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"fremen","seed":7,"worms":0}]})", "teams.ai[0].worms", "range", "worms 0");
+    bad(reg, ai(R"(,"side":5)"), "teams.ai[0].side", "range", "side 5");
+    bad(reg, ai(R"(,"side":0)"), "teams.ai[0].side", "range", "side 0");
+    bad(reg, ai(R"(,"owner":"ST dbba0")"), "teams.ai[0].owner", "ai_owner", "an owner that is not a player key");
+    bad(reg, ai(R"(,"owner":7)"), "teams.ai[0].owner", "ai_owner", "a numeric owner");
+    bad(reg, ai(R"(,"colour":"red")"), "teams.ai[0].colour", "unknown_field", "an unknown AI field");
+    bad(reg, ai(R"(,"brain":"Bad Id")"), "teams.ai[0].brain", "type", "a bad brain id");
+    bad(reg, ai(R"(,"brain":"other")"), "teams.ai[0].brain", "ai_unavailable", "a brain mod that is not here");
+    h = bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"house","seed":7,"worms":4}]})", "teams.ai[0].persona", "enum", "an unknown persona");
+    Check(h && h->allowed == std::vector<std::string>({"fremen", "reaver", "tactician", "neutral"}), "the persona enum lists the catalogue");
+    bad(reg, R"({"ai":[{"level":3,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].name", "type", "no name");
+    bad(reg, R"({"ai":[{"name":"","level":3,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].name", "range", "an empty name");
+    bad(reg, R"({"ai":[{"name":"An AI team name over 31 bytes long","level":3,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].name", "range", "a long name");
+    bad(reg, R"({"ai":[{"name":"A","persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].level", "type", "no level");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"seed":7,"worms":4}]})", "teams.ai[0].persona", "type", "no persona");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"fremen","worms":4}]})", "teams.ai[0].seed", "type", "no seed");
+    bad(reg, R"({"ai":[{"name":"A","level":3,"persona":"fremen","seed":7}]})", "teams.ai[0].worms", "type", "no worms");
+    bad(reg, R"({"ai":[{"name":"A","level":2.5,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].level", "type", "a fractional level");
+    bad(reg, R"({"ai":{}})", "teams.ai", "type", "ai as an object");
+    bad(reg, R"({"ai":[7]})", "teams.ai[0]", "type", "an AI entry that is not an object");
+    {
+        std::string four = R"({"ai":[)", nine = R"({"max":8,"ai":[)";
+        for (int i = 0; i < 4; ++i) four += std::string(i ? "," : "") + "{" + ok1 + "}";
+        for (int i = 0; i < 9; ++i) nine += std::string(i ? "," : "") + "{" + ok1 + "}";
+        bad(reg, four + "]}", "teams.ai", "too_many_teams", "4 AI teams and a human without max 8");
+        bad(reg, nine + "]}", "teams.ai", "too_many_teams", "9 AI teams");
+        bad(reg, R"({"max":8,"ai":[)" + four.substr(7) + "]}", "teams.sides", "too_many_sides", "4 AI teams on sides of their own and a human: 5 sides");
+        std::string fourSided = R"({"max":8,"ai":[)";
+        for (int i = 0; i < 4; ++i) fourSided += std::string(i ? "," : "") + "{" + ok1 + ",\"side\":" + std::to_string(i % 2 + 1) + "}";
+        Check(ValidateText(RosterDoc(fourSided + "]}"), reg, &r).empty(), "4 AI teams on 2 sides with max 8 validate");
+        bad(reg, R"({"max":8,"sides":[["ST:a"],["ST:b"],["ST:c"]],"ai":[)" + std::string("{") + ok1 + "},{" + ok1 + "},{" + ok1 + "}]}", "teams.sides",
+            "too_many_sides", "6 teams on 3 + 3 sides");
+        std::string threeHumans = R"({"sides":[["ST:a"],["ST:b"],["ST:c"]],"ai":[{)" + ok1 + "},{" + ok1 + "}]}";
+        bad(reg, threeHumans, "teams.ai", "too_many_teams", "3 humans and 2 AI without max 8");
+    }
+    h = bad(reg, R"({"max":5})", "teams.max", "enum", "max 5");
+    Check(h && h->allowed == std::vector<std::string>({"4", "8"}), "the max enum lists 4 and 8");
+    bad(reg, R"({"max":"8"})", "teams.max", "enum", "a string max");
+    bad(reg, R"({"sides":[["ST:a"],["ST:b"],["ST:c"],["ST:d"],["ST:e"]]})", "teams.sides", "too_many_sides", "5 sides");
+    bad(reg, R"({"sides":[[]]})", "teams.sides[0]", "range", "an empty side");
+    bad(reg, R"({"sides":[["ST:a","ST:b","ST:c","ST:d","ST:e"]]})", "teams.sides[0]", "range", "a side of 5");
+    bad(reg, R"({"sides":[["ST:a"],["ST:a"]]})", "teams.sides[1][0]", "duplicate_key", "a key on two sides");
+    bad(reg, R"({"sides":[["ST:a",1]]})", "teams.sides", "type", "keys and numbers mixed");
+    bad(reg, R"({"sides":[[5]]})", "teams.sides[0][0]", "range", "team number 5");
+    bad(reg, R"({"sides":[["ST dbba0"]]})", "teams.sides[0][0]", "type", "a bad key");
+    bad(reg, R"({"sides":"ST:a"})", "teams.sides", "type", "sides as a string");
+    bad(reg, R"({"takeover":{"on":true,"level":7}})", "teams.takeover.level", "range", "takeover level 7");
+    bad(reg, R"({"takeover":{"on":true,"afkTurns":0}})", "teams.takeover.afkTurns", "range", "afkTurns 0");
+    bad(reg, R"({"takeover":{"on":true,"afkTurns":11}})", "teams.takeover.afkTurns", "range", "afkTurns 11");
+    bad(reg, R"({"takeover":{"on":"yes"}})", "teams.takeover.on", "type", "takeover on as a string");
+    bad(reg, R"({"takeover":{"on":true,"who":1}})", "teams.takeover.who", "unknown_field", "an unknown takeover field");
+    bad(reg, R"({"takeover":true})", "teams.takeover", "type", "takeover as a bool");
+    {
+        Resolved x;
+        std::vector<Problem> nq;
+        TeamsCanon(reg, R"({"nope":1})", &x, &nq);
+        const Problem* k = Has(nq, "teams.nope", "unknown_field");
+        Check(k && k->message.find("max, sides, ai, takeover") != std::string::npos, "the unknown teams key message lists the roster keys");
+    }
+
+    // Without the brain mod (absent or off) the roster is refused with ai_unavailable; a takeover-only document too.
+    for (int m : {0, 2}) {
+        World nw = MakeWorld(true, false, m);
+        bad(nw.reg, ai(""), "teams.ai[0]", "ai_unavailable", "AI teams without the brain mod");
+        bad(nw.reg, R"({"takeover":{"on":true}})", "teams.takeover", "ai_unavailable", "takeover without the brain mod");
+        Check(ValidateText(RosterDoc(R"({"max":8,"sides":[["ST:a"],["ST:b"]]})"), nw.reg, &r).empty(), "max and sides need no brain mod");
+    }
+    // A brain mod at another version: the resolved document's deps entry is ai_unavailable, not deps.
+    {
+        Resolved x;
+        ValidateText(RosterDoc(R"({"takeover":{"on":true}})"), reg, &x);
+        std::string other = x.canonical;
+        const size_t at = other.find(R"("mentat":"1.0.0")");
+        Check(at != std::string::npos, "the takeover document lists mentat 1.0.0");
+        if (at != std::string::npos) other.replace(at, 16, R"("mentat":"1.0.1")");
+        Resolved y;
+        const auto dq = ValidateText(other, reg, &y);
+        Check(Has(dq, "deps.mentat", "ai_unavailable") && !Has(dq, "deps.mentat", "deps"), "a brain at another version is ai_unavailable: " + Dump(dq));
+    }
+    // A level the catalogue does not list is enum (a brain may offer fewer levels).
+    {
+        World lw = MakeWorld(true, false, 1);
+        lw.reg.ai[0].decl.levels.pop_back();   // no God
+        bad(lw.reg, R"({"ai":[{"name":"A","level":6,"persona":"fremen","seed":7,"worms":4}]})", "teams.ai[0].level", "enum", "a level the brain does not offer");
+        bad(lw.reg, R"({"takeover":{"on":true,"level":6}})", "teams.takeover.level", "enum", "a takeover level the brain does not offer");
+    }
+    // The registry schema lists the catalogue's personas and levels.
+    {
+        const std::string sc = Schema(reg);
+        js::Value v;
+        js::Error e;
+        Check(js::Parse(sc, &v, &e) && sc.find(R"("enum":["fremen","reaver","tactician","neutral"])") != std::string::npos &&
+                  sc.find(R"("enum":[1,2,3,4,5,6])") != std::string::npos,
+              "the registry schema lists the personas and levels");
+        js::Value sv;
+        Check(js::Parse(StaticSchema(), &sv, &e), "the static schema parses");
+    }
+
+    // teams::Plan with AI teams after the humans (DESIGN 3.13): ties go to the highest team number, so AI teams give up
+    // worms first.
+    Check(PlanText({8, 8, 6, 6, 6}, 5, {}, 32) == "7/7/6/6/6 clamped 32", "2 humans x 8 + 3 AI x 6 at 32: " + PlanText({8, 8, 6, 6, 6}, 5, {}, 32));
+    Check(PlanText({8, 8, 8, 8, 8, 8, 8, 8}, 8, {}, 32) == "4/4/4/4/4/4/4/4 clamped 32", "8 teams of 8 at 32: 4 each");
+    Check(PlanText({8, 8, 8, 8, 8, 8, 8, 8}, 8, {}, 16) == "2/2/2/2/2/2/2/2 clamped 16", "8 teams of 8 at 16: 2 each");
+    Check(PlanText({4, 4, 4, 4, 4}, 5, {}, 16) == "4/3/3/3/3 clamped 16", "5 x 4 at 16: the later teams give first: " + PlanText({4, 4, 4, 4, 4}, 5, {}, 16));
+}
+
+// docs/spice.md "aiCatalog": bad catalogues are load errors with a field path.
+void SpiceAiCatalog() {
+    const fs::path tmp = fs::temp_directory_path() / "melange_rules_ai_selftest";
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+    auto load = [&](const std::string& catalog, std::string* field) {
+        const fs::path dir = tmp / "brainx";
+        fs::create_directories(dir, ec);
+        std::ofstream(dir / "spice.json", std::ios::binary)
+            << R"({"spiceVersion":1,"id":"brainx","version":"1.0.0","name":"B","kind":"content","melange":{"range":">=0.21.0"},)"
+               R"("permissions":{"unsafe":false,"filesystem":"none"},"entry":{"sim":"s.lua"},"aiCatalog":)"
+            << catalog << "}";
+        sp::Manifest m;
+        std::vector<sp::Error> errs;
+        const bool ok = sp::Parse(dir.wstring(), &m, &errs);
+        *field = errs.empty() ? "" : errs[0].field;
+        return ok && errs.empty() && m.hasAiCatalog;
+    };
+    std::string f;
+    const std::string goodP = R"("personas":[{"id":"p","label":"P"}])";
+    Check(load(R"({"levels":[{"level":1,"label":"One"}],)" + goodP + "}", &f), "a minimal catalogue loads: " + f);
+    struct Bad {
+        std::string cat, field, what;
+    };
+    const Bad bads[] = {
+        {"[]", "aiCatalog", "not an object"},
+        {R"({"levels":[],)" + goodP + "}", "aiCatalog.levels", "no levels"},
+        {R"({"levels":[{"level":7,"label":"X"}],)" + goodP + "}", "aiCatalog.levels[0].level", "level 7"},
+        {R"({"levels":[{"level":2,"label":"X"},{"level":1,"label":"Y"}],)" + goodP + "}", "aiCatalog.levels[1].level", "descending levels"},
+        {R"({"levels":[{"level":1}],)" + goodP + "}", "aiCatalog.levels[0].label", "no label"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[]})", "aiCatalog.personas", "no personas"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"Bad","label":"P"}]})", "aiCatalog.personas[0].id", "a bad persona id"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"p","label":"P"},{"id":"p","label":"Q"}]})", "aiCatalog.personas[1].id", "a duplicate persona"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"p","label":"P","cosmetics":{"cape":"x"}}]})", "aiCatalog.personas[0].cosmetics.cape", "an unknown look"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"p","label":"P","names":{"teams":["An invented name over 31 bytes!!"]}}]})",
+         "aiCatalog.personas[0].names.teams", "a long name"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"p","label":"P","names":{"teams":["A","A"]}}]})", "aiCatalog.personas[0].names.teams", "a name twice"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"p","label":"P","voice":"x"}]})", "aiCatalog.personas[0].voice", "an unknown persona key"},
+        {R"({"levels":[{"level":1,"label":"X"}],"personas":[{"id":"p","label":"P","hidden":1}]})", "aiCatalog.personas[0].hidden", "hidden not a bool"},
+        {R"({"levels":[{"level":1,"label":"X"}],)" + goodP + R"(,"extra":1})", "aiCatalog.extra", "an unknown catalogue key"},
+    };
+    for (const Bad& b : bads) Check(!load(b.cat, &f) && f == b.field, "aiCatalog refused (" + b.what + "): expected " + b.field + ", got '" + f + "'");
+    fs::remove_all(tmp, ec);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--v020") == 0) {
+        World w = MakeWorld();
+        for (const V020& v : kV020) {
+            Resolved r;
+            const auto p = ValidateText(v.doc, w.reg, &r);
+            printf("%s %s\n", r.sha256.c_str(), p.empty() ? "" : ProblemsJson(p).c_str());
+        }
+        return 0;
+    }
     if (argc > 1 && std::strcmp(argv[1], "--schema") == 0) {
         printf("%s\n", StaticSchema().c_str());
         return 0;
@@ -738,6 +1104,10 @@ int main(int argc, char** argv) {
     ResolveSandworms(w.reg);
     Errors(w.reg);
     Teams(w.reg);
+    V020Hashes();
+    Roster();
+    SpiceAiCatalog();
+    PlanEquals020();
     Availability();
     Schema(w);
     SpiceModes();

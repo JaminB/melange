@@ -292,6 +292,89 @@ void TestChanges() {
     Check(CountChanges(R"({"mode":"nope/x"})", reg) == -1, "unknown mode");
     Check(CountChanges("not json", reg) == -1, "not json");
 }
+
+// 0.21: the roster's ack gate (rules/lobby.cpp acks what RosterGate says before the validation).
+void TestRosterGate() {
+    Check(PlayerKey(0x01100001000DBBA0ull) == "ST:dbba0" && PlayerKey(0x1100001000DBBA1ull) == "ST:dbba1" && PlayerKey(0) == "ST:0",
+          "PlayerKey is ST: and the low 32 bits in lower-case hex: " + PlayerKey(0x01100001000DBBA0ull));
+    Registry with, without, off;
+    AiCatalog c;
+    c.mod = "mentat", c.version = "1.0.0";
+    c.decl.levels = {{1, "CPU 1"}, {3, "CPU 3"}, {6, "God"}};
+    AiPersonaDecl fr;
+    fr.id = "fremen", fr.label = "Fremen";
+    c.decl.personas = {fr};
+    with.ai = {c};
+    off.mods.push_back({"mentat", "Mentat", "1.0.0", false, {}});   // installed but off: BuildRegistry adds no catalogue
+    auto doc = [](const std::string& teams, const std::string& deps = R"({"mentat":"1.0.0"})") {
+        return R"({"deps":)" + deps + R"(,"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard","resolved":1,"teams":)" + teams + "}";
+    };
+    const std::string aiDoc = doc(R"({"ai":[{"level":3,"name":"House Varkesh","owner":"ST:dbba0","persona":"fremen","seed":7,"side":1,"worms":4}],"spawns":"safe"})");
+    const std::string takeDoc = doc(R"({"spawns":"safe","takeover":{"afkTurns":2,"level":3,"on":true}})");
+    const std::string maxDoc = doc(R"({"max":8,"spawns":"safe"})", "{}");
+    const std::string plain = doc(R"({"spawns":"safe","worms":[8,8,8,8]})", "{}");
+    RosterCaps ready;
+    ready.aiReady = true, ready.teams8Ready = true;
+    RosterCaps none;
+    std::string why;
+    // No roster: nothing to gate, whatever this machine has (0.20 documents are acked as in 0.20).
+    for (const std::string& d : {plain, std::string(R"({"mode":"x"})"), std::string(), std::string("not json")})
+        Check(RosterGate(d, without, none, &why).empty(), "a document without a roster passes the gate: " + d);
+    // ai_unavailable: no AI layer, no brain mod (absent or off), the brain at another version. A takeover-only document
+    // gates exactly like ai (critique B2).
+    for (const std::string* d : {&aiDoc, &takeDoc}) {
+        Check(RosterGate(*d, with, none, &why) == kAiUnavailable && why.find("no AI-team layer") != std::string::npos, "no AI layer: ai_unavailable: " + why);
+        Check(RosterGate(*d, without, ready, &why) == kAiUnavailable && why.find("mentat is not enabled") != std::string::npos,
+              "no brain mod: ai_unavailable: " + why);
+        Check(RosterGate(*d, off, ready, &why) == kAiUnavailable, "the brain mod off: ai_unavailable");
+        Check(RosterGate(*d, with, ready, &why).empty(), "AI layer and brain mod at the version: no error: " + why);
+    }
+    const std::string aiDoc101 = doc(R"({"ai":[{"level":3,"name":"A","persona":"fremen","seed":7,"worms":4}],"spawns":"safe"})", R"({"mentat":"1.0.1"})");
+    Check(RosterGate(aiDoc101, with, ready, &why) == kAiUnavailable && why.find("1.0.1 in the rules, 1.0.0 here") != std::string::npos,
+          "the brain at another version: ai_unavailable: " + why);
+    const std::string otherBrain = doc(R"({"ai":[{"brain":"other","level":3,"name":"A","persona":"fremen","seed":7,"worms":4}],"spawns":"safe"})", "{}");
+    Check(RosterGate(otherBrain, with, ready, &why) == kAiUnavailable && why.find("other is not enabled") != std::string::npos, "another brain mod: " + why);
+    // teams8_unavailable: max 8 without the 8-team layer (with or without AI).
+    RosterCaps no8 = ready;
+    no8.teams8Ready = false;
+    Check(RosterGate(maxDoc, without, no8, &why) == kTeams8Unavailable && why == "this machine can't hold more than 4 teams", "max 8 without t8: " + why);
+    Check(RosterGate(maxDoc, without, ready, &why).empty(), "max 8 with t8: no error");
+    // The AI layer comes first: a document with both reports ai_unavailable.
+    const std::string both = doc(R"({"ai":[{"level":3,"name":"A","persona":"fremen","seed":7,"worms":4}],"max":8,"spawns":"safe"})");
+    Check(RosterGate(both, with, none, &why) == kAiUnavailable, "ai_unavailable before teams8_unavailable");
+    Check(RosterGate(both, with, no8, &why) == kTeams8Unavailable, "teams8_unavailable with the AI layer ready");
+    // ai_owner (online): no owner, or an owner who is not a lobby member.
+    RosterCaps lobby = ready;
+    lobby.online = true;
+    lobby.members = {"ST:dbba0", "ST:dbba1"};
+    Check(RosterGate(aiDoc, with, lobby, &why).empty(), "an owner in the lobby: no error: " + why);
+    RosterCaps gone = lobby;
+    gone.members = {"ST:dbba1"};
+    Check(RosterGate(aiDoc, with, gone, &why) == kAiOwner && why.find("ST:dbba0 is not in the lobby") != std::string::npos, "an owner who left: " + why);
+    const std::string noOwner = doc(R"({"ai":[{"level":3,"name":"A","persona":"fremen","seed":7,"worms":4}],"spawns":"safe"})");
+    Check(RosterGate(noOwner, with, lobby, &why) == kAiOwner && why.find("has no owner") != std::string::npos, "online, an AI team needs an owner: " + why);
+    Check(RosterGate(noOwner, with, ready, &why).empty(), "offline, no owner is the local machine");
+    // Online counts: the lobby's humans plus the AI teams against max, and the sides once there are more than 4 teams.
+    RosterCaps four = lobby;
+    four.members = {"ST:a", "ST:b", "ST:c", "ST:dbba0"};
+    Check(RosterGate(aiDoc, with, four, &why) == "too_many_teams", "4 players and 1 AI without max 8: too_many_teams: " + why);
+    const std::string eightOk = doc(R"({"ai":[{"level":3,"name":"A","owner":"ST:dbba0","persona":"fremen","seed":7,"side":1,"worms":4}],"max":8,"sides":[["ST:a","ST:dbba0"],["ST:b"],["ST:c"]],"spawns":"safe"})");
+    Check(RosterGate(eightOk, with, four, &why).empty(), "5 teams on 3 sides with max 8: no error: " + why);
+    const std::string fiveSides = doc(R"({"ai":[{"level":3,"name":"A","owner":"ST:dbba0","persona":"fremen","seed":7,"worms":4}],"max":8,"spawns":"safe"})");
+    Check(RosterGate(fiveSides, with, four, &why) == "too_many_sides", "5 teams on sides of their own: too_many_sides: " + why);
+    // The ack text for each code builds and parses (a 0.20 member acks the same documents err:unknown_field).
+    for (const char* code : {kAiUnavailable, kTeams8Unavailable, kAiOwner}) {
+        Ack a;
+        a.kind = AckKind::Error, a.hash16 = "0123456789abcdef", a.code = code;
+        const Ack b = ParseAck(BuildAck(a));
+        Check(BuildAck(a) == std::string("1;0123456789abcdef;err:") + code && b.kind == AckKind::Error && b.code == code, std::string("the ack for ") + code);
+        Member self, bob;
+        self.name = "Host", self.self = true, self.hasMlg = true, self.version = "0.21.0", self.ack = "1;0123456789abcdef;ok";
+        bob.name = "Bob", bob.hasMlg = true, bob.version = "0.21.0", bob.ack = BuildAck(a);
+        const HoldVerdict v = EvaluateHold("0123456789abcdef", false, {self, bob});
+        Check(v.hold && v.why.find(std::string("Bob can't use these rules (") + code + ")") == 0, "the start is held like unknown_field: " + v.why);
+    }
+}
 }  // namespace
 
 int main() {
@@ -303,6 +386,7 @@ int main() {
     TestVersion();
     TestHold();
     TestSlotsGate();
+    TestRosterGate();
     TestChanges();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

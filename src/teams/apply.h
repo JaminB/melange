@@ -31,7 +31,7 @@ void OnVmClosed();
 // frozen rules document's teams member (the Test wins, logged; the two are never mixed). One-shot: the VM's creation
 // consumes it; null (or Fail/Disarm of the Test) clears it. worms 0 = the lobby's count.
 struct TestSpec {
-    int worms[kMaxTeams] = {0, 0, 0, 0};
+    int worms[kEngineTeams] = {0, 0, 0, 0};
     bool safeSpawns = false;
     int slots = 16;              // 16 or 32 (level.test slots); the plan cap and the w32 mode of this VM
     uint32_t skipPass1 = 0;      // spawnsDebug.skipPass1 slot mask (slots 0..cap-1; handed to spawns::SetDebugSkip at this VM)
@@ -45,7 +45,7 @@ struct Policy {
     int slots = 16;              // the plan cap and the w32 mode this VM runs with (32 only when w32 is ready)
     bool safeSpawns = false;     // spawns "safe": the solver is armed
     int n = 0;                   // NumberOfTeams
-    int counts[kMaxTeams] = {};  // the final counts (what plays)
+    int counts[kEngineTeams] = {};  // the final counts (what plays)
     bool wrap = false;           // melangeInitialise ran in place of Initialise for this VM
     uint32_t vm = 0;             // lua50::ContextSerial() of the VM
 };
@@ -65,7 +65,7 @@ void PublishApplied(uint64_t solverDigest);
 struct Report {
     bool hasTeams = false, published = false;
     int n = 0;
-    int counts[kMaxTeams] = {};
+    int counts[kEngineTeams] = {};
     uint64_t digest = 0;
     int slots = 16;
     std::string fnv16;           // TeamsFnv(n, counts, digest[, slots, patch fnv]) once published

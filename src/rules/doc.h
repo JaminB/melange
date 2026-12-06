@@ -22,7 +22,8 @@ constexpr size_t kMaxNameChars = 80, kMaxNoteChars = 280;
 
 // One validation error. `path` is dotted ("weapons.Bazooka.ammo", "mods.sandtide.teamClockMs", "" for the document).
 // Codes: unknown_mode, mode_unavailable, unknown_field, unknown_weapon, unknown_mod, unknown_setting, type, range,
-// enum, too_large, format, duplicate_key, locked, not_int24, deps.
+// enum, too_large, format, duplicate_key, locked, not_int24, deps; for the roster (Melange 0.21, docs/rules.md "AI teams"):
+// too_many_teams, too_many_sides, ai_owner, ai_unavailable.
 struct Problem {
     std::string path, code, message;
     bool hasRange = false;
@@ -67,16 +68,26 @@ struct Clone {
     std::string mod;
 };
 
+// An enabled brain mod's AI catalogue (spice.json "aiCatalog", Melange 0.21).
+struct AiCatalog {
+    std::string mod, version;   // the declaring mod and its version
+    AiCatalogDecl decl;
+    const AiPersonaDecl* FindPersona(std::string_view id) const;
+    bool HasLevel(int level) const;
+};
+
 struct Registry {
     std::vector<Style> styles;
     std::vector<Mode> modes;
     std::vector<ModEntry> mods;
     std::vector<Clone> clones;
+    std::vector<AiCatalog> ai;   // enabled mods' AI catalogues, in mod order (Melange 0.21)
 
     const Style* FindStyle(std::string_view key) const;
     const Mode* FindMode(std::string_view id) const;
     const ModEntry* FindMod(std::string_view id) const;
     const Clone* FindClone(std::string_view name) const;   // "kWeaponAcidSpitter" or "AcidSpitter"
+    const AiCatalog* FindAi(std::string_view mod) const;     // an enabled brain mod's catalogue, null when none
     // Every match setting `mod` declares: its modes' settings, then its matchSettings.
     std::vector<const SettingDecl*> MatchSettings(std::string_view mod) const;
 };
@@ -88,15 +99,50 @@ struct Resolved {
     std::string mode, schemeName;
 };
 
+// One AI team of the roster (teams.ai[i], Melange 0.21; docs/rules.md "AI teams").
+constexpr const char* kDefaultBrain = "mentat";
+constexpr int kMaxSides = 4;            // alliances (colours): the engine has 4
+constexpr int64_t kMaxAiSeed = (1 << 24) - 1;
+constexpr int kMaxAfkTurns = 10;
+struct AiEntry {
+    std::string name;      // the team name (invented; 1..31 bytes)
+    std::string owner;     // the lobby member key whose machine plays it ("ST:dbba0"); "" = absent (offline: local)
+    std::string persona;   // a persona id of the brain's aiCatalog
+    std::string brain;     // the brain mod; "" = absent = kDefaultBrain
+    int level = 0;         // 1..6 (6 = God)
+    int64_t seed = 0;      // 0..2^24-1
+    int worms = 0;         // 1..8
+    int side = 0;          // 1..4; 0 = absent (a side of its own)
+    const std::string& Brain() const;
+};
+struct TakeoverSpec {
+    bool on = false;       // false resolves to absent
+    int level = 3;         // 1..6: the level a taken seat plays at
+    int afkTurns = 2;      // 1..10: idle own turns before an AFK takeover
+};
+
 // The "teams" member (docs/rules.md): worms is 1..8 for every team or up to 4 entries 0..8 (0 = the lobby's count), spawns
-// is "safe" (default) or "engine". Problems carry paths under "teams". False when there is any.
+// is "safe" (default) or "engine", slots 16 or 32. Melange 0.21 adds the roster: ai, sides, max and takeover, each absent
+// when unused. Problems carry paths under "teams". False when there is any.
 struct TeamsSpec {
     int worms[4] = {0, 0, 0, 0};   // padded with 0; all 0 when worms is absent
     bool anyWorms = false;         // some entry is not 0
     std::string spawns = "safe";
     int slots = 16;                // 16 or 32; 16 resolves to absent
+    int max = 4;                   // 4 or 8 teams; 4 resolves to absent
+    std::vector<std::vector<std::string>> sides;   // up to 4 lists of human keys (or frontend team numbers as "1".."4")
+    bool sidesNumeric = false;     // the sides hold frontend team numbers (offline), written back as numbers
+    std::vector<AiEntry> ai;       // the AI teams in roster order (they start after the humans)
+    TakeoverSpec takeover;
+    // Any 0.21 roster member is in effect: ai, sides, max 8 or takeover on. Without one the member is a 0.20 one.
+    bool HasRoster() const { return !ai.empty() || !sides.empty() || max != 4 || takeover.on; }
+    bool NeedsBrain() const { return !ai.empty() || takeover.on; }
 };
 bool ParseTeams(const json::Value& teams, TeamsSpec* out, std::vector<Problem>* problems);
+// The canonical JSON of a parsed teams member (sorted keys, every unused member absent); "" when it is a no-op (absent).
+std::string TeamsCanonical(const TeamsSpec& t);
+// "ST:dbba0"-style player keys: 1..32 of A-Z a-z 0-9 : _ . -
+bool ValidPlayerKey(std::string_view key);
 
 // Validates an authoring (or resolved) document and, when there is no problem and `out` is given, resolves it.
 std::vector<Problem> Validate(const json::Value& doc, const Registry& reg, Resolved* out = nullptr);

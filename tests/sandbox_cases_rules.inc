@@ -7,6 +7,17 @@ void TestRules() {
     fake_rules::g_dir = fake::g_root + L"\\rules";
     auto reg = std::make_shared<rl::Registry>();
     Expect(rules_world::Make(reg.get()), "the test registry builds");
+    {   // 0.21: a brain mod's aiCatalog (as BuildRegistry adds an enabled mod's)
+        rl::AiCatalog c;
+        c.mod = "mentat", c.version = "1.0.0";
+        c.decl.levels = {{1, "CPU 1"}, {2, "CPU 2"}, {3, "CPU 3"}, {4, "CPU 4"}, {5, "CPU 5"}, {6, "God"}};
+        rl::AiPersonaDecl fr, nt;
+        fr.id = "fremen", fr.label = "Fremen", fr.speech = "SpeechA", fr.teamNames = {"House Varkesh"}, fr.wormNames = {"Oskel", "Tavrin"};
+        fr.cosmetics = {{"hat", "HatA"}};
+        nt.id = "neutral", nt.label = "Neutral", nt.hidden = true;
+        c.decl.personas = {fr, nt};
+        reg->ai.push_back(c);
+    }
     fake_rules::g_reg = reg;
     fake_rules::g_draft = {};
     fake_rules::g_frozen = nullptr;
@@ -51,7 +62,39 @@ void TestRules() {
              "teamPlan: a document without teams plans the lobby's counts");
     ExpectEq(E("rl-read", "local p, why, probs = wum.rules.teamPlan({worms = 9}, 2) return tostring(p), why, probs[1].path, probs[1].code, probs[1].max"),
              "nil\tinvalid\tteams.worms\trange\t8", "teamPlan: a bad worms value is a problem");
-    ExpectEq(E("rl-read", "local ok = pcall(wum.rules.teamPlan, {worms = 4}, 5) return tostring(ok)"), "false", "teamPlan: nTeams outside 1..4 raises");
+    ExpectEq(E("rl-read", "local ok = pcall(wum.rules.teamPlan, {worms = 4}, 9) return tostring(ok)"), "false", "teamPlan: nTeams outside 1..8 raises");
+    ExpectEq(E("rl-read", "local ok = pcall(wum.rules.teamPlan, {worms = 4}, 0) return tostring(ok)"), "false", "teamPlan: nTeams 0 raises");
+    // 0.21: the roster's AI teams start after the humans; humans plus AI at most teams.max (4 unless max 8).
+    const std::string kAi = "local function ai(w, s) return {name = 'House Varkesh', level = 3, persona = 'fremen', seed = 7, worms = w, side = s} end ";
+    ExpectEq(E("rl-read", kAi + "local p = wum.rules.teamPlan({max = 8, slots = 32, worms = {8, 8}, ai = {ai(6, 1), ai(6, 2), ai(6, 1)}}, 2) "
+                                "return table.concat(p.counts, '/'), table.concat(p.requested, '/'), tostring(p.clamped), p.total, p.humans, p.ai, p.cap"),
+             "7/7/6/6/6\t8/8/6/6/6\ttrue\t32\t2\t3\t32", "teamPlan: 2 humans x 8 + 3 AI x 6 at 32 -> 7/7/6/6/6 (DESIGN 3.13)");
+    ExpectEq(E("rl-read", kAi + "local p = wum.rules.teamPlan({max = 8, slots = 32, worms = 8, ai = {ai(8, 1), ai(8, 2), ai(8, 1), ai(8, 2)}}, 4, {8, 8, 8, 8}) "
+                                "return table.concat(p.counts, '/'), p.total"),
+             "4/4/4/4/4/4/4/4\t32", "teamPlan: 4 humans x 8 + 4 AI x 8 at 32 -> 4 each");
+    ExpectEq(E("rl-read", kAi + "local p = wum.rules.teamPlan({ai = {ai(3)}}, 2, {5, 5}) return table.concat(p.counts, '/'), p.humans, p.ai"),
+             "5/5/3\t2\t1", "teamPlan: an AI team after the lobby's humans");
+    ExpectEq(E("rl-read", kAi + "local p, why, probs = wum.rules.teamPlan({ai = {ai(3)}}, 4) return tostring(p), why, probs[1].path, probs[1].code"),
+             "nil\tinvalid\tteams.ai\ttoo_many_teams", "teamPlan: 4 humans and an AI team without max 8");
+    ExpectEq(E("rl-read", "local p, why, probs = wum.rules.teamPlan({worms = 4}, 5) return tostring(p), why, probs[1].code"),
+             "nil\tinvalid\ttoo_many_teams", "teamPlan: 5 teams need max 8");
+    ExpectEq(E("rl-read", "local p = wum.rules.teamPlan({max = 8}, 8, {8, 8, 8, 8, 8, 8, 8, 8}) return table.concat(p.counts, '/'), p.total"),
+             "2/2/2/2/2/2/2/2\t16", "teamPlan: 8 teams at 16 (lobby counts 5..8 read)");
+    ExpectEq(E("rl-read", kAi + "local p, why, probs = wum.rules.teamPlan({ai = {{name = 'A', level = 9, persona = 'x', seed = 1, worms = 2}}}, 1) "
+                                "return tostring(p), why, probs[1].path, probs[1].code"),
+             "nil\tinvalid\tteams.ai[0].level\trange", "teamPlan: a bad AI entry is a problem");
+    // 0.21: the registry's roster limits and AI catalogues.
+    ExpectEq(E("rl-read", "local t = wum.rules.registry().teams return t.maxTeams, tostring(t.aiReady)"), "4\tfalse",
+             "registry: maxTeams 4 and no AI layer until the layers say otherwise");
+    rl::roster::SetTeams8Ready(true);
+    rl::roster::SetAiLayerReady(true);
+    ExpectEq(E("rl-read", "local t = wum.rules.registry().teams return t.maxTeams, tostring(t.aiReady)"), "8\ttrue", "registry: maxTeams 8 with the 8-team layer");
+    rl::roster::SetTeams8Ready(false);
+    rl::roster::SetAiLayerReady(false);
+    ExpectEq(E("rl-read", "local a = wum.rules.registry().ai return #a, a[1].mod, a[1].version, #a[1].levels, a[1].levels[6].label, tostring(a[1].levels[6].god), "
+                          "a[1].personas[1].id, a[1].personas[1].speech, a[1].personas[1].teamNames[1], #a[1].personas[1].wormNames, a[1].personas[1].cosmetics.hat, "
+                          "tostring(a[1].personas[2].hidden)"),
+             "1\tmentat\t1.0.0\t6\tGod\ttrue\tfremen\tSpeechA\tHouse Varkesh\t2\tHatA\ttrue", "registry: the ai catalogue");
 
     // ---- writing needs permissions.rules
     for (const char* code : {"wum.rules.setDraft({})", "wum.rules.active(true)", "wum.rules.setStatus('drafting')",

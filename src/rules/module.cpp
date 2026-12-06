@@ -86,6 +86,8 @@ void Build() {
         if (!in.enabled) in.why = e.reason.empty() ? "disabled" : e.reason;
         in.modes = m.modes;
         in.matchSettings = m.matchSettings;
+        in.hasAi = m.hasAiCatalog;
+        in.ai = m.aiCatalog;
         for (const spice::Weapon& w : m.weapons) {
             const std::string base = BaseKey(w.base);
             if (!base.empty()) in.clones.push_back({w.name, w.textName, base, m.id});

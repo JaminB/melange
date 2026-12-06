@@ -47,6 +47,7 @@
 #include "rules/draft.h"
 #include "rules/lobby.h"
 #include "rules/registry.h"
+#include "rules/roster_caps.h"
 #include "tools/json_read.h"
 
 #include "rules_world.inc"

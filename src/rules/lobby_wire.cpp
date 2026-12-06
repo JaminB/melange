@@ -1,6 +1,7 @@
 #include "rules/lobby_wire.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -114,6 +115,71 @@ std::string SlotsGate(std::string_view canonical, bool w32Ready) {
     const json::Value* t = v.Get("teams");
     const json::Value* s = t && t->IsObject() ? t->Get("slots") : nullptr;
     return s && s->IsInteger() && s->number == 32 ? kW32Unavailable : "";
+}
+
+std::string PlayerKey(uint64_t steamId) {
+    char buf[16];
+    snprintf(buf, sizeof buf, "ST:%x", static_cast<unsigned>(steamId & 0xffffffffu));
+    return buf;
+}
+
+std::string RosterGate(std::string_view canonical, const Registry& reg, const RosterCaps& caps, std::string* why) {
+    auto fail = [&](const char* code, const std::string& text) {
+        if (why) *why = text;
+        return std::string(code);
+    };
+    if (canonical.find("\"teams\"") == std::string_view::npos) return "";
+    json::Value v;
+    json::Error e;
+    if (!json::Parse(std::string(canonical), &v, &e) || !v.IsObject()) return "";
+    const json::Value* tv = v.Get("teams");
+    TeamsSpec t;
+    std::vector<Problem> problems;
+    if (!tv || !ParseTeams(*tv, &t, &problems) || !t.HasRoster()) return "";   // a bad member is the validation's to report
+    if (t.NeedsBrain()) {
+        if (!caps.aiReady) return fail(kAiUnavailable, "this machine can't run AI teams (no AI-team layer)");
+        std::vector<std::string> brains;
+        for (const AiEntry& a : t.ai) brains.push_back(a.Brain());
+        if (t.takeover.on) brains.push_back(kDefaultBrain);
+        const json::Value* deps = v.Get("deps");
+        for (const std::string& b : brains) {
+            const AiCatalog* c = reg.FindAi(b);
+            if (!c) return fail(kAiUnavailable, "this machine can't run AI teams (" + b + " is not enabled here)");
+            const json::Value* dv = deps && deps->IsObject() ? deps->Get(b) : nullptr;
+            if (dv && (!dv->IsString() || dv->string != c->version))
+                return fail(kAiUnavailable, "this machine can't run AI teams (" + b + " " + (dv->IsString() ? dv->string : std::string("?")) +
+                                                " in the rules, " + c->version + " here)");
+        }
+    }
+    if (t.max == 8 && !caps.teams8Ready) return fail(kTeams8Unavailable, "this machine can't hold more than 4 teams");
+    if (!caps.online) return "";
+    for (size_t i = 0; i < t.ai.size(); ++i) {
+        const AiEntry& a = t.ai[i];
+        if (a.owner.empty()) return fail(kAiOwner, "AI team " + std::to_string(i + 1) + " (" + a.name + ") has no owner");
+        if (std::find(caps.members.begin(), caps.members.end(), a.owner) == caps.members.end())
+            return fail(kAiOwner, "AI team " + std::to_string(i + 1) + " (" + a.name + "): its owner " + a.owner + " is not in the lobby");
+    }
+    const size_t humans = caps.members.size(), teams = humans + t.ai.size();
+    if (teams > static_cast<size_t>(t.max))
+        return fail("too_many_teams", std::to_string(humans) + " players and " + std::to_string(t.ai.size()) + " AI teams are more than " +
+                                          std::to_string(t.max) + " teams");
+    if (teams > 4) {
+        size_t sides = t.sides.size(), own = 0;
+        std::vector<int> extra;
+        for (const AiEntry& a : t.ai) {
+            if (!a.side) ++own;
+            else if (a.side > static_cast<int>(t.sides.size()) && std::find(extra.begin(), extra.end(), a.side) == extra.end()) extra.push_back(a.side);
+        }
+        for (const std::string& m : caps.members) {
+            bool listed = false;
+            for (const auto& s : t.sides) listed = listed || std::find(s.begin(), s.end(), m) != s.end();
+            if (!listed) ++own;
+        }
+        sides += extra.size() + own;
+        if (sides > static_cast<size_t>(kMaxSides))
+            return fail("too_many_sides", std::to_string(sides) + " sides with " + std::to_string(teams) + " teams; at most 4");
+    }
+    return "";
 }
 
 Ack ParseAck(std::string_view v) {

@@ -1,7 +1,9 @@
 #include "rules/report.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 
 #include "rules/fields.h"
@@ -49,6 +51,21 @@ std::string UnitText(int64_t v, const std::string& unit) {
 }
 
 std::string Unquote(const std::string& s) { return s.size() >= 2 && s.front() == '"' ? s.substr(1, s.size() - 2) : s; }
+
+// A roster value for people: "" is "unset", a level 6 is "6 (God)", strings lose their quotes.
+std::string AiText(const std::string& field, const std::string& v) {
+    if (v.empty()) return "unset";
+    if (field == "level") return v == "6" ? "6 (God)" : v;
+    return Unquote(v);
+}
+// A side's canonical list (["ST:dbba0","ST:dbba1"] or [1,3]) as "ST:dbba0, ST:dbba1"; "" is "none".
+std::string SideText(const std::string& v) {
+    if (v.empty()) return "none";
+    std::string s;
+    for (char c : v)
+        if (c != '[' && c != ']' && c != '"') s += c == ',' ? std::string(", ") : std::string(1, c);
+    return s;
+}
 
 std::string FieldText(const Field& f, const std::string& s) {
     if (s.empty()) return "unset";
@@ -171,6 +188,55 @@ bool DiffResolved(std::string_view a, std::string_view b, std::vector<Change>* o
             c.kind = "teams", c.key = "slots", c.path = "teams.slots", c.from = sx, c.to = sy;
             out->push_back(c);
         }
+        // Melange 0.21's roster: max (absent = 4), sides.N (the side's list as JSON), ai.N.<field> (absent brain =
+        // "mentat" while the entry exists) and takeover.on / level / afkTurns (absent = off).
+        auto add = [&](const std::string& key, const std::string& field, const std::string& x, const std::string& y) {
+            if (x == y) return;
+            Change c;
+            c.kind = "teams", c.key = key, c.field = field, c.path = "teams." + key, c.from = x, c.to = y;
+            out->push_back(c);
+        };
+        auto maxOf = [](const Value* t) {
+            const Value* v = t ? t->Get("max") : nullptr;
+            return v && v->IsInteger() ? Scalar(*v) : std::string("4");
+        };
+        add("max", "", maxOf(ta), maxOf(tb));
+        auto arr = [](const Value* t, const char* key) -> const Value* {
+            const Value* v = t ? t->Get(key) : nullptr;
+            return v && v->IsArray() ? v : nullptr;
+        };
+        const Value* sidesA = arr(ta, "sides");
+        const Value* sidesB = arr(tb, "sides");
+        const size_t ns = std::max(sidesA ? sidesA->items.size() : 0, sidesB ? sidesB->items.size() : 0);
+        for (size_t i = 0; i < ns; ++i) {
+            auto side = [&](const Value* s) {
+                std::string j;
+                return s && i < s->items.size() && Canonical(s->items[i], &j) ? j : std::string();
+            };
+            add("sides." + std::to_string(i + 1), "", side(sidesA), side(sidesB));
+        }
+        const Value* aa = arr(ta, "ai");
+        const Value* ab = arr(tb, "ai");
+        const size_t na = std::max(aa ? aa->items.size() : 0, ab ? ab->items.size() : 0);
+        static const char* kAiFields[] = {"name", "level", "persona", "worms", "side", "owner", "seed", "brain"};
+        for (size_t i = 0; i < na; ++i)
+            for (const char* f : kAiFields) {
+                auto at = [&](const Value* a) {
+                    const Value* e = a && i < a->items.size() && a->items[i].IsObject() ? &a->items[i] : nullptr;
+                    if (!e) return std::string();
+                    const Value* v = e->Get(f);
+                    if (!v) return std::strcmp(f, "brain") == 0 ? std::string("\"") + kDefaultBrain + "\"" : std::string();
+                    return Scalar(*v);
+                };
+                add("ai." + std::to_string(i + 1) + "." + f, f, at(aa), at(ab));
+            }
+        auto take = [](const Value* t, const char* f) {
+            const Value* o = t ? t->Get("takeover") : nullptr;
+            const Value* v = o && o->IsObject() ? o->Get(f) : nullptr;
+            if (!v) return std::strcmp(f, "on") == 0 ? std::string("false") : std::string();
+            return Scalar(*v);
+        };
+        for (const char* f : {"on", "level", "afkTurns"}) add(std::string("takeover.") + f, f, take(ta, f), take(tb, f));
     }
     const Value* ma = Obj(da, "mods");
     const Value* mb = Obj(db, "mods");
@@ -250,6 +316,7 @@ std::string ExplainResolved(std::string_view resolved, std::string_view name, co
         t += line + "\n";
     }
     head = false;
+    std::set<std::string> aiDone;
     for (const Change& c : ch) {
         if (c.kind != "teams") continue;
         if (!head) t += "Teams:\n", head = true;
@@ -259,6 +326,35 @@ std::string ExplainResolved(std::string_view resolved, std::string_view name, co
         }
         if (c.key == "slots") {
             t += std::string("- ") + (c.to == "32" ? "Up to 32 worms" : "Up to 16 worms") + "\n";
+            continue;
+        }
+        if (c.key == "max") {
+            t += "- Up to " + c.to + " teams\n";
+            continue;
+        }
+        if (c.key.compare(0, 6, "sides.") == 0) {
+            t += "- Side " + c.key.substr(6) + ": " + SideText(c.to) + " (was " + SideText(c.from) + ")\n";
+            continue;
+        }
+        if (c.key.compare(0, 9, "takeover.") == 0) {
+            if (c.field == "on") t += std::string("- Seat takeover ") + (c.to == "true" ? "on" : "off") + "\n";
+            else if (c.field == "level") t += "- Seat takeover level " + AiText("level", c.to) + " (was " + AiText("level", c.from) + ")\n";
+            else t += "- Seat takeover after " + AiText("", c.to) + " idle turns (was " + AiText("", c.from) + ")\n";
+            continue;
+        }
+        if (c.key.compare(0, 3, "ai.") == 0) {
+            // One line per AI team: its changed fields in kAiFields order.
+            const std::string n = c.key.substr(3, c.key.find('.', 3) - 3);
+            if (aiDone.count(n)) continue;
+            aiDone.insert(n);
+            std::string line = "- AI team " + n + ":";
+            bool first = true;
+            for (const Change& x : ch)
+                if (x.kind == "teams" && x.key.compare(0, 4 + n.size(), "ai." + n + ".") == 0) {
+                    line += std::string(first ? " " : ", ") + x.field + " " + AiText(x.field, x.to) + " (was " + AiText(x.field, x.from) + ")";
+                    first = false;
+                }
+            t += line + "\n";
             continue;
         }
         auto cnt = [](const std::string& v) { return v.empty() || v == "0" ? std::string("the lobby's count") : v; };

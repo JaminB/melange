@@ -7,7 +7,7 @@
 namespace melange::teams {
 
 bool Backup::Held() const {
-    for (int i = 0; i < kMaxTeams; ++i)
+    for (int i = 0; i < kEngineTeams; ++i)
         if (touched[i] || touchedFirst[i]) return true;
     return false;
 }
@@ -21,12 +21,12 @@ VmResult Machine::Apply(uintptr_t init, const Spec& s, SwapFn swap, void* user) 
         return r;
     }
     int32_t n = 0;
-    if (!m_->Read32(init + kTeamsAt, &n) || n < 1 || n > kMaxTeams) {
+    if (!m_->Read32(init + kTeamsAt, &n) || n < 1 || n > kEngineTeams) {
         r.error = "GM.GameInitData's NumberOfTeams is unreadable or out of range (" + std::to_string(n) + ")";
         return r;
     }
-    int32_t cur[kMaxTeams] = {}, curFirst[kMaxTeams] = {};
-    for (int i = 0; i < kMaxTeams; ++i)
+    int32_t cur[kEngineTeams] = {}, curFirst[kEngineTeams] = {};
+    for (int i = 0; i < kEngineTeams; ++i)
         if (!m_->Read32(init + kWormsAt[i], &cur[i]) || !m_->Read32(init + kFirstAt[i], &curFirst[i])) {
             r.error = "GM.GameInitData's team entries are unreadable";
             return r;
@@ -35,7 +35,7 @@ VmResult Machine::Apply(uintptr_t init, const Spec& s, SwapFn swap, void* user) 
     b_.init = init;
     // Review a: an entry that still holds our last write is ours (a restore was missed); any other value is the
     // frontend's, and becomes the original.
-    for (int i = 0; i < kMaxTeams; ++i) {
+    for (int i = 0; i < kEngineTeams; ++i) {
         if (!(b_.touched[i] && cur[i] == b_.wrote[i])) {
             b_.orig[i] = cur[i];
             b_.touched[i] = false;
@@ -46,7 +46,7 @@ VmResult Machine::Apply(uintptr_t init, const Spec& s, SwapFn swap, void* user) 
         }
     }
     r.n = n;
-    for (int i = 0; i < kMaxTeams; ++i) {
+    for (int i = 0; i < kEngineTeams; ++i) {
         r.was[i] = cur[i];
         r.lobby[i] = i < n ? b_.orig[i] : 0;
     }
@@ -94,7 +94,7 @@ RestoreResult Machine::Restore() {
     RestoreResult r;
     if (!b_.Held() || !m_) return r;
     r.any = true;
-    for (int i = 0; i < kMaxTeams; ++i) {
+    for (int i = 0; i < kEngineTeams; ++i) {
         int32_t cur = 0;
         if (b_.touched[i]) {
             if (m_->Read32(b_.init + kWormsAt[i], &cur) && cur == b_.wrote[i]) {
@@ -113,7 +113,7 @@ RestoreResult Machine::Restore() {
             b_.touchedFirst[i] = false;
         }
     }
-    for (int i = 0; i < kMaxTeams; ++i) m_->Read32(b_.init + kWormsAt[i], &r.now[i]);
+    for (int i = 0; i < kEngineTeams; ++i) m_->Read32(b_.init + kWormsAt[i], &r.now[i]);
     return r;
 }
 
@@ -131,11 +131,11 @@ std::string WormName(int k, std::string_view w1, std::string_view w2) {
     return Utf8Cut(base, kMaxWormNameBytes - kSuffix.size()) + std::string(kSuffix);
 }
 
-uint64_t TeamsFnv(int n, const int counts[kMaxTeams], uint64_t solverDigest, int slots, uint32_t patchSetFnv) {
+uint64_t TeamsFnv(int n, const int counts[kEngineTeams], uint64_t solverDigest, int slots, uint32_t patchSetFnv) {
     uint64_t h = 0xcbf29ce484222325ull;
     auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
     byte(static_cast<uint8_t>(n));
-    for (int i = 0; i < kMaxTeams; ++i) byte(static_cast<uint8_t>(counts ? counts[i] : 0));
+    for (int i = 0; i < kEngineTeams; ++i) byte(static_cast<uint8_t>(counts ? counts[i] : 0));
     for (int i = 0; i < 8; ++i) byte(static_cast<uint8_t>(solverDigest >> (8 * i)));
     if (slots == 32) {
         byte(32);

@@ -1235,6 +1235,115 @@ bool ParseModes(const json::Value& a, std::set<std::string>& keys, Manifest* out
 // After "modes" and "matchSettings" are read: a "when" names another match setting of this mod with a value it can
 // take, and a preset's value for one of the mode's settings is one that setting takes. (A preset's other keys are
 // scheme fields, which the registry checks against the field catalog.)
+// "aiCatalog" (Melange 0.21): {"levels": [{"level", "label"}], "personas": [{"id", "label", "speech", "names": {"teams",
+// "worms"}, "cosmetics": {...}, "hidden"}]}. Shape only; the rules document checks its teams.ai entries against it.
+bool ValidPersonaId(const std::string& s) {
+    if (s.empty() || s.size() > 32 || s[0] < 'a' || s[0] > 'z') return false;
+    for (unsigned char c : s)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    return true;
+}
+
+bool ParseNamePool(const json::Value* a, const std::string& path, std::vector<std::string>* out, std::vector<Error>* errs) {
+    if (!a) return true;
+    if (!a->IsArray() || a->items.size() > rules::kMaxAiNames) {
+        AddError(errs, a, path.c_str(), path + " must be an array of at most 64 names");
+        return false;
+    }
+    std::set<std::string> seen;
+    for (const json::Value& n : a->items) {
+        if (!n.IsString() || !PrintableText(n.string, 1, rules::kMaxAiNameBytes)) {
+            AddError(errs, &n, path.c_str(), path + ": a name is 1-31 bytes, no control characters");
+            return false;
+        }
+        if (!seen.insert(n.string).second) {
+            AddError(errs, &n, path.c_str(), path + ": '" + n.string + "' is listed twice");
+            return false;
+        }
+        out->push_back(n.string);
+    }
+    return true;
+}
+
+bool ParseAiCatalog(const json::Value& c, rules::AiCatalogDecl* out, std::vector<Error>* errs) {
+    auto fail = [&](const json::Value* v, const std::string& f, const std::string& text) {
+        AddError(errs, v, f.c_str(), f + ": " + text);
+        return false;
+    };
+    if (!c.IsObject()) return fail(&c, "aiCatalog", "must be an object {\"levels\": [...], \"personas\": [...]}");
+    out->line = c.line;
+    for (const auto& [k, v] : c.members)
+        if (k != "levels" && k != "personas") return fail(&v, "aiCatalog." + k, "unknown key (an aiCatalog has levels and personas)");
+    const json::Value* lv = c.Get("levels");
+    if (!lv || !lv->IsArray() || lv->items.empty() || lv->items.size() > static_cast<size_t>(rules::kAiMaxLevel))
+        return fail(lv ? lv : &c, "aiCatalog.levels", "must be an array of 1 to 6 levels");
+    int last = 0;
+    for (size_t i = 0; i < lv->items.size(); ++i) {
+        const json::Value& e = lv->items[i];
+        const std::string f = "aiCatalog.levels[" + std::to_string(i) + "]";
+        if (!e.IsObject()) return fail(&e, f, "must be an object {\"level\": 1-6, \"label\": text}");
+        for (const auto& [k, v] : e.members)
+            if (k != "level" && k != "label") return fail(&v, f + "." + k, "unknown key (a level has level and label)");
+        const json::Value* n = e.Get("level");
+        if (!n || !n->IsInteger() || n->number < rules::kAiMinLevel || n->number > rules::kAiMaxLevel)
+            return fail(n ? n : &e, f + ".level", "must be a whole number 1 to 6 (6 = God)");
+        const int level = static_cast<int>(n->number);
+        if (level <= last) return fail(n, f + ".level", "levels must be listed in ascending order, each once");
+        last = level;
+        const json::Value* l = e.Get("label");
+        if (!l || !l->IsString() || !PrintableText(l->string, 1, 40)) return fail(l ? l : &e, f + ".label", "must be 1-40 characters");
+        out->levels.push_back({level, l->string});
+    }
+    const json::Value* pv = c.Get("personas");
+    if (!pv || !pv->IsArray() || pv->items.empty() || pv->items.size() > rules::kMaxAiPersonas)
+        return fail(pv ? pv : &c, "aiCatalog.personas", "must be an array of 1 to 32 personas");
+    std::set<std::string> ids;
+    for (size_t i = 0; i < pv->items.size(); ++i) {
+        const json::Value& e = pv->items[i];
+        const std::string f = "aiCatalog.personas[" + std::to_string(i) + "]";
+        if (!e.IsObject()) return fail(&e, f, "must be an object");
+        static const std::set<std::string> kKeys = {"id", "label", "speech", "names", "cosmetics", "hidden"};
+        for (const auto& [k, v] : e.members)
+            if (!kKeys.count(k)) return fail(&v, f + "." + k, "unknown key (a persona has id, label, speech, names, cosmetics, hidden)");
+        rules::AiPersonaDecl p;
+        p.line = e.line;
+        const json::Value* id = e.Get("id");
+        if (!id || !id->IsString() || !ValidPersonaId(id->string))
+            return fail(id ? id : &e, f + ".id", "must be 1-32 characters of a-z, 0-9 and '-', starting with a letter");
+        if (!ids.insert(id->string).second) return fail(id, f + ".id", "'" + id->string + "' is declared twice");
+        p.id = id->string;
+        const json::Value* l = e.Get("label");
+        if (!l || !l->IsString() || !PrintableText(l->string, 1, 40)) return fail(l ? l : &e, f + ".label", "must be 1-40 characters");
+        p.label = l->string;
+        if (const json::Value* sp = e.Get("speech")) {
+            if (!sp->IsString() || !PrintableText(sp->string, 1, 64)) return fail(sp, f + ".speech", "must be a speech bank name, 1-64 characters");
+            p.speech = sp->string;
+        }
+        if (const json::Value* nm = e.Get("names")) {
+            if (!nm->IsObject()) return fail(nm, f + ".names", "must be an object {\"teams\": [...], \"worms\": [...]}");
+            for (const auto& [k, v] : nm->members)
+                if (k != "teams" && k != "worms") return fail(&v, f + ".names." + k, "unknown key (names has teams and worms)");
+            if (!ParseNamePool(nm->Get("teams"), f + ".names.teams", &p.teamNames, errs)) return false;
+            if (!ParseNamePool(nm->Get("worms"), f + ".names.worms", &p.wormNames, errs)) return false;
+        }
+        if (const json::Value* cv = e.Get("cosmetics")) {
+            if (!cv->IsObject() || cv->members.size() > rules::kMaxAiCosmetics) return fail(cv, f + ".cosmetics", "must be an object of look -> asset name");
+            for (const auto& [k, v] : cv->members) {
+                if (std::none_of(std::begin(rules::kAiCosmeticKeys), std::end(rules::kAiCosmeticKeys), [&](const char* x) { return k == x; }))
+                    return fail(&v, f + ".cosmetics." + k, "unknown look (grave, flag, hat, glasses, tash, gloves)");
+                if (!v.IsString() || !PrintableText(v.string, 1, 64)) return fail(&v, f + ".cosmetics." + k, "must be an asset name, 1-64 characters");
+                p.cosmetics.push_back({k, v.string});
+            }
+        }
+        if (const json::Value* h = e.Get("hidden")) {
+            if (!h->IsBool()) return fail(h, f + ".hidden", "must be true or false");
+            p.hidden = h->boolean;
+        }
+        out->personas.push_back(std::move(p));
+    }
+    return true;
+}
+
 bool CheckRulesRefs(const json::Value& v, Manifest* out, std::vector<Error>* errs) {
     bool ok = true;
     std::map<std::string, const rules::SettingDecl*> all;
@@ -1732,6 +1841,11 @@ bool ParseManifestJson(const json::Value& v, const std::string& folderId, Manife
             if (!ParseSettingList(*ms, "matchSettings", rules::kMaxMatchSettings, ruleKeys, &out->matchSettings, errs)) rulesOk = false;
         if (rulesOk && !CheckRulesRefs(v, out, errs)) rulesOk = false;
         ok = ok && rulesOk;
+    }
+    // Melange 0.21: "aiCatalog" (0.20 and older ignore the key).
+    if (const json::Value* ac = v.Get("aiCatalog")) {
+        if (ParseAiCatalog(*ac, &out->aiCatalog, errs)) out->hasAiCatalog = true;
+        else ok = false;
     }
     if (const json::Value* de = v.Get("defaultEnabled")) {
         if (!de->IsBool()) {

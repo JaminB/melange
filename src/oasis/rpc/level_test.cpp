@@ -386,14 +386,14 @@ void Test(const Call& c, Result& r, void*) {
     for (uint8_t w : worms) wormsOut.Raw(std::to_string(w));
     // what teams::Plan will play (a sum over the cap, 16 or 32, is cut: the largest drops by one, ties to the highest team)
     jsonmini::Arr plannedOut;
-    int planned[teams::kMaxTeams] = {};
+    int planned[teams::kEngineTeams] = {};
     bool clamped = false;
     if (ask.hasTeams) {
-        int want[teams::kMaxTeams] = {}, lobby[teams::kMaxTeams] = {4, 4, 4, 4};
-        for (int i = 0; i < teams::kMaxTeams; ++i) want[i] = worms[i];
+        int want[teams::kEngineTeams] = {}, lobby[teams::kEngineTeams] = {4, 4, 4, 4};
+        for (int i = 0; i < teams::kEngineTeams; ++i) want[i] = worms[i];
         const teams::PlanResult pr = teams::Plan(want, lobby, ask.n, ask.slots);
         clamped = pr.clamped;
-        for (int i = 0; i < teams::kMaxTeams; ++i) planned[i] = pr.counts[i];
+        for (int i = 0; i < teams::kEngineTeams; ++i) planned[i] = pr.counts[i];
         if (clamped)
             LOG_INFO("[erg] test: worms per team %d/%d/%d/%d exceed the %d-worm cap: %d/%d/%d/%d play", want[0], want[1], want[2], want[3], ask.slots,
                      planned[0], planned[1], planned[2], planned[3]);

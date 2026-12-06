@@ -1,0 +1,39 @@
+{
+  "spiceVersion": 1,
+  "id": "mentat",
+  "version": "1.0.0",
+  "name": "Mentat",
+  "authors": ["Melange"],
+  "description": "Test fixture: a brain mod's aiCatalog (Melange 0.21). The names are invented for the test.",
+  "kind": "content",
+  "melange": { "range": ">=0.21.0" },
+  "permissions": { "unsafe": false, "filesystem": "none", "rules": "none", "modSettings": false },
+  "entry": { "sim": "sim/main.lua", "client": "client/init.lua" },
+  "aiCatalog": {
+    "levels": [
+      { "level": 1, "label": "CPU 1" },
+      { "level": 2, "label": "CPU 2" },
+      { "level": 3, "label": "CPU 3" },
+      { "level": 4, "label": "CPU 4" },
+      { "level": 5, "label": "CPU 5" },
+      { "level": 6, "label": "God" }
+    ],
+    "personas": [
+      {
+        "id": "fremen",
+        "label": "Fremen",
+        "speech": "FixtureSpeechA",
+        "names": { "teams": ["House Varkesh", "Sietch Tarrow"], "worms": ["Oskel", "Tavrin", "Marul", "Corran Vey"] },
+        "cosmetics": { "grave": "FixtureGrave", "hat": "FixtureHat" }
+      },
+      {
+        "id": "reaver",
+        "label": "Reaver",
+        "speech": "FixtureSpeechB",
+        "names": { "teams": ["House Morvane"], "worms": ["Kessor", "Valt"] }
+      },
+      { "id": "tactician", "label": "Tactician" },
+      { "id": "neutral", "label": "Neutral", "hidden": true }
+    ]
+  }
+}
