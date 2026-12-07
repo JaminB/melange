@@ -78,12 +78,12 @@
 600b95	C	ASSERT	R	Y	arrays	Sentry 600b50: "uTeam <= 3" then static u8[4] 0x95dfa8
 600f08	C	SWITCH	H	Y	containers	WeaponPanel 600db0: custom weapon of the team from GameInitData (not WeaponDelays); default 600f40 asserts, then reads through null
 603797	C	OTHER	NONE	n	-	panel field [edi+0x2c]
-61358d	C	SWITCH	G	n	results	WormStatsSource 613340: per-team switch; stats are not written in AI matches
+61358d	C	SWITCH	G	n	results	WormStatsSource 613340: per-team switch; teams 4..7 skip it (init set, 613592)
 6135ac	C	OTHER	NONE	n	-	stat field [esi+0x50]
 618760	C	OTHER	NONE	n	results	RoundStatsSummary 618550: row counter, at most 4 rows
 61877e	C	OTHER	NONE	n	results	RoundStatsSummary 618550: row counter
 6188ff	C	OTHER	NONE	n	results	RoundStatsSummary 618550: row counter
-618aed	C	SWITCH	G	n	results	RoundStatsSummary 618550: per-team switch; results show the top 4
+618aed	C	SWITCH	G	Y	results	RoundStatsSummary 618550: the award's text colour by team; team 4..7 left it unset: from Team.Data's alliance (init set)
 61b5dc	C	OTHER	NONE	n	-	counter
 61e10e	C	OTHER	NONE	n	-	resource type check
 62fe3d	C	SWITCH	KEEP	n	results	Leaderboards 62fc30: GameInitData name offsets +0x30/+0x98/+0xf8/+0x150 by team; not called in AI matches
@@ -146,10 +146,10 @@
 5b3159	N	ARRAY	R	Y	wormmgr	dtor: alliance vectors
 5b3170	N	ARRAY	S	Y	wormmgr	dtor: team vectors (count 4 -> 8)
 5b4a69	N	ARRAY	KEEP	Y	wormmgr	WormManager allocation: push 0x1f0 in the exe, 0x270 with the w32 engine set; 8 teams needs no more (the alliance vectors reuse +0x24..+0x53)
-6343c5	N	ARRAY	G	n	results	RankedMatchStat 633b20: [obj+team*4+0x8c]; not run in AI matches, gate the service
-6343d8	N	ARRAY	G	n	results	RankedMatchStat: same array
-63453f	N	ARRAY	G	n	results	RankedMatchStat: same array
-6334de	N	ARRAY	G	n	results	RankedMatchStat 633400: stack array of 4 by team
+6343c5	N	ARRAY	G	Y	results	RankedMatchStatService message 633b20: [obj+team*4+0x8c], points[4]; the no-stats hooks do not cover it: nothing is added for team 4..7 (init set)
+6343d8	N	ARRAY	G	Y	results	RankedMatchStatService: same array (init set)
+63453f	N	ARRAY	G	Y	results	RankedMatchStatService: same array (init set)
+6334de	N	ARRAY	KEEP	n	results	RankedMatchStat 633400: stack array of 4 by team; 6334cb skips a team >= NumberOfTeams (at most 4)
 5e79ee	N	ARRAY	G	Y	hud	EnergyBarEntity 5e7950: lea [esp+team*4+0x30]
 5e83e2	N	ARRAY	G	Y	hud	EnergyBarEntity 5e8300: stack table of 4 "HUD.Energy.Visible.Team0x" names by team
 5eb719	N	ARRAY	G	Y	hud	HealthPreview 5eb620: byte [this+team+0xdc]

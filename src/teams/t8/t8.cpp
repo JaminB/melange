@@ -1,7 +1,7 @@
 // The 8-team storage and bounds layers (Melange 0.21, tasks t8-storage and t8-bounds; docs/teams8-re.md "Storage layer"
 // and "Bounds layer").
 // - The set (tools/teams8/gen_storage.py, storage_patches.inc): the Rm team handle tables 0x95b528 Team.Data,
-//   0x95b538 TeamPersist.Data and 0x95b588 Inventory.Team move to g_team / g_persist / g_invteam u32[8]; the 8
+//   0x95b538 TeamPersist.Data and 0x95b588 Inventory.Team move to g_teamMem / g_persistMem / g_invteamMem u32[8]; the 8
 //   accessors' bound `cmp esi,4` -> 8; the Rm init's team loop and the Rm release's team walk follow. The alliance
 //   table 0x95b598 stays at 4.
 // - The bounds set (tools/teams8/gen_bounds.py, bounds_patches.inc): the game's per-team loops and team-index asserts,
@@ -9,7 +9,7 @@
 //   (0x4f5fca) renews "Inventory%d.WeaponDelays" per team without a null check, so the boot pass also clones
 //   Inventory4..7.WeaponDelays and mode 8 is refused while one is missing.
 // - The WormManager set (tools/teams8/gen_wormmgr.py, wormmgr_patches.inc), the third of the Patcher: the WormManager's
-//   team vectors [8], its alliance vectors at +0x24, the turn order's uTeamPending in g_pending. It reuses object space
+//   team vectors [8], its alliance vectors at +0x24, the turn order's uTeamPending in g_pendingMem. It reuses object space
 //   the w32 layer frees, so this layer needs the w32 layer. Every mode switch also moves a live WormManager (wormmgr.h).
 // - The containers set (t8_containers.cpp, tools/teams8/gen_containers.py), in the same Patcher: the other users of those
 //   containers and the custom weapon of teams 4..7.
@@ -47,6 +47,7 @@
 #include "teams/t8/t8_containers.h"
 #include "teams/t8/t8_init.h"
 #include "teams/t8/t8_internal.h"
+#include "teams/t8/t8_probe.h"
 #include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
 #include "teams/w32/w32.h"
@@ -79,21 +80,21 @@ constexpr uintptr_t kTeamOld = 0x95b528, kPersistOld = 0x95b538, kInvOld = 0x95b
 constexpr uintptr_t kAccTeam = 0x50bf60, kAccPersist = 0x50c0d0, kAccInv = 0x50c520;   // cdecl (team) -> container
 constexpr uintptr_t kAlliance = 0x6c;   // TeamDataContainer: alliance (byte; 0x50cae0 maps it to the colour)
 
-alignas(16) uint32_t g_team[kMaxTeams] = {};
-alignas(16) uint32_t g_persist[kMaxTeams] = {};
-alignas(16) uint32_t g_invteam[kMaxTeams] = {};
-alignas(8) uint8_t g_pending[kMaxTeams] = {};   // the turn order 0x5b52b0's uTeamPending (set to 1 at its start)
+alignas(16) uint32_t g_teamMem[kMaxTeams] = {};
+alignas(16) uint32_t g_persistMem[kMaxTeams] = {};
+alignas(16) uint32_t g_invteamMem[kMaxTeams] = {};
+alignas(8) uint8_t g_pendingMem[kMaxTeams] = {};   // the turn order 0x5b52b0's uTeamPending (set to 1 at its start)
 
 struct Table {
     const char* fmt;    // the game's own name format (0x851cac, 0x851c80, 0x851c98)
     const char* blank;
     uintptr_t old;
-    uint32_t* ours;
+    uint32_t* ours;   // g_*Mem, or the probe's copy of it
     uintptr_t accessor;
 };
-const Table kTables[3] = {{"Team.Data%.2d", kBlankTeam, kTeamOld, g_team, kAccTeam},
-                          {"TeamPersist.Data%.2d", kBlankPersist, kPersistOld, g_persist, kAccPersist},
-                          {"Inventory.Team%.2d", kBlankInventory, kInvOld, g_invteam, kAccInv}};
+Table kTables[3] = {{"Team.Data%.2d", kBlankTeam, kTeamOld, g_teamMem, kAccTeam},
+                          {"TeamPersist.Data%.2d", kBlankPersist, kPersistOld, g_persistMem, kAccPersist},
+                          {"Inventory.Team%.2d", kBlankInventory, kInvOld, g_invteamMem, kAccInv}};
 
 struct GameMem final : CodeMem {
     bool Read(uintptr_t a, void* out, size_t n) override { return mem::SafeRead(a, out, n); }
@@ -275,6 +276,7 @@ void OnFrame() {
         SetPartReady(Part::Bounds, true);   // its set is in the same Patcher, verified at install
         SetPartReady(Part::WormManager, true);   // the same
         SetPartReady(Part::Containers, true);   // the same; the containers were made above
+        SetPartReady(Part::Arrays, true);   // the same: every array row of t8sites.tsv is in one of the sets
         SetPartReady(Part::Init, g_blanks);   // the same; the set-up resets teams 4..7 from the blanks
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",
                  g_blanks ? "made" : "missing", LayerReady() ? "ready" : "not ready yet:", PartsJson().c_str());
@@ -328,8 +330,10 @@ bool BackendSetMode(int teams) {
             }
             managers = wormmgr::Move(true);
             start::Begin();
+            probe::Arm();
         }
     } else if (g_p.Applied()) {
+        probe::Disarm();
         g_p.Rollback();
         managers = wormmgr::Move(false);
     }
@@ -486,7 +490,10 @@ void Install() {
     s.relocs = kT8StorageRelocs;
     s.nRelocs = kT8StorageNumRelocs;
     // storage_patches.inc tables: 0 = team, 1 = persist, 2 = invteam
-    s.tables = {reinterpret_cast<uintptr_t>(g_team), reinterpret_cast<uintptr_t>(g_persist), reinterpret_cast<uintptr_t>(g_invteam)};
+    for (Table& t : kTables) {
+        t.ours = static_cast<uint32_t*>(probe::Table(t.blank, t.ours, kMaxTeams * sizeof(uint32_t)));
+        s.tables.push_back(reinterpret_cast<uintptr_t>(t.ours));
+    }
     g_p.Add(std::move(s));
     PatchSet b;
     b.name = "t8_bounds";
@@ -513,7 +520,7 @@ void Install() {
     m.nBounds = kT8WormMgrNumBounds;
     m.relocs = kT8WormMgrRelocs;
     m.nRelocs = kT8WormMgrNumRelocs;
-    m.tables = {reinterpret_cast<uintptr_t>(g_pending)};   // wormmgr_patches.inc tables: 0 = pending
+    m.tables = {reinterpret_cast<uintptr_t>(probe::Table("uTeamPending", g_pendingMem, sizeof g_pendingMem))};   // wormmgr_patches.inc tables: 0 = pending
     g_p.Add(std::move(m));
     g_p.Add(containers::Set());
     g_p.Add(start::Set());

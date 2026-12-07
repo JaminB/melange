@@ -48,7 +48,7 @@ GID = [(0x67c67f, 0x67c693, 0x67c6a9, 0, 0x67c6c4), (0x67c6c8, 0x67c6dc, 0x67c6f
        (0x67c836, 0x67c84a, 0x67c863, 4, 0x67c87e), (0x67c7e1, 0x67c7f5, 0x67c80b, None, 0x67c832),
        (0x67c882, 0x67c896, 0x67c8ac, None, 0x67c8d3), (0x67c92d, 0x67c941, 0x67c957, None, 0x67c97e)]
 # Switch tables whose cases a rewrite makes unreachable or runs over.
-CASES = {0x598144: (0x597fe9, 0x598004, 0x59801f, 0x59803a), 0x4f7cc8: (0x4f7c0b, 0x4f7c62, 0x4f7c6a, 0x4f7c72)}
+CASES = {0x618bd8: (0x618af9, 0x618b11, 0x618b2c, 0x618b47), 0x598144: (0x597fe9, 0x598004, 0x59801f, 0x59803a), 0x4f7cc8: (0x4f7c0b, 0x4f7c62, 0x4f7c6a, 0x4f7c72)}
 # Branch targets inside a rewritten range whose sources are dead code after the rewrite (cases only the jump tables reach).
 DEAD = {0x4f7c11: {0x4f7c68, 0x4f7c70, 0x4f7c78}}
 
@@ -121,6 +121,10 @@ def blocks():
                       H('0fb644240b' '83c003' '56' '6a01' '50'), send(a + 36), H('8b4c2434' '83c40c')],
         'worm stats 613340: kills by team, teams 0..3')
     add(0x613592, 0x613596, [struct.pack('<i', 0x6135c8 - 0x613596)], 'worm stats 613340: no custom weapon check for team 4..7')
+    # 0x618aed (the round's awards, eax = the worm's team): the alliance, the text's colour, from Team.Data, not GameInitData.
+    a = 0x618aed
+    add(a, 0x618b58, [H('50'), H('e8') + struct.pack('<i', 0x50bf60 - (a + 6)), H('83c404' '85c0'), jcc8(0x74, a + 11, 0x618b58),
+                      H('0fb6406c' '83c00f' '89442428'), jcc8(0xeb, a + 24, 0x618b58)], 'round stats 618550: the colour of any team')
     add(0x600b95, 0x600b98, [H('80fb07')], 'sentry 600b50: the assert bound 3 -> 7')
     return out
 
@@ -134,7 +138,9 @@ SHAPE = {0x597fd2: 'movzx eax, byte ptr [edi + 0x127]', 0x597fd9: 'cmp eax, 3', 
          0x5fde71: 'jb 0x5fde87', 0x5fd576: 'jb 0x5fd58c', 0x5fd58c: 'mov edx, dword ptr [esi + 0x34]',
          0x5fd58f: 'mov ecx, dword ptr [esi + edx*4 + 0x7c]', 0x5f8093: 'jb 0x5f80a9', 0x600b95: 'cmp bl, 3',
          0x6132f7: 'mov ecx, dword ptr [esp + 0xc]', 0x613326: 'pop edi', 0x6135fa: 'mov ecx, dword ptr [esp + 0x18]',
-         0x61362a: 'pop ebx', 0x613590: 'ja 0x613658'}
+         0x61362a: 'pop ebx', 0x613590: 'ja 0x613658',
+         0x618ae3: 'movzx eax, byte ptr [esi + 0x127]', 0x618aed: 'cmp eax, 3', 0x618b58: 'mov ecx, dword ptr [ebp + 0x38]',
+         0x6343bf: 'mov eax, dword ptr [esi + 0xe8]', 0x6343d2: 'mov eax, dword ptr [esi + 0xf0]', 0x634539: 'mov ebx, dword ptr [edi + 0xec]'}
 SHAPE.update({lo: 'push 0x8b8b88' for _, lo, _, _, _ in GID})
 SHAPE.update({end: 'pop ebp' for _, _, _, _, end in GID})
 
@@ -148,6 +154,11 @@ def sites(p):
     p.code(0x5f8140, '8bca83e20383f9040f424c9020', '8b4c9020', 'scanner 5f7cf0: the colour map')
     # mov edx,ecx; and ecx,3; mov eax,[eax+ecx*4+0x20]; cmp edx,4; cmovae eax,edx
     p.code(0x5f6a62, '8bd183e1038b44882083fa040f43c2', '8b448820', 'scanner 5f6970: the colour map')
+    # RankedMatchStatService 633b20 adds to its points[4] by the worm's team: nothing for team 4..7 (what follows the array stays).
+    # push ecx; xor ecx,ecx; cmp team,4; cmovae points,ecx; pop ecx; add [...],points
+    for a in (0x6343c5, 0x6343d8):
+        p.code(a, '5133c983ff040f43c1' '59' '0184be8c000000', '0184be8c000000', 'ranked match 633b20: points of teams 0..3')
+    p.code(0x63453f, '5133c983fe040f43d9' '59' '019cb78c000000', '019cb78c000000', 'ranked match 633b20: points of teams 0..3')
 
 
 def build(args):

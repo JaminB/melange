@@ -6,6 +6,7 @@
 
 #include "teams/t8/t8.h"
 #include "teams/t8/t8_containers.h"
+#include "teams/t8/t8_probe.h"
 #include "weapons/engine.h"
 
 namespace melange::teams::w32 {
@@ -17,7 +18,8 @@ namespace {
 namespace melange::teams::t8::start {
 namespace {
 constexpr int kHigh = kMaxTeams - kVanillaTeams;
-uint8_t g_sentry[kMaxTeams] = {};
+uint8_t g_sentryMem[kMaxTeams] = {};
+uint8_t* g_sentry = g_sentryMem;
 
 struct Team {
     std::unique_ptr<weapons::engine::XStr> name, player;   // what the accessors hand out: the game copies (and references) them
@@ -56,6 +58,7 @@ w32::PatchSet Set() {
     s.nBounds = w32::kT8InitNumBounds;
     s.relocs = w32::kT8InitRelocs;
     s.nRelocs = w32::kT8InitNumRelocs;
+    g_sentry = static_cast<uint8_t*>(probe::Table("sentry flags", g_sentryMem, sizeof g_sentryMem));
     // init_patches.inc tables: 0 = custom, 1 = block, 2 = gid, 3 = sentry
     s.tables = {containers::CustomTable(), reinterpret_cast<uintptr_t>(&g_block), reinterpret_cast<uintptr_t>(g_gid),
                 reinterpret_cast<uintptr_t>(g_sentry)};
@@ -63,7 +66,7 @@ w32::PatchSet Set() {
 }
 
 void Begin() {
-    std::memset(g_sentry, 0, sizeof g_sentry);
+    std::memset(g_sentry, 0, sizeof g_sentryMem);
     for (int i = 0; i < kHigh; ++i) g_teams[i] = Team{};
 }
 

@@ -143,24 +143,24 @@ addr	fn	src	class	act	must	set	insn	note
 6027db	6026a0	N	ARRAY	G	Y	containers	mov eax, dword ptr [esi + ecx*4 + 0x28]	WeaponPanel 6026a0: [this+team*4+0x28]
 602f62	602ea0	N	ARRAY	G	Y	containers	mov edi, dword ptr [esi + eax*4 + 0x28]	WeaponPanel 602ea0: [this+team*4+0x28]
 603797	602ea0	C	OTHER	NONE	n	-	cmp dword ptr [edi + 0x2c], 3	panel field [edi+0x2c]
-61358d	613340	C	SWITCH	G	n	results	cmp edi, 3	WormStatsSource 613340: per-team switch; stats are not written in AI matches
+61358d	613340	C	SWITCH	G	n	results	cmp edi, 3	WormStatsSource 613340: per-team switch; teams 4..7 skip it (init set, 613592)
 6135ac	613340	C	OTHER	NONE	n	-	cmp eax, 4	stat field [esi+0x50]
 617a67	617970	N	SWITCH	KEEP	n	results	cmp esi, 3	MatchStatsSummary 617970: 4-case switch over the GameInitData team blocks (+0x68, +0xd0, +0x128, +0x180)
 61814d	617d90	N	BOUND	KEEP	n	results	cmp esi, 4	MatchStatsSummary 617d90: "WXFE.MatchStatsList.Team%u" rows, top 4
 618760	618550	C	OTHER	NONE	n	results	cmp ebx, 4	RoundStatsSummary 618550: row counter, at most 4 rows
 61877e	618550	C	OTHER	NONE	n	results	cmp edi, 4	RoundStatsSummary 618550: row counter
 6188ff	618550	C	OTHER	NONE	n	results	cmp esi, 4	RoundStatsSummary 618550: row counter
-618aed	618550	C	SWITCH	G	n	results	cmp eax, 3	RoundStatsSummary 618550: per-team switch; results show the top 4
+618aed	618550	C	SWITCH	G	Y	results	cmp eax, 3	RoundStatsSummary 618550: the award's text colour by team; team 4..7 left it unset: from Team.Data's alliance (init set)
 61b5dc	61b260	C	OTHER	NONE	n	-	cmp ebp, 3	counter
 61e10e	61e0e0	C	OTHER	NONE	n	-	cmp eax, 3	resource type check
 61e7f3	61e0e0	L	BOUND	KEEP	n	hud	cmp edi, 4	PCPostProcess 61e0e0: per-team outline colour, mask 1<<i in a u8; colours repeat per alliance, keep 4
 62f060	62ef40	N	GID	KEEP	n	results	cmp esi, 3	Leaderboards 62ef40: loop to GameInitData.NumberOfTeams with a 4-case name switch
 62fe3d	62fc30	C	SWITCH	KEEP	n	results	cmp eax, 3	Leaderboards 62fc30: GameInitData name offsets +0x30/+0x98/+0xf8/+0x150 by team; not called in AI matches
 62ff0e	62fc30	L	BOUND	KEEP	n	results	cmp eax, 4	Leaderboards 62fc30: stats upload per team; AI matches write no stats (owner decision), gate the call
-6334de	633400	N	ARRAY	G	n	results	inc dword ptr [esp + eax*4 + 0x28]	RankedMatchStat 633400: stack array of 4 by team
-6343c5	633b20	N	ARRAY	G	n	results	add dword ptr [esi + edi*4 + 0x8c], eax	RankedMatchStat 633b20: [obj+team*4+0x8c]; not run in AI matches, gate the service
-6343d8	633b20	N	ARRAY	G	n	results	add dword ptr [esi + edi*4 + 0x8c], eax	RankedMatchStat: same array
-63453f	633b20	N	ARRAY	G	n	results	add dword ptr [edi + esi*4 + 0x8c], ebx	RankedMatchStat: same array
+6334de	633400	N	ARRAY	KEEP	n	results	inc dword ptr [esp + eax*4 + 0x28]	RankedMatchStat 633400: stack array of 4 by team; 6334cb skips a team >= NumberOfTeams (at most 4)
+6343c5	633b20	N	ARRAY	G	Y	results	add dword ptr [esi + edi*4 + 0x8c], eax	RankedMatchStatService message 633b20: [obj+team*4+0x8c], points[4]; the no-stats hooks do not cover it: nothing is added for team 4..7 (init set)
+6343d8	633b20	N	ARRAY	G	Y	results	add dword ptr [esi + edi*4 + 0x8c], eax	RankedMatchStatService: same array (init set)
+63453f	633b20	N	ARRAY	G	Y	results	add dword ptr [edi + esi*4 + 0x8c], ebx	RankedMatchStatService: same array (init set)
 635181	633b20	C	GID	KEEP	n	results	cmp esi, 4	RankedMatchStat 633b20: uNumTeams 2..4 assert on GameInitData.NumberOfTeams
 67c67f	67c67f	N	SWITCH	H	Y	init	push ebp	GameInitData per-slot accessor +0x2c/+0x94/+0xf4/+0x14c (team name; callers 619a90 StatsSummary, 70ccb6 NetNameStorage, 708a97): the default case asserts and returns the index itself as the value
 67c6c8	67c6c8	N	SWITCH	H	Y	init	push ebp	GameInitData per-slot accessor +0x30/+0x98/+0xf8/+0x150 (owner key; callers 706432, 708a97): the default case asserts and returns the index itself as the value
@@ -182,6 +182,6 @@ addr	fn	src	class	act	must	set	insn	note
 
 # by src: C 53, L 30, N 94
 # by class: ALLIANCE 7, ARRAY 43, ASSERT 18, BOUND 35, GID 7, HUD 9, NET 1, OTHER 24, STORAGE 14, SWITCH 19
-# by act: B 23, G 20, H 24, KEEP 37, NONE 28, R 34, S 11
+# by act: B 23, G 19, H 24, KEEP 38, NONE 28, R 34, S 11
 # by set: - 32, arrays 5, bounds 20, containers 13, hud 22, init 12, net 5, results 15, storage 23, wormmgr 30
-# MUST sites: 106 (B 15, G 14, H 24, KEEP 8, R 34, S 11)
+# MUST sites: 110 (B 15, G 18, H 24, KEEP 8, R 34, S 11)

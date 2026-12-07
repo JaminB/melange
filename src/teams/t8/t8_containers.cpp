@@ -9,6 +9,7 @@
 
 #include "core/mem.h"
 #include "teams/t8/t8.h"
+#include "teams/t8/t8_probe.h"
 #include "tools/json_mini.h"
 #include "weapons/engine.h"
 
@@ -43,11 +44,12 @@ uintptr_t CustomWeaponBlock(uintptr_t gameInit, int team) {
 namespace containers {
 namespace {
 // 0..3: the game's own literals (0x858714 ...), so a vanilla team passes the same pointer as in #1077.
-const char* const g_names[kMaxTeams] = {
+const char* g_names[kMaxTeams] = {
     reinterpret_cast<const char*>(0x858714), reinterpret_cast<const char*>(0x8586fc), reinterpret_cast<const char*>(0x8586e4),
     reinterpret_cast<const char*>(0x8586cc), "Inventory4.WeaponDelays", "Inventory5.WeaponDelays",
     "Inventory6.WeaponDelays", "Inventory7.WeaponDelays"};
-alignas(16) uint32_t g_delays[kMaxTeams] = {};
+alignas(16) uint32_t g_delaysMem[kMaxTeams] = {};
+uint32_t* g_delays = g_delaysMem;
 constexpr uintptr_t kPanel = 0x96139c;   // the weapon panel singleton (c_pInstance, 0x601079)
 int g_calls = 0, g_high = 0, g_none = 0;
 
@@ -80,7 +82,9 @@ w32::PatchSet Set() {
     s.relocs = w32::kT8ContainersRelocs;
     s.nRelocs = w32::kT8ContainersNumRelocs;
     // containers_patches.inc tables: 0 = names, 1 = delays, 2 = custom
-    s.tables = {reinterpret_cast<uintptr_t>(g_names), reinterpret_cast<uintptr_t>(g_delays), reinterpret_cast<uintptr_t>(&g_custom)};
+    g_delays = static_cast<uint32_t*>(probe::Table("WeaponDelays handles", g_delaysMem, sizeof g_delaysMem));
+    s.tables = {reinterpret_cast<uintptr_t>(probe::Table("WeaponDelays names", g_names, sizeof g_names)), reinterpret_cast<uintptr_t>(g_delays),
+                reinterpret_cast<uintptr_t>(&g_custom)};
     return s;
 }
 
@@ -98,16 +102,16 @@ bool Refresh(bool (*resolve)(const char*, uint32_t*), void (*release)(uint32_t),
 }
 
 void Release(void (*release)(uint32_t)) {
-    for (auto& h : g_delays) {
-        const uint32_t v = h;
-        h = 0;
+    for (int i = 0; i < kMaxTeams; ++i) {
+        const uint32_t v = g_delays[i];
+        g_delays[i] = 0;
         if (v) release(v);
     }
 }
 
 int CountHandles() {
     int n = 0;
-    for (const uint32_t h : g_delays) n += h ? 1 : 0;
+    for (int i = 0; i < kMaxTeams; ++i) n += g_delays[i] ? 1 : 0;
     return n;
 }
 

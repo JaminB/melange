@@ -258,8 +258,8 @@ static void TestContainers() {
 
 static void TestInit() {
     using namespace w;
-    Expect(kT8InitNumPuts == 41 && kT8InitNumRelocs == 10 && kT8InitNumCaves == 3 && std::size(kT8InitChecks) == 56,
-           "the init set: 41 puts, 10 relocations, 3 caves, 56 checked ranges");
+    Expect(kT8InitNumPuts == 48 && kT8InitNumRelocs == 10 && kT8InitNumCaves == 6 && std::size(kT8InitChecks) == 67,
+           "the init set: 48 puts, 10 relocations, 6 caves, 67 checked ranges");
     bool apart = true;
     for (size_t i = 0; i < kT8InitNumRelocs; ++i)
         for (size_t k = 0; k < kT8InitNumPuts; ++k) {
