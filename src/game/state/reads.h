@@ -36,6 +36,9 @@ void ApplyOwners(Snapshot* s, const char* const* localKeys, int n);
 // wum.game.weapon(name): weapon and utility containers only. The engine's lookup finds ANY container (the team
 // inventories, the scheme), so without this the read would break the honesty rule.
 bool WeaponNameAllowed(const char* name);
+// An engine id a team's inventory holds: weapons 1..29 and utilities 34..47. The rest of the 0x90c920 table is range
+// markers, bomblets (30, 31), crate effects (kMystery*) and ids past the inventory, which the engine asserts on.
+bool PanelItem(int id);
 // May `viewer` read `team`'s private state (its inventory)? Only the same team or one in its alliance (AlliedGroup
 // +0x6c). *why = "not-allied" or "no-team" when not.
 bool MayRead(const Snapshot& s, int viewer, int team, const char** why);

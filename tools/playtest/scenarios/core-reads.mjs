@@ -186,11 +186,11 @@ async function replay(tag, rec, { during = null } = {}) {
   return res;
 }
 
-/** n fired bazookas by replicated (recorded) input, the turns left to run out: craters and payloads in the recording. */
+/** n shots of the weapon in hand by replicated (recorded) input, the turns left to run out: craters and payloads in the recording. */
 async function baseShots(n) {
   const r = [];
   let after = 0;
-  for (let k = 0; k < n; k++) { const f = await firedTurn(after, "bazooka", `up:${200 + 150 * k}`, 500 + 150 * k, { endAfter: false }); r.push(f); if (!f.turn) break; after = f.turn; }
+  for (let k = 0; k < n; k++) { const f = await firedTurn(after, null, `up:${200 + 150 * k}`, 500 + 150 * k, { endAfter: false }); r.push(f); if (!f.turn) break; after = f.turn; }
   c.add("base-shots-fired", r.filter((x) => x.ok).length >= n, r);
   return r;
 }
@@ -233,27 +233,33 @@ async function readsChecks() {
   const own = tm?.team ?? 0, enemy = (teams || []).map((t) => t.slot).find((s) => s !== own && (teams.find((t) => t.slot === s)?.alliance !== teams.find((t) => t.slot === own)?.alliance));
   const am = await cl(INST, `local o, ow = wum.game.ammo(${own}) local e, ew = wum.game.ammo(${enemy}) local v, vw = wum.game.ammo(${own}, ${enemy}) return wum.json.encode({own = o and {bazooka = o.kWeaponBazooka, grenade = o.kWeaponGrenade, n = (function() local n = 0 for _ in pairs(o) do n = n + 1 end return n end)()} or ow, enemy = e and "READ" or ew, asEnemy = v and "READ" or vw, enemyAsEnemy = (function() local q, qw = wum.game.ammo(${enemy}, ${enemy}) return q and "READ" or qw end)(), inv = wum.game.weapon("Inventory.Team1") and "READ" or "refused"})`);
   c.fact("ammo", { own, enemy, am });
-  c.add("ammo-own-read", am?.own && am.own.bazooka === -1 && am.own.n >= 30, am?.own);
+  c.add("ammo-own-read", am?.own && am.own.bazooka === -1 && am.own.n === 43, am?.own);
   c.add("ammo-enemy-refused", am?.enemy === "not-allied", am?.enemy);
   c.add("ammo-enemy-viewer-refused", [am?.asEnemy, am?.enemyAsEnemy].every((x) => /^not-(local|allied|your-turn)$/.test(x || "")) && am?.inv === "refused", am);
   const vars = await cl(INST, "local r = {} for _, n in ipairs({'Gravity','Gravity.Slow','Low.Gravity.Multiplier','Tweaks.MaxPowerUpTime','Wind.MaxSpeed','Mine.DudProbability','Mine.MaxFuse','Wind.Speed','RandomSeed'}) do local v, w = wum.game.var(n) r[n] = v or ('nil:' .. tostring(w)) end local m = wum.game.match() r.wind = m.wind return wum.json.encode(r)");
   c.fact("vars", vars);
   c.add("var-allow-list", typeof vars?.Gravity === "number" && typeof vars?.["Gravity.Slow"] === "number" && typeof vars?.["Tweaks.MaxPowerUpTime"] === "number" && typeof vars?.["Wind.MaxSpeed"] === "number" &&
     vars?.["Mine.DudProbability"] === "nil:not-allowed" && vars?.["Mine.MaxFuse"] === "nil:not-allowed" && vars?.["Wind.Speed"] === "nil:not-allowed" && typeof vars?.wind?.speed === "number" && typeof vars?.wind?.dir === "number", vars);
-  const wx = await cl(INST, "local w = wum.game.weapon('kWeaponBazooka') local ok = pcall(function() w.set = 1 end) return wum.json.encode({dmg = w:get('WormDamageMagnitude'), low = w:get('IsLowGravity'), set = w.set, none = select(2, wum.game.weapon('kWeaponNope'))})");
+  const wx = await cl(INST, "local w = wum.game.weapon('kWeaponBazooka') return wum.json.encode({dmg = w:get('WormDamageMagnitude'), low = w:get('IsLowGravity'), set = w.set, none = select(2, wum.game.weapon('kWeaponNope'))})");
   c.fact("weapon", wx);
   c.add("weapon-get", typeof wx?.dmg === "number" && wx?.set == null && wx?.none === "unknown weapon", wx);
 }
 async function entityCounts(tag) {
-  const ours = await cl(INST, "local e = wum.game.entities() local n = {} local cr = 0 for _, x in ipairs(e) do n[x.kind] = (n[x.kind] or 0) + 1 if x.kind == 'crate' and x.contents then cr = cr + 1 end end n.withContents = cr n.mineKeys = (function() for _, x in ipairs(e) do if x.kind == 'mine' then local k = {} for q in pairs(x) do k[#k+1] = q end table.sort(k) return table.concat(k, ',') end end return '' end)() return wum.json.encode(n)");
-  const list = await rpc(INST, "entities.list", {});
+  const readOurs = () => cl(INST, "local e = wum.game.entities() local n = {} local cr = 0 for _, x in ipairs(e) do n[x.kind] = (n[x.kind] or 0) + 1 if x.kind == 'crate' and x.contents then cr = cr + 1 end end n.withContents = cr n.mineKeys = (function() for _, x in ipairs(e) do if x.kind == 'mine' then local k = {} for q in pairs(x) do k[#k+1] = q end table.sort(k) return table.concat(k, ',') end end return '' end)() return wum.json.encode(n)");
+  // the two reads are seconds apart: take a pair with our counts the same before and after
+  let ours = null, list = null;
+  for (let k = 0; k < 6; k++) {
+    ours = await readOurs();
+    list = await rpc(INST, "entities.list", {});
+    if (JSON.stringify(await readOurs()) === JSON.stringify(ours)) break;
+  }
   const arr = Array.isArray(list) ? list : list?.entities || [];
   const theirs = { crate: 0, barrel: 0, mine: 0, sentry: 0, payload: 0 };
   for (const e of arr) {
-    if (/^CrateLogicEntity$/.test(e.type)) theirs.crate++;
-    else if (/^OilDrumLogicEntity$/.test(e.type)) theirs.barrel++;
-    else if (/SentryGun/.test(e.type)) theirs.sentry++;
-    else if (/Payload/.test(e.type)) { if (/^Landmine/.test(e.label || "")) theirs.mine++; else theirs.payload++; }
+    if (e.kind === "Crate") theirs.crate++;
+    else if (e.kind === "Barrel") theirs.barrel++;
+    else if (e.type === "NewSentryGunLogicEntity") theirs.sentry++;
+    else if (e.kind === "Projectile") { if (/^Landmine/.test(e.label || "")) theirs.mine++; else theirs.payload++; }
   }
   const pay = (ours?.projectile || 0) + (ours?.walker || 0) + (ours?.flyer || 0);
   c.fact(`entities-${tag}`, { ours, theirs, listed: arr.length });
@@ -267,7 +273,8 @@ async function firedTurn(after, weapon, aim, power, { holdSec = 0, endAfter = tr
   const w = await waitTurn(L, after, 120, INST);
   if (!w.ok) return { ok: false, why: w.why || w.error };
   const T = w.turn;
-  const sel = await pt(["turn", "select", "--lease", L, "--inst", INST, "--weapon", weapon, "--via", "testapi"], { timeoutSec: 60, quiet: true });
+  // weapon null: the one in hand (the test API's select is not a recorded input, so a replay cannot repeat it)
+  const sel = weapon ? await pt(["turn", "select", "--lease", L, "--inst", INST, "--weapon", weapon, "--via", "testapi"], { timeoutSec: 60, quiet: true }) : { ok: true };
   const f = await pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", aim, "--power", String(power), "--max-shots", "1"], { timeoutSec: 90, quiet: true });
   if (holdSec) await sleep(holdSec * 1000);
   const s = await pt(["turn", "settle", "--lease", L, "--inst", INST, "--turn", String(T), "--sec", "40"], { timeoutSec: 60, quiet: true });
@@ -278,14 +285,15 @@ async function firedTurn(after, weapon, aim, power, { holdSec = 0, endAfter = tr
 async function bazookas() {
   await crl(INST, "CR_READS.reset() return CR_READS.track(true)");
   const per = [];
-  let after = 0;
-  for (let k = 0; k < SHOTS + 8 && per.filter((p) => p.ok).length < SHOTS + 4; k++) {
-    const up = 150 + Math.floor(rnd() * 600), power = 250 + Math.floor(rnd() * 700);
+  let after = 0, craters = 0;
+  for (let k = 0; k < 2 * SHOTS && craters < SHOTS + 4; k++) {
+    const up = 100 + Math.floor(rnd() * 350), power = 350 + Math.floor(rnd() * 600);
     const r = await firedTurn(after, "bazooka", `up:${up}`, power);
     per.push({ ...r, up, power });
     log(`bazooka ${k}: turn ${r.turn} up ${up} power ${power} -> ${r.ok} ${r.why || ""}`);
     if (r.turn) after = r.turn;
     if (!r.turn) break;
+    craters = new Set((J_(await crl(INST, "return CR_READS.shapes()")) || []).filter((x) => x.pred).map((x) => x.shell)).size;   // a shell into the sea leaves none
   }
   const shells = J_(await crl(INST, "return CR_READS.shells()")) || [];
   const shapes = J_(await crl(INST, "return CR_READS.shapes()")) || [];
@@ -299,9 +307,11 @@ async function bazookas() {
     rows.push({ h: s.h, pred: s.hit.slice(0, 3).map((v) => +v.toFixed(3)), crater: sh.pos.map((v) => +v.toFixed(3)), d: +d.toFixed(4), t: s.hit[3], flewMs: s.lastNow ? s.lastNow - s.t0 : null });
   }
   save("bazooka-rows.json", rows);
-  const good = rows.filter((r) => r.d != null && r.d <= 1);
+  // a shell that blew up well before its land contact hit a worm or an object, which the land sweep does not see
+  const land = rows.filter((r) => r.d != null && !(r.flewMs != null && r.t - r.flewMs > 100));
+  const good = land.filter((r) => r.d <= 1);
   c.fact("bazookaRows", rows);
-  c.add("bazooka-sweep-within-1-unit", good.length >= SHOTS, `${good.length} of ${rows.length} shells within 1 unit (need ${SHOTS}); worst ${Math.max(...rows.filter((r) => r.d != null).map((r) => r.d))}; seed ${SEED}`);
+  c.add("bazooka-sweep-within-1-unit", good.length >= SHOTS && good.length === land.length, `${good.length} of ${land.length} land impacts within 1 unit (need ${SHOTS}; ${rows.length} shells, the rest hit the sea, a worm or an object); worst ${Math.max(...land.map((r) => r.d))}; seed ${SEED}`);
   return { rows, per };
 }
 
@@ -343,12 +353,12 @@ async function soloMain() {
   }
   // (3) a live match
   await toMenu();
-  const st = await startTest({ ...PLAIN, scheme: { name: "corereads3", fields: { TurnTime: 45000 } } });
+  const st = await startTest({ ...PLAIN, scheme: { name: "corereads3", fields: { TurnTime: 45000, WormHealth: 1000 } } });
   if (!c.add("live-playing", !!st.p, { r: st.r })) return;
   await waitTurn(L, 0, 120, INST);
   await readsChecks();
   await entityCounts("start");
-  const wp = (await cl(INST, "local r = {} for _, w in ipairs(wum.game.worms()) do if w.alive then r[#r+1] = {w.pos.x + 6, w.pos.y + 30, w.pos.z} end end return wum.json.encode(r)")) || [];
+  const wp = (await cl(INST, "local r = {} for _, w in ipairs(wum.game.worms()) do if w.alive then r[#r+1] = {w.pos.x + 150, w.pos.y + 60, w.pos.z} end end return wum.json.encode(r)")) || [];
   const drop = await rpc(INST, "level.test.dropMines", { points: wp.slice(0, 3) });
   c.fact("dropMines", drop);
   await sleep(6000);

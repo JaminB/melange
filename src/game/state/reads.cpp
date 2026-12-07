@@ -27,7 +27,7 @@ namespace {
 // what the weapon panel shows: 0 none or delayed, -1 unlimited (Rm.cpp; m3-design B0: no side effect, 6913 data
 // values unchanged over repeated calls). The bound at 0x50d643 is 0x10, or 0x20 with the 32-worm layer installed.
 constexpr uintptr_t kWormAmmo = 0x50d640;
-constexpr int kEnumCount = 0x45, kNoWeapon = 0x43;
+constexpr int kEnumCount = 0x45;
 
 int CallAmmo(int worm, int weapon) {
     __try {
@@ -128,15 +128,12 @@ int Ammo(const Snapshot& s, int viewer, int team, AmmoEntry* out, int max, const
     int n = 0;
     int32_t base[kEnumCount] = {};
     for (int id = 1; id < kEnumCount; ++id) {
-        if (id == kNoWeapon) continue;
+        if (!PanelItem(id)) continue;
         const int c = CallAmmo(worm, id);
         if (c == INT_MIN) return *why = "unavailable", -1;
         base[id] = c;
         const char* name = weapons::engine::EnumName(id);
-        // only items a panel can hold: not the enum's markers or the crate-only kMystery* effects
-        if (!name || !*name || strstr(name, "OneAfterLast") || strstr(name, "OneBeforeFirst") || strstr(name, "Mystery") ||
-            n >= max)
-            continue;
+        if (!name || !*name || n >= max) continue;
         out[n++] = AmmoEntry{name, id, c};
     }
     // Clones share their base's store (docs/weapons.md): the same count under the clone's own name.

@@ -927,6 +927,12 @@ void TestReads() {
         Expect(rd::WeaponNameAllowed(ok), std::string("weapon allowed: ") + ok);
     for (const char* no : {"Inventory.Team1", "Inventory.Worm3", "GM.SchemeData", "Team.Data0", "", "kweaponBazooka"})
         Expect(!rd::WeaponNameAllowed(no), std::string("weapon refused: '") + no + "'");
+    {
+        int n = 0;
+        for (int id = -1; id < 0x60; ++id) n += rd::PanelItem(id);
+        Expect(n == 43 && rd::PanelItem(1) && rd::PanelItem(29) && rd::PanelItem(34) && rd::PanelItem(47), "43 panel items");
+        for (int no : {0, 30, 31, 32, 33, 48, 59, 66, 67, 68}) Expect(!rd::PanelItem(no), "not a panel item");
+    }
     Expect(!rd::WeaponNameAllowed(nullptr), "weapon refused: null");
     {
         // online the engine's local flag is 0 for every team: the owner key decides

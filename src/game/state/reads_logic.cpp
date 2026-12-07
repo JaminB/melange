@@ -51,6 +51,8 @@ bool WeaponNameAllowed(const char* name) {
     return name && (StartsWith(name, "kWeapon") || StartsWith(name, "kUtility"));
 }
 
+bool PanelItem(int id) { return (id >= 1 && id <= 29) || (id >= 34 && id <= 47); }
+
 void ApplyOwners(Snapshot* s, const char* const* localKeys, int n) {
     for (int i = 0; i < s->teamCount; ++i) {
         Team& t = s->teams[i];

@@ -59,7 +59,8 @@ bounce or leg. **Inferred** from the decompilation; the Sheep and bazooka tests 
 
 `0x50d640(worm, weapon)` (cdecl) returns the worm + team + alliance count with the delays applied, what the weapon panel
 shows (`-1` unlimited, `0` none or delayed). It has no side effect (m3-design B0: 6913 data values unchanged over
-repeated calls). Its slot bound byte at `0x50d647` is `0x10`, or `0x20` with the 32-worm layer. Clones are named
+repeated calls). Only the inventory's ids are asked: an id past them (68, `kWeaponTerminal`) makes the engine log five
+asserts. Its slot bound byte at `0x50d647` is `0x10`, or `0x20` with the 32-worm layer. Clones are named
 separately with their base weapon's count.
 
 ## Honesty
