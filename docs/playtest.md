@@ -42,7 +42,8 @@ These are not style advice. Each one comes from a run that went wrong.
    Delete only the exact files you created. The instance folders hold thousands of older shots with short names.
 5. **A match never reaches its end.** The end writes the user's real Steam save (stats) and the results screen.
    Kill the match by releasing the lease after your last check. Never press Quit in a match, and never kill one game
-   of a pair yourself: that ends the whole lease (`peer-exit`) and kills the other game too.
+   of a pair yourself: that ends the whole lease (`peer-exit`) and kills the other game too. To test a
+   disconnect, use `pt kill --lease <id> --inst X` (guards must be on): the other games run on under the lease.
 6. **Leave the user's state alone.** The user's save, `Documents\Melange\replays`, `Documents\Melange\logs` and
    `Documents\Melange\oasis_url.txt` must be the same after your run as before. The deploy profile isolates all of
    them (TestIso, SaveSandbox, `[Logging] Dir`); the lease end checks them and fails the run when one changed.
@@ -174,6 +175,10 @@ node $PT turn settle --lease <id> --inst X --turn <n>                     # unti
 node $PT turn end    --lease <id> --inst X [--via match|kit|fire]
 node $PT turn state  --lease <id>
 ```
+
+- **AI turns**: `turn wait` reports a computer team's turn on the machine that plays it (`ai: true`, `localTurn: true`,
+  `local`), with `owner`, `level`, `fallback` and `taken` (null until the build logs `[cpu]` lines). It needs va-probe
+  0.3.0 or newer.
 
 - **Online** (a pair): pick with `--via kit` (the va-kit mod picks the plan's weapon on every peer at the same sim
   tick) and fire on the active machine with `--via press` (the TestInput module's `va.press Input.Fire`, which
@@ -575,6 +580,23 @@ actors, budgets); every run counts the new `ASSERT` lines and fails on `kMaxWorm
 The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowEnd` / `allowWater` only where a test
 needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
 `w32-<task>-`, and the match never reaches its results screen (the lease is released after the last check).
+
+## Mentat (AI teams)
+
+`scenarios/mentat-lib.mjs` (with `mentat-stats.mjs`) holds what the AI-team tests share; `scenarios/aiwatch.mjs`
+generates the test-only `va-aiwatch` client mod, which logs one JSON row per AI turn, measured from effects only. A
+field it cannot see on a build is null, with the reason in the row's `nulls`.
+
+- **Leases**: `mentat-lease.mjs solo|pair|trio|quad|inst` waits up to an hour and prints one JSON line. A timeout says
+  `retry: true`: wait and try again, it is not a test failure.
+- **Bench**: `node mentat-bench.mjs --catalogue <cat.json> --out <dir> --insts 'A|B,W' --build <dist>` plays a catalogue
+  with one solo lease per match. Each comma item is one worker; `A|B` takes whichever of the two is free. Run the same
+  command again to resume: set-ups marked `done` in `<dir>/done.jsonl` are skipped. Do not list X: the menu route fails
+  there (it boots to the title screen).
+- **Recordings**: a bench records into the instance's own `Melangeeplays-va` folder, with the retention limits raised,
+  and moves each file to `runs/<lease>/recordings` with an `index.json`. The user's replay folder is never touched.
+- **Collectors**: `hookCensus` / `diffCensus` (installed hooks of a Melange.log) and `addressSpace` /
+  `peersAddressSpace` (the free-memory lines).
 
 ## Reference runs
 

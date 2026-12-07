@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // pt: the playtest harness CLI. Every command prints exactly one JSON object on stdout (logs go to stderr).
-// Commands: lease, release, status, build, deploy, watchdog (internal). Run on the portable Node (pt.cmd); no npm.
+// Commands: lease, release, kill, status, build, deploy, watchdog (internal). Run on the portable Node (pt.cmd); no npm.
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./lib/config.mjs";
 import * as L from "./lib/lease.mjs";
@@ -99,6 +99,14 @@ async function main() {
     out({ ok: r.ok, id: l.id, endReason: r.ended?.endReason ?? null, already: !!r.already, restored: r.ended?.restored, killed: r.ended?.killed });
     return r.ok ? 0 : 1;
   }
+  if (cmd === "kill") { // pt kill --lease <id> --inst X [--force] [--reason text]: end one game of a multi-instance lease; the others run on
+    const { killPeer } = await import("./lib/peerkill.mjs");
+    const l = L.findLease(cfg, { id: a.lease || a.id, inst: undefined });
+    if (!l) { out({ ok: false, error: "no such lease: pass --lease <id>" }); return 1; }
+    if (!a.inst) { out({ ok: false, error: "usage: pt kill --lease <id> --inst X [--force]" }); return 1; }
+    const r = killPeer(cfg, { id: l.id, inst: a.inst, force: !!a.force, reason: a.reason || "pt kill" });
+    out({ done: true, ...r }); return r.ok ? 0 : 1;
+  }
   if (cmd === "doctor") {
     const res = { ok: true, ...D.census(cfg) };
     if (a.baseline) res.baseline = D.baseline(cfg);
@@ -125,7 +133,7 @@ async function main() {
     out({ ok: true, leases, ...(a.id ? { ended } : {}) });
     return 0;
   }
-  out({ ok: false, error: "commands: lease, guards, release, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, desync, flow, turn, grab, video, audio, manifest, collect, verdict" });
+  out({ ok: false, error: "commands: lease, guards, release, kill, status, build, deploy, doctor, launch, keys, verb, lua, rpc, logs, desync, flow, turn, grab, video, audio, manifest, collect, verdict" });
   return 1;
 }
 const leaseArg = (a) => a.lease || a.id;
@@ -228,7 +236,7 @@ async function turnCommand(a, cfg, timeout) {
   const SUBS = ["wait", "select", "fire", "settle", "end", "state"];
   const num = (v, d) => (v === undefined ? d : Number(v));
   try {
-    if (!SUBS.includes(sub)) { out({ ok: false, error: `usage: pt turn <${SUBS.join("|")}> --inst X [--lease id] (wait: --after n --team k --local X; select: --weapon w --via panel|kit|testapi [--opener auto|click|console]; fire: --aim down:<n> --power <ms> --via auto|drive|click|keys [--fallback keys] [--max-shots n] [--force]; end: --via auto|match|testapi|kit|fire)` }); return 1; }
+    if (!SUBS.includes(sub)) { out({ ok: false, error: `usage: pt turn <${SUBS.join("|")}> --inst X [--lease id] (wait: --after n --team k --local X --ai include|exclude|only; select: --weapon w --via panel|kit|testapi [--opener auto|click|console]; fire: --aim down:<n> --power <ms> --via auto|drive|click|keys [--fallback keys] [--max-shots n] [--force]; end: --via auto|match|testapi|kit|fire)` }); return 1; }
     const budget = Math.max(5, timeout - 10);
     const drvOf = (inst) => { const t = G.resolveTarget(cfg, { lease: leaseArg(a), inst }); if (!t.info) throw new Error(`${t.inst} has not been launched under ${t.lease.id}`); return T.realDrv(cfg, t.inst, t.info); };
     if (sub === "wait" || sub === "state") {
@@ -238,7 +246,9 @@ async function turnCommand(a, cfg, timeout) {
       const drvs = insts.map((i) => { const t = G.resolveTarget(cfg, { lease: l.id, inst: i }); return t.info ? T.realDrv(cfg, t.inst, t.info) : null; }).filter(Boolean);
       if (!drvs.length) throw new Error("no launched game in this lease");
       if (sub === "state") { const by = {}; for (const d of drvs) by[d.inst] = T.brief(d.probe()); out({ ok: true, byInst: by }); return 0; }
-      const r = await T.waitTurn(drvs, { after: a.after !== undefined ? Number(a.after) : null, team: a.team !== undefined ? Number(a.team) : null, local: a.local ? a.local.toUpperCase() : null, sec: Math.min(num(a.sec, 90), budget) });
+      const ai = a.ai || "include";
+      if (!["include", "exclude", "only"].includes(ai)) throw new Error("--ai include|exclude|only");
+      const r = await T.waitTurn(drvs, { after: a.after !== undefined ? Number(a.after) : null, team: a.team !== undefined ? Number(a.team) : null, local: a.local ? a.local.toUpperCase() : null, sec: Math.min(num(a.sec, 90), budget), ai });
       out(r); return r.ok ? 0 : 1;
     }
     const drv = drvOf(a.inst);
