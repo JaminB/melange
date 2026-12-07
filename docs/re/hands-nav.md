@@ -7,6 +7,8 @@ Every item is marked **VERIFIED** (an address, a message id, a log line or a scr
 Inferences are marked *(inference)*. Executable: WormsMayhem.exe #1077 (the copy in melange-private/re). Game data:
 the stock `WXWorm` / `Gravity` values read live on 2026-12-06 (lease L-20261206-212925-360e, testenv A, tick 0).
 
+The main result files are kept in `tools/re-nav/evidence/`; larger logs stayed in the session scratchpad.
+
 Units: world units (u), milliseconds, sim ticks of 20 ms. "Map units" in Erg are 20 u.
 
 Tools: `tools/re-nav/` (see its section at the end). Evidence files are named in each section; the raw runs are
@@ -107,6 +109,7 @@ section 2.3).
 | 6 | passive (not the active worm) | every inactive worm |
 | 7 | dying | |
 | 8 | drowning | a worm that walked into the sea |
+| 9 | before the match starts *(inference)* | every worm goes 9 -> 0 at tick 2 (LocalNet) |
 
 ### 2.3 Jumps and flips: the model and the trials
 
@@ -282,7 +285,24 @@ A planner should take the ground height from a landRay at the node, not (A + B) 
 
 ---
 
-## 6. LocalNet: the replicated inputs <!--LOCALNET-->
+## 6. LocalNet: the replicated inputs (VERIFIED)
+Pair A (host) + B (join), lease L-20261207-055506-14a0, 2026-12-07. In each of 4 turns (2 per machine) the turn's owner
+posted with TestInput's `va.press`: `MoveForward` 1500 ms, `Jump` 80 ms, `JumpBack` 60 ms twice (120 ms apart), then
+`MoveBackward` 400 ms.
+
+- **`pt desync` PASS:** 12022 and 12048 ticks compared, 0 diverged; no abort or turn-end validation error. The save was
+  unchanged.
+- **The nav sampler's 1118 lines are identical on both machines**, so every walk, jump and flip ran on both.
+- All 4 worms walked, jumped (launch velocity as modelled) and **backflipped** (4 of 4; reach 50.6 u; 0.01-4.1 u from the
+  model).
+- 2 of the 4 jumps landed within 2.23 u of the model. The other two (slots 0 and 4) hit an obstacle and came back: the
+  horizontal velocity reversed at 0.3 times its speed, and they landed 6 and 24 u from the launch. A planner must check the
+  arc for walls.
+- Static reading says directions come from a camera (section 1), but no divergence showed here. Not tried: a spectator who
+  moves their own camera during the owner's walk (OPEN for `core-pilot`).
+
+Run by `tools/re-nav/netrun.mjs`, which posts only in a play phase it saw begin: a press after the turn's end is applied on
+one machine only and desyncs.
 
 ---
 
@@ -297,6 +317,7 @@ A planner should take the ground height from a landRay at the node, not (A + B) 
 | `move.mjs` | walk / jump / flip trials from flat lines along the facing |
 | `falls2.mjs` | drops of the active worm from heights, with landRay and entities at the landing |
 | `crate.mjs` | random crate, approach on its facing line, walk in |
+| `netrun.mjs` | the LocalNet pair run of section 6 |
 | `slope.mjs` | walk on straight profiles of given grades |
 | `navdump.mjs` | nav nodes, flags, jump tables and the landRay check |
 | `analyze.mjs` | the models (`model`, `predictLanding`, the fall formula) scored against the logs |

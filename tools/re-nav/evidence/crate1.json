@@ -1,0 +1,122 @@
+{
+ "trials": [
+  {
+   "turn": 1,
+   "slot": 0,
+   "crate": {
+    "handle": 133,
+    "object": 1092613336,
+    "vtable": 8788384,
+    "kind": "Crate",
+    "type": "CrateLogicEntity",
+    "label": "",
+    "pos": [
+     -825.552551,
+     542.924072,
+     -399.84903
+    ],
+    "vel": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    }
+   },
+   "start": [
+    -825.552551,
+    535.7667846679688,
+    -449.84903
+   ],
+   "collected": {
+    "t": 4303,
+    "kind": "x",
+    "text": "Crate.Collected at 4303"
+   },
+   "wormAt": {
+    "t": 4303,
+    "kind": "w",
+    "slot": 0,
+    "st": 0,
+    "p": [
+     -825.553,
+     534.773,
+     -419.224
+    ],
+    "v": [
+     0,
+     0,
+     0.05
+    ],
+    "hp": 100,
+    "yaw": 0
+   },
+   "distXZ": 19.374970005202574,
+   "dy": -8.151072,
+   "crateGone": true
+  },
+  {
+   "turn": 2,
+   "slot": 4,
+   "crate": {
+    "handle": 4229,
+    "object": 1092611560,
+    "vtable": 8788384,
+    "kind": "Crate",
+    "type": "CrateLogicEntity",
+    "label": "",
+    "pos": [
+     348.346802,
+     136.968903,
+     -27.0463638
+    ],
+    "vel": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    }
+   },
+   "start": [
+    317.5852270255681,
+    129.01437377929688,
+    12.370961135774152
+   ],
+   "collected": null,
+   "wormAt": null,
+   "distXZ": null,
+   "dy": null,
+   "crateGone": false
+  },
+  {
+   "turn": 3,
+   "slot": 1,
+   "crate": {
+    "handle": 134,
+    "object": 1092616000,
+    "vtable": 8788384,
+    "kind": "Crate",
+    "type": "CrateLogicEntity",
+    "label": "",
+    "pos": [
+     -689.514465,
+     83.5475159,
+     242.391876
+    ],
+    "vel": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    }
+   },
+   "start": [
+    -699.2689690434423,
+    130.42251586914062,
+    291.4311424185188
+   ],
+   "collected": null,
+   "wormAt": null,
+   "distXZ": null,
+   "dy": null,
+   "crateGone": false
+  }
+ ],
+ "rejected": 25
+}
