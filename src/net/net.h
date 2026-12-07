@@ -16,7 +16,7 @@ constexpr uintptr_t CurrentPlayer = 0x706432;        // __thiscall(ns) -> NetPla
 constexpr uintptr_t SteamConnCtor = 0x78613e;        // XSteamConnection::XSteamConnection (ecx = this)
 constexpr uintptr_t SteamConnDtor = 0x785c85;        // XSteamConnection::~XSteamConnection
 constexpr uintptr_t SteamConnNewSender = 0x785f44;   // listener: packet from an unknown sender -> new connection
-constexpr uintptr_t DeadChannelBranch = 0x70a7e5;    // ja 0x70abf6 (surrender path) in NetService::Update
+constexpr uintptr_t DeadChannelBranch = 0x70a7e7;    // ja 0x70abf8 (surrender path) in NetService::Update
 constexpr uintptr_t ThrottleSetPaused = 0x7059f2;    // __thiscall NetThrottle::SetPaused(bool), ret 4
 constexpr uintptr_t Unpause = 0x4d76f0;              // void __cdecl AppDataService Unpause()
 constexpr uintptr_t AppPtr = 0x96d1cc;               // XomApp* (XomGetApp); +0x1c timescale, +0x70 pause refcount

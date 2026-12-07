@@ -975,9 +975,11 @@ public:
         // A dead peer in a 2-player game forfeits instead of aborting with "session no longer available".
         if (Bool("DeadPeerForfeit", false)) {
             if (melange::mem::Expect(A::DeadChannelBranch, {0x0f, 0x87, 0x0b, 0x04, 0x00, 0x00})) {
-                const uint8_t jmp[] = {0xe9, 0x0c, 0x04, 0x00, 0x00, 0x90};  // jmp 0x70abf6
+                const uint8_t jmp[] = {0xe9, 0x0c, 0x04, 0x00, 0x00, 0x90};  // jmp 0x70abf8
                 melange::mem::Write(A::DeadChannelBranch, jmp, sizeof(jmp));
                 LOG_INFO("[net] DeadPeerForfeit enabled");
+            } else {
+                LOG_WARN("[net] DeadPeerForfeit: unexpected code at %08x; not installed", static_cast<unsigned>(A::DeadChannelBranch));
             }
         }
 

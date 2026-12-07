@@ -135,29 +135,34 @@ void Detector::SetIdentity(const std::string& melange, const std::string& conten
 }
 
 void Detector::SetPeers(const std::vector<PeerInfo>& peers) {
+    std::vector<const PeerInfo*> now;
+    for (const PeerInfo& in : peers)
+        if (in.id && now.size() < kMaxPeers) now.push_back(&in);
+    // Finish a leaving peer's pending report first, while peers_ is whole: writing the bundle reads every peer (Peers),
+    // the leaving one included.
+    for (auto& old : peers_) {
+        if (old->phase == Phase::None || old->phase == Phase::Done) continue;
+        if (std::any_of(now.begin(), now.end(), [&](const PeerInfo* in) { return in->id == old->info.id; })) continue;
+        if (old->phase == Phase::WaitComps) FinishComps(*old);
+        // FinishComps may have dropped the divergence (not a desync, or unconfirmed): no bundle then.
+        if (old->phase == Phase::WaitDetail) FinishBundle(*old);
+    }
     std::vector<std::unique_ptr<Peer>> next;
-    for (const PeerInfo& in : peers) {
-        if (!in.id || next.size() >= kMaxPeers) continue;
+    for (const PeerInfo* in : now) {
         std::unique_ptr<Peer> p;
         for (auto& old : peers_)
-            if (old && old->info.id == in.id) p = std::move(old);
+            if (old && old->info.id == in->id) p = std::move(old);
         if (!p) {
             p = std::make_unique<Peer>();
             p->cmp.Reset();
         }
-        if (p->info.advert != in.advert) {
+        if (p->info.advert != in->advert) {
             p->badProtocol = false;
             p->engineMismatch = false;
         }
-        p->info = in;
+        p->info = *in;
         next.push_back(std::move(p));
     }
-    for (auto& old : peers_)
-        if (old && old->phase != Phase::None && old->phase != Phase::Done) {
-            if (old->phase == Phase::WaitComps) FinishComps(*old);
-            // FinishComps may have dropped the divergence (not a desync, or unconfirmed): no bundle then.
-            if (old->phase == Phase::WaitDetail) FinishBundle(*old);
-        }
     peers_ = std::move(next);
 }
 
