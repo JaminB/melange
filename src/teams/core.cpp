@@ -131,7 +131,7 @@ std::string WormName(int k, std::string_view w1, std::string_view w2) {
     return Utf8Cut(base, kMaxWormNameBytes - kSuffix.size()) + std::string(kSuffix);
 }
 
-uint64_t TeamsFnv(int n, const int counts[kEngineTeams], uint64_t solverDigest, int slots, uint32_t patchSetFnv) {
+uint64_t TeamsFnv(int n, const int counts[kEngineTeams], uint64_t solverDigest, int slots, uint32_t patchSetFnv, uint32_t teams8Fnv) {
     uint64_t h = 0xcbf29ce484222325ull;
     auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
     byte(static_cast<uint8_t>(n));
@@ -140,6 +140,10 @@ uint64_t TeamsFnv(int n, const int counts[kEngineTeams], uint64_t solverDigest, 
     if (slots == 32) {
         byte(32);
         for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(patchSetFnv >> (8 * i)));
+    }
+    if (teams8Fnv) {
+        byte(8);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(teams8Fnv >> (8 * i)));
     }
     return h;
 }

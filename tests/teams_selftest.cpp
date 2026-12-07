@@ -323,6 +323,12 @@ void TestFnv() {
         for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0x11223344u >> (8 * i)));
         Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u) == h, "slots 32 folds the slots byte and the patch-set fnv (u32 LE)");
         Expect(t::TeamsFnv(2, c, 0, 32, 1) != t::TeamsFnv(2, c, 0, 32, 2) && t::TeamsFnv(2, c, 0, 32, 1) != a, "a different patch set or slots changes the fnv");
+        // 0.21: a teams8Fnv of 0 (4 or fewer teams) adds nothing; a non-zero one folds the byte 8 and the fnv (u32 LE)
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u, 0) == h && t::TeamsFnv(2, c, 0, 16, 0, 0) == a, "teams8Fnv 0 keeps the 0.20 bytes");
+        byte(8);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0xa1b2c3d4u >> (8 * i)));
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u, 0xa1b2c3d4u) == h, "teams8Fnv folds the byte 8 and the fnv after the slots part");
+        Expect(t::TeamsFnv(2, c, 0, 16, 0, 1) != a && t::TeamsFnv(2, c, 0, 16, 0, 1) != t::TeamsFnv(2, c, 0, 16, 0, 2), "a different 8-team set changes the fnv");
     }
     Expect(t::Hex16(a).size() == 16 && t::Hex16(0) == "0000000000000000" && t::Hex16(0xabcull) == "0000000000000abc", "hex16");
 }

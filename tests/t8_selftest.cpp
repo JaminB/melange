@@ -1,0 +1,241 @@
+// The 8-team storage layer without the game (src/teams/t8, docs/teams8-re.md "Storage layer"):
+// - the state contract (t8_state.cpp): not ready, mode 4, SetMode(8) refused until ready, bad counts refused;
+// - the capability flag: rules/roster_caps.h Teams8Ready (and MaxTeams 8) only when EVERY part is ready;
+// - the generated storage table (storage_patches.inc): the 8 accessors each get their bound 4 -> 8 and their load moved,
+//   only the three team tables move (never the alliance table 0x95b598), no cave, the release walk end and the init
+//   bound; no byte shared with the four w32 sets (engine, actors, entities, budgets);
+// - the Patcher over a fake image of #1077's bytes: before any write the checked-bytes fnv is #1077's; apply writes the
+//   relocations at the Melange tables and the bounds; put back restores every byte (the fnv is #1077's again), three
+//   cycles; a tampered byte refuses the apply and writes nothing.
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "rules/roster_caps.h"
+#include "teams/t8/t8.h"
+#include "teams/w32/patcher.h"
+
+namespace melange::teams::w32 {
+namespace {
+#include "teams/w32/engine_patches.inc"
+#include "teams/w32/actors_patches.inc"
+#include "teams/w32/entities_patches.inc"
+#include "teams/w32/budgets_patches.inc"
+#include "teams/t8/storage_patches.inc"
+}  // namespace
+}  // namespace melange::teams::w32
+
+namespace w = melange::teams::w32;
+namespace t8 = melange::teams::t8;
+namespace roster = melange::rules::roster;
+static int g_pass = 0, g_fail = 0;
+static void Expect(bool ok, const std::string& what) {
+    if (ok) ++g_pass;
+    else {
+        ++g_fail;
+        printf("FAIL: %s\n", what.c_str());
+    }
+}
+
+struct FakeMem final : w::CodeMem {
+    std::map<uintptr_t, uint8_t> img;
+    int writes = 0;
+    bool Read(uintptr_t a, void* out, size_t n) override {
+        auto* o = static_cast<uint8_t*>(out);
+        for (size_t i = 0; i < n; ++i) {
+            auto it = img.find(a + i);
+            if (it == img.end()) return false;
+            o[i] = it->second;
+        }
+        return true;
+    }
+    bool Write(uintptr_t a, const void* d, size_t n) override {
+        ++writes;
+        for (size_t i = 0; i < n; ++i) img[a + i] = static_cast<const uint8_t*>(d)[i];
+        return true;
+    }
+    uint8_t* AllocExec(size_t) override { return nullptr; }
+};
+
+template <size_t N>
+static void LoadChecks(FakeMem& m, const w::W32Check (&c)[N]) {
+    for (const auto& k : c)
+        for (int i = 0; i < k.n; ++i) m.img[k.addr + i] = k.orig[i];
+}
+
+#define T8_SET(name_, prefix, ...)                        \
+    [&] {                                                 \
+        w::PatchSet s;                                    \
+        s.name = name_;                                   \
+        s.checks = w::k##prefix##Checks;                  \
+        s.nChecks = std::size(w::k##prefix##Checks);      \
+        s.puts = w::k##prefix##Puts;                      \
+        s.nPuts = w::k##prefix##NumPuts;                  \
+        s.caves = w::k##prefix##Caves;                    \
+        s.nCaves = w::k##prefix##NumCaves;                \
+        s.bounds = w::k##prefix##Bounds;                  \
+        s.nBounds = w::k##prefix##NumBounds;              \
+        s.relocs = w::k##prefix##Relocs;                  \
+        s.nRelocs = w::k##prefix##NumRelocs;              \
+        s.tables = {__VA_ARGS__};                         \
+        return s;                                         \
+    }()
+
+static uint32_t U32At(FakeMem& m, uintptr_t a) {
+    uint32_t v = 0;
+    m.Read(a, &v, 4);
+    return v;
+}
+
+static void TestState() {
+    Expect(t8::kMaxTeams == 8 && t8::kVanillaTeams == 4, "8 teams, 4 vanilla");
+    Expect(!t8::Ready() && t8::Mode() == 4, "not ready, mode 4 before any install");
+    Expect(t8::PatchSetFnv() == 0, "no patch set");
+    Expect(!t8::SetMode(8) && t8::Mode() == 4, "SetMode(8) refused before ready");
+    Expect(t8::SetMode(4) && t8::Mode() == 4, "SetMode(4) is always fine");
+    t8::ForTestsForce(true, 4);
+    Expect(!t8::SetMode(5) && !t8::SetMode(0) && !t8::SetMode(16) && t8::Mode() == 4, "only 4 or 8");
+    Expect(t8::SetMode(8) && t8::Mode() == 8, "SetMode(8) when ready");
+    Expect(t8::SetMode(4) && t8::Mode() == 4, "back to 4");
+    t8::ForTestsForce(false, 4);
+    Expect(!t8::Ready() && !t8::SetMode(8), "forced not ready: refused");
+}
+
+static void TestParts() {
+    Expect(!roster::Teams8Ready() && roster::MaxTeams() == 4 && !t8::LayerReady(), "the flag is off at start");
+    const int n = static_cast<int>(t8::Part::kCount);
+    Expect(n == 9, "nine parts");
+    Expect(std::string(t8::PartName(t8::Part::Storage)) == "storage" && std::string(t8::PartName(t8::Part::Hud)) == "hud", "part names");
+    t8::SetPartReady(t8::Part::Storage, true);
+    Expect(t8::PartReady(t8::Part::Storage) && t8::Ready(), "storage ready -> Ready()");
+    Expect(!roster::Teams8Ready() && roster::MaxTeams() == 4, "storage alone does not publish the capability flag");
+    for (int i = 1; i < n - 1; ++i) t8::SetPartReady(static_cast<t8::Part>(i), true);
+    Expect(!roster::Teams8Ready() && !t8::LayerReady(), "one part missing: still off");
+    t8::SetPartReady(t8::Part::Hud, true);
+    Expect(roster::Teams8Ready() && roster::MaxTeams() == 8 && t8::LayerReady(), "every part ready: the flag is on, maxTeams 8");
+    Expect(t8::PartsJson().find("\"storage\":true") != std::string::npos && t8::PartsJson().find("false") == std::string::npos, "parts json");
+    t8::SetPartReady(t8::Part::Net, false);
+    Expect(!roster::Teams8Ready() && roster::MaxTeams() == 4, "a part going away takes the flag down");
+    for (int i = 0; i < n; ++i) t8::SetPartReady(static_cast<t8::Part>(i), false);
+    Expect(!roster::Teams8Ready() && !t8::Ready(), "all off");
+    t8::SetPartReady(static_cast<t8::Part>(99), true);
+    Expect(!roster::Teams8Ready(), "an unknown part is ignored");
+}
+
+static void TestTable() {
+    using namespace w;
+    Expect(kT8StorageNumCaves == 0 && kT8StorageNumBounds == 0, "the storage set is written in place: no cave, no B row");
+    // every accessor: its bound 83 fe 04 -> 83 fe 08, its load moved
+    const uint32_t bounds[] = {0x50bf65, 0x50c00c, 0x50cae5, 0x50cb95, 0x50c0d5, 0x50c17c, 0x50c525, 0x50c5cc};
+    const uint32_t loads[] = {0x50bf7e, 0x50c02f, 0x50cafe, 0x50cbae, 0x50c0ee, 0x50c19f, 0x50c53e, 0x50c5ef};
+    for (uint32_t a : bounds) {
+        bool found = false;
+        for (size_t i = 0; i < kT8StorageNumPuts; ++i)
+            if (kT8StoragePuts[i].addr == a)
+                found = kT8StoragePuts[i].n == 3 && std::memcmp(kT8StoragePuts[i].neu, "\x83\xfe\x08", 3) == 0;
+        Expect(found, "accessor bound " + std::to_string(a) + " -> cmp esi,8");
+    }
+    for (uint32_t a : loads) {
+        bool found = false;
+        for (size_t i = 0; i < kT8StorageNumRelocs; ++i) found = found || (kT8StorageRelocs[i].addr == a && kT8StorageRelocs[i].add16 == 0);
+        Expect(found, "accessor load " + std::to_string(a) + " moved to a Melange table (index 0)");
+    }
+    // the original displacement of every relocation names one of the three team tables, never the alliance table
+    bool onlyTeam = true;
+    int perTable[3] = {};
+    for (size_t i = 0; i < kT8StorageNumRelocs; ++i) {
+        const auto& r = kT8StorageRelocs[i];
+        uint32_t disp = 0;
+        for (const auto& c : kT8StorageChecks)
+            if (r.field >= c.addr && r.field + 4 <= c.addr + c.n) std::memcpy(&disp, c.orig + (r.field - c.addr), 4);
+        const uint32_t want[3] = {0x95b528, 0x95b538, 0x95b588};
+        onlyTeam = onlyTeam && r.table < 3 && disp == want[r.table] && r.add16 == r.add32;
+        if (r.table < 3) ++perTable[r.table];
+    }
+    Expect(onlyTeam, "every relocation moves 0x95b528 / 0x95b538 / 0x95b588 to its own table (0 team, 1 persist, 2 invteam)");
+    Expect(perTable[0] == 7 && perTable[1] == 5 && perTable[2] == 5, "relocations per table: team 7, persist 5, invteam 5");
+    bool alliance = false;
+    for (const auto& c : kT8StorageChecks)
+        for (int i = 0; i + 4 <= c.n; ++i) {
+            uint32_t v;
+            std::memcpy(&v, c.orig + i, 4);
+            alliance = alliance || (v == 0x95b598 && c.addr < 0x7e0000);
+        }
+    Expect(!alliance, "the alliance table 0x95b598 is not in the set");
+    bool rel = false, init = false;
+    for (size_t i = 0; i < kT8StorageNumPuts; ++i) {
+        rel = rel || (kT8StoragePuts[i].addr == 0x50b2ab && std::memcmp(kT8StoragePuts[i].neu, "\x83\xfe\x20", 3) == 0);
+        init = init || (kT8StoragePuts[i].addr == 0x50d559 && std::memcmp(kT8StoragePuts[i].neu, "\x83\xfe\x08", 3) == 0);
+    }
+    Expect(rel && init, "release walk end 0x10 -> 0x20 and init bound 4 -> 8");
+    // never the w32 layer's release hook site (0x50b1f0, 6 bytes)
+    bool hook = false;
+    for (const auto& c : kT8StorageChecks) hook = hook || (c.addr < 0x50b1f6 && c.addr + c.n > 0x50b1f0);
+    Expect(!hook, "the Rm release hook site is not in the set");
+
+    // next to the four w32 sets: no shared byte
+    FakeMem m;
+    Patcher all(&m);
+    all.Add(T8_SET("engine", Engine, 1, 2, 3, 4));
+    all.Add(T8_SET("actors", Actors));
+    all.Add(T8_SET("entities", Entities, 5));
+    all.Add(T8_SET("budgets", Budgets, 6, 7, 8));
+    all.Add(T8_SET("t8_storage", T8Storage, 9, 10, 11));
+    std::string why;
+    Expect(all.Validate(&why), "t8 + the w32 sets validate together: " + why);
+}
+
+static void TestApply() {
+    using namespace w;
+    uint32_t team[8] = {}, persist[8] = {}, inv[8] = {};
+    FakeMem m;
+    LoadChecks(m, kT8StorageChecks);
+    const std::map<uintptr_t, uint8_t> vanilla = m.img;
+    Patcher p(&m);
+    p.Add(T8_SET("t8_storage", T8Storage, reinterpret_cast<uintptr_t>(team), reinterpret_cast<uintptr_t>(persist),
+                 reinterpret_cast<uintptr_t>(inv)));
+    std::string why;
+    Expect(p.Validate(&why) && p.Verify(&why), "validates and verifies against #1077's bytes: " + why);
+    const uint32_t orig = p.BytesFnv(false);
+    Expect(orig != 0 && p.BytesFnv(true) == orig, "before any write the checked bytes are #1077's (fnv equal)");
+    const uint32_t fnv = p.Fnv();
+    Expect(fnv != 0 && fnv == p.Fnv(), "the set fnv is stable");
+    printf("t8 storage table: puts %zu, relocations %zu, checks %zu, fnv %08x, #1077 bytes fnv %08x\n", static_cast<size_t>(kT8StorageNumPuts),
+           static_cast<size_t>(kT8StorageNumRelocs), std::size(kT8StorageChecks), fnv, orig);
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        const std::string c = " (cycle " + std::to_string(cycle) + ")";
+        Expect(p.Apply(&why) && p.Applied(), "apply" + c + ": " + why);
+        Expect(p.BytesFnv(true) != orig, "applied: the checked bytes differ from #1077's" + c);
+        // the accessors read Melange's tables
+        Expect(U32At(m, 0x50bf81) == reinterpret_cast<uintptr_t>(team) && U32At(m, 0x50c0f1) == reinterpret_cast<uintptr_t>(persist) &&
+                   U32At(m, 0x50c541) == reinterpret_cast<uintptr_t>(inv),
+               "Team.Data / TeamPersist / Inventory.Team accessor loads point at g_team / g_persist / g_invteam" + c);
+        Expect(U32At(m, 0x50b262) == reinterpret_cast<uintptr_t>(team) && U32At(m, 0x50b27a) == reinterpret_cast<uintptr_t>(team) &&
+                   U32At(m, 0x50b28c) == reinterpret_cast<uintptr_t>(persist) && U32At(m, 0x50b292) == reinterpret_cast<uintptr_t>(inv),
+               "release walk loads and stores point at the Melange tables" + c);
+        uint8_t b[3] = {};
+        m.Read(0x50bf65, b, 3);
+        Expect(std::memcmp(b, "\x83\xfe\x08", 3) == 0, "accessor bound is 8" + c);
+        p.Rollback();
+        Expect(!p.Applied() && m.img == vanilla, "put back: every byte is #1077's again" + c);
+        Expect(p.BytesFnv(true) == orig, "put back: the checked-bytes fnv equals #1077's" + c);
+    }
+    // a tampered byte (another layer, another exe) refuses the apply and writes nothing
+    m.img[0x50c525 + 2] = 0x05;
+    const int writes = m.writes;
+    Expect(!p.Apply(&why) && why.find("50c525") != std::string::npos, "a tampered byte refuses: " + why);
+    Expect(m.writes == writes && !p.Applied(), "nothing written after a refusal");
+    Expect(p.BytesFnv(true) != orig, "the tampered byte shows in the live fnv");
+}
+
+int main() {
+    TestParts();   // first: TestState forces the state (ForTestsForce) for good
+    TestState();
+    TestTable();
+    TestApply();
+    printf("t8_selftest: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

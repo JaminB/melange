@@ -335,7 +335,9 @@ void ReleaseTable(uint32_t* t) {
         }
     }
 }
+ReleaseFn g_beforeRelease = nullptr;
 void __cdecl Release() {
+    if (g_beforeRelease) g_beforeRelease();
     ReleaseTable(g_inv);
     ReleaseTable(g_aip);
     g_release.call<void>();
@@ -887,6 +889,9 @@ bool Take(uintptr_t old, T* ours, bool zeroOld) {
     return any;
 }
 }  // namespace
+
+void SetBeforeRelease(ReleaseFn fn) { g_beforeRelease = fn; }
+bool ReleaseHooked() { return g_applied && static_cast<bool>(g_release); }
 
 void Install() {
     if (g_installed) return;

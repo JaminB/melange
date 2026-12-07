@@ -223,8 +223,8 @@ writes no B row.
 
 | Set | Generator | Kind | Rows | Sites |
 |---|---|---|---|---|
-| `t8_storage` | `tools/teams8/gen_storage.py` | R | 14 | 3 tables x (init lea, release load + end compare, accessor loads): 0x50d4c1, 0x50d503, 0x50d545, 0x50b260 / 0x50b278, 0x50b272 / 0x50b290, 0x50b28a / 0x50b2a2, 0x50bf7e, 0x50c02f, 0x50cafe, 0x50cbae, 0x50c0ee, 0x50c19f, 0x50c53e, 0x50c5ef -> three `handle[8]` tables in Melange |
-| | | S | 9 (+4) | init bound 0x50d559 4 -> 8; the accessors' own bound checks 0x50bf65, 0x50c00c, 0x50cae5, 0x50cb95, 0x50c0d5, 0x50c17c, 0x50c525, 0x50c5cc; static ctor / atexit thunks that construct the old tables (0x7e1e80.., 0x8067e0, 0x806800, 0x806840, 0x806860) are redirected or repeated for the new tables |
+| `t8_storage` | `tools/teams8/gen_storage.py` | R | 17 | **built (t8-storage), per match, see "Storage layer"**: 8 accessor loads, 3 init leas, 3 release loads + 3 release stores -> `g_team` / `g_persist` / `g_invteam` u32[8] |
+| | | S | 10 | accessor bounds 0x50bf65, 0x50c00c, 0x50cae5, 0x50cb95, 0x50c0d5, 0x50c17c, 0x50c525, 0x50c5cc (4 -> 8); init bound 0x50d559 (4 -> 8); release walk end 0x50b2ab (0x10 -> 0x20). The static ctor / atexit thunks are checked, not patched |
 | `t8_wormmgr` | `gen_wormmgr.py` | R | 13 | alliance vectors to the object's end: 0x5b50d6, 0x5b50f4, 0x5b5107, 0x5b5126, 0x5b55b4, 0x5b587a, 0x5b3f12, 0x5b3fe5, 0x5b54e3, 0x5b4036.., 0x5b5424.., 0x5b2b58, 0x5b3159 |
 | | | H | 7 | caves for 0x5b3f05, 0x5b3fd8, 0x5b5823; iterator counts 0x5b2b39, 0x5b3170 (+ funclets 0x7d6ef3, 0x7d6f09); `uTeamPending` 0x5b54d1 / 0x5b55da |
 | | | S | 1 | size 0x5b4a69 (through the w32 engine generator) |
@@ -263,6 +263,66 @@ per-turn state hash as 0.20 on the same seed. **8x4** (8 teams, 4 worms each, 4 
 exercises w32) is played to the results screen with the save sandboxed and must give zero faults, zero watch hits and
 zero team asserts.
 
+## Storage layer (task t8-storage, built)
+
+Code: `src/teams/t8/` (`t8.cpp` the game glue, `t8_state.cpp` the game-free state and the capability flag, `t8.h`,
+the generated `storage_patches.inc`); generator `tools/teams8/gen_storage.py` on `tools/w32/x86patch.py`; selftest
+`tests/t8_selftest.cpp`; wiring in `src/teams/apply.cpp` (`ChooseTeams`).
+
+**Per match, not always on.** The plan above (section 7) had the storage rows always on, like w32's S layer. The task's
+acceptance asks for more: a match with 4 or fewer teams must leave every byte of the set as in 0.20. So the whole set
+is switched like w32's B layer: `t8::SetMode(8)` verifies all 36 checked ranges against #1077 and writes the set (the
+Patcher's Apply); `t8::SetMode(4)` puts every byte back (Rollback). The relocations are disp32 fields written in
+place and the bounds are imm8 (4 -> 8, 0x10 -> 0x20), so the set needs no cave and leaves nothing behind.
+
+| When | What |
+|---|---|
+| ASI start (`teams::Install`, after `w32::Install`) | Validate and Verify the set (nothing written); the release hook: w32's (`w32::SetBeforeRelease`) or, with `[Teams] Worms32=0`, our own inline hook on 0x50b1f0 |
+| first frame with the containers loaded (`AppReady`, the game's Team.Data03 handle set, `Team.Data03` found) | `Team.Data04..07`, `TeamPersist.Data04..07`, `Inventory.Team04..07` cloned from slot 03 (DRM AddResource, as w32 clones Worm.Data18..31) and their 12 handles resolved (DRM vtable +0x74, as the Rm init does) into slots 4..7; one blank of each (`Team.Data.T8Blank`, `TeamPersist.Data.T8Blank`, `Inventory.Team.T8Blank`) for t8-init; then `Part::Storage` is ready |
+| `teams::OnFrozen` (all three freeze paths) | `teams.max` 8 -> mode 8, else 4; never under a running match, never while a Test is armed |
+| `OnVmCreated` | re-asserts (a switch there logs `[teams] t8 late switch`) |
+| `OnVmClosed`, the frame poll when nothing asks for 8, a Test arm | mode 4 |
+| switch to 8 | slots 0..3 of the three Melange tables are copied from the game's tables (the same handle objects), then the set is written |
+| Rm release 0x50b1f0 (shutdown) | mode 8: the patched walk releases and zeroes `g_*[0..7]`; the old tables (same handles 0..3) are zeroed first, because their atexit dtors (0x8067e0, 0x806800, 0x806840, element dtor 0x4194bb: release if non-zero) would release them again. Mode 4: the vanilla walk releases the old tables; we release slots 4..7 |
+
+**Why the Rm init rows never run** [V]: 0x50d350's only caller is 0x4d7ca0 (App init, at boot). By the time any match
+can ask for 8 teams it has run with #1077's bytes, so the game's tables hold slots 0..3 and slots 4..7 come from the
+boot pass (the same reason w32 never patches the worm init bound 0x50d487). The init rows are in the set only so the
+patched code is consistent as a whole.
+
+**The static thunks** [V]: each old table is an array of 4 handle objects built at CRT start by
+`eh vector ctor iterator(table, 4, 4, 0x4054ba, 0x4194bb)` (0x7e1e80, 0x7e1eb0, 0x7e1f10; 0x4054ba zeroes) with an
+atexit `eh vector dtor iterator` (0x8067e0, 0x806800, 0x806840). They stay on the old tables (which keep handles 0..3 in
+both modes); their bytes are checked ranges of the set, never written.
+
+**Capability flag.** `t8::Part` lists the 9 parts of the layer (storage, bounds, wormManager, arrays, containers,
+init, state, net, hud). `rules::roster::SetTeams8Ready` (the lobby's `teams8_unavailable` gate and
+`registry().teams.maxTeams`) is published true only when every part is ready, so this task alone does not advertise
+8 teams. Each t8 task calls `t8::SetPartReady(Part::<its part>, true)` when its layer is installed.
+`wormManager` and `containers` are the two tasks re-t8 proposed (section 9); whichever task builds them sets them.
+
+**Fnv.** `t8::PatchSetFnv()` (the set's rows) is folded into the teams fnv (`TeamsFnv(..., teams8Fnv)`, the byte 8
+then the fnv) only for a match that runs in mode 8; a match with 4 or fewer teams hashes 0.20's bytes. The status
+verb also reports the fnv of the live bytes of every checked range (`bytesFnv`) next to #1077's (`vanillaFnv`): in
+mode 4 they are equal.
+
+**Status verb** `teams.t8` logs `[t8] status {...}`: `ready, mode, installed, applied, off, why, sites {s, r, checks},
+fnv, bytesFnv, vanillaFnv, bytesVanilla, teamContainers, handlesHigh, blanks, made, switches, refused, ownRelease,
+layerReady, parts`. `teams.t8 dump` adds `[t8] containers [...]`: per team 0..7 the three names (by DRM lookup), the
+handle each table holds, the container the game's own accessors (0x50bf60, 0x50c0d0, 0x50c520) return for that index
+(only for an index the current tables hold), the alliance byte (+0x6c) and the class.
+
+**Kill switch:** `[Teams] Teams8=0` installs nothing (`Ready()` false; a max-8 document is refused with an ERROR line
+and acked `teams8_unavailable`). A max-8 document on a machine whose layer is not ready logs
+`[teams] t8 mode 8 REFUSED for ...` (never silently 4).
+
+Regenerate and check:
+
+```sh
+python tools/teams8/gen_storage.py           # writes src/teams/t8/storage_patches.inc and prints every site
+python tools/teams8/gen_storage.py --check   # every checked range against the exe, the .inc current, no byte shared with the w32 sets
+```
+
 ## 8. What is still open
 
 - 0x5f4ba0 (`HUD.MiniBackR/G/..`, switch 0x5f4c23): the selector was not traced to a team or an alliance.
@@ -270,8 +330,7 @@ zero team asserts.
 - t8flow follows one level into callees and does not follow values through heap objects other than the members it
   reports (MEMBER lines). A team index stored in an object and used as an index two calls later is caught only by the
   probe (assert log and guard pages), not by the sweep.
-- The static-constructor thunks for the old tables lie in code Ghidra did not define; the storage task must read them
-  before deciding between "redirect" and "construct twice".
+- (Done in t8-storage, see "Storage layer": the static thunks stay on the old tables and are checked, not patched.)
 - Section 4.3's layout change and section 5's surrender behaviour are inferences until run.
 
 ## 9. Task split and estimate (item 8)

@@ -22,6 +22,7 @@
 #include "rules/doc.h"
 #include "spawns/spawns.h"
 #include "teams/core.h"
+#include "teams/t8/t8.h"
 #include "teams/w32/w32.h"
 #include "tools/json_read.h"
 
@@ -61,6 +62,7 @@ struct Vm {
     Report rep;
     bool minesFired = false, left = false, leftOk = false, hasPcall = false;
     int teamsWrapped = 0;
+    int teams = 4;   // the t8 mode this VM runs in (4, or 8 with the 8-team tables)
     uint32_t frames = 0;
 };
 Vm g_vm;
@@ -68,6 +70,7 @@ bool g_installed = false;
 const void* g_lastFrozen = nullptr;
 bool g_frozenTeams = false;
 int g_frozenSlots = 16;
+int g_frozenMax = 4;
 bool g_testArmed = false;
 TestSpec g_test;
 
@@ -102,6 +105,7 @@ Spec ParseSpec(const std::string* canonical) {
     for (int i = 0; i < kEngineTeams; ++i) s.worms[i] = t.worms[i];
     s.safeSpawns = t.spawns == "safe";
     s.slots = t.slots;
+    s.maxTeams = t.max;
     return s;
 }
 
@@ -119,6 +123,24 @@ int ChooseSlots(int want, const char* who) {
     }
     w32::SetMode(16);
     return 16;
+}
+
+// Chooses the 8-team storage mode (t8) for `want` teams (4 or 8): 8 only when the layer is ready. Never silent: a
+// refused 8 is an ERROR line and a jlog record (owner rule: never play 4 teams in place of 8 without saying so).
+int ChooseTeams(int want, const char* who) {
+    if (want == t8::kMaxTeams) {
+        const int was = t8::Mode();
+        if (t8::SetMode(t8::kMaxTeams)) {
+            if (was != t8::kMaxTeams) LOG_INFO("[teams] t8 mode 8 (8-team tables) for %s", who);
+            jlog::Rec("teams", jlog::Level::Info, "t8_mode").Int("teams", 8).Str("who", who);
+            return t8::kMaxTeams;
+        }
+        LOG_ERROR("[teams] t8 mode 8 REFUSED for %s: the 8-team storage layer is %s here; the engine keeps 4-team tables", who,
+                  t8::Ready() ? "ready but the switch failed" : "not ready");
+        jlog::Rec("teams", jlog::Level::Error, "t8_refused").Int("teams", 8).Str("who", who).Bool("ready", t8::Ready());
+    }
+    if (t8::Mode() != t8::kVanillaTeams && t8::SetMode(t8::kVanillaTeams)) LOG_INFO("[teams] t8 mode 4 (%s)", *who ? who : "no 8-team request");
+    return t8::kVanillaTeams;
 }
 
 uintptr_t GameInitAddr() {
@@ -245,6 +267,8 @@ void OnFrame() {
     // Mode 32 is kept only for a Test that is armed or frozen rules that ask for it (a disarmed Test goes back to 16).
     if (!g_vm.live && !g_testArmed && w32::Mode() != 16 && !(g_frozenTeams && g_frozenSlots == 32) && w32::SetMode(16))
         LOG_INFO("[teams] w32 mode 16 (nothing asks for 32 slots any more)");
+    if (!g_vm.live && !g_testArmed && t8::Mode() != t8::kVanillaTeams && !(g_frozenTeams && g_frozenMax == t8::kMaxTeams))
+        ChooseTeams(t8::kVanillaTeams, "nothing asks for 8 teams any more");
     if (g_vm.live && g_vm.p.hasTeams && !g_vm.rep.published && ++g_vm.frames > 120) {
         LOG_WARN("[teams] the applied report did not follow Initialise (the Init hook did not run for this VM): reported now");
         PublishApplied(0);
@@ -270,6 +294,7 @@ void Install() {
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     testcmd::Register("teams.status", &VerbStatus);
     w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
+    t8::Install();    // the 8-team storage layer: verified now, written per match (docs/teams8-re.md "Storage layer"); after w32 (release hook)
 }
 
 void OnFrozen(const std::string* canonical) {
@@ -279,6 +304,7 @@ void OnFrozen(const std::string* canonical) {
                  s.has ? "kept on" : "left to the sim mods");
     g_frozenTeams = s.has;
     g_frozenSlots = s.has ? s.slots : 16;
+    g_frozenMax = s.has ? s.maxTeams : 4;
     UpdateHookWanted();
     if (!g_vm.live && !g_testArmed) {   // never change the mode under a running match; an armed Test's slots win   // never change the mode under a running match
         if (s.has && s.slots == 32) ChooseSlots(32, "the frozen rules");
@@ -286,6 +312,9 @@ void OnFrozen(const std::string* canonical) {
             w32::SetMode(16);
             LOG_INFO("[teams] w32 mode 16 (%s)", s.has ? "the frozen rules have 16 slots" : "the frozen rules are dropped");
         }
+        // The 8-team tables, the same way: decided here, before the load frame (docs/teams8-re.md "Storage layer").
+        ChooseTeams(g_frozenMax == t8::kMaxTeams ? t8::kMaxTeams : t8::kVanillaTeams,
+                    g_frozenMax == t8::kMaxTeams ? "the frozen rules (teams.max 8)" : s.has ? "the frozen rules have 4 teams" : "the frozen rules are dropped");
     }
     if (!s.has && !g_vm.live && !g_testArmed) LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
 }
@@ -319,6 +348,10 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         LOG_WARN("[teams] w32 late switch %d -> %d at the match VM (%s)", w32::Mode(), want, testWas ? "the Test" : s.has ? "the applied rules" : "no teams");
     s.slots = s.has ? ChooseSlots(s.slots, testWas ? "the Test" : "the applied rules") : ChooseSlots(16, "");
     g_vm.p.slots = s.slots;
+    const int wantTeams = s.has && s.maxTeams == t8::kMaxTeams ? t8::kMaxTeams : t8::kVanillaTeams;
+    if (t8::Mode() != wantTeams && (wantTeams == t8::kMaxTeams ? t8::Ready() : true))
+        LOG_WARN("[teams] t8 late switch %d -> %d at the match VM (%s)", t8::Mode(), wantTeams, testWas ? "the Test" : s.has ? "the applied rules" : "no teams");
+    g_vm.teams = ChooseTeams(wantTeams, wantTeams == t8::kMaxTeams ? "the applied rules (teams.max 8)" : "");
     if (!s.has) {
         // A restore that was missed (an abort path): this VM must not read our counts.
         LogRestore(g_machine.Restore(), "a match VM without teams");
@@ -362,6 +395,7 @@ void OnVmClosed() {
         w32::SetMode(16);
         LOG_INFO("[teams] w32 mode 16 (the match VM closed)");
     }
+    if (t8::Mode() != t8::kVanillaTeams) ChooseTeams(t8::kVanillaTeams, "the match VM closed");
     g_vm.p = Policy{};
     g_vm.rep = Report{};
 }
@@ -377,6 +411,7 @@ void SetTestOverride(const TestSpec* t) {
     if (g_vm.live) return;
     // A disarm (any thread) is undone by OnFrame on the main thread.
     if (t && (t->slots == 32 || w32::Mode() != 16)) ChooseSlots(t->slots == 32 ? 32 : 16, "the Test (armed)");
+    if (t && t8::Mode() != t8::kVanillaTeams) ChooseTeams(t8::kVanillaTeams, "the Test (armed)");
 }
 bool TestOverrideArmed() { return g_testArmed; }
 
@@ -402,7 +437,8 @@ void PublishApplied(uint64_t solverDigest) {
     for (int i = 0; i < kEngineTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
     g_vm.rep.digest = solverDigest;
     g_vm.rep.slots = g_vm.p.slots;
-    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv()));
+    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv(),
+                                    g_vm.teams == t8::kMaxTeams ? t8::PatchSetFnv() : 0));
     LOG_INFO("[teams] applied: teams fnv %s (%d teams, %s worms, solver digest %016llx)", g_vm.rep.fnv16.c_str(), g_vm.p.n,
              Counts(g_vm.p.counts, g_vm.p.n).c_str(), static_cast<unsigned long long>(solverDigest));
     jlog::Rec("teams", jlog::Level::Info, "published").Str("fnv", g_vm.rep.fnv16).Hex("digest", solverDigest);

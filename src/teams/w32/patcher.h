@@ -66,6 +66,10 @@ public:
     // FNV-1a over every row of every set (addresses, original bytes, new bytes, bounds, relocations): equal tables give
     // an equal fnv on every peer.
     uint32_t Fnv() const;
+    // FNV-1a over the bytes of every checked range, in table order: `live` reads them through the CodeMem now, else
+    // takes #1077's (the tables' orig). Equal values mean no checked byte differs from #1077's (a set that is not
+    // applied, or was rolled back). 0 when a live read fails.
+    uint32_t BytesFnv(bool live) const;
     // The address of a cave's body (after Apply), for tests and status.
     uint8_t* CaveAddr(size_t set, size_t cave) const;
 
