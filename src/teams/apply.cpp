@@ -30,6 +30,7 @@
 #include "spawns/spawns.h"
 #include "teams/core.h"
 #include "teams/cpu/cpu.h"
+#include "teams/cputest/calib.h"
 #include "teams/takeover/takeover.h"
 #include "teams/cputest/stocktrace.h"
 #include "teams/nostats.h"
@@ -131,6 +132,7 @@ int g_frozenMax = 4;
 bool g_testArmed = false;
 TestSpec g_test;
 bool g_replayStock = false, g_replayOnly = false;   // SetReplayRosterModes
+int g_replayStart = -1;
 
 // The roster's write to GM.GameInitData, until it is put back (the match VM's close).
 struct RosterBackup {
@@ -289,6 +291,7 @@ RosterOptions RosterModes() {
     if (!o.online && m && m->source == "replay") {
         o.stock = g_replayStock;
         o.only = g_replayOnly;
+        o.start = g_replayStart;
         if (o.stock || o.only)
             LOG_WARN("[teams] ai: the replay was recorded with%s%s (test only): used here too", o.stock ? " StockRoster" : "", o.only ? " RosterOnly" : "");
         return o;
@@ -305,6 +308,10 @@ RosterOptions RosterModes() {
                       o.online ? "it acts offline only (one machine with it would desync the match)" : "it needs [Testing] Enabled=1");
             jlog::Rec("teams", jlog::Level::Error, "cputest_ignored").Str("key", key).Bool("online", o.online);
         }
+    }
+    if (o.only) {
+        o.start = config::GetInt("CpuTest", "StartAlly", -1);
+        if (o.start >= 0) LOG_WARN("[teams] ai: [CpuTest] StartAlly=%d (test only): that alliance plays first", o.start);
     }
     return o;
 }
@@ -358,6 +365,7 @@ bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult*
     }
     ro.stock = o.stock;
     ro.only = o.only;
+    ro.start = o.start;
     g_rosterBackup.held = true;
     g_rosterBackup.init = init;
     g_rosterBackup.orig = in;
@@ -650,6 +658,7 @@ void Install() {
     w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
     t8::Install();    // the 8-team storage layer: verified now, written per match (docs/teams8-re.md "Storage layer"); after w32 (release hook)
     cputest::InstallStockTrace();   // [CpuTest] StockTrace=1 only (test only; docs/developer-guide.md "Stock AI trace")
+    cputest::InstallCalib();        // [CpuTest] Seed and HoldEnd only (test only; docs/developer-guide.md "Roster test modes")
 }
 
 void OnFrozen(const std::string* canonical) {
@@ -906,12 +915,16 @@ std::string RosterJson() {
         if (x.ai) o.Str("name", x.name).Str("persona", x.persona).Str("brain", x.brain).Int("seed", x.seed);
         teams.Raw(o.End());
     }
-    return jsonmini::Obj().Str("fnv", r.fnv16).Bool("stock", r.stock).Bool("only", r.only).Raw("teams", teams.End()).End();
+    jsonmini::Obj o;
+    o.Str("fnv", r.fnv16).Bool("stock", r.stock).Bool("only", r.only);
+    if (r.start >= 0) o.Int("start", r.start);
+    return o.Raw("teams", teams.End()).End();
 }
 
-void SetReplayRosterModes(bool stock, bool only) {
+void SetReplayRosterModes(bool stock, bool only, int start) {
     g_replayStock = stock;
     g_replayOnly = only;
+    g_replayStart = start;
 }
 
 bool StockRosterWaiver() { return TestKey("StockRoster") && TestingOn(); }

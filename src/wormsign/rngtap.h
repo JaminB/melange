@@ -11,4 +11,7 @@ using ForcedDrawFn = bool (*)(int rng, uint32_t ret, uint32_t* bits);
 using ForcedSeedFn = bool (*)(int kind, uint32_t caller, uint32_t* value);
 void SetForcedDraw(ForcedDrawFn fn);      // one owner (the player) while armed; null otherwise
 void SetForcedSeed(ForcedSeedFn fn);
+// Asked when no replay forces the seed ([CpuTest] Seed, test only). The value it gives is the one recorded, so a replay
+// needs nothing of it.
+void SetTestSeed(ForcedSeedFn fn);
 }  // namespace melange::wormsign::rngtap

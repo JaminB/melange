@@ -24,6 +24,7 @@ struct Recording {
     std::string setup;                                        // SETP JSON, "" if none
     std::string rules, rulesHash;                             // SETP: the match's resolved rules document and its SHA-256, "" for none
     bool rosterStock = false, rosterOnly = false;             // SETP roster: the [CpuTest] modes the match ran with (test only)
+    int rosterStart = -1;                                     // ... and its StartAlly
     std::vector<std::string> contribNames;                    // HEAD contributors, in name order
     std::vector<rec::ContribChange> contribChanges;           // CTRB, in tick order
 

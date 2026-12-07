@@ -128,6 +128,8 @@ bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
             const json::Value *st = ro->Get("stock"), *on = ro->Get("only");
             out->rosterStock = st && st->type == json::Type::Bool && st->boolean;
             out->rosterOnly = on && on->type == json::Type::Bool && on->boolean;
+            const json::Value* sa = ro->Get("start");
+            out->rosterStart = sa && sa->IsNumber() ? static_cast<int>(sa->number) : -1;
         }
     }
     std::stable_sort(out->inputs.begin(), out->inputs.end(),

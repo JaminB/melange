@@ -1389,7 +1389,7 @@ time sync of a player who leaves in its turn.
 
 ## Roster test modes
 
-Two `[CpuTest]` keys change how a rules document's AI teams (docs/rules.md "AI teams") are written. They are for tests
+These `[CpuTest]` keys change how a rules document's AI teams (docs/rules.md "AI teams") are written. They are for tests
 only: never a default, not written into `Melange.ini`, and they act **only offline and only with `[Testing] Enabled=1`**.
 Each is logged as a WARN at the match start when it acts; online, or without `[Testing]`, it is ignored with an ERROR line.
 
@@ -1397,6 +1397,9 @@ Each is logged as a WARN at the match start when it acts; online, or without `[T
 |---|---|
 | `StockRoster=1` | The AI teams get `Skill` = their level (God: 5), so the game's own AI plays them as CPU1..CPU5. The document is valid without its brain mod (and without its persona names and looks). |
 | `RosterOnly=1` | The match's teams are exactly the roster's AI teams; the frontend's teams are dropped. |
+| `StartAlly=<0..3>` | With `RosterOnly=1`: the alliance that plays first (the first roster team is alliance 0). Swapping it for a duel of equal teams is the same as swapping their spawns. |
+| `Seed=<n>` (n > 0) | Every random seed the game sets offline is made of n, so a map and a seed start alike in every run. |
+| `HoldEnd=1` | A decided match does not end (no results screen, no statistics): the messages that end it are held back. A test kills the game there. Replay such a recording with the key on, or ignore the ticks after the last turn. |
 
 A recording keeps the modes it was made with, and its replay uses those, not the ini's. Without the brain mod the rules of
 a `StockRoster` recording are valid only with the key on, so set it to arm one. The game's own AI does not always replay

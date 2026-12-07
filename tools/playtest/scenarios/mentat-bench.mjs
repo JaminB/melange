@@ -20,6 +20,7 @@
 // <out>/rows.jsonl), recordings moved into the lease evidence folder (Wormsign helper: mentat-lib takeRecordings), the
 // guard that ended it. Only `done` counts as done; anything else is retried (up to --retries) on the next pass or run.
 import fs from "node:fs";
+import zlib from "node:zlib";
 import path from "node:path";
 import { pt, keys, probe, sleep, log } from "./landsraad-lib.mjs";
 import * as M from "./mentat-lib.mjs";
@@ -61,6 +62,35 @@ export const STARTERS = {
       const r = await pt(["rpc", "--lease", lease, "--inst", inst, "rules.set", JSON.stringify({ doc })], { timeoutSec: 60 });
       if (!r.ok) return { ok: false, why: `rules.set: ${r.error}` };
       return STARTERS["quick-aiprobe"].start(lease, inst, s);
+    },
+  },
+  /**
+   * The calibration start (calib-stock): the set-up's rules document (a roster duel) set as local rules, then level.test on a
+   * game level (`map`, "Multi.<name>") by day. [CpuTest] Seed = windSeed fixes the spawns and the wind; StartAlly = mirror
+   * makes the second team start (equal teams: the same as swapping their spawns). Arm "stock": the game's own AI plays
+   * (StockRoster, StockTrace); any other arm needs its brain mod in `mods`.
+   */
+  level: {
+    ini: (s) => [...M.cpuTestIni({ stockRoster: s.arm === "stock", rosterOnly: true, stockTrace: s.arm === "stock" }),
+      "CpuTest.HoldEnd=1", `CpuTest.Seed=${s.windSeed}`, `CpuTest.StartAlly=${s.mirror ? 1 : 0}`, "Rules.Dir=Melange/rules-mentat-bench"],
+    applied: (s) => ({ levels: s.levels, scheme: s.scheme, map: s.map, windSeed: s.windSeed, mirror: !!s.mirror, nulls: {} }),
+    start: async (lease, inst, s) => {
+      let r = null;
+      for (let k = 0; k < 8; k++) {
+        r = await pt(["rpc", "--lease", lease, "--inst", inst, "rules.set", JSON.stringify({ doc: s.rules, source: "mentat-bench" })], { timeoutSec: 60 });
+        if (r.ok && r.result?.ok !== false) break;
+        await sleep(2000);
+      }
+      if (!r.ok || r.result?.ok === false) return { ok: false, why: `rules.set: ${r.error || JSON.stringify(r.result).slice(0, 300)}` };
+      await pt(["verb", "--lease", lease, "--inst", inst, "rules.local on"], { timeoutSec: 60 });
+      for (let k = 0; k < 4; k++) {
+        r = await pt(["rpc", "--lease", lease, "--inst", inst, "level.test", JSON.stringify({ base: s.map, tod: "DAY", teams: [{ human: true }, { human: true }], spawns: "engine" })], { timeoutSec: 60 });
+        if (r.ok) break;
+        await sleep(4000);
+      }
+      if (!r.ok) return { ok: false, why: `level.test: ${r.error}` };
+      for (let i = 0; i < 80; i++) { await sleep(2000); if ((await probe(lease, inst))?.scene === "match") return { ok: true }; }
+      return { ok: false, why: "no match scene in 160 s" };
     },
   },
 };
@@ -122,11 +152,16 @@ async function runMatch(setup, inst, ctx) {
     if (!s.ok) throw new Error(`start: ${s.why}`);
     rec.applied = st.applied(setup);
     // the turns: until the decided outcome (the lease's guard ends it), max turns, the time cap, or a dead game
+    if (setup.starter === "level") { // whose AIParams each worm has, and the level the match really plays
+      await sleep(3000);
+      await pt(["verb", "--lease", lease, "--inst", inst, "teams.ai"], { timeoutSec: 60 });
+      await sleep(1000);
+    }
     const maxT = new M.MaxTurns(setup.maxTurns ?? ctx.maxTurns);
     // the cap: 3 minutes before the lease's deadline (deploy, launch and boot take 2-8 minutes on a loaded box)
     const deadline = Date.parse(L.findLease(cfg, { id: lease })?.deadline || "") || Date.now() + (setup.minutes || ctx.minutes) * 60000;
     const t0 = Date.now(), capMs = Math.max(60000, deadline - 3 * 60000 - t0);
-    let last = null, endedBy = null, mark = null, markAt = Date.now();
+    let last = null, decidedAt = null, endedBy = null, mark = null, markAt = Date.now();
     for (;;) {
       if (!L.findLease(cfg, { id: lease })) { endedBy = "lease-ended"; break; }
       const p = await probe(lease, inst);
@@ -134,6 +169,11 @@ async function runMatch(setup, inst, ctx) {
         last = p;
         if (`${p.turn}/${p.phase}` !== mark) { mark = `${p.turn}/${p.phase}`; markAt = Date.now(); }
         if (maxT.done(p.turn) && p.phase !== "play") { endedBy = "max-turns"; break; }
+        if (setup.starter === "level" && Array.isArray(p.alive) && p.alive.filter((n) => n > 0).length <= 1) { // HoldEnd: it stands still there
+          decidedAt ??= Date.now();
+          if (Date.now() - decidedAt > 15000) { endedBy = "decided"; break; }
+        }
+        if (setup.stopAtSuddenDeath && p.sudden) { endedBy = "sudden-death"; break; }
         if (p.localTurn && !p.ai && p.phase === "play") await pt(["turn", "end", "--lease", lease, "--inst", inst, "--via", "match"], { timeoutSec: 60, quiet: true });
       } else if (p && p.scene !== "match" && last) { endedBy = `scene ${p.scene}`; break; }
       // a turn that never settles (seen: a stock turn left in "retreat" for 15 minutes, the sim still running) ends the match
@@ -144,7 +184,7 @@ async function runMatch(setup, inst, ctx) {
     }
     rec.endedBy = endedBy;
     rec.turns = last?.turn ?? null;
-    rec.status = ["max-turns", "lease-ended", "time-cap"].includes(endedBy) && (last?.turn ?? 0) >= 1 ? "done" : "aborted";
+    rec.status = ["max-turns", "lease-ended", "time-cap", "sudden-death", "decided"].includes(endedBy) && (last?.turn ?? 0) >= 1 ? "done" : "aborted";
     if (endedBy === "lease-ended") {
       const e = L.readJson(`${cfg.state}/ended/${lease}.json`);
       rec.leaseEnd = e && e !== "bad" ? e.endReason : null;
@@ -155,10 +195,22 @@ async function runMatch(setup, inst, ctx) {
   try {
     info ??= G.readInfo(cfg, lease, inst);
     const ev = G.readLogs(cfg, inst, info, { src: "events", cat: "mod", mod: "va-aiwatch", limit: 100000 });
-    const rows = readRows(ev.records.map((r) => r.msg));
+    let rows = readRows(ev.records.map((r) => r.msg));
+    if (setup.starter === "level" && rows.length) { // a slow boot lets the game's attract demo start: its match comes before ours
+      const last = Math.max(...rows.map((r) => r.match));
+      rec.demoRows = rows.filter((r) => r.match !== last).length;
+      rows = rows.filter((r) => r.match === last);
+    }
     rec.rows = rows.length;
     rec.rowsValid = rows.filter((r) => validateRow(r).ok).length;
-    for (const r of rows) fs.appendFileSync(`${ctx.out}/rows.jsonl`, JSON.stringify({ match: matchId, ...r }) + "\n");
+    for (const r of rows) fs.appendFileSync(`${ctx.out}/rows.jsonl`, JSON.stringify({ ...r, match: matchId, matchSeq: r.match }) + "\n");
+    if (setup.starter === "level") {
+      const lines = G.readLogs(cfg, inst, info, { src: "melange", grep: String.raw`\[aitrace\]|\[teams\]|\[rules\] (applied|frozen)|\[erg\] test|ASSERT|HANG|\[wormsign\] rec`, limit: 200000 }).lines;
+      fs.writeFileSync(`${mdir}/melange-lines.log.gz`, zlib.gzipSync(lines.join("\n")));
+      rec.traceLines = lines.slice(lines.findLastIndex((x) => /\[aitrace\] match \d/.test(x))).filter((x) => x.includes("[aitrace]")).length; // our match only
+      rec.aiParams = (lines.filter((x) => x.includes("AIParams:")).pop() || "").replace(/^.*AIParams:\s*/, "") || null;
+      rec.rulesApplied = (lines.find((x) => x.includes("[rules] applied")) || "").replace(/^.*\[rules\] applied /, "") || null;
+    }
     rec.frames = frameStats(G.readLogs(cfg, inst, info, { src: "melange", grep: "\\[auto\\] status: fps=", limit: 100000 }).lines);
   } catch (e) { rec.evidenceError = String(e.message || e); }
   rec.gamesOnBoxEnd = sys.listGames().length;
@@ -174,7 +226,7 @@ async function runMatch(setup, inst, ctx) {
   }
   // the recordings: moved out of the instance's replay folder into the lease evidence folder, under a lock
   if (ctx.record) {
-    try { const t = M.takeRecordings(cfg, { inst, lease, before: rec.before || {}, match: matchId, setup: setup.id }); rec.recordings = t.moved.map((m) => m.file); rec.recordingIndex = t.index; }
+    try { const t = M.takeRecordings(cfg, { inst, lease, before: rec.before || {}, match: matchId, setup: setup.id }); rec.recordings = t.moved.map((m) => m.file); rec.recording = rec.recordings.sort().at(-1) ?? null; rec.recordingIndex = t.index; }
     catch (e) { rec.recordingError = String(e.message || e); }
   }
   delete rec.before;

@@ -27,6 +27,7 @@ constexpr size_t kPreDrawCap = 200000;
 SafetyHookInline g_seedL, g_seed2, g_drawU, g_drawF, g_draw2F, g_draw2U;
 std::atomic<ForcedDrawFn> g_forcedDraw{nullptr};
 std::atomic<ForcedSeedFn> g_forcedSeed{nullptr};
+std::atomic<ForcedSeedFn> g_testSeed{nullptr};
 std::atomic<bool> g_installed{false};
 
 std::mutex g_mu;
@@ -79,9 +80,14 @@ void OnSeed(int kind, uint32_t& v, uintptr_t ret) {
         g_seedLast = g_seeds.size();
         g_preOverflow = false;
     }
-    if (ForcedSeedFn fn = g_forcedSeed.load(std::memory_order_relaxed)) {
+    bool replaced = false;
+    for (const std::atomic<ForcedSeedFn>* slot : {&g_forcedSeed, &g_testSeed}) {
+        ForcedSeedFn fn = replaced ? nullptr : slot->load(std::memory_order_relaxed);
         uint32_t forced = v;
-        if (fn(kind, static_cast<uint32_t>(ret), &forced)) v = forced;
+        if (fn && fn(kind, static_cast<uint32_t>(ret), &forced)) {
+            v = forced;
+            replaced = true;
+        }
     }
     std::lock_guard<std::mutex> lk(g_mu);
     g_seeds.push_back(SeedEvent{kind, v, static_cast<uint32_t>(ret), melange::wormsign::LogicTimeMs()});
@@ -142,6 +148,7 @@ bool Install() {
 bool Installed() { return g_installed; }
 void SetForcedDraw(ForcedDrawFn fn) { g_forcedDraw = fn; }
 void SetForcedSeed(ForcedSeedFn fn) { g_forcedSeed = fn; }
+void SetTestSeed(ForcedSeedFn fn) { g_testSeed = fn; }
 
 std::vector<SeedEvent> TakeSessionSeeds() {
     std::lock_guard<std::mutex> lk(g_mu);

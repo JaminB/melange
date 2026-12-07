@@ -100,7 +100,7 @@ export function brief(p) {
   if (!p) return null;
   const m = p.match || {};
   return { seq: p.seq, scene: p.scene, online: !!p.online, tick: m.tick, turn: m.turn, team: m.team, worm: m.worm, phase: m.phase ?? null,
-    localTurn: !!m.localTurn, own: m.own, ai: !!m.ai, aiLocal: !!m.aiLocal, cpu: m.cpu ?? null, turnLeftMs: m.turnLeftMs, health: p.health || null, alive: p.alive || null, weapon: p.weapon ?? null, weaponId: p.weaponId ?? null };
+    localTurn: !!m.localTurn, own: m.own, ai: !!m.ai, aiLocal: !!m.aiLocal, cpu: m.cpu ?? null, turnLeftMs: m.turnLeftMs, health: p.health || null, alive: p.alive || null, sudden: m.sudden === true, weapon: p.weapon ?? null, weaponId: p.weaponId ?? null };
 }
 
 // ---------------------------------------------------------------- [cpu] lines

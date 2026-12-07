@@ -48,18 +48,18 @@ S.turn = { index = 1, team = 0, worm = 0, ai = false, phase = "intro" }; frame(5
 S.turn.phase = "play"; frame(10); S.match.turnMsLeft = 500; frame(2)
 -- turn 2: AI team 1 (worm 4): thinks 3 s, walks, jumps, fires a bazooka (id 1) at worm 8, retreats
 S.match.turnMsLeft = 45000
-S.ents = { { id = 7, kind = "crates", pos = { x = 230, y = 10, z = 0 } }, { id = 9, kind = "mines", pos = { x = 300, y = 5, z = 0 } } }
+S.ents = { { handle = 7, kind = "crate", pos = { x = 230, y = 10, z = 0 } }, { handle = 9, kind = "mine", pos = { x = 300, y = 5, z = 0 } } }
 S.turn = { index = 2, team = 1, worm = 4, ai = true, phase = "intro" }; frame(5)
 S.turn.phase = "play"; frame(150)
 local w4 = worm(4)
 for _ = 1, 20 do w4.pos.x = w4.pos.x + 1; frame() end                       -- walk 20 units
 w4.vel = { x = 0, y = 80, z = 40 }; frame(); w4.pos.y = 30; frame(10)       -- a forward jump
 w4.vel = { x = 0, y = 0, z = 0 }; w4.pos.y = 10; frame(3)                   -- lands (drop 20: not a fall)
-for i = 1, #S.ents do if S.ents[i].id == 7 then table.remove(S.ents, i) break end end -- the crate was picked (not near: not counted)
+for i = 1, #S.ents do if S.ents[i].handle == 7 then table.remove(S.ents, i) break end end -- the crate was picked (not near: not counted)
 w4.weapon = 1; frame(5); w4.aim = 0.3; frame(5)
-S.ents[#S.ents + 1] = { id = 50, kind = "projectiles", pos = { x = 390, y = 12, z = 0 } }
+S.ents[#S.ents + 1] = { handle = 50, kind = "projectile", pos = { x = 390, y = 12, z = 0 } }
 S.turn.phase = "retreat"; frame(2)
-for i = 1, #S.ents do if S.ents[i].id == 50 then table.remove(S.ents, i) break end end
+for i = 1, #S.ents do if S.ents[i].handle == 50 then table.remove(S.ents, i) break end end
 worm(8).health = 55; frame(2)
 for _ = 1, 30 do w4.pos.x = w4.pos.x - 1; frame() end                      -- retreats away from worm 8
 S.turn.phase = "settle"; frame(5)
