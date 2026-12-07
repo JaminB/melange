@@ -15,6 +15,7 @@ dist/tools/
 !/tools/teams8/
 !/tools/re-nav/
 !/tools/re-flight/
+!/tools/re-arsenal/
 /tools/erg-mcp/dist/
 /tools/erg-mcp/src/tools/groups.gen.ts
 /tools/erg-mcp/test/out/
