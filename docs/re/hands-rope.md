@@ -3,7 +3,7 @@
 What a player's inputs do to the Ninja Rope, what the game sends between machines, the swing model, what can be used
 while hanging, and the holds Mentat's pilot should get. Every item is **VERIFIED** (code address and/or game run) or
 **OPEN**. Game build #1077; addresses are `WormsMayhem.exe` VAs. Positions are sim units, times are logic ms, 1 tick =
-20 ms. Tools and the swing recordings: `tools/re/rope`; the test modules (RopeTrace, `va.seq`) are in melange-private.
+20 ms. The tools, the swing recordings (`tools/rope`) and the test modules (RopeTrace, `va.seq`) are in melange-private.
 
 ## 1. Summary
 
@@ -156,4 +156,4 @@ W runs: lease L-20261207-021101-40f7, map Multi.DinerMight in an Erg Test; worm 
 clock pause used the Erg test tools, every rope action was posted. Runs f1 and f3 and those at the first spot were left
 out of the fit because the worm was stuck or an earlier script was still running.
 
-Reproduce (b): `cd tools/re/rope; python fit.py data/f2.json.gz data/f4.json.gz -- data/h3.json.gz data/h4.json.gz`.
+Reproduce (b): in melange-private, `cd tools/rope; python fit.py data/f2.json.gz data/f4.json.gz -- data/h3.json.gz data/h4.json.gz`.
