@@ -4,10 +4,10 @@ import { pt, sleep, Game } from "./lib.mjs";
 const [mods, build, testJson] = process.argv.slice(2);
 const ii = process.argv.indexOf("--inst");
 const FOLD = "C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace";
-let lease; const leaseArgs = ["lease", ...(ii > 0 ? ["--inst", process.argv[ii + 1]] : ["--solo"]), "--guards", "on,matchStarted,allowKills", "--max-minutes", "60",
+let lease; const leaseArgs = ["lease", ...(ii > 0 ? ["--inst", process.argv[ii + 1]] : ["--solo"]), "--guards", "on,matchStarted,allowKills", "--max-minutes", "45",
   "--agent", "re-nav", "--purpose", "re-nav offline: movement, falls, crates, nav dump", "--wait", "3600", "--timeout", "540"];
-// pt caps one call at 540 s: a busy answer (the wait ran out) is retried until about an hour has passed
-for (let k = 0; k < 8; k++) { lease = pt(leaseArgs, { timeout: 600000 }); if (lease.ok || lease.error !== "busy") break; console.error(`lease busy, retry ${k + 1}`); }
+// pt caps one call at 540 s: a busy answer (the wait ran out) is retried until several hours have passed (the box is shared)
+for (let k = 0; k < 40; k++) { lease = pt(leaseArgs, { timeout: 900000 }); if (lease.ok || (lease.error && lease.error !== "busy")) break; console.error(`lease busy, retry ${k + 1}`); }
 if (!lease.ok) { console.log(JSON.stringify({ ok: false, step: "lease", lease })); process.exit(1); }
 const L = lease.lease.id, I = lease.lease.inst;
 console.error(`lease ${L} on ${I}`);

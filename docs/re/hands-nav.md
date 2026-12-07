@@ -41,23 +41,37 @@ Posting paths (all VERIFIED in game):
   in section 6.
 - Not used: the local-only match console `Input.*` (`0x6910e4`). Its posts are not replicated.
 
-### How the jump inputs resolve (VERIFIED: DetectJump `0x5aefa0`, launch speeds `0x5a5d30`, and the trials)
-- A press sets the press state at worm `+0x118` (0 none, 1 one press, 2 a second press), and a 300 ms window at
-  `+0x114` that counts down 20 per tick. The worm goes to state 1 (jump wind-up) at the press. It launches (state 2) when
-  the window runs out: **15 ticks (300 ms) after the press**, in every trial.
-- **One press of `Input.Jump` or `Input.JumpBack` gives the forward jump.** That held in 23 of 23 single-press trials:
-  10 `Input.Jump` and 11 `Input.JumpBack` in session 2, plus earlier ones. The two inputs feed the same press state
-  (*inference*: JumpBack is only the second-press key of another control scheme).
-- **Two presses within the window give a flip.** The direction comes from the sign of the dot product of the worm's
-  facing with the container vector at `+0x68` (the `0x445390` call at `0x5af175`):
-  - positive: forward flip (`0x5af2c2`: +vx `[0x95fb88]`, vy `[0x95fb8c]`, animation 5);
-  - negative: backflip (`0x5af1a7`: -vx `[0x95fb80]`, vy `[0x95fb84]`, animation 4);
-  - exactly zero: the byte at worm `+0x159` decides (non-zero forward, zero backflip).
+### How the jump inputs resolve
+**VERIFIED** (the worm's input handler `0x5ac6e0`, DetectJump `0x5aefa0`, launch speeds `0x5a5d30`, and the trials of
+section 2.3).
+- The press state is at worm `+0x118`: 2 = the first press is still held, 0 = released, 1 = pressed again. The window at
+  `+0x114` is 300 ms and counts down 20 per tick. The worm goes to state 1 (wind-up) at the press and launches (state 2)
+  when the window runs out: **15 ticks after the press** in every trial.
+- What the press state gives at the launch:
 
-  This path runs when `[[0x95a100]+0x9b] & 0x40` is set. The other path (`0x5af1da`) chooses by
-  `dot(facing, container+0x68)` the same way and gives the vertical jump (`[0x95fb7c]`, animation 6). In the trials the
-  same double tap gave backflips on one worm in session 2 and forward flips on another in session 4 (see section 2.3).
-  The direction tests are in section 2.3.
+| Press | Direction held at the launch | Result |
+|---|---|---|
+| one tap of `Input.Jump` or `Input.JumpBack` | any | forward jump |
+| held past the window (300 ms) | forward | forward jump (`0x5af237`; static only, not tried) |
+| held past the window (300 ms) | none or back | **vertical jump** (`[0x95fb7c]`, animation 6) |
+| two taps inside the window | forward | forward flip (`0x5af2c2`, animation 5; 1 trial, session 2, on a worm that had pressed JumpBack) |
+| two taps inside the window | back | backflip (`0x5af1a7`, animation 4; static only, not tried) |
+| two taps inside the window | none | the byte at worm `+0x159` decides: 1 = forward flip, 0 = **backflip** |
+
+- **`Input.JumpBack` is what selects the backflip.** Its press and its release clear `+0x159` (`0x5ac6e0`, the messages
+  at `0x95fd20` / `0x95fd28`); `Input.Jump` does not touch it. The byte starts at 1 (the constructor `0x5aaac0` and
+  `0x5ac5c0`), and no code that sets it back within a match was found, so **it is sticky**: after one JumpBack, that
+  worm's `Input.Jump` double taps are backflips too. Seen: a fresh worm's `Jump, Jump` gave 10 forward flips (session 4)
+  and the same taps gave 2 backflips after JumpBack (session 7).
+- **Recipe for the pilot.** Backflip: let go of the directions, `JumpBack` 60 ms, 130 ms pause, `JumpBack` 60 ms. Forward
+  flip: hold `MoveForward` (or use a worm that never pressed JumpBack). Vertical jump: hold `Jump` 600 ms.
+- **Directions are relative to the camera, not to the worm** (static, `0x5ab3d0` CalculateGlobalControlInput). The held
+  Move inputs make a stick vector (container `+0xbc`, `+0xc0`), which the camera matrix of the service at `[0x95c370]`
+  (entry `+0x28c` of the array at `+0x2a0`) turns into the world direction at container `+0x68`. A stock CPU team's worm
+  (worm `+0x15a`, the team's `+0x6e`) skips that and uses the identity. So a pilot that walks must close the loop on the
+  worm's position or yaw, as erg-mcp's `game_walk` does.
+- A second jump path exists (`0x5af04c`: an analogue jump, whose height follows how long the key was held), behind
+  `[[0x95a100]+0x9b] & 0x40`. No trial showed it.
 - **Launch velocity** (`0x5a5d30`, from the data, VERIFIED to 5 digits by the sampler at the 1->2 transition). With
   `g = Gravity = -0.00025 u/ms²`:
   - forward jump: `vy = sqrt(-2 g JumpHeight)` = 0.158114, `T = -2 vy / g` = 1264.9 ms,
@@ -102,34 +116,49 @@ lands at the first tick, while descending, whose y is at or below the ground the
 ground (T = 1264.9 ms) and flips after 81. The apex is 49.99 u for a jump and 80.00 u for a flip.
 
 **Trials (offline, DinerMight HvH Test, by posted inputs: `input.drive`):**
-- **Forward jumps:** 23. Of these, 22 flew free and landed within **0.22-3.22 u** of the model (3D error, median
-  0.87). The 23rd (launch tick 39795) hit a prop 14 ticks into the flight. Horizontal reach 79.8-80.9 u, apex 49.99.
-  Evidence: `jumps.jsonl` (from `A-session2.log`, lease L-20261206-214046-6810).
-- **Backflips (double tap, worm standing still):** 4 in session 2, all within **2.40-3.07 u**, reach 50.8 u.
-- **Forward flips (double tap):** 10 in session 4 (lease L-20261206-225803-9d04), all within **2.38-3.43 u**, reach
-  50.7-50.9 u. Evidence: `flips4.jsonl`.
-- In every flip, most of the error is vertical. The model's tick lands up to 2.6 u below the ground. The game stops
-  the worm at the contact point within the tick; the horizontal error is under 0.5 u.
-- **A walk before the flip:** one forward flip tapped 400 ms after a 900 ms walk landed 10 u further than the model
-  (60.6 u). OPEN: why. The launch velocity logged was the plain flip's.
-- **Backflip count:** STATUS FILLED IN BELOW (session 5) <!--BACKFLIP-->
+- **Forward jumps:** 34.
+  - Session 7 (lease L-20261207-031514-316c): 11, all within **0.87-1.94 u** (3D).
+  - Session 2 (lease L-20261206-214046-6810): 23, of which 22 flew free and landed within 0.22-3.22 u. The other one
+    (launch tick 39795) hit a prop 14 ticks into the flight.
+  - Horizontal reach 79.8-80.9 u, apex 49.99, 64 ticks in the air.
+- **Backflips:** 18.
+  - Session 7: 12 by `JumpBack, JumpBack`, plus 2 by `Jump, Jump` on the same worm afterwards. All 14 within
+    **1.93-3.43 u**, reach 50.7-50.9 u, apex 80, 81 ticks.
+  - Session 2: 4, all within 2.40-3.07 u.
+- **Forward flips:** 10 in session 4 (lease L-20261206-225803-9d04), all within 2.38-3.43 u, reach 50.7-50.9 u.
+- **Vertical jumps:** 2 in session 7. vy = 0.18708 = `sqrt(-2 g VerticalJumpHeight)`, apex 69.99, no horizontal motion, 76
+  ticks.
+- In every flip, most of the error is vertical: the model's tick lands up to 2.6 u below the ground, while the game stops
+  the worm at the contact point. The horizontal error is at most 0.53 u.
+- **A direction held in flight bends the arc (aftertouch).** Two jumps with `MoveForward` held from about 400 ms after the
+  press landed 103.8 and 104.6 u away instead of 80.5. That also explains the session 2 flip that went 10 u too far: its
+  walk was still held. The model here is for **no direction held in flight**; the aftertouch curve is not modelled (OPEN,
+  not needed: the pilot lets go before the launch).
 
-### 2.4 Walking (VERIFIED, sampler)
-- Flat ground: **1.225 u per tick (0.06125 u/ms) horizontal, constant while the input is held.** No acceleration and
-  no run-out: 150 ticks for a 3000 ms hold, in 3 trials. The velocity the sim reports is 0.05 u/ms along the facing.
-  The position steps by 1.225 u per tick, which equals `Worm.Walk.Speed * 250` *(inference: no address found for the
-  factor)*.
-- Slopes: <!--SLOPES-->
-- Slope limit (static, VERIFIED in the Ambulatory step `0x5b0da0` and the landing code):
-  - A surface with normal y < 0.8 (steeper than 36.9°) and >= -0.1 sends the walk into the wall / vault path
-    (state 4).
-  - Standing ground needs normal y > cos(SlideAngle): 60° stock, 10° on Slippy surfaces. On landing, ny <= cos(60°)
-    = 0.5 slides (state 3).
-  - The walk tries a step-up of up to 5 u per tick.
+The trials ran on instance A (the first free instance; W was leased), offline, by `input.drive`.
+Evidence: `jumps7.jsonl`, `session7.log`; `jumps.jsonl`, `A-session2.log`; `flips4.jsonl`.
+
+### 2.4 Walking (VERIFIED)
+- **1.225 u per tick (0.06125 u/ms) horizontally, constant while the input is held**, on flat ground and on slopes. No
+  acceleration and no run-out. The step is `Worm.Walk.Speed / 0.004` (`0x5b0da0`; the 0.004 divide is in the code).
+- **The slope does not change the horizontal speed.** Per-tick steps from the sampler:
+
+| Grade of the walk | Horizontal step | Worm state | Map |
+|---|---|---|---|
+| +8, +10, +15 degrees | 1.21-1.23 u | 0 | DinerMight (`slope7.json`) |
+| -17 degrees (down) | 1.22-1.23 u | 0 | DinerMight, Caldera |
+| +28 degrees | 1.22-1.23 u | 0 | Caldera (`slope-cal.json`) |
+| +33 and +49 degrees | 1.22-1.23 u after a start of about 13 ticks in state 4 | 4, then 0 | Caldera |
+
+- **What stops a walk** (static, `0x5b0da0`):
+  - the ground may step up or down by up to 5 u per tick; a bigger drop makes the worm fall (state 2);
+  - a blocking surface with normal y between -0.1 and 0.8 sends it into the wall / vault path (state 4, 250 ms);
+  - ground steeper than the surface's slide angle (60 degrees stock, 10 on slippery land) slides it (state 3).
+- The steepest walk measured is 49 degrees. OPEN: the limit between 49 and 60 degrees was not reached in play (neither
+  map gave a straight profile that steep); 60 is the static value. A planner should treat 50 degrees as safe.
 
 ### 2.5 Turning
-`Input.TurnLeft` / `Input.TurnRight` are drive inputs; not modelled here (OPEN, not required: the planner can turn by a
-known rate once measured).
+`Input.TurnLeft` / `Input.TurnRight` are drive inputs. The turn rate was not measured (OPEN, not asked for).
 
 ---
 
@@ -181,12 +210,16 @@ known rate once measured).
   - The pickup radius is therefore **about 20 u horizontally**: between 19.4 and 20.6, since the worm moves 1.225 u
     per tick. *(inference: a sphere of about 21 u against the worm's centre; one pickup measured.)*
   - Evidence: `crate1.json`, `A-session4.log`.
-- **What a human sees:** the crate disappears as the worm reaches it, and the turn goes on (a weapon crate does not end
-  the turn). Screenshot `re-nav-crate-1.png`, taken just after the pickup: the worm on the roof with no crate. OPEN
-  (cosmetic, not needed by the AI): the collect text pop-up was not captured.
-- Of 25 random crates, 22 were rejected for the approach check (not a straight walkable line of 40 u at the crate's
-  height along the worm's facing). An AI picks crates on reachable ground; the nav graph (section 5) is the way to find
-  them.
+- **What a human sees** (static, VERIFIED): the crate's model, which depends on its **type** only. `0x5c4d10` picks the
+  mesh by the crate's type (`+0x20`): 0 `Crate.Weapon`, 1 `Crate.Health`, 2 `Crate.Utility`, 3 `Crate.Target`, 4
+  `Crate.Mystery`, 5 a custom mesh. The **contents** string (`+0x7c`) is drawn only by the Crate Spy label (`0x5c4450`).
+  So an AI may read the type, and the contents only while its team's Crate Spy is active.
+- On pickup the crate disappears and the turn goes on. `re-nav-crate-1.png` shows the moment after.
+- The crate's own collision radius is 10 u times `Crate.Scale` (`0x5c5700`).
+- **One pickup was measured.** Session 4 walked at 3 crates: 1 was collected, and the other two walks never came within 36 u
+  of their crate (one set off on another heading, since directions follow the camera; one started on the floor above), so
+  they say nothing about the radius. Most random crates (25 in session 4, all 25 in session 7) were skipped because the
+  approach was not a straight, level line. An AI should reach a crate through the nav graph (section 5).
 
 ---
 
@@ -221,9 +254,12 @@ known rate once measured).
   - Built from the `Worm.Jump.Forward` / `Worm.Jump.Backflip` vectors, Gravity and aftertouch.
   - `n` at `+0x34 / +0x38`, pointer at `+0x3c / +0x40`.
   - n x n entries of 12 bytes `{u8 descending, f32 maxDy, f32 minDy}`, index `n*j + i`.
-  - Dumped raw in `nav-*.json` (`jumps`): the forward table peaks at maxDy 45.06 (cell offsets 3,1) and the flip table
-    at 79.98 (4,1); `minDy` is -135 and -100.
-  - *(inference: `(i, j)` are cell offsets and maxDy is the highest rise a jump clears over that offset.)*
+  - Dumped raw in `nav-*.json` (`jumps`). On DinerMight the forward table peaks at maxDy 45.06 (cell offsets 3,1) and
+    the flip table at 79.98 (4,1); `minDy` is -135 and -100. Caldera (cell 34.2): 8 x 8.
+  - *(inference: `(i, j)` are cell offsets and maxDy is a rise the jump clears over that offset.)*
+  - OPEN (not needed): maxDy is below the parabola's height at the offset's distance. At one cell: 23.66 against 35.7 on
+    DinerMight, 36.74 against 48.9 on Caldera. So the margin rule (cell extent, aftertouch) is not decoded. The planner
+    uses the measured model of section 2.3 instead.
 
 ### 5.3 Check: nodes on walkable land
 For each clear node, a vertical landRay from h+15 to h-15. It passes when it hits land within 3 u of the node's height
@@ -232,10 +268,17 @@ with normal y >= 0.5 (`navdump.mjs`).
 | Map | nodes | on land | % | evidence |
 |---|---|---|---|---|
 | Multi.DinerMight (HvH) | 6342 | 6203 | **97.81** | `nav-diner-hvh.json` |
-| Multi.foldspace_caldera (HvH) | <!--CALDERA--> | | | |
+| Multi.foldspace_caldera (HvH) | 3275 | 3157 | **96.40** | `nav-caldera-hvh.json` |
 
-Failures are mostly cells whose mean height (A + B) / 2 sits 3-9 u off a sloped or stepped surface (layer 1: 79 of
-5504; layer 2: 60 of 838).
+Caldera (lease L-20261207-002243-4386): a single grid, cell 34.178 (area 18690000), origin (-2200, -480, -2050),
+`+0x70` = 20, jump tables 8 x 8 for both. The cell size, and so the table size, follows the map's area.
+
+The failures are cells whose mean height (A + B) / 2 sits off a sloped or stepped surface. The median miss is 5.1 u on
+DinerMight and 4.4 u on Caldera. Only one failure per map is a wall (normal y < 0.5).
+- DinerMight: layer 1, 79 of 5504; layer 2, 60 of 838.
+- Caldera: layer 1, 118 of 3194; layer 2, 0 of 81.
+
+A planner should take the ground height from a landRay at the node, not (A + B) / 2.
 
 ---
 

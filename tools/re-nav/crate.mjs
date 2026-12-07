@@ -30,6 +30,7 @@ for (let tries = 0; got < +nS && tries < 25; tries++) {
   const gr = prof[0];
   if (!prof.every((q) => q.hit && Math.abs(q.at[1] - c2.pos[1]) < 8 && q.normal[1] > 0.85)) { console.error("approach not flat", JSON.stringify(c2.pos)); out.rejected = (out.rejected || 0) + 1; save(); continue; }
   await g.place(t.worm, [sx, gr.at[1] + 0.5, sz]); await sleep(1200);
+  try { await g.rpc("render.shot", { name: `re-nav-crate-before-${Date.now() % 100000}` }); } catch (e) { console.error(String(e)); }
   const m = g.mark();
   await g.drive(["Input.MoveForward"], 2400); await sleep(3000);
   const L = g.nav(m);

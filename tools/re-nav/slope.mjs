@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { Live, sleep } from "./live.mjs";
 const [inst, outFile, angS = "5,10,20,30,35,40,45,50,60,-20,-35", boundS = "-1400,1000,-1050,1100"] = process.argv.slice(2);
 const [BX0, BX1, BZ0, BZ1] = boundS.split(",").map(Number);
+const MINY = Number(process.argv[6] ?? 40);   // starts and profiles above this height only: a walk must not end in the sea
 const g = await Live.connect(inst);
 const out = fs.existsSync(outFile) ? JSON.parse(fs.readFileSync(outFile, "utf8")) : { trials: [] };
 const save = () => fs.writeFileSync(outFile, JSON.stringify(out, null, 1));
@@ -28,7 +29,7 @@ for (const [x, z] of pts) {
   const y0 = grid.get(`${x},${z}`); if (y0 === undefined) continue;
   const n = rr[idx.get(`${x},${z}`)];
   const ny = n.normal[1]; const ang = Math.acos(Math.min(1, ny)) * 180 / Math.PI;
-  if (ang > 3) cands.push({ x, z, y: y0, ang, nx: n.normal[0], nz: n.normal[2] });
+  if (ang > 3 && y0 > MINY) cands.push({ x, z, y: y0, ang, nx: n.normal[0], nz: n.normal[2] });
 }
 console.error(`cands ${cands.length}`);
 const targets = angS.split(",").map(Number);
@@ -42,7 +43,7 @@ for (const ta of targets) {
     // profile 0..90 along the facing from 20 back
     const segs = []; for (let d = -20; d <= 90; d += 5) segs.push([c.x + dx * d, c.y + 150, c.z + dz * d, c.x + dx * d, c.y - 150, c.z + dz * d]);
     const pr = await g.rays(segs);
-    if (!pr.every((q) => q.hit)) continue;
+    if (!pr.every((q) => q.hit && q.at[1] > MINY)) continue;
     const ys = pr.map((q) => q.at[1]); const ds = segs.map((_, k) => -20 + 5 * k);
     // fit a line over 0..60 and require it straight
     const sel = ds.map((d, k) => [d, ys[k]]).filter(([d]) => d >= -10 && d <= 60);

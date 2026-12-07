@@ -38,6 +38,11 @@ async function trial(kind, slot, P) {
   else if (kind === "backstep2") { await g.drive(["Input.MoveBackward"], 300); await sleep(500); await g.drive(["Input.Jump"], 60); await sleep(120); await g.drive(["Input.Jump"], 60); }
   else if (kind === "wf_flip2") { await g.drive(["Input.MoveForward"], 300); await sleep(1500); await g.drive(["Input.Jump"], 60); await sleep(120); await g.drive(["Input.Jump"], 60); }
   else if (kind === "wb_flip2") { await g.drive(["Input.MoveBackward"], 300); await sleep(1500); await g.drive(["Input.Jump"], 60); await sleep(120); await g.drive(["Input.Jump"], 60); }
+  // bf: a double tap of JumpBack with no direction held (worm +0x159 = 0: the backflip); vhold: Jump held past the 300 ms
+  // window (the vertical jump); fflip: forward held, then a double tap, let go before the launch; air: a jump with forward held in flight
+  else if (kind === "bf") { await g.drive(["Input.JumpBack"], 60); await sleep(130); await g.drive(["Input.JumpBack"], 60); }
+  else if (kind === "vhold") await g.drive(["Input.Jump"], 600);
+  else if (kind === "air") { await g.drive(["Input.Jump"], 80); await sleep(400); await g.drive(["Input.MoveForward"], 1400); }
   else if (kind === "vert") { await g.drive(["Input.JumpBack"], 60); await sleep(120); await g.drive(["Input.Jump"], 60); }
   else await g.drive(input, kind === "walk" ? 3000 : 100);
   await sleep(kind === "walk" ? 4200 : 4500);
@@ -50,6 +55,7 @@ async function trial(kind, slot, P) {
 }
 await pause();
 let slot = await activeSlot();
+for (let k = 0; slot < 0 && k < 60; k++) { await sleep(1000); slot = await activeSlot(); }
 if (slot < 0) { console.error("no play turn"); process.exit(1); }
 const cx = xs ? +xs : 60, cz = zs ? +zs : 210;
 const hm = await heightMap(cx, cz, 120, 10);
