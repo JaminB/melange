@@ -10,6 +10,7 @@
 #include "core/game.h"
 #include "lua/sandbox_core.h"
 #include "lua/wum_game_nav.h"
+#include "lua/wum_game_reads.h"
 #include "melange/gamestate.h"
 #include "melange/weapons.h"
 #include "tools/json_mini.h"
@@ -465,6 +466,7 @@ constexpr float kVelPerSecond = 1000.f;
 int GameWorms(lua_State* L) {
     gamestate::Snapshot s;
     if (!ReadSnapshot(L, &s)) return 2;
+    gamereads::BeginWorms(s);
     lua_createtable(L, s.wormCount, 0);
     for (int i = 0; i < s.wormCount; ++i) {
         const gamestate::Worm& w = s.worms[i];
@@ -491,6 +493,7 @@ int GameWorms(lua_State* L) {
             lua_pushstring(L, clone);
             lua_setfield(L, -2, "clone");
         }
+        gamereads::WormFields(L, s, w);  // 0.21: state, physicsState, anchored, moveScale, poisoned
         lua_rawseti(L, -2, i + 1);
     }
     return 1;
@@ -513,6 +516,7 @@ int GameTeams(lua_State* L) {
             lua_pushstring(L, t.voice);
             lua_setfield(L, -2, "voice");
         }
+        gamereads::TeamFields(L, t);  // 0.21: alliance
         lua_rawseti(L, -2, i + 1);
     }
     return 1;
@@ -553,6 +557,7 @@ int GameMatch(lua_State* L) {
         SetVec(L, "landMin", m.landMin, 1.f);
         SetVec(L, "landMax", m.landMax, 1.f);
     }
+    gamereads::MatchFields(L, m);  // 0.21: wind {speed, dir}
     return 1;
 }
 
@@ -606,6 +611,7 @@ void Shared(lua_State* L, int wum) {
                          Ns{"storage", kStorage}, Ns{"game", kGame}}) {
         lua_newtable(L);
         RegisterFunctions(L, -1, ns.fns);
+        if (ns.fns == kGame) gamereads::Register(L, -1);  // 0.21: var, sweep, sweepBatch, entities, ammo, weapon
         lua_setfield(L, wum, ns.name);
     }
 }

@@ -55,6 +55,7 @@ bool Rtti(uintptr_t vtable, char* name, size_t cap, bool* payload);  // MSVC RTT
 ClassInfo Classify(uintptr_t vtable);                   // cached per vtable
 std::string Demangle(std::string_view raw);             // ".?AVFoo@@" -> "Foo", ".?AVA@B@@" -> "B::A"
 int WalkEntities(const Layout& l, Entity* out, int max);
+uint32_t SimClock(const Layout& l);                     // *(taskManager) + 0x38, the sim clock in ms (0: none)
 
 // LandRay without the game. One engine sweep runs origin + step * k for k in [0, ticks]; `time` is the hit's k (the
 // engine's float hit time) and `normal` the raw normal it computed. False: the sweep could not run (fault, bad pointers).

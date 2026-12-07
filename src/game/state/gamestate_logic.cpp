@@ -259,6 +259,8 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
         t.roundsWon = Rd<uint8_t>(c + 0x6f);
         t.ai = Rd<uint8_t>(c + 0x6e) != 0;
         t.local = Rd<uint8_t>(c + 0x75) != 0;
+        ReadCString(Rd<uintptr_t>(c + 0x18), t.owner, sizeof t.owner);
+        t.crateSpy = Rd<uint8_t>(c + 0x73) != 0;
         t.score = static_cast<int32_t>(Rd<uint32_t>(c + 0x48));
         char bank[64];
         ReadCString(Rd<uintptr_t>(c + 0x20), bank, sizeof bank);
@@ -287,6 +289,7 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
         w.vel = ReadVec(c + 0x50);
         w.yaw = Finite(Rd<float>(c + 0x90));
         w.aim = Finite(Rd<float>(c + 0xd0));
+        w.poisonRate = Rd<uint32_t>(c + 0x10c);
         // the bank the game speaks this worm with; the team's own SfxBankName is empty in a match (seen in build #1077)
         char wbank[64];
         ReadCString(Rd<uintptr_t>(c + 0xb4), wbank, sizeof wbank);
@@ -456,7 +459,45 @@ ClassInfo Classify(uintptr_t vt) {
     return ci;
 }
 
+namespace {
+// The payload position getters (vtable slot 9, +0x24) of build #1077, and the motion model each one computes:
+// 0x57df40 PayloadLogicEntity (Flying, Homing, ...): the stored +0x28; 0x575d10 Parabolic and Jumping:
+// p0 + v0 dt + a dt^2 / 2 with t0 at +0x1a0; 0x591d40 Walking: p0 + v0 dt with t0 at +0x180. The velocity getters
+// (slot 10) match: 0x57df60 the stored +0x34, 0x575ea0 v0 + a dt (dt clamped at 0). [V decomp_570000.c, 590000.c]
+void Kinematics(uintptr_t obj, uintptr_t vt, uint32_t now, Entity* x) {
+    const uintptr_t getPos = Rd<uintptr_t>(vt + 0x24);
+    x->p0 = ReadVec(obj + 0x28);
+    x->v0 = ReadVec(obj + 0x34);
+    x->livePos = x->p0;
+    x->liveVel = x->v0;
+    x->motion = Entity::Motion::Raw;
+    if (getPos == 0x575d10) {
+        x->motion = Entity::Motion::Parabolic;
+        x->a = ReadVec(obj + 0x40);
+        x->t0 = Rd<uint32_t>(obj + 0x1a0);
+    } else if (getPos == 0x591d40) {
+        x->motion = Entity::Motion::Linear;
+        x->t0 = Rd<uint32_t>(obj + 0x180);
+    } else {
+        return;
+    }
+    const float dt = now >= x->t0 ? static_cast<float>(now - x->t0) : 0.f;
+    const float h = 0.5f * dt * dt;
+    x->livePos = Vec3{x->p0.x + x->v0.x * dt + x->a.x * h, x->p0.y + x->v0.y * dt + x->a.y * h,
+                      x->p0.z + x->v0.z * dt + x->a.z * h};
+    x->liveVel = Vec3{x->v0.x + x->a.x * dt, x->v0.y + x->a.y * dt, x->v0.z + x->a.z * dt};
+    if (!Plausible(x->livePos)) x->livePos = x->p0;
+    if (!Plausible(x->liveVel)) x->liveVel = x->v0;
+}
+}  // namespace
+
+uint32_t SimClock(const Layout& l) {
+    const uintptr_t tm = Rd<uintptr_t>(l.taskManager);
+    return tm ? Rd<uint32_t>(tm + 0x38) : 0;
+}
+
 int WalkEntities(const Layout& l, Entity* out, int max) {
+    const uint32_t now = SimClock(l);
     const uintptr_t tm = Rd<uintptr_t>(l.taskManager);
     const uintptr_t tbl = tm ? Rd<uintptr_t>(tm + 0x1c) : 0;
     const uintptr_t base = tbl ? Rd<uintptr_t>(tbl) : 0;
@@ -484,6 +525,7 @@ int WalkEntities(const Layout& l, Entity* out, int max) {
         x.handle = handle;
         x.object = obj;
         x.vtable = vt;
+        x.contents = -1;
         const ClassInfo ci = Classify(vt);
         x.kind = ci.kind;
         memcpy(x.type, ci.type, sizeof x.type);
@@ -508,9 +550,14 @@ int WalkEntities(const Layout& l, Entity* out, int max) {
                 ReadCString(h ? Rd<uintptr_t>(h + 0x14) : 0, w, sizeof w);
                 const char* name = strncmp(w, "kWeapon", 7) == 0 ? w + 7 : w;
                 Utf8(name, x.label, sizeof x.label);
+                Kinematics(obj, vt, now, &x);
                 break;
             }
-            case EntityKind::Crate: x.pos = ReadVec(obj + 0x2c), x.hasPos = true; break;
+            case EntityKind::Crate:
+                x.pos = ReadVec(obj + 0x2c), x.hasPos = true;
+                // the content id SetupWeaponCrate/SetupUtilityCrate/SetupMysteryCrate store (0x5c55a0, 0x5c74d0, 0x5c71a0)
+                x.contents = Rd<int32_t>(obj + 0x28);
+                break;
             case EntityKind::Barrel: x.pos = ReadVec(obj + 0x20), x.hasPos = true; break;
             default: break;
         }

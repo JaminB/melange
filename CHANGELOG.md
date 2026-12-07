@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.0 (in progress)
+
+### World reads for client scripts (core-reads)
+
+- `wum.game.sweep(p, v, a[, maxMs])` and `wum.game.sweepBatch(list)`: the game's own parabola-against-land sweep
+  (the stock AI's), read only: its scratch state is saved and restored around every call, 512 sweeps per frame.
+  Proven side-effect free: a match recorded with 100k extra sweeps replays clean without them, and a LocalNet pair ran
+  20k on each peer with pt desync PASS.
+- `wum.game.entities([kinds[, viewer]])`: mines, barrels, crates, sentry guns, projectiles, walkers and flyers with live
+  positions (the engine's own payload models, at the current sim time) and the flight terms of a parabolic payload.
+  Crate contents only while the reading team's Crate Spy is active; never a mine's fuse or dud state.
+- `wum.game.ammo(team[, viewer])`: the reading team's or an allied team's inventory; any other team is refused.
+- `wum.game.var(name)` (a closed allow-list), `wum.game.weapon(name):get(field)` (read only),
+  `wum.game.match().wind`, `wum.game.teams()[i].alliance`, and the worm rows' `state`, `physicsState`, `anchored`,
+  `moveScale` and `poisoned`. docs/lua-api.md "World reads".
+
 ## 0.20.0
 
 32 worms (4 teams x 8)

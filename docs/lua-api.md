@@ -178,14 +178,20 @@ Read-only game state.
 | `wum.game.turn()` | `{index, team, worm, ai, mine, phase}`: `index` = turns started in this match, counted from 1 as `sim.turnStarted`'s `turn` is (before Melange 0.13 a first turn that started in the frame the match's VM appeared was missed, so `index` ran one behind for the whole match); `team` = the current team's index and `worm` = the active worm's index, both absent between turns; `ai` = the current team is computer-controlled; `mine` = the current turn is played on this machine (online: the turn owner's player is local, kept across the gap between turns; offline: the team is local and not AI); `phase` = `"intro"` (the hot-seat timer), `"play"`, `"retreat"`, `"settle"` or `"none"`. The fields after `index` are Melange 0.12. |
 | `wum.game.ui()` | `{weaponPanel, pause, readyIntro, feCursor, attract}` booleans: the weapon panel is open, a pause menu or popup is up, the "Ready?" turn intro shows, the frontend's own menu cursor is active, the attract demo runs. `nil` on an unrecognised build. Changes are also sent as `melange.ui`. (Melange 0.12) |
 | `wum.game.tick()` | Simulation ticks (50 per second) since the match started, when the sim bridge is running; otherwise 0. |
-| `wum.game.worms()` | The worms of the current match, an array of `{slot, team, name, health, alive, pos={x,y,z}, vel={x,y,z}, yaw, weapon}` (`vel` is the engine's own velocity in world units per second: the game keeps it per millisecond of game time and Melange multiplies by 1000; it is the worm's physics velocity, so it is about zero while the worm stands or walks and large while it flies, falls or is knocked back; `weapon` is the weapon id, absent when none; `yaw` is the facing angle in radians about +Y, the facing direction is `(sin yaw, 0, cos yaw)`, it is not wrapped to a range and it spins while a worm is thrown; `aim` (Melange 0.16) is the aim pitch in radians, the angle an aimed weapon fires at; `clone` (Melange 0.16) is the name of the weapon clone the active worm holds, for example `"kWeaponGraveSpade"`, with `weapon` its base's id, and absent for a vanilla weapon; `voice` (Melange 0.17) is the speech bank the game speaks the worm with, such as `"voclassi"`, for `wum.audio.voice`, absent when it could not be read). Empty outside a match; `nil, "unavailable"` on an unrecognised game build or with `[GameState] Enabled=0`. It lists the worms of slots 0 to `wum.game.slots() - 1`: up to 16, or up to 32 in a 32-slot match (Melange 0.20). |
-| `wum.game.teams()` | The teams of the current match, an array of `{slot, name, active, ai, local, voice}`; empty outside a match, `nil, "unavailable"` as above. `voice` (Melange 0.17) is the team's speech bank, such as `"voclassi"`, for `wum.audio.voice`; it is absent when it could not be read (in build #1077 the team's own field is empty during a match, so the worms' `voice` is the one to use). |
+| `wum.game.worms()` | The worms of the current match, an array of `{slot, team, name, health, alive, pos={x,y,z}, vel={x,y,z}, yaw, weapon}` (`vel` is the engine's own velocity in world units per second: the game keeps it per millisecond of game time and Melange multiplies by 1000; it is the worm's physics velocity, so it is about zero while the worm stands or walks and large while it flies, falls or is knocked back; `weapon` is the weapon id, absent when none; `yaw` is the facing angle in radians about +Y, the facing direction is `(sin yaw, 0, cos yaw)`, it is not wrapped to a range and it spins while a worm is thrown; `aim` (Melange 0.16) is the aim pitch in radians, the angle an aimed weapon fires at; `clone` (Melange 0.16) is the name of the weapon clone the active worm holds, for example `"kWeaponGraveSpade"`, with `weapon` its base's id, and absent for a vanilla weapon; `voice` (Melange 0.17) is the speech bank the game speaks the worm with, such as `"voclassi"`, for `wum.audio.voice`, absent when it could not be read). Empty outside a match; `nil, "unavailable"` on an unrecognised game build or with `[GameState] Enabled=0`. It lists the worms of slots 0 to `wum.game.slots() - 1`: up to 16, or up to 32 in a 32-slot match (Melange 0.20). Melange 0.21 adds `state`, `physicsState`, `anchored`, `moveScale` and `poisoned`; see [world reads](#world-reads-melange-021). |
+| `wum.game.teams()` | The teams of the current match, an array of `{slot, name, active, ai, local, voice}`; empty outside a match, `nil, "unavailable"` as above. `voice` (Melange 0.17) is the team's speech bank, such as `"voclassi"`, for `wum.audio.voice`; it is absent when it could not be read (in build #1077 the team's own field is empty during a match, so the worms' `voice` is the one to use). `alliance` (Melange 0.21) is the team's allied group: teams with the same number play on one side. |
 | `wum.game.activeWorm()` | The slot of the worm whose turn it is, or `nil`. |
 | `wum.game.slots()` | The worm slots of the current match: `16`, or `32` when the agreed rules say `teams.slots: 32` (four teams of eight; see [rules.md](rules.md)). Slots run from 0 to `slots() - 1`; `wum.game.worms()`, `wum.game.turn().worm` and `wum.game.activeWorm()` use the same slots. Melange 0.20; on an older core use `(wum.game.slots and wum.game.slots()) or 16`. |
 | `wum.game.theme()` | The level theme of the current match as the game names it (for example `"SPACE"`), or `nil` outside a match. |
 | `wum.game.match()` | The current match's clocks and levels, or `nil` outside a match (and on an unrecognised build or with `[GameState] Enabled=0`). See [below](#wumgamematch). |
 | `wum.game.notes([mod])` | Melange 0.21: the latest note per key that sim mods published with `wum.sim.note` in this match. With a mod id: `{key = value, ...}` for that mod; without: `{mod = {key = value, ...}, ...}`. A fresh copy per call; empty outside a match and before any note. See [AI hints and notes](#ai-hints-and-notes). |
 | `wum.game.nav()` | (Melange 0.21) The places a worm can stand and the moves between them, as `{cell, nodes, links}`. See [below](#wumgamenav). |
+| `wum.game.var(name)` | (Melange 0.21) One game data value from a closed allow-list. See [world reads](#world-reads-melange-021). |
+| `wum.game.sweep(p, v, a[, maxMs])` | (Melange 0.21) The game's own parabola-against-land sweep: where and when `p + v t + a t^2 / 2` first meets the land. See [world reads](#world-reads-melange-021). |
+| `wum.game.sweepBatch(list[, maxMs])` | (Melange 0.21) Many sweeps in one call. See [world reads](#world-reads-melange-021). |
+| `wum.game.entities([kinds[, viewer]])` | (Melange 0.21) Mines, barrels, crates, sentry guns, projectiles, walkers and flyers with live positions. See [world reads](#world-reads-melange-021). |
+| `wum.game.ammo(team[, viewer])` | (Melange 0.21) The inventory of the reading team or a team of its alliance; any other team is refused. See [world reads](#world-reads-melange-021). |
+| `wum.game.weapon(name)` | (Melange 0.21) A read-only view of a weapon container: `wum.game.weapon(name):get(field)`. See [world reads](#world-reads-melange-021). |
 | `wum.game.landRay(x0, y0, z0, x1, y1, z1)` | Casts the segment from `(x0, y0, z0)` to `(x1, y1, z1)` against the land with the game's own collision code. On a hit it returns `t, nx, ny, nz`: `t` from 0 to 1 along the segment (the point is `p0 + t * (p1 - p0)`) and the unit outward surface normal there. A miss returns `nil`. See below for the details and the other results. |
 
 **`wum.game.landRay` in detail.** It runs the straight sweep the game's camera uses for its own ray casts, against the
@@ -254,6 +260,7 @@ once per frame), or `nil` outside a match. Detect it with `if wum.game.match the
 | `suddenDeath` | `true` once sudden death started in this match: the versus script sends `Comment.SuddenDeath` when the round clock runs out (`GameLogic.ActivateSuddenDeath` counts too, for scripts that send it). |
 | `turnsStarted` | Turns started in this match (`GameLogic.Turn.Started`). |
 | `landMin`, `landMax` | `{x, y, z}`: the landscape's bounding box (`Land.MinBounds`, `Land.MaxBounds`). Absent until the level has reported a valid box. |
+| `wind` | (Melange 0.21) `{speed, dir}`: the exact wind, `Wind.Speed` (an acceleration in world units per ms², up to `Wind.MaxSpeed`) and `Wind.Direction` (radians). The wind pushes a payload by `speed * (cos dir, 0, sin dir)`. The HUD shows it, so every player may use it. |
 
 The land box is the game's own. `landMin.y` is the lowest point of the land, which is usually under the water (-76 and
 -61 on the two quick-match maps tried, with the water at 0), and `landMin.x`/`z` can sit at the arena's edge rather
@@ -262,6 +269,44 @@ than at the land (-1500 on both). `roundMs` is the round's full length from the 
 
 These are this machine's values, for display. A client script must not feed them into anything that has to match
 between players; sim scripts read deterministic state through `wum.sim`.
+
+### World reads (Melange 0.21)
+
+These reads give a client script, such as a computer player's brain, what a player at the screen can see: the land,
+the wind, the objects on the map and the reading team's own inventory. They are read only. They never write game
+memory, post a message or draw from the simulation's random numbers, so calling them cannot change a match or split
+an online one (the sweep is proven side-effect free in replays and on LocalNet).
+
+**Honesty.** No read returns what a human at that seat could not know: crate contents only while the reading team's
+own Crate Spy is active, never a mine's fuse or whether it is a dud, never the inventory of a team outside the reading
+team's alliance. Those reads do not exist.
+
+**The reading team ("viewer").** `entities` and `ammo` take an optional `viewer`, the slot of a team this machine plays
+(its team row says `local`). Without it, the viewer is the current turn's team when this machine plays it, else this
+machine's only team. Online, a team is yours when its owner is a player on this machine (the team row's `local` is
+false for every team online). A `viewer` this machine does not play, or a stock CPU team, is refused with
+`nil, "not-local"`; while one of this machine's teams plays, a viewer outside its alliance is refused with
+`nil, "not-your-turn"`, so a hot-seat script cannot read as the opponent; with two local teams and neither playing now,
+name it or get `nil, "no-viewer"`.
+
+| Name | Description |
+|---|---|
+| `wum.game.var(name)` | A number (or `{x, y, z}` for a vector) for one of: `Gravity`, `Gravity.Slow` (units per ms², the gravity of payloads whose weapon has `IsLowGravity`), `Low.Gravity.Multiplier` (1, or the low-gravity value while that effect is on), `Tweaks.MaxPowerUpTime` (the charge time in ms) and `Wind.MaxSpeed`. Any other name returns `nil, "not-allowed"`; an allowed name that cannot be read now (outside a match) returns `nil, "unavailable"`. The fall-damage values will join the list when they are mapped. |
+| `wum.game.sweep(p, v, a[, maxMs])` | `p`, `v`, `a` are `{x, y, z}` (or `{x, y, z}` as an array) in the engine's units: world units, units per ms, units per ms². `maxMs` is 1 to 10000 (default 10000, the stock AI's own limit). Returns `{t, x, y, z, frame, inside}` for the first land contact (`t` in ms after the start, the point, the land frame hit or `-1` for the heightmap surround, `inside` when the start point was already inside land), or `nil` when no land is met within `maxMs`. It sees the land as the game's payloads do (the voxel frames with their craters, the heightmap), never worms, crates or barrels. Errors: `nil, "budget"` (more than 512 sweeps in one frame, all mods together), `nil, "unavailable"` (outside a match, an unrecognised build). A bad argument raises an error. |
+| `wum.game.sweepBatch(list[, maxMs])` | `list` is up to 512 `{p = , v = , a = [, maxMs = ]}` items. Returns `results, done[, why]`: `results[i]` is the hit table or `false` (no land), `done` how many ran; it stops at the first refusal (the frame budget), with its reason as `why`. |
+| `wum.game.entities([kinds[, viewer]])` | An array of the match's objects, each `{kind, handle, type, label, pos, vel}`: `kind` is `"mine"`, `"barrel"`, `"crate"`, `"sentry"`, `"projectile"`, `"walker"` (Sheep, Old Woman and the other walking or hopping payloads) or `"flyer"` (Super Sheep, homing payloads); `kinds` picks one kind name or a list of them (default all; worms are in `wum.game.worms()`). `type` is the engine's class and `label` a payload's weapon (`"Bazooka"`, `"Landmine"`, `"Sheep"`). `pos` and `vel` (units per second) are LIVE: a payload's position is computed every frame the way the engine computes it at the current sim time. A payload also has `motion`: `"parabolic"` (with `p0`, `v0`, `a`, `t0`: the flight `p0 + v0 dt + a dt^2 / 2` in engine units from sim time `t0` ms, ready for `wum.game.sweep`), `"linear"` (a walker's straight leg: `p0`, `v0`, `t0`), or `"raw"` (the stored values, updated by the engine as it flies). A crate has `contents` (the item's resource name) only while the viewer's Crate Spy is active. The array's `now` field is the sim time (ms) the live values are for. `nil, "not-in-match"` outside a match. |
+| `wum.game.ammo(team[, viewer])` | `{[name] = count}` for every item the panel can hold, by resource name (`kWeaponBazooka`; a clone under its own name with its base's count): `-1` unlimited, `0` none or not yet available (a weapon delay), else the count, exactly what that team's weapon panel shows. `team` is a team slot (`wum.game.teams()[i].slot`). Only the viewer's own team or a team of its alliance; any other returns `nil, "not-allied"` (and `nil, "no-team"`, `"no-worm"`, `"unavailable"`). |
+| `wum.game.weapon(name)` | `{name, get}` for a weapon or utility container (a name starting `kWeapon` or `kUtility`: `"kWeaponBazooka"`, a clone's name), or `nil, "unknown weapon"`. `w:get(field)` reads a field by its schema name (the same names as `wum.sim.weapon`), for example `WormDamageMagnitude` or `IsLowGravity`; `nil, "unknown field"` (or `"unsupported"`) when it cannot. There is no `set`. |
+
+The worm rows of `wum.game.worms()` gain:
+
+| Field | Meaning |
+|---|---|
+| `state` | `"walking"` (on its feet, standing or walking), `"jumping"`, `"backflipping"`, `"falling"`, `"sliding"`, `"vaulting"`, `"roping"`, `"jetpacking"`, `"parachuting"`, `"override"`, `"passive"`, `"dying"`, `"drowning"` or `"unknown"`. The engine has one ballistic state for jumps, backflips and falls; Melange tells them apart by how the worm left the ground (a take-off along its facing, against it, or none), so read `worms()` every frame while it matters. Roping, jetpacking and parachuting are the active worm using that utility. |
+| `physicsState` | The engine's own state number (0 on its feet, 1 take-off, 2 ballistic, 3 sliding, 4 vaulting, 5 override, 6 passive, 7 death throes, 8 drowning). |
+| `anchored` | A sim script anchored the worm (`worm:anchor`). |
+| `moveScale` | `{walk, jump}`: the worm's move scales from `worm:moveScale` (1 = normal). |
+| `poisoned` | The worm is poisoned. |
 
 ## `wum.ui`
 

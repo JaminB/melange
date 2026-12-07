@@ -18,6 +18,7 @@ struct Worm {
     char name[32];
     float aim;                        // aim pitch, radians (container +0xd0; 0.16)
     char voice[33];                   // speech bank (the worm's SfxBankName, +0xb4), e.g. "voclassi"; "" if unreadable (0.17)
+    uint32_t poisonRate;              // container +0x10c PoisonRate: > 0 while the worm is poisoned (0.21)
 };
 struct Team {
     uint8_t slot, colour, alliance, roundsWon;
@@ -25,6 +26,8 @@ struct Team {
     int32_t score;
     char name[32];
     char voice[33];                   // speech bank (SfxBankName, container +0x20), e.g. "voclassi"; "" if unreadable (0.17)
+    char owner[33];                   // the player key that plays the team ("ST:..."; container +0x18); "" if none (0.21)
+    bool crateSpy;                    // container +0x73 IsCrateSpyActive: this team's Crate Spy shows crate contents (0.21)
 };
 struct Match {
     bool inMatch, online;
@@ -58,8 +61,18 @@ struct Entity {
     bool hasPos; Vec3 pos, vel;
     char type[48];                    // RTTI class name or "vtbl:0x..."
     char label[32];                   // weapon name for projectiles, worm name, ...
+    // 0.21: payloads (Projectile) only; pos/vel above keep their 0.20 meaning (the stored +0x28/+0x34). The motion
+    // model the engine's own GetPosition (vtable slot 9) uses, and its terms in engine units: p0 world units, v0 units
+    // per ms, a units per ms^2, t0 the sim time in ms they hold from. livePos/liveVel (units, units per ms) are the
+    // values at the sim time of the read: Parabolic p0 + v0 dt + a dt^2 / 2; Linear p0 + v0 dt; Raw the stored ones.
+    enum class Motion : uint8_t { None, Raw, Parabolic, Linear } motion;
+    Vec3 p0, v0, a;
+    uint32_t t0;
+    Vec3 livePos, liveVel;
+    int32_t contents;                 // crates: the content id (the 0x90c920 name table), -1 unknown or not a crate
 };
 int Entities(Entity* out, int max);   // main thread; in a match only; returns the total
+uint32_t SimTimeMs();                 // the sim clock (TaskManager +0x38), ms; 0 outside a match
 
 enum class VarType : uint8_t { Int, Uint, Float, Vector, String, Container, StringTable, Color, Undefined };
 struct Var { char name[64]; VarType type; char value[96]; };  // value formatted as JSON text
@@ -86,6 +99,21 @@ LandRayResult LandRay(const Vec3& a, const Vec3& b, LandHit* out);  // Invalid: 
 // ticks): no frame budget (the caller counts its own) and no in-match test. It reads only the land frames and the
 // heightmap and puts the engine's query globals back, so the simulation never sees it (docs/teams-re.md Q7). Main thread.
 LandRayResult LandRaySim(const Vec3& a, const Vec3& b, LandHit* out);
+// The engine's parabola sweep for client readers (Melange 0.21): the first land contact of p + v t + a t^2 / 2 for t in
+// [0, maxMs], with the same land as LandRay (voxel frames with their craters, the heightmap; never worms or objects).
+// Units are the engine's: p world units, v units per ms, a units per ms^2. The query globals, the broadphase mask and
+// the raycast budget counter are saved and put back around every call, so the simulation never sees it (WumBot EVAL
+// "Round 6"). Main thread, in a match, at most kSweepsPerFrame calls a frame for all callers together.
+struct SweepHit {
+    bool hit;                         // false: no land within maxMs
+    float t;                          // ms after the start
+    Vec3 p;                           // the contact point
+    int16_t frame;                    // the land frame hit, -1: the heightmap
+    bool startInside;                 // the start point was already inside land (then t is about 0)
+};
+constexpr int kSweepsPerFrame = 512;
+constexpr int kSweepMaxMs = 10000;   // the stock AI's own cap (0x4aca20)
+LandRayResult Sweep(const Vec3& p, const Vec3& v, const Vec3& a, int maxMs, SweepHit* out);  // Hit or Miss on success
 // Entities without the in-match test, for the same callers (the mines and drums exist inside Initialise). Main thread.
 int EntitiesSim(Entity* out, int max);
 }

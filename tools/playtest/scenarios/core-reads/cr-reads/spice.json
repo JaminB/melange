@@ -1,0 +1,12 @@
+{
+  "spiceVersion": 1,
+  "id": "cr-reads",
+  "version": "0.1.0",
+  "name": "core-reads probe",
+  "authors": ["Melange"],
+  "description": "Test only, never in the Store: drives the Melange 0.21 world reads (wum.game.sweep, entities, ammo, var, worm states) in a running match for the core-reads game tests. Seeded sweep stress, bazooka shell predictions, walker tracking. Exposes the CR table for lua.eval. Client-only.",
+  "melange": { "range": ">=0.20.0" },
+  "kind": "client-only",
+  "defaultEnabled": false,
+  "entry": { "client": "client/init.lua" }
+}
