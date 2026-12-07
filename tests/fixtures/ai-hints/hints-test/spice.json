@@ -5,7 +5,7 @@
   "name": "AI hints test",
   "description": "Test mod for Melange 0.21's spice.json ai block, wum.sim.hints and wum.sim.note (core-hints game test).",
   "authors": ["Melange"],
-  "melange": { "range": ">=0.21.0" },
+  "melange": { "range": ">=0.20.0" },
   "kind": "content",
   "defaultEnabled": false,
   "entry": { "client": "client/init.lua", "sim": "sim/main.lua" },

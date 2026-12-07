@@ -5,7 +5,7 @@
   "name": "AI hints test (malformed)",
   "description": "Test mod whose ai block is malformed: Melange drops the block with a warning and loads the mod.",
   "authors": ["Melange"],
-  "melange": { "range": ">=0.21.0" },
+  "melange": { "range": ">=0.20.0" },
   "kind": "client-only",
   "defaultEnabled": false,
   "entry": { "client": "client/init.lua" },
