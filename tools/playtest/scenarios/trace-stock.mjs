@@ -91,8 +91,14 @@ async function begin(ini) {
   log("lease", L, "on", INST);
   c.fact("lease", L);
   c.fact("inst", INST);
+  // a save sandbox of this scenario's own, seeded afresh from the real save (or --save <file>): a misrouted menu run once
+  // added two teams to W's shared sandbox save, which moves the rows of every Versus route (2026-12-07)
+  const saveDir = `${TESTENV}/${INST}/Melange/save-trace-stock`;
+  fs.mkdirSync(saveDir, { recursive: true });
+  fs.rmSync(`${saveDir}/SaveGame.xom`, { force: true });
+  if (a.save) fs.copyFileSync(String(a.save), `${saveDir}/SaveGame.xom`);
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", `va-probe=${PROBE_MOD}`, "--only", "va-probe",
-    "--exempt", "va-probe", "--ini", `Rules.Dir=Melange/rules-trace-stock`, ...ini.flatMap((k) => ["--ini", k])], { timeoutSec: 300 });
+    "--exempt", "va-probe", "--ini", `Rules.Dir=Melange/rules-trace-stock`, "--ini", "SaveSandbox.Dir=Melange/save-trace-stock", ...ini.flatMap((k) => ["--ini", k])], { timeoutSec: 300 });
   if (!c.add("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}; ini ${ini.join(" ")}` : d.error)) throw new Error("deploy");
   c.fact("build", { version: d.build?.version, sha256: d.build?.sha256, dir: BUILD });
   const la = await pt(["launch", "--lease", L, "--inst", INST], { timeoutSec: 240 });
