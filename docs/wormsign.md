@@ -68,6 +68,9 @@ These are the payloads of the record chunks, little-endian and packed:
 | `TICK` | `u32 firstTick`, then records: `0` followed by `{u64 engine, u64 mods, u64 c[6], u32 rngLogic, u32 rng2, u16 fpucw, u16 inputs}` for one tick (the next tick number follows), or `1` followed by `u32 n` for `n` missing ticks |
 | `SETP` | JSON: `v`, `level`, `landFile`, `landTheme`, `dataBank`, `timeOfDay`, `levelDetails`, `lastScheme`, `schemeName`, `scheme` and `init` (16-digit hex hashes of the scheme and team setup), `teams: [{name, worms}]`, and from 0.18 `rulesHash` (the SHA-256 of the match's rules document, empty for none), `rules` (that resolved document as canonical JSON text, only when there were rules) and `rulesFnv` (the dereferencing scheme fnv, below) |
 
+**AI roster (0.21).** A match with a roster (docs/rules.md "AI teams") adds `roster` to `SETP`: `fnv`, `stock`, `only` and `teams`.
+The first three must match at replay. Without a roster the member is absent.
+
 **Match rules (0.18).** A match with rules (docs/rules.md) records the applied document in `SETP`. Arming such a recording
 validates the document against this build's rules registry (its SHA-256 must equal `rulesHash`) and freezes it with
 source `replay`: the replay's match VM gets it, before the level reads its style, whatever a local rules switch or

@@ -257,6 +257,31 @@ at cap 32 is 4 each. For 4 or fewer teams the result is byte-for-byte 0.20's (th
 of the 0.20 function over every count 0-8 of every team, with and without lobby counts, at both caps).
 `wum.rules.teamPlan(doc, nHumans[, lobbyCounts])` previews it with the document's AI teams appended.
 
+**Applying the roster** (`src/teams/roster.cpp`, `src/teams/apply.cpp`). At every match VM creation, before the counts are
+planned, on every machine and in a Wormsign replay, the AI teams are written into `GM.GameInitData` and put back when the
+VM closes (a field the frontend changed since is left alone):
+
+- **Slots.** The humans keep theirs; each AI team takes the next free one, in roster order. Only teams 1-4 are written: an
+  AI team past the fourth is logged as an ERROR and left out (teams 5-8 need the 8-team layer).
+- **The block** starts as a copy of the owner's own (`Ti_Player`, `Ti_IsLocal`, the special weapon and the custom-weapon
+  reference, which the engine uses unchecked), so nothing of an unused block is left: those differ between machines. Then
+  the name, the worm names (six of the persona's, drawn with the team's `seed`, no name twice while others are left), the
+  persona's speech, flag, hat, glasses, moustache, gloves and grave, `Skill` 0, `Handicap` 0 and `FirstWorm` 0. The game
+  treats it as a human team of the owner's; the owner's machine gets its turns.
+- **Owner.** Online the team whose `Ti_Player` is the entry's `owner`; without one the AI team is left out (the same on
+  every machine). Offline the first human-played team's player.
+- **Alliances.** With `sides`, alliances are numbered in start order: a side's teams share one, a team on no side has its
+  own. Without `sides` the frontend's alliances stay and each AI side (or sideless AI team) takes the lowest free one.
+  Then `AllyTeam<a>` must be a member of alliance `a` with worms (else its lowest such team, else -1), and `AllyToStart`
+  an alliance that has one: a stale value gives one team every turn ([re/multipeer.md](re/multipeer.md)).
+- **The applied report** keeps its 4-field form. With `ai`, `sides`, `max` or `takeover` the teams fnv also folds `R`, the
+  team count and per team the player key, worms, alliance and level; every other document reports 0.20's bytes.
+- **Recordings.** `SETP` has a `roster` object (`fnv`, the test modes, the teams) only for a match with a roster. A replay
+  writes the roster again from the recorded rules, and its `fnv` must be the recorded one.
+
+The log lines are `[teams] ai: ...`; the automation verb `teams.ai` logs the roster and every team field of the live start
+data. Two test-only keys change what is written: developer-guide.md "Roster test modes".
+
 **Diff and explain.** `wum.rules.diff` reports `teams.max`, `teams.sides.N` (the side's list as JSON), `teams.ai.N.<field>`
 (`name`, `level`, `persona`, `worms`, `side`, `owner`, `seed`, `brain`) and `teams.takeover.on` / `level` / `afkTurns`;
 `explain` writes one line per AI team ("- AI team 1: level 6 (God) (was 3)").

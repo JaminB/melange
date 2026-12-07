@@ -1265,6 +1265,19 @@ modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player 
 Melange 0.18 adds `melange.wormdamage` the same way.
 Melange 0.18 adds `melange.wormmove` (the move scales) the same way, so a 0.17 and a 0.18 peer differ at tick 0 too.
 
+## Roster test modes
+
+Two `[CpuTest]` keys change how a rules document's AI teams (docs/rules.md "AI teams") are written. They are for tests
+only: never a default, not written into `Melange.ini`, and they act **only offline and only with `[Testing] Enabled=1`**.
+Each is logged as a WARN at the match start when it acts; online, or without `[Testing]`, it is ignored with an ERROR line.
+
+| Key | Effect |
+|---|---|
+| `StockRoster=1` | The AI teams get `Skill` = their level (God: 5), so the game's own AI plays them as CPU1..CPU5. The document is valid without its brain mod (and without its persona names and looks). |
+| `RosterOnly=1` | The match's teams are exactly the roster's AI teams; the frontend's teams are dropped. |
+
+A recording keeps the modes it was made with, and its replay uses those, not the ini's.
+
 ## Stock AI trace (test only)
 
 `[CpuTest] StockTrace=1` makes the game's own CPU AI say what it decided and did, as `[aitrace]` lines in

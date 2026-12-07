@@ -2,6 +2,13 @@
 
 ## 0.21.0 (in progress)
 
+### AI teams in the match (core-inject)
+
+- A rules document's AI teams (up to team 4) are written into the match's start data on every machine, as human-flagged
+  teams of their owner's player, with the persona's names, voice and look, and the alliances of `sides`. The start data
+  is put back when the match ends. Recordings and the applied report hold the roster only when there is one. docs/rules.md.
+- Test only: `[CpuTest] StockRoster` and `RosterOnly` (docs/developer-guide.md "Roster test modes"), verb `teams.ai`.
+
 ### World reads for client scripts (core-reads)
 
 - `wum.game.sweep(p, v, a[, maxMs])` and `wum.game.sweepBatch(list)`: the game's own parabola-against-land sweep
