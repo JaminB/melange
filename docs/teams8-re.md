@@ -136,6 +136,8 @@ back. Constructor 0x5b2b39 / 0x5b2b58 and destructor 0x5b3159 / 0x5b3170 use the
 | team, +0x6c | `lea [t+t*2+0x1b]` 0x5b3f80, 0x5b514b, 0x5b5902 · `add eax,9` 0x5b56f5, 0x5b5d5f, 0x5b5d8f · `[x+r*4+0x70]` 0x5b3f8a · `lea esi,[ebx+0x70]` with the count-down `mov ebp,4` 0x5b5c66 |
 | alliance, +0x9c | `lea [a+a*2+0x27]` 0x5b3f05, 0x5b3fd8, 0x5b5823 · `add eax,0xd` 0x5b50d6, 0x5b50f4, 0x5b5107, 0x5b5126, 0x5b55b4, 0x5b587a · disp 0xa0 0x5b3f12, 0x5b3fe5, 0x5b54e3 · unrolled x4 in 0x5b4030 (0x5b4036..0x5b4070) and in 0x5b52b0 (0x5b5424..0x5b54ae) |
 
+**Built differently from this plan** (the alliance vectors go to +0x24, so nothing grows): see "WormManager layer".
+
 Plan [I]: **the team vectors grow in place to [8]** (they then cover +0x6c..+0xcb, exactly the old team + alliance
 space), and **the alliance vectors move to the end of the object**. Then no team-vector site changes (7 rows marked
 KEEP), `add eax,0xd` becomes `add eax,0x34` in place, the disp32 sites are edited in place, and only the three
@@ -225,7 +227,8 @@ writes no B row.
 |---|---|---|---|---|
 | `t8_storage` | `tools/teams8/gen_storage.py` | R | 17 | **built (t8-storage), per match, see "Storage layer"**: 8 accessor loads, 3 init leas, 3 release loads + 3 release stores -> `g_team` / `g_persist` / `g_invteam` u32[8] |
 | | | S | 10 | accessor bounds 0x50bf65, 0x50c00c, 0x50cae5, 0x50cb95, 0x50c0d5, 0x50c17c, 0x50c525, 0x50c5cc (4 -> 8); init bound 0x50d559 (4 -> 8); release walk end 0x50b2ab (0x10 -> 0x20). The static ctor / atexit thunks are checked, not patched |
-| `t8_wormmgr` | `gen_wormmgr.py` | R | 13 | alliance vectors to the object's end: 0x5b50d6, 0x5b50f4, 0x5b5107, 0x5b5126, 0x5b55b4, 0x5b587a, 0x5b3f12, 0x5b3fe5, 0x5b54e3, 0x5b4036.., 0x5b5424.., 0x5b2b58, 0x5b3159 |
+| `t8_wormmgr` | `tools/teams8/gen_wormmgr.py` | | 48 | **built (t8-wormmgr), per match, see "WormManager layer"**; the plan's rows follow |
+| | | R | 13 | alliance vectors to the object's end: 0x5b50d6, 0x5b50f4, 0x5b5107, 0x5b5126, 0x5b55b4, 0x5b587a, 0x5b3f12, 0x5b3fe5, 0x5b54e3, 0x5b4036.., 0x5b5424.., 0x5b2b58, 0x5b3159 |
 | | | H | 7 | caves for 0x5b3f05, 0x5b3fd8, 0x5b5823; iterator counts 0x5b2b39, 0x5b3170 (+ funclets 0x7d6ef3, 0x7d6f09); `uTeamPending` 0x5b54d1 / 0x5b55da |
 | | | S | 1 | size 0x5b4a69 (through the w32 engine generator) |
 | | | B | 2 | 0x5b5c66, 0x5b54fb |
@@ -277,7 +280,7 @@ place and the bounds are imm8 (4 -> 8, 0x10 -> 0x20), so the set needs no cave a
 
 | When | What |
 |---|---|
-| ASI start (`teams::Install`, after `w32::Install`) | Validate and Verify the set (nothing written); the release hook: w32's (`w32::SetBeforeRelease`) or, with `[Teams] Worms32=0`, our own inline hook on 0x50b1f0 |
+| ASI start (`teams::Install`, after `w32::Install`) | Validate and Verify the set (nothing written); the release hook: w32's (`w32::SetBeforeRelease`); with `[Teams] Worms32=0` the 8-team layer is not installed (see "WormManager layer") |
 | first frame with the containers loaded (`AppReady`, the game's Team.Data03 handle set, `Team.Data03` found) | `Team.Data04..07`, `TeamPersist.Data04..07`, `Inventory.Team04..07` cloned from slot 03 (DRM AddResource, as w32 clones Worm.Data18..31) and their 12 handles resolved (DRM vtable +0x74, as the Rm init does) into slots 4..7; one blank of each (`Team.Data.T8Blank`, `TeamPersist.Data.T8Blank`, `Inventory.Team.T8Blank`) for t8-init; then `Part::Storage` is ready |
 | `teams::OnFrozen` (all three freeze paths) | `teams.max` 8 -> mode 8, else 4; never under a running match, never while a Test is armed |
 | `OnVmCreated` | re-asserts (a switch there logs `[teams] t8 late switch`) |
@@ -313,7 +316,7 @@ verb also reports the fnv of the live bytes of every checked range (`bytesFnv`) 
 mode 4 they are equal.
 
 **Status verb** `teams.t8` logs `[t8] status {...}`: `ready, mode, installed, applied, off, why, sites {s, r, checks},
-fnv, bytesFnv, vanillaFnv, bytesVanilla, teamContainers, handlesHigh, blanks, made, switches, refused, ownRelease,
+fnv, bytesFnv, vanillaFnv, bytesVanilla, teamContainers, handlesHigh, blanks, made, switches, refused,
 layerReady, parts`. `teams.t8 dump` adds `[t8] containers [...]`: per team 0..7 the three names (by DRM lookup), the
 handle each table holds, the container the game's own accessors (0x50bf60, 0x50c0d0, 0x50c520) return for that index
 (only for an index the current tables hold), the alliance byte (+0x6c) and the class.
@@ -341,7 +344,7 @@ all or nothing. `Part::Bounds` is set with `Part::Storage`.
   as #1077's visit the unused teams of a 2 or 3 team match. See "For t8-init" below.
 - **2 of the 23 B rows are left out on purpose**: 0x5b5c66 and 0x5b54fb (set `wormmgr`). There the 4 is the size of an
   array that is still 4: 0x5b5c66 would clear the alliance vectors as team vectors, 0x5b54fb would let an index of 4..7
-  write past `uTeamPending[4]`. They belong to whoever grows those arrays (`Part::WormManager`, section 4.3).
+  write past `uTeamPending[4]`. They are in the WormManager set (below), which grows those arrays.
 - **0x4f5fca needs `Inventory4..7.WeaponDelays`** [V]: the loop resolves the name and calls through the handle without a
   null check (0x4f5f35..0x4f5f41). So the boot pass also clones those four from `Inventory3.WeaponDelays`, and mode 8 is
   refused while one is missing (`delaysHigh` in the status, 4 when complete). This is only the containers' existence: the
@@ -361,6 +364,37 @@ than #1077 (not traced: whether 0x68c015 is the synchronised random source).
 ```sh
 python tools/teams8/gen_bounds.py           # writes src/teams/t8/bounds_patches.inc
 python tools/teams8/gen_bounds.py --check   # every row against the exe, the .inc current, no byte shared with another set
+```
+
+## WormManager layer (task t8-wormmgr, built)
+
+Generator `tools/teams8/gen_wormmgr.py` -> `src/teams/t8/wormmgr_patches.inc`, the third set of the t8 Patcher (verified,
+written for mode 8 and put back for mode 4 with the other two); `src/teams/t8/wormmgr*.{h,cpp}`. `Part::WormManager` is
+set with `Part::Storage`.
+
+| Vectors (12 bytes each) | #1077 and mode 4 | mode 8 |
+|---|---|---|
+| team | [4] at +0x6c..+0x9b | [8] at +0x6c..+0xcb |
+| alliance | [4] at +0x9c..+0xcb | [4] at **+0x24..+0x53** |
+
+- **The object does not grow** [V]. +0x24..+0x63 was m_pLogicalWorm[16], which the w32 engine set moved to +0x1f0 in every
+  mode. The generator checks that w32 moves every indexed or `lea` access to it. What is left is the zeroing in Initialise
+  (0x5b51db..0x5b5208), which runs before any worm is listed and leaves an empty vector empty. So 0x5b4a69 stays the w32
+  set's alone, w32's tables and fnv do not change, and the disp8 sites need no cave.
+- **The price: 8 teams need the w32 layer.** With `[Teams] Worms32=0` the whole 8-team layer is not installed
+  (`Ready()` false, `teams8_unavailable`).
+- **Turn order 0x5b52b0**: `uTeamPending` is Melange's `g_pending` u8[8], through 6 caves (two writes of 0x01010101, four
+  uses); loops 0x5b54d1, 0x5b55da and the check 0x5b54fb are 8. The function runs on the main thread and does not
+  call itself, so a static is safe.
+- **A live object follows the code.** The object is built in the load frame, before the match VM, and a switch can come
+  while it lives (`rules.test` at the match VM; the VM close). After the bytes are switched, `wormmgr::Move` moves each live
+  object's vectors (found in the class's own instance list, head 0x95fe58). Going to 4 it frees team vectors 4..7.
+- The EH unwind funclets of the ctor and dtor (0x7d6ef8, 0x7d6f15) are in the set.
+- `teams.t8 dump` also logs `[t8] wormmgr [{addr, teams: [[worms]..], alliances: [[teams]..]}]`.
+
+```sh
+python tools/teams8/gen_wormmgr.py           # writes src/teams/t8/wormmgr_patches.inc
+python tools/teams8/gen_wormmgr.py --check   # every row, the .inc current, no byte shared, the new place free
 ```
 
 ## 8. What is still open

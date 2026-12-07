@@ -5,6 +5,8 @@
 //   only the three team tables move (never the alliance table 0x95b598), no cave, the release walk end and the init
 //   bound; no byte shared with the four w32 sets (engine, actors, entities, budgets);
 // - the generated bounds table (bounds_patches.inc): every row changes one byte, 4 -> 8; no WormManager row;
+// - the generated WormManager table (wormmgr_patches.inc): its caves write Melange's uTeamPending, no byte shared; the
+//   move of a live WormManager between the two layouts (wormmgr_layout.cpp);
 // - the Patcher over a fake image of #1077's bytes: before any write the checked-bytes fnv is #1077's; apply writes the
 //   relocations at the Melange tables and the bounds; put back restores every byte (the fnv is #1077's again), three
 //   cycles; a tampered byte refuses the apply and writes nothing.
@@ -17,6 +19,7 @@
 
 #include "rules/roster_caps.h"
 #include "teams/t8/t8.h"
+#include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
 
 namespace melange::teams::w32 {
@@ -27,6 +30,7 @@ namespace {
 #include "teams/w32/budgets_patches.inc"
 #include "teams/t8/storage_patches.inc"
 #include "teams/t8/bounds_patches.inc"
+#include "teams/t8/wormmgr_patches.inc"
 }  // namespace
 }  // namespace melange::teams::w32
 
@@ -59,7 +63,8 @@ struct FakeMem final : w::CodeMem {
         for (size_t i = 0; i < n; ++i) img[a + i] = static_cast<const uint8_t*>(d)[i];
         return true;
     }
-    uint8_t* AllocExec(size_t) override { return nullptr; }
+    uint8_t exec[512] = {};
+    uint8_t* AllocExec(size_t n) override { return n <= sizeof exec ? exec : nullptr; }   // one set with caves
 };
 
 template <size_t N>
@@ -187,6 +192,7 @@ static void TestTable() {
     all.Add(T8_SET("budgets", Budgets, 6, 7, 8));
     all.Add(T8_SET("t8_storage", T8Storage, 9, 10, 11));
     all.Add(T8_SET("t8_bounds", T8Bounds));
+    all.Add(T8_SET("t8_wormmgr", T8WormMgr, 12));
     std::string why;
     Expect(all.Validate(&why), "t8 + the w32 sets validate together: " + why);
 }
@@ -222,11 +228,14 @@ static void TestApply() {
     FakeMem m;
     LoadChecks(m, kT8StorageChecks);
     LoadChecks(m, kT8BoundsChecks);
+    LoadChecks(m, kT8WormMgrChecks);
+    uint8_t pending[8] = {};
     const std::map<uintptr_t, uint8_t> vanilla = m.img;
     Patcher p(&m);
     p.Add(T8_SET("t8_storage", T8Storage, reinterpret_cast<uintptr_t>(team), reinterpret_cast<uintptr_t>(persist),
                  reinterpret_cast<uintptr_t>(inv)));
     p.Add(T8_SET("t8_bounds", T8Bounds));
+    p.Add(T8_SET("t8_wormmgr", T8WormMgr, reinterpret_cast<uintptr_t>(pending)));
     std::string why;
     Expect(p.Validate(&why) && p.Verify(&why), "validates and verifies against #1077's bytes: " + why);
     const uint32_t orig = p.BytesFnv(false);
@@ -256,6 +265,18 @@ static void TestApply() {
                      std::memcmp(live, kT8BoundsPuts[i].neu, kT8BoundsPuts[i].n) == 0;
         }
         Expect(bounds, "all 21 bounds are 8" + c);
+        // the turn order: both halves of uTeamPending are set, every use reads Melange's array
+        const uint32_t pend = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pending));
+        const size_t at[6] = {2, 10, 8, 2, 2, 2};
+        bool caves = kT8WormMgrNumCaves == 6;
+        for (size_t i = 0; caves && i < 6; ++i) {
+            uint32_t v = 0;
+            std::memcpy(&v, p.CaveAddr(2, i) + at[i], 4);
+            uint8_t jmp = 0;
+            caves = v == pend + (i == 1 ? 4u : 0u) && m.Read(kT8WormMgrCaves[i].site, &jmp, 1) && jmp == 0xe9;
+        }
+        Expect(caves, "the 6 uTeamPending caves point at Melange's u8[8]" + c);
+        Expect(U32At(m, 0x5b2b53) == t8::wormmgr::kAlliance8 && U32At(m, 0x5b54e5) == t8::wormmgr::kAlliance8 + 4, "the alliance vectors are read at +0x24" + c);
         p.Rollback();
         Expect(!p.Applied() && m.img == vanilla, "put back: every byte is #1077's again" + c);
         Expect(p.BytesFnv(true) == orig, "put back: the checked-bytes fnv equals #1077's" + c);
@@ -273,12 +294,36 @@ static void TestApply() {
            "a tampered bounds byte refuses both sets: " + why);
 }
 
+static int g_freed = 0;
+static void TestMove() {
+    namespace wm = t8::wormmgr;
+    uint8_t obj[0x270], want[0x270];
+    for (size_t i = 0; i < sizeof obj; ++i) obj[i] = static_cast<uint8_t>(i * 7 + 1);
+    std::memset(obj + wm::kAlliance8, 0, 0x30);   // m_pLogicalWorm's old place, zeroed by Initialise
+    std::memcpy(want, obj, sizeof obj);
+    auto freeVec = [](uint8_t* v) {
+        uint32_t b;
+        std::memcpy(&b, v, 4);
+        g_freed += b ? 1 : 0;
+    };
+    wm::MoveObject(obj, true, freeVec);
+    bool empty = true;
+    for (int i = 0; i < 0x30; ++i) empty = empty && obj[wm::kTeamVectors + 4 * wm::kVector + i] == 0;
+    Expect(empty && g_freed == 0, "to 8: team vectors 4..7 are empty, nothing freed");
+    Expect(std::memcmp(obj + wm::kAlliance8, want + wm::kAllianceVanilla, 0x30) == 0, "to 8: the alliance vectors are at +0x24");
+    Expect(std::memcmp(obj + wm::kTeamVectors, want + wm::kTeamVectors, 4 * wm::kVector) == 0, "to 8: team vectors 0..3 stay");
+    obj[wm::kTeamVectors + 5 * wm::kVector] = 1;   // team 5 has worms
+    wm::MoveObject(obj, false, freeVec);
+    Expect(g_freed == 1 && std::memcmp(obj, want, sizeof obj) == 0, "back to 4: team 5's vector is freed, the object is as before");
+}
+
 int main() {
     TestParts();   // first: TestState forces the state (ForTestsForce) for good
     TestState();
     TestTable();
     TestBounds();
     TestApply();
+    TestMove();
     printf("t8_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

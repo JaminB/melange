@@ -659,7 +659,7 @@ target_compile_options(w32_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 # The 8-team storage layer without the game (src/teams/t8): the state contract and the capability flag (t8_state.cpp), the
 # generated storage table (tools/teams8/gen_storage.py) next to the four w32 sets, and the Patcher over a fake image of
 # #1077's bytes: apply, put back, the checked-bytes fnv (a 4-team match runs on #1077's bytes).
-add_executable(t8_selftest EXCLUDE_FROM_ALL tests/t8_selftest.cpp src/teams/t8/t8_state.cpp src/teams/w32/patcher.cpp)
+add_executable(t8_selftest EXCLUDE_FROM_ALL tests/t8_selftest.cpp src/teams/t8/t8_state.cpp src/teams/t8/wormmgr_layout.cpp src/teams/w32/patcher.cpp)
 target_include_directories(t8_selftest PRIVATE src src/sdk)
 target_compile_definitions(t8_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(t8_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)

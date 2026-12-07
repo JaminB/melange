@@ -65,28 +65,28 @@ addr	fn	src	class	act	must	set	insn	note
 5abd35	5abc50	C	OTHER	NONE	n	-	cmp dword ptr [ebp + 0xe8], 4	worm field [ebp+0xe8]
 5abdce	5abc50	C	OTHER	NONE	n	-	cmp eax, 3	resource type check
 5ad827	5ad640	C	OTHER	NONE	n	-	cmp eax, 3	worm field [edi+0xf0]
-5b2b39	5b2af0	N	ARRAY	H	Y	wormmgr	call 0x6fe913	ctor: vector iterator over the 4 team vectors (count 4 -> 8)
+5b2b39	5b2af0	N	ARRAY	S	Y	wormmgr	call 0x6fe913	ctor: vector iterator over the 4 team vectors (count 4 -> 8)
 5b2b58	5b2af0	N	ARRAY	R	Y	wormmgr	call 0x6fe913	ctor: vector iterator over the 4 alliance vectors (new offset)
 5b3159	5b2d70	N	ARRAY	R	Y	wormmgr	call 0x6fe8b0	dtor: alliance vectors
-5b3170	5b2d70	N	ARRAY	H	Y	wormmgr	call 0x6fe8b0	dtor: team vectors (count 4 -> 8)
+5b3170	5b2d70	N	ARRAY	S	Y	wormmgr	call 0x6fe8b0	dtor: team vectors (count 4 -> 8)
 5b3e75	5b3e70	C	BOUND	B	Y	bounds	cmp edi, 4	WormManager 5b3e70: cmp edi,4; ja guard on the team argument
-5b3f05	5b3f00	N	ARRAY	H	Y	wormmgr	lea eax, [edx + edx*2 + 0x27]	alliance vector at +0x9c: lea [a+a*2+0x27] (disp8) must become disp 0x9c (disp32): cave
+5b3f05	5b3f00	N	ARRAY	R	Y	wormmgr	lea eax, [edx + edx*2 + 0x27]	alliance vector, lea [a+a*2+0x27] -> +9 (the vectors move to +0x24, disp8 is enough)
 5b3f12	5b3f00	N	ARRAY	R	Y	wormmgr	mov ecx, dword ptr [ecx + edx*4 + 0xa0]	alliance vector, disp 0xa0
 5b3f80	5b3f60	N	ARRAY	KEEP	Y	wormmgr	lea ecx, [esi + esi*2 + 0x1b]	WormManager team vector [8] at +0x6c: lea [t+t*2+0x1b] is already right for 8 once the alliance vectors move
 5b3f8a	5b3f60	N	ARRAY	KEEP	Y	wormmgr	mov ecx, dword ptr [edi + edx*4 + 0x70]	team vector, [+r*4+0x70] form
-5b3fd8	5b3f60	N	ARRAY	H	Y	wormmgr	lea edx, [ecx + ecx*2 + 0x27]	alliance vector, lea [a+a*2+0x27]
+5b3fd8	5b3f60	N	ARRAY	R	Y	wormmgr	lea edx, [ecx + ecx*2 + 0x27]	alliance vector, lea [a+a*2+0x27] -> +9 (the vectors move to +0x24, disp8 is enough)
 5b3fe5	5b3f60	N	ARRAY	R	Y	wormmgr	mov edi, dword ptr [edi + ecx*4 + 0xa0]	alliance vector, disp 0xa0
 5b4036	5b4030	N	ARRAY	R	Y	wormmgr	mov ecx, dword ptr [eax + 0x9c]	WormManager 5b4030: unrolled 4 alliance vectors (to 5b4070)
 5b40d7	5b40c0	L	BOUND	B	Y	bounds	cmp esi, 4	WormManager 5b40c0: per-team loop (acc 50bf60)
 5b4579	5b4180	L	OTHER	NONE	n	-	cmp ebx, 3	WormManager 5b4180: 3 placement tries
 5b4673	5b4180	C	OTHER	NONE	n	-	cmp eax, 3	resource type check
 5b46b6	5b4180	C	OTHER	NONE	n	-	cmp eax, 3	resource type check
-5b4a69	5b4a50	N	ARRAY	S	Y	wormmgr	push 0x1f0	WormManager allocation: push 0x1f0 in the exe, 0x270 with the w32 engine set (which owns this operand), 0x2a0 for 8 teams
+5b4a69	5b4a50	N	ARRAY	KEEP	Y	wormmgr	push 0x1f0	WormManager allocation: push 0x1f0 in the exe, 0x270 with the w32 engine set; 8 teams needs no more (the alliance vectors reuse +0x24..+0x53)
 5b50b8	5b4f70	C	ALLIANCE	KEEP	n	-	cmp al, 4	WormManager 5b4f70: alliance bound
-5b50d6	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 0x34
-5b50f4	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 0x34
-5b5107	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 0x34
-5b5126	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 0x34
+5b50d6	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b50f4	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b5107	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b5126	5b4f70	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
 5b514b	5b4f70	N	ARRAY	KEEP	Y	wormmgr	lea ecx, [ebp + ebp*2 + 0x1b]	team vector, same form
 5b5424	5b52b0	N	ARRAY	R	Y	wormmgr	mov eax, dword ptr [esi + 0xa0]	WormManager 5b52b0: unrolled 4 alliance vectors (to 5b54ae)
 5b54d1	5b52b0	L	ARRAY	H	Y	wormmgr	cmp edi, 4	WormManager 5b52b0: fills stack u8 uTeamPending[4] at [esp+0x1c]; next local at +0x24
@@ -94,11 +94,11 @@ addr	fn	src	class	act	must	set	insn	note
 5b54fb	5b52b0	C	BOUND	B	Y	wormmgr	cmp ebx, 4	WormManager 5b52b0: GroupFirstTeamIndex value < 4 (a team index)
 5b557a	5b52b0	L	ALLIANCE	KEEP	n	-	cmp al, 4	WormManager 5b52b0: GroupFirstTeamIndex loop over 4 alliances
 5b5596	5b52b0	C	ALLIANCE	KEEP	n	-	cmp byte ptr [edi + 0x6c], 4	WormManager 5b52b0: alliance bound
-5b55b4	5b52b0	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 0x34
+5b55b4	5b52b0	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
 5b55da	5b52b0	L	ARRAY	H	Y	wormmgr	cmp ebx, 4	WormManager 5b52b0: second loop over uTeamPending[4]
 5b56f5	5b5630	N	ARRAY	KEEP	Y	wormmgr	add eax, 9	team vector, add eax,9 form
-5b5823	5b5630	N	ARRAY	H	Y	wormmgr	lea edi, [eax + eax*2 + 0x27]	alliance vector, lea [a+a*2+0x27]
-5b587a	5b5630	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 0x34
+5b5823	5b5630	N	ARRAY	R	Y	wormmgr	lea edi, [eax + eax*2 + 0x27]	alliance vector, lea [a+a*2+0x27] -> +9 (the vectors move to +0x24, disp8 is enough)
+5b587a	5b5630	N	ARRAY	R	Y	wormmgr	add eax, 0xd	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
 5b5902	5b5630	N	ARRAY	KEEP	Y	wormmgr	lea edx, [ebp + ebp*2 + 0x1b]	team vector, same form
 5b5c66	5b5bf0	N	BOUND	B	Y	wormmgr	mov ebp, 4	WormManager 5b5bf0: count-down mov ebp,4 over the team vectors (lea esi,[ebx+0x70])
 5b5d5f	5b5bf0	N	ARRAY	KEEP	Y	wormmgr	add eax, 9	team vector, add eax,9 form
@@ -182,6 +182,6 @@ addr	fn	src	class	act	must	set	insn	note
 
 # by src: C 53, L 30, N 94
 # by class: ALLIANCE 7, ARRAY 43, ASSERT 18, BOUND 35, GID 7, HUD 9, NET 1, OTHER 24, STORAGE 14, SWITCH 19
-# by act: B 23, G 20, H 29, KEEP 36, NONE 28, R 31, S 10
+# by act: B 23, G 20, H 24, KEEP 37, NONE 28, R 34, S 11
 # by set: - 32, arrays 5, bounds 20, containers 13, hud 22, init 12, net 5, results 15, storage 23, wormmgr 30
-# MUST sites: 106 (B 15, G 14, H 29, KEEP 7, R 31, S 10)
+# MUST sites: 106 (B 15, G 14, H 24, KEEP 8, R 34, S 11)

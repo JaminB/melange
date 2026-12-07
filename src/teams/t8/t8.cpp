@@ -8,6 +8,9 @@
 //   4 -> 8, in the same Patcher: both sets are written and put back together, all or nothing. One of the loops
 //   (0x4f5fca) renews "Inventory%d.WeaponDelays" per team without a null check, so the boot pass also clones
 //   Inventory4..7.WeaponDelays and mode 8 is refused while one is missing.
+// - The WormManager set (tools/teams8/gen_wormmgr.py, wormmgr_patches.inc), the third of the Patcher: the WormManager's
+//   team vectors [8], its alliance vectors at +0x24, the turn order's uTeamPending in g_pending. It reuses object space
+//   the w32 layer frees, so this layer needs the w32 layer. Every mode switch also moves a live WormManager (wormmgr.h).
 // - Per match, like the w32 B layer: SetMode(8) verifies every checked range against #1077 and writes the set, when the
 //   frozen document has teams.max 8 (teams/apply.cpp, before the load frame); SetMode(4) puts #1077's bytes back. A
 //   match with 4 or fewer teams therefore runs on the exe's own bytes (BytesVanilla, the `teams.t8` status).
@@ -15,7 +18,7 @@
 //   Inventory.Team04..07 are cloned from slot 03 (DRM AddResource, as w32 clones Worm.Data18..31) and their handles
 //   resolved into slots 4..7 (DRM vtable +0x74, as the Rm init 0x50d350 does), plus one blank of each. Slots 0..3 are
 //   copied from the game's tables at every switch to 8.
-// - The Rm release 0x50b1f0 at shutdown (through w32's hook, or our own when the w32 layer is off): in mode 8 the
+// - The Rm release 0x50b1f0 at shutdown (through w32's hook): in mode 8 the
 //   patched walk releases and zeroes g_*[0..7], and the old tables (the same handles 0..3) are zeroed first so their
 //   atexit dtors (0x8067e0, 0x806800, 0x806840: release if non-zero) do not release them a second time; in mode 4 the
 //   vanilla walk releases the old tables and we release slots 4..7 ourselves.
@@ -29,8 +32,6 @@
 #include <string>
 #include <string_view>
 
-#include <safetyhook.hpp>
-
 #include "core/config.h"
 #include "core/events.h"
 #include "core/game.h"
@@ -40,6 +41,7 @@
 #include "melange/testcmd.h"
 #include "teams/t8/t8.h"
 #include "teams/t8/t8_internal.h"
+#include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
 #include "teams/w32/w32.h"
 #include "tools/json_mini.h"
@@ -62,18 +64,19 @@ using w32::kW32MaxFix;
 using w32::kW32MaxOrig;
 #include "teams/t8/storage_patches.inc"
 #include "teams/t8/bounds_patches.inc"
+#include "teams/t8/wormmgr_patches.inc"
 
 namespace eng = melange::weapons::engine;
 
 // The game's tables (u32[4] each) and the release / accessors.
 constexpr uintptr_t kTeamOld = 0x95b528, kPersistOld = 0x95b538, kInvOld = 0x95b588;
-constexpr uintptr_t kRelease = 0x50b1f0;
 constexpr uintptr_t kAccTeam = 0x50bf60, kAccPersist = 0x50c0d0, kAccInv = 0x50c520;   // cdecl (team) -> container
 constexpr uintptr_t kAlliance = 0x6c;   // TeamDataContainer: alliance (byte; 0x50cae0 maps it to the colour)
 
 alignas(16) uint32_t g_team[kMaxTeams] = {};
 alignas(16) uint32_t g_persist[kMaxTeams] = {};
 alignas(16) uint32_t g_invteam[kMaxTeams] = {};
+alignas(8) uint8_t g_pending[kMaxTeams] = {};   // the turn order 0x5b52b0's uTeamPending (set to 1 at its start)
 
 struct Table {
     const char* fmt;    // the game's own name format (0x851cac, 0x851c80, 0x851c98)
@@ -89,8 +92,21 @@ const Table kTables[3] = {{"Team.Data%.2d", kBlankTeam, kTeamOld, g_team, kAccTe
 struct GameMem final : CodeMem {
     bool Read(uintptr_t a, void* out, size_t n) override { return mem::SafeRead(a, out, n); }
     bool Write(uintptr_t a, const void* d, size_t n) override { return mem::Write(a, d, n); }
-    uint8_t* AllocExec(size_t) override { return nullptr; }   // the set has no cave (gen_storage.py refuses one)
+    // The caves: one block for the process, filled again by every Apply (RestartExec first: nothing jumps into it then).
+    uint8_t* AllocExec(size_t n) override {
+        if (!exec_) exec_ = static_cast<uint8_t*>(VirtualAlloc(nullptr, kExec, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!exec_ || n > kExec - used_) return nullptr;
+        uint8_t* p = exec_ + used_;
+        used_ += n;
+        return p;
+    }
+    void RestartExec() { used_ = 0; }
     void Flush() override { FlushInstructionCache(GetCurrentProcess(), nullptr, 0); }
+
+private:
+    static constexpr size_t kExec = 0x1000;
+    uint8_t* exec_ = nullptr;
+    size_t used_ = 0;
 };
 GameMem g_mem;
 Patcher g_p(&g_mem);
@@ -99,8 +115,6 @@ bool g_installed = false, g_off = false, g_ok = false, g_second = false, g_blank
 std::string g_why;
 int g_made = 0, g_tries = 0, g_switches = 0, g_refused = 0, g_releasedHigh = 0;
 uint32_t g_vanillaFnv = 0;
-bool g_ownRelease = false;
-SafetyHookInline g_release;
 
 template <class T>
 T Rd(uintptr_t a) {
@@ -245,6 +259,7 @@ void OnFrame() {
         g_why.clear();
         SetPartReady(Part::Storage, true);
         SetPartReady(Part::Bounds, true);   // its set is in the same Patcher, verified at install
+        SetPartReady(Part::WormManager, true);   // the same
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",
                  g_blanks ? "made" : "missing", LayerReady() ? "ready" : "not ready yet:", PartsJson().c_str());
         jlog::Rec("t8", jlog::Level::Info, "ready").Int("made", g_made).Int("handles", CountHigh()).Bool("blanks", g_blanks);
@@ -275,6 +290,7 @@ bool BackendSetMode(int teams) {
         return false;
     }
     const int was = g_p.Applied() ? kMaxTeams : kVanillaTeams;
+    int managers = 0;
     if (teams == kMaxTeams) {
         if ((CountHigh() != 3 * (kMaxTeams - kVanillaTeams) || CountDelays() != kMaxTeams - kVanillaTeams) &&
             !SecondPass("containers (mode 8)")) {
@@ -287,29 +303,32 @@ bool BackendSetMode(int teams) {
             for (const auto& t : kTables)
                 for (int i = 0; i < kVanillaTeams; ++i) t.ours[i] = Rd<uint32_t>(t.old + 4 * i);
             std::string why;
+            g_mem.RestartExec();
             if (!g_p.Apply(&why)) {
                 ++g_refused;
                 LOG_ERROR("[t8] mode 8 refused: %s", why.c_str());
                 jlog::Rec("t8", jlog::Level::Error, "mode_refused").Int("teams", 8).Str("why", why);
                 return false;
             }
+            managers = wormmgr::Move(true);
         }
     } else if (g_p.Applied()) {
         g_p.Rollback();
+        managers = wormmgr::Move(false);
     }
     if (was != teams) {
         ++g_switches;
         const uint32_t live = LiveFnv();
         const Counts c = g_p.Count();
-        LOG_INFO("[t8] mode %d -> %d (%zu puts, %zu relocations); checked bytes fnv %08x, #1077's %08x: %s", was, teams,
-                 c.s, c.r, static_cast<unsigned>(live),
+        LOG_INFO("[t8] mode %d -> %d (%zu puts, %zu relocations, %zu caves, %d live WormManager moved); checked bytes fnv %08x, #1077's %08x: %s", was, teams,
+                 c.s, c.r, c.caves, managers, static_cast<unsigned>(live),
                  static_cast<unsigned>(g_vanillaFnv), live == g_vanillaFnv ? "#1077's bytes" : "the 8-team sets");
         jlog::Rec("t8", jlog::Level::Info, "mode").Int("from", was).Int("to", teams).Hex("bytesFnv", live).Bool("vanilla", live == g_vanillaFnv);
     }
     return true;
 }
 
-// Before the Rm release's own walks (w32's hook, or ours).
+// Before the Rm release's own walks (w32's hook).
 void BeforeRelease() {
     if (g_p.Applied()) {
         // The patched walk releases g_*[0..7]; the old tables hold the same handles 0..3: zero them so their atexit
@@ -333,11 +352,6 @@ void BeforeRelease() {
         }
     }
     g_releasedHigh = n;
-}
-
-void __cdecl OwnRelease() {
-    BeforeRelease();
-    g_release.call<void>();
 }
 
 std::string Hex8(uint32_t v) {
@@ -396,14 +410,17 @@ std::string StatusJson() {
         .Raw("sites", sites.End()).Str("fnv", Hex8(g_p.Fnv())).Str("bytesFnv", Hex8(live)).Str("vanillaFnv", Hex8(g_vanillaFnv))
         .Bool("bytesVanilla", g_ok && live == g_vanillaFnv).Int("teamContainers", teamContainers).Int("handlesHigh", CountHigh()).Int("delaysHigh", CountDelays())
         .Bool("blanks", g_blanks).Int("made", g_made).Int("switches", g_switches).Int("refused", g_refused)
-        .Bool("ownRelease", g_ownRelease).Bool("layerReady", LayerReady()).Raw("parts", PartsJson());
+        .Bool("layerReady", LayerReady()).Raw("parts", PartsJson());
     return o.End();
 }
 
-// `teams.t8` logs `[t8] status {...}`; `teams.t8 dump` also logs `[t8] containers [...]` (one entry per team 0..7).
+// `teams.t8` logs `[t8] status {...}`; `teams.t8 dump` also logs `[t8] containers [...]` (one entry per team 0..7) and `[t8] wormmgr [...]`.
 bool VerbStatus(std::string_view args, void*) {
     LOG_INFO("[t8] status %s", StatusJson().c_str());
-    if (args.find("dump") != std::string_view::npos) LOG_INFO("[t8] containers %s", ContainersJson().c_str());
+    if (args.find("dump") != std::string_view::npos) {
+        LOG_INFO("[t8] containers %s", ContainersJson().c_str());
+        LOG_INFO("[t8] wormmgr %s", wormmgr::Json(g_p.Applied()).c_str());
+    }
     return true;
 }
 
@@ -427,6 +444,10 @@ void Install() {
     }
     if (!game::IsKnownBuild()) {
         Refuse("not build #1077");
+        return;
+    }
+    if (!w32::ReleaseHooked()) {   // also: the WormManager set uses the object space that the w32 layer's grown array frees
+        Refuse("it needs the 32-worm layer, which is not installed ([Teams] Worms32)");
         return;
     }
     PatchSet s;
@@ -457,39 +478,35 @@ void Install() {
     b.relocs = kT8BoundsRelocs;
     b.nRelocs = kT8BoundsNumRelocs;
     g_p.Add(std::move(b));
+    PatchSet m;
+    m.name = "t8_wormmgr";
+    m.checks = kT8WormMgrChecks;
+    m.nChecks = std::size(kT8WormMgrChecks);
+    m.puts = kT8WormMgrPuts;
+    m.nPuts = kT8WormMgrNumPuts;
+    m.caves = kT8WormMgrCaves;
+    m.nCaves = kT8WormMgrNumCaves;
+    m.bounds = kT8WormMgrBounds;
+    m.nBounds = kT8WormMgrNumBounds;
+    m.relocs = kT8WormMgrRelocs;
+    m.nRelocs = kT8WormMgrNumRelocs;
+    m.tables = {reinterpret_cast<uintptr_t>(g_pending)};   // wormmgr_patches.inc tables: 0 = pending
+    g_p.Add(std::move(m));
     std::string why;
     if (!g_p.Validate(&why) || !g_p.Verify(&why)) {   // nothing is written until a match asks for 8 teams
         Refuse(why);
         return;
     }
     g_vanillaFnv = g_p.BytesFnv(false);
-    if (w32::ReleaseHooked()) {
-        w32::SetBeforeRelease(&BeforeRelease);
-    } else {
-        // The w32 layer is off: our own hook (its first 6 bytes are w32's checked range 0x50b1f0, not in this set).
-        static const uint8_t kHead[6] = {0x56, 0x57, 0x33, 0xff, 0x33, 0xf6};
-        uint8_t cur[6] = {};
-        if (mem::SafeRead(kRelease, cur, sizeof cur) && std::memcmp(cur, kHead, sizeof cur) == 0) {
-            auto h = safetyhook::InlineHook::create(reinterpret_cast<void*>(kRelease), reinterpret_cast<void*>(&OwnRelease));
-            if (h) {
-                g_release = std::move(*h);
-                g_ownRelease = true;
-            }
-        }
-        if (!g_ownRelease) {
-            Refuse("the Rm release 0x50b1f0 could not be hooked (and the w32 layer's hook is not there)");
-            return;
-        }
-    }
+    w32::SetBeforeRelease(&BeforeRelease);
     g_ok = true;
     g_why = "waiting for the game's containers (boot)";
     internal::SetPatchSetFnv(g_p.Fnv());
     internal::SetBackend(&BackendSetMode, &BackendBytesVanilla);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     const Counts c = g_p.Count();
-    LOG_INFO("[t8] installed (not written: per match): %zu puts, %zu relocations, %zu checked ranges, fnv %08x, #1077 bytes fnv %08x; "
-             "Rm release through %s",
-             c.s, c.r, c.checks, static_cast<unsigned>(g_p.Fnv()), static_cast<unsigned>(g_vanillaFnv), g_ownRelease ? "our hook" : "the w32 hook");
+    LOG_INFO("[t8] installed (not written: per match): %zu puts, %zu relocations, %zu caves, %zu checked ranges, fnv %08x, #1077 bytes fnv %08x",
+             c.s, c.r, c.caves, c.checks, static_cast<unsigned>(g_p.Fnv()), static_cast<unsigned>(g_vanillaFnv));
     jlog::Rec("t8", jlog::Level::Info, "installed").Uint("s", c.s).Uint("r", c.r).Hex("fnv", g_p.Fnv());
 }
 

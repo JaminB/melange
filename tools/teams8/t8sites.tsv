@@ -127,25 +127,25 @@
 5b5d8f	N	ARRAY	KEEP	Y	wormmgr	team vector, add eax,9 form
 5b3f8a	N	ARRAY	KEEP	Y	wormmgr	team vector, [+r*4+0x70] form
 5b5c66	N	BOUND	B	Y	wormmgr	WormManager 5b5bf0: count-down mov ebp,4 over the team vectors (lea esi,[ebx+0x70])
-5b3f05	N	ARRAY	H	Y	wormmgr	alliance vector at +0x9c: lea [a+a*2+0x27] (disp8) must become disp 0x9c (disp32): cave
-5b3fd8	N	ARRAY	H	Y	wormmgr	alliance vector, lea [a+a*2+0x27]
-5b5823	N	ARRAY	H	Y	wormmgr	alliance vector, lea [a+a*2+0x27]
-5b50d6	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
-5b50f4	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
-5b5107	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
-5b5126	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
-5b55b4	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
-5b587a	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 0x34
+5b3f05	N	ARRAY	R	Y	wormmgr	alliance vector, lea [a+a*2+0x27] -> +9 (the vectors move to +0x24, disp8 is enough)
+5b3fd8	N	ARRAY	R	Y	wormmgr	alliance vector, lea [a+a*2+0x27] -> +9 (the vectors move to +0x24, disp8 is enough)
+5b5823	N	ARRAY	R	Y	wormmgr	alliance vector, lea [a+a*2+0x27] -> +9 (the vectors move to +0x24, disp8 is enough)
+5b50d6	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b50f4	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b5107	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b5126	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b55b4	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
+5b587a	N	ARRAY	R	Y	wormmgr	alliance vector, add eax,0xd -> 3 (the vectors move to +0x24)
 5b3f12	N	ARRAY	R	Y	wormmgr	alliance vector, disp 0xa0
 5b3fe5	N	ARRAY	R	Y	wormmgr	alliance vector, disp 0xa0
 5b54e3	N	ARRAY	R	Y	wormmgr	alliance vector, lea disp
 5b4036	N	ARRAY	R	Y	wormmgr	WormManager 5b4030: unrolled 4 alliance vectors (to 5b4070)
 5b5424	N	ARRAY	R	Y	wormmgr	WormManager 5b52b0: unrolled 4 alliance vectors (to 5b54ae)
-5b2b39	N	ARRAY	H	Y	wormmgr	ctor: vector iterator over the 4 team vectors (count 4 -> 8)
+5b2b39	N	ARRAY	S	Y	wormmgr	ctor: vector iterator over the 4 team vectors (count 4 -> 8)
 5b2b58	N	ARRAY	R	Y	wormmgr	ctor: vector iterator over the 4 alliance vectors (new offset)
 5b3159	N	ARRAY	R	Y	wormmgr	dtor: alliance vectors
-5b3170	N	ARRAY	H	Y	wormmgr	dtor: team vectors (count 4 -> 8)
-5b4a69	N	ARRAY	S	Y	wormmgr	WormManager allocation: push 0x1f0 in the exe, 0x270 with the w32 engine set (which owns this operand), 0x2a0 for 8 teams
+5b3170	N	ARRAY	S	Y	wormmgr	dtor: team vectors (count 4 -> 8)
+5b4a69	N	ARRAY	KEEP	Y	wormmgr	WormManager allocation: push 0x1f0 in the exe, 0x270 with the w32 engine set; 8 teams needs no more (the alliance vectors reuse +0x24..+0x53)
 6343c5	N	ARRAY	G	n	results	RankedMatchStat 633b20: [obj+team*4+0x8c]; not run in AI matches, gate the service
 6343d8	N	ARRAY	G	n	results	RankedMatchStat: same array
 63453f	N	ARRAY	G	n	results	RankedMatchStat: same array
