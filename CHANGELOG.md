@@ -2,6 +2,13 @@
 
 ## 0.21.0 (in progress)
 
+### Dropped players (core-netfix)
+
+- Fixed: in a match of three or more, a player leaving while a desync report about them was pending crashed the
+  others. The report's bundle is now written before the player is taken off the list, and still describes them.
+- `[NetSession] DeadPeerForfeit=1` (off by default) never applied: it looked at the wrong address. What it does now is in
+  docs/multiplayer-fixes.md.
+
 ### AI teams in the match (core-inject)
 
 - A rules document's AI teams (up to team 4) are written into the match's start data on every machine, as human-flagged
