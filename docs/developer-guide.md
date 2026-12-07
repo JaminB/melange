@@ -1277,8 +1277,8 @@ with `pt deploy --ini CpuTest.StockTrace=1`. The section is not `[AI]`, which be
 | `StockTrace` | 0 | Installs five logging mid hooks on the AI (build #1077 only, at start-up). With 0, nothing is installed and no `[aitrace]` line is written |
 | `AiTestLog` | 0 | With `StockTrace=1`: also sets the game's own `/AITEST` flag, so the game writes `AIPlanLog.txt` in its folder (every plan it scored, with the score) |
 
-The hooks only read: none writes game memory, posts a message or draws from the sim RNG. A replay of a match recorded
-with the trace on matches every tick with the trace off, and the reverse. The hook sites are byte-checked: a site that differs
+The hooks only read: none writes game memory, posts a message or draws from the sim RNG. A replay with the trace off of a
+match recorded with it on matches every tick. The hook sites are byte-checked: a site that differs
 logs `[aitrace] hook <name> at <address>: unexpected bytes, not hooked`. They are not the `[Teams] W32Trace=1` sites,
 so both keys can be on together.
 
@@ -1321,6 +1321,12 @@ or worm slot (worm names only, which need not be unique) and no path node kinds.
 considered and its score is wanted (about 500 scored lines per think). `/AITEST` does not change the decisions: a replay of
 a 24-AI-turn match with it on matched all 60500 ticks and gave the same think trace, plans and actions, and the two sources
 agree (33 of 33 chosen plans with their scores, 387 of 387 actions).
+
+**Replay a match with CPU melee attacks at speed 1.** The stock AI's melee approach (`MoveForwardTillInMeleeRange`: Baseball
+Bat, Fire Punch, Prod) ends when an element of the HUD shows: its update (0x4b5840) asks `ActiveWormHudInfoEntity`
+(0x960840, the object at +0x70), not the sim. So the tick it ends on can follow the frame pacing. One recording with three
+approaches matched all 61000 ticks at speed 1 and diverged at the second approach at speed 4 (the worms only, the RNG
+equal), both with the trace on and with it off. Two machines with different frame rates could differ the same way.
 
 ## Building from source
 

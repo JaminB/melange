@@ -15,7 +15,7 @@
 //                                 the game's AIPlanLog.txt for the completeness comparison
 //
 //   node trace-stock.mjs <phase> --build <dist> [--out <dir>] [--ai-turns 24] [--minutes 45] [--wsr <file>]
-//                                [--speed 4] [--inst W]
+//                                [--speed 1] [--inst W]
 //
 // Guards: on,matchStarted,allowKills,allowWater (CPU teams kill worms; a long match reaches sudden death); a decided
 // match and the results screen still kill. The match never reaches its end: the lease is released after the checks.
@@ -37,7 +37,7 @@ const PROBE_MOD = "C:/Users/Jamin/Desktop/melange-private/testmods/va-probe";
 const OUT = String(a.out || `${WT}/../trace-stock-ev`).replace(/\\/g, "/");
 const AI_TURNS = Number(a["ai-turns"] || 24);
 const MINUTES = Number(a.minutes || 45);
-const SPEED = Number(a.speed || 4);
+const SPEED = Number(a.speed || 1);   // above 1 a CPU melee approach can diverge (docs/developer-guide.md "Stock AI trace")
 const INST_PREF = a.inst ? String(a.inst).toUpperCase() : null;
 const AGENT = "trace-stock";
 const TESTENV = "C:/Users/Jamin/Desktop/WUMFix/testenv";
@@ -91,12 +91,13 @@ async function begin(ini) {
   log("lease", L, "on", INST);
   c.fact("lease", L);
   c.fact("inst", INST);
-  // a save sandbox of this scenario's own, seeded afresh from the real save (or --save <file>): a misrouted menu run once
+  // a save sandbox of this scenario's own, a copy of the instance's (or --save <file>): a misrouted menu run once
   // added two teams to W's shared sandbox save, which moves the rows of every Versus route (2026-12-07)
   const saveDir = `${TESTENV}/${INST}/Melange/save-trace-stock`;
   fs.mkdirSync(saveDir, { recursive: true });
   fs.rmSync(`${saveDir}/SaveGame.xom`, { force: true });
-  if (a.save) fs.copyFileSync(String(a.save), `${saveDir}/SaveGame.xom`);
+  const saveFrom = a.save ? String(a.save) : `${TESTENV}/${INST}/Melange/save/SaveGame.xom`;
+  if (fs.existsSync(saveFrom)) fs.copyFileSync(saveFrom, `${saveDir}/SaveGame.xom`);
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", `va-probe=${PROBE_MOD}`, "--only", "va-probe",
     "--exempt", "va-probe", "--ini", `Rules.Dir=Melange/rules-trace-stock`, "--ini", "SaveSandbox.Dir=Melange/save-trace-stock", ...ini.flatMap((k) => ["--ini", k])], { timeoutSec: 300 });
   if (!c.add("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}; ini ${ini.join(" ")}` : d.error)) throw new Error("deploy");
