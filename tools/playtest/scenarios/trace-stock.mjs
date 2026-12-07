@@ -99,6 +99,7 @@ async function begin(ini) {
   if (!la.ok) throw new Error("launch");
   const bo = await pt(["flow", "boot", "--lease", L, "--inst", INST], { timeoutSec: 240 });
   if (!c.add("boot", bo.ok, bo.failed?.why || "menu")) throw new Error("boot");
+  await keys(ROUTE_LOCAL.join(";"));
 }
 
 async function end() {
@@ -120,7 +121,10 @@ async function end() {
 // ---------------------------------------------------------------- the match: Versus, Funky Dudes + CPU Easy/Normal/Hard
 // Local Game > Versus > Deathmatch; picker rows Funky Dudes, Gunslingers, Scots, Spacemen, CPU Easy, CPU Normal, CPU
 // Hard (each pick removes its row: DOWN x3 is the next CPU level); then the landscape (w32-ai.mjs ROUTE_VERSUS4).
-const ROUTE_VERSUS4 = ["moveto 20 740", "wait 300", "key RETURN", "wait 3000", "key DOWN", "wait 400", "key DOWN", "wait 400", "key DOWN", "wait 400", "key DOWN", "wait 400", "key RETURN", "wait 4000",
+// ROUTE_LOCAL is sent right after the boot: the main menu starts its CPU demo after about 30 s idle and the demo takes
+// the route's keys (and an armed replay); the Local Game menu never does.
+const ROUTE_LOCAL = ["moveto 20 740", "wait 300", "key RETURN", "wait 4000"];
+const ROUTE_VERSUS4 = ["key DOWN", "wait 400", "key DOWN", "wait 400", "key DOWN", "wait 400", "key DOWN", "wait 400", "key RETURN", "wait 4000",
   "key RETURN", "wait 9000", "key RETURN", "wait 2000", "key RETURN", "wait 2000",
   "key DOWN", "wait 700", "key RETURN", "wait 2000", "key DOWN", "wait 500", "key DOWN", "wait 500", "key DOWN", "wait 500", "key RETURN", "wait 2000",
   "key DOWN", "wait 700", "key RETURN", "wait 2000", "key DOWN", "wait 500", "key DOWN", "wait 500", "key DOWN", "wait 500", "key RETURN", "wait 2000",
@@ -128,28 +132,26 @@ const ROUTE_VERSUS4 = ["moveto 20 740", "wait 300", "key RETURN", "wait 3000", "
   "key LEFT", "wait 800", "key RETURN", "wait 3000", "key RETURN", "wait 3000", "key RETURN", "wait 3000",
   "key DOWN", "wait 700", "key DOWN", "wait 700", "key RIGHT", "wait 800", "key RETURN"];
 
-// The main menu's attract demo (CPU vs CPU) can start under the route; the keys then end in it or in a Quick Game
-// (Human vs CPU2), seen on W 2026-12-07. So the match is accepted only with 4 teams, 3 of them CPU; anything else is left
-// (pt flow leave) and the route runs again.
+// The match is accepted only with 4 teams, 3 of them CPU (a demo or a Quick Game seen on W 2026-12-07 is refused): the
+// run then ends as "versus4" and the caller takes a new lease; no blind ESC from a screen that is not known.
 async function startVersus4(beforeRoute) {
   let why = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const p0 = await probe();
-    if (p0 && p0.scene === "match") { log("a match runs (attract demo?): leaving it"); await pt(["flow", "leave", "--lease", L, "--inst", INST], { timeoutSec: 90 }); await sleep(8000); }
-    if (beforeRoute) await beforeRoute(attempt);
-    const mk = await mark();
-    await keys(ROUTE_VERSUS4.join(";"));
-    let inMatch = false;
-    for (let i = 0; i < 60 && !inMatch; i++) { await sleep(2000); inMatch = (await probe())?.scene === "match"; }
-    if (!inMatch) { why = "no match scene in 120 s"; await shot(`route-fail-${attempt}`); await keys("key ESCAPE;wait 2500;key ESCAPE;wait 2500;key ESCAPE;wait 2500"); continue; }
+  const p0 = await probe();
+  if (p0 && p0.scene === "match") return { ok: false, why: "a match runs already (the menu's demo)" };
+  if (beforeRoute) await beforeRoute();
+  const mk = await mark();
+  await keys(ROUTE_VERSUS4.join(";"));
+  for (let i = 0; i < 60; i++) {
+    await sleep(2000);
+    if ((await probe())?.scene !== "match") continue;
     await sleep(4000);
     const tms = await teamsNow();
-    if (Array.isArray(tms) && tms.length === 4 && tms.filter((x) => x.ai).length === 3) return { ok: true, attempt, teams: tms, mark: mk };
+    if (Array.isArray(tms) && tms.length === 4 && tms.filter((x) => x.ai).length === 3) return { ok: true, teams: tms, mark: mk };
     why = `wrong match: ${JSON.stringify(tms)}`;
-    log(why, "- leaving it");
-    await shot(`wrong-match-${attempt}`);
+    break;
   }
-  return { ok: false, why };
+  await shot("route-fail");
+  return { ok: false, why: why || "no match scene in 120 s" };
 }
 
 async function teamsNow() {
@@ -254,12 +256,10 @@ async function armAndReplay(wsrFile) {
   fs.mkdirSync(rdir, { recursive: true });
   const dst = `${rdir}/${path.basename(wsrFile)}`;
   if (path.resolve(dst) !== path.resolve(wsrFile)) fs.copyFileSync(wsrFile, dst);
-  // armed again before every attempt: a wrong match (the attract demo) takes the armed replay and fails it
-  const arm = async (attempt) => {
-    if (attempt > 0) await verb("wormsign.replay disarm");
+  const arm = async () => {
     const ar = await verb(`wormsign.replay arm ${dst.replace(/\//g, "\\")}`);
     const armed = ar.some((l) => /replay armed:/.test(l));
-    c.add(`replay-armed${attempt ? "-" + attempt : ""}`, armed, (ar.find((l) => /replay (armed|arm refused)/.test(l)) || ar.slice(-2).join(" | ")).slice(-220));
+    c.add("replay-armed", armed, (ar.find((l) => /replay (armed|arm refused)/.test(l)) || ar.slice(-2).join(" | ")).slice(-220));
     if (!armed) throw new Error("arm");
   };
   const r = await startVersus4(arm);
