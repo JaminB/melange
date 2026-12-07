@@ -1,8 +1,13 @@
-// The 8-team storage layer (Melange 0.21, task t8-storage; docs/teams8-re.md "Storage layer").
+// The 8-team storage and bounds layers (Melange 0.21, tasks t8-storage and t8-bounds; docs/teams8-re.md "Storage layer"
+// and "Bounds layer").
 // - The set (tools/teams8/gen_storage.py, storage_patches.inc): the Rm team handle tables 0x95b528 Team.Data,
 //   0x95b538 TeamPersist.Data and 0x95b588 Inventory.Team move to g_team / g_persist / g_invteam u32[8]; the 8
 //   accessors' bound `cmp esi,4` -> 8; the Rm init's team loop and the Rm release's team walk follow. The alliance
 //   table 0x95b598 stays at 4.
+// - The bounds set (tools/teams8/gen_bounds.py, bounds_patches.inc): the game's per-team loops and team-index asserts,
+//   4 -> 8, in the same Patcher: both sets are written and put back together, all or nothing. One of the loops
+//   (0x4f5fca) renews "Inventory%d.WeaponDelays" per team without a null check, so the boot pass also clones
+//   Inventory4..7.WeaponDelays and mode 8 is refused while one is missing.
 // - Per match, like the w32 B layer: SetMode(8) verifies every checked range against #1077 and writes the set, when the
 //   frozen document has teams.max 8 (teams/apply.cpp, before the load frame); SetMode(4) puts #1077's bytes back. A
 //   match with 4 or fewer teams therefore runs on the exe's own bytes (BytesVanilla, the `teams.t8` status).
@@ -56,6 +61,7 @@ using w32::kW32MaxBody;
 using w32::kW32MaxFix;
 using w32::kW32MaxOrig;
 #include "teams/t8/storage_patches.inc"
+#include "teams/t8/bounds_patches.inc"
 
 namespace eng = melange::weapons::engine;
 
@@ -167,6 +173,37 @@ int Ensure(const Table& t, std::string* why) {
     return made;
 }
 
+// The containers the bounds row 0x4f5fca resolves by name (the game ships 0..3). True when all four exist.
+constexpr char kDelaysFmt[] = "Inventory%d.WeaponDelays";   // 0x821cb0
+int CountDelays() {
+    int n = 0;
+    for (int i = kVanillaTeams; i < kMaxTeams; ++i) {
+        char name[40];
+        snprintf(name, sizeof name, kDelaysFmt, i);
+        n += eng::Lookup(name) ? 1 : 0;
+    }
+    return n;
+}
+
+bool EnsureDelays(std::string* why) {
+    char src[40];
+    snprintf(src, sizeof src, kDelaysFmt, 3);
+    const uintptr_t base = eng::Lookup(src);
+    if (!base) {
+        *why += std::string(src) + " not found; ";
+        return false;
+    }
+    for (int i = kVanillaTeams; i < kMaxTeams; ++i) {
+        char name[40];
+        snprintf(name, sizeof name, kDelaysFmt, i);
+        if (eng::Lookup(name)) continue;
+        const int hr = eng::AddResource(name, base, 0, 0);
+        if (hr != 0) *why += std::string(name) + " AddResource " + std::to_string(hr) + "; ";
+        else ++g_made;
+    }
+    return CountDelays() == kMaxTeams - kVanillaTeams;
+}
+
 // The blanks: once, at the boot pass only, so they hold slot 03's untouched defaults.
 void EnsureBlanks() {
     if (g_blanks) return;
@@ -188,10 +225,12 @@ void EnsureBlanks() {
 bool SecondPass(const char* when) {
     std::string why;
     for (const auto& t : kTables) g_made += Ensure(t, &why);
+    const bool delays = EnsureDelays(&why);
     const int h = CountHigh();
-    const bool ok = h == 3 * (kMaxTeams - kVanillaTeams);
+    const bool ok = h == 3 * (kMaxTeams - kVanillaTeams) && delays;
     if (ok || g_tries == 0 || !why.empty())
-        LOG_INFO("[t8] %s: containers made %d, handles for teams 4-7: %d of 12%s%s", when, g_made, h, why.empty() ? "" : "; ", why.c_str());
+        LOG_INFO("[t8] %s: containers made %d, handles for teams 4-7: %d of 12, WeaponDelays: %d of 4%s%s", when, g_made, h, CountDelays(),
+                 why.empty() ? "" : "; ", why.c_str());
     return ok;
 }
 
@@ -205,6 +244,7 @@ void OnFrame() {
         g_second = true;
         g_why.clear();
         SetPartReady(Part::Storage, true);
+        SetPartReady(Part::Bounds, true);   // its set is in the same Patcher, verified at install
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",
                  g_blanks ? "made" : "missing", LayerReady() ? "ready" : "not ready yet:", PartsJson().c_str());
         jlog::Rec("t8", jlog::Level::Info, "ready").Int("made", g_made).Int("handles", CountHigh()).Bool("blanks", g_blanks);
@@ -213,7 +253,8 @@ void OnFrame() {
     if (++g_tries >= 10) {
         g_second = true;
         g_why = "the containers or handles of teams 4-7 could not be made";
-        LOG_ERROR("[t8] NOT ready: %s (%d of 12 handles): max 8 is refused (teams8_unavailable)", g_why.c_str(), CountHigh());
+        LOG_ERROR("[t8] NOT ready: %s (%d of 12 handles, %d of 4 WeaponDelays): max 8 is refused (teams8_unavailable)", g_why.c_str(),
+                  CountHigh(), CountDelays());
         jlog::Rec("t8", jlog::Level::Error, "not_ready").Str("why", g_why).Int("handles", CountHigh());
     }
 }
@@ -235,9 +276,10 @@ bool BackendSetMode(int teams) {
     }
     const int was = g_p.Applied() ? kMaxTeams : kVanillaTeams;
     if (teams == kMaxTeams) {
-        if (CountHigh() != 3 * (kMaxTeams - kVanillaTeams) && !SecondPass("containers (mode 8)")) {
+        if ((CountHigh() != 3 * (kMaxTeams - kVanillaTeams) || CountDelays() != kMaxTeams - kVanillaTeams) &&
+            !SecondPass("containers (mode 8)")) {
             ++g_refused;
-            LOG_ERROR("[t8] mode 8 refused: teams 4-7 have %d of 12 handles", CountHigh());
+            LOG_ERROR("[t8] mode 8 refused: teams 4-7 have %d of 12 handles, %d of 4 WeaponDelays", CountHigh(), CountDelays());
             return false;
         }
         if (!g_p.Applied()) {
@@ -258,9 +300,10 @@ bool BackendSetMode(int teams) {
     if (was != teams) {
         ++g_switches;
         const uint32_t live = LiveFnv();
+        const Counts c = g_p.Count();
         LOG_INFO("[t8] mode %d -> %d (%zu puts, %zu relocations); checked bytes fnv %08x, #1077's %08x: %s", was, teams,
-                 static_cast<size_t>(kT8StorageNumPuts), static_cast<size_t>(kT8StorageNumRelocs), static_cast<unsigned>(live),
-                 static_cast<unsigned>(g_vanillaFnv), live == g_vanillaFnv ? "#1077's bytes" : "the storage set");
+                 c.s, c.r, static_cast<unsigned>(live),
+                 static_cast<unsigned>(g_vanillaFnv), live == g_vanillaFnv ? "#1077's bytes" : "the 8-team sets");
         jlog::Rec("t8", jlog::Level::Info, "mode").Int("from", was).Int("to", teams).Hex("bytesFnv", live).Bool("vanilla", live == g_vanillaFnv);
     }
     return true;
@@ -351,7 +394,7 @@ std::string StatusJson() {
     jsonmini::Obj o;
     o.Bool("ready", Ready()).Int("mode", Mode()).Bool("installed", g_ok).Bool("applied", g_p.Applied()).Bool("off", g_off).Str("why", g_why)
         .Raw("sites", sites.End()).Str("fnv", Hex8(g_p.Fnv())).Str("bytesFnv", Hex8(live)).Str("vanillaFnv", Hex8(g_vanillaFnv))
-        .Bool("bytesVanilla", g_ok && live == g_vanillaFnv).Int("teamContainers", teamContainers).Int("handlesHigh", CountHigh())
+        .Bool("bytesVanilla", g_ok && live == g_vanillaFnv).Int("teamContainers", teamContainers).Int("handlesHigh", CountHigh()).Int("delaysHigh", CountDelays())
         .Bool("blanks", g_blanks).Int("made", g_made).Int("switches", g_switches).Int("refused", g_refused)
         .Bool("ownRelease", g_ownRelease).Bool("layerReady", LayerReady()).Raw("parts", PartsJson());
     return o.End();
@@ -401,6 +444,19 @@ void Install() {
     // storage_patches.inc tables: 0 = team, 1 = persist, 2 = invteam
     s.tables = {reinterpret_cast<uintptr_t>(g_team), reinterpret_cast<uintptr_t>(g_persist), reinterpret_cast<uintptr_t>(g_invteam)};
     g_p.Add(std::move(s));
+    PatchSet b;
+    b.name = "t8_bounds";
+    b.checks = kT8BoundsChecks;
+    b.nChecks = std::size(kT8BoundsChecks);
+    b.puts = kT8BoundsPuts;
+    b.nPuts = kT8BoundsNumPuts;
+    b.caves = kT8BoundsCaves;
+    b.nCaves = kT8BoundsNumCaves;
+    b.bounds = kT8BoundsBounds;
+    b.nBounds = kT8BoundsNumBounds;
+    b.relocs = kT8BoundsRelocs;
+    b.nRelocs = kT8BoundsNumRelocs;
+    g_p.Add(std::move(b));
     std::string why;
     if (!g_p.Validate(&why) || !g_p.Verify(&why)) {   // nothing is written until a match asks for 8 teams
         Refuse(why);

@@ -229,7 +229,7 @@ writes no B row.
 | | | H | 7 | caves for 0x5b3f05, 0x5b3fd8, 0x5b5823; iterator counts 0x5b2b39, 0x5b3170 (+ funclets 0x7d6ef3, 0x7d6f09); `uTeamPending` 0x5b54d1 / 0x5b55da |
 | | | S | 1 | size 0x5b4a69 (through the w32 engine generator) |
 | | | B | 2 | 0x5b5c66, 0x5b54fb |
-| `t8_bounds` | `gen_bounds.py` | B | 21 | loops 0x4ebfd2, 0x4f524d, 0x4f52a9, 0x4f5fca, 0x4f6115, 0x5b40d7, 0x5d63d6, 0x5d66a9, 0x7b8be1, 0x7b8c49, 0x7b8cc8, 0x4fa15d, 0x4fa1c0; guards 0x5b3e75, 0x7b8c2c; asserts 0x58efa5, 0x5aa3e1, 0x5aa4b2, 0x5c8871, 0x5ca7fb, 0x5f808c |
+| `t8_bounds` | `tools/teams8/gen_bounds.py` | B | 21 | **built (t8-bounds), per match, see "Bounds layer"**: loops 0x4ebfd2, 0x4f524d, 0x4f52a9, 0x4f5fca, 0x4f6115, 0x5b40d7, 0x5d63d6, 0x5d66a9, 0x7b8be1, 0x7b8c49, 0x7b8cc8, 0x4fa15d, 0x4fa1c0; guards 0x5b3e75, 0x7b8c2c; asserts 0x58efa5, 0x5aa3e1, 0x5aa4b2, 0x5c8871, 0x5ca7fb, 0x5f808c |
 | `t8_arrays` | `gen_arrays.py` | H | 1 | 0x4f66c0 stack u8[4] |
 | | | R | 4 | sentry u8[4] 0x95dfa8: 0x56c364, 0x56d290, 0x600bae, assert 0x600b95 |
 | | | H | 9 | containers: 0x55a450, 0x5c8581, 0x600f08, 0x54ff40, 0x601070 / 0x6027db / 0x602f62, and a check of the 5 format sites |
@@ -327,6 +327,40 @@ Regenerate and check:
 ```sh
 python tools/teams8/gen_storage.py           # writes src/teams/t8/storage_patches.inc and prints every site
 python tools/teams8/gen_storage.py --check   # every checked range against the exe, the .inc current, no byte shared with the w32 sets
+```
+
+## Bounds layer (task t8-bounds, built)
+
+Generator `tools/teams8/gen_bounds.py` -> `src/teams/t8/bounds_patches.inc`; installed by `src/teams/t8/t8.cpp` as a
+second set of the storage layer's Patcher, so both sets are verified, written (mode 8) and put back (mode 4) together,
+all or nothing. `Part::Bounds` is set with `Part::Storage`.
+
+- **21 rows, each one byte, 4 -> 8**: 13 loops, 2 guards, 6 asserts. The generator takes them from `t8sites.tsv` (act B)
+  and stops when the list, the expected instruction, the jump after it or a byte differs.
+- **The value is 8, not the match's team count.** The loops therefore also visit the unused teams of a 5 to 7 team match,
+  as #1077's visit the unused teams of a 2 or 3 team match. See "For t8-init" below.
+- **2 of the 23 B rows are left out on purpose**: 0x5b5c66 and 0x5b54fb (set `wormmgr`). There the 4 is the size of an
+  array that is still 4: 0x5b5c66 would clear the alliance vectors as team vectors, 0x5b54fb would let an index of 4..7
+  write past `uTeamPending[4]`. They belong to whoever grows those arrays (`Part::WormManager`, section 4.3).
+- **0x4f5fca needs `Inventory4..7.WeaponDelays`** [V]: the loop resolves the name and calls through the handle without a
+  null check (0x4f5f35..0x4f5f41). So the boot pass also clones those four from `Inventory3.WeaponDelays`, and mode 8 is
+  refused while one is missing (`delaysHigh` in the status, 4 when complete). This is only the containers' existence: the
+  switches, the if-chain and the WeaponPanel of section 4.2 are still `Part::Containers`.
+
+**For t8-init** (teams 4..7, the used **and the unused** ones, in a mode 8 match) [V sites]:
+
+| Field | Must be | Read by |
+|---|---|---|
+| alliance +0x6c | 0..3 (the game's 04 and 05 hold 4 and 5) | 0x5d65fd -> 0x50c690, which loads 0x95b598[alliance] after a non-fatal assert |
+| +0x68 | 0 for an unused team | 0x5b40cf counts the teams where it is not 0 |
+| surrendered +0x72 | 1 for an unused team | 0x4f52a1 in 0x4f5280 counts an alliance's teams that have not surrendered; the clones 06 and 07 carry alliance 3 |
+
+**Wormpot**: 0x5d65c0 picks a secret weapon per visited team through 0x68c015, so mode 8 makes more of those calls
+than #1077 (not traced: whether 0x68c015 is the synchronised random source).
+
+```sh
+python tools/teams8/gen_bounds.py           # writes src/teams/t8/bounds_patches.inc
+python tools/teams8/gen_bounds.py --check   # every row against the exe, the .inc current, no byte shared with another set
 ```
 
 ## 8. What is still open

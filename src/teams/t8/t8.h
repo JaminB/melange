@@ -49,12 +49,12 @@ std::string PartsJson();
 
 // True once the storage part is installed and its containers and handles exist: SetMode(8) can succeed.
 bool Ready();
-// The teams the engine's tables hold this match: 4 (#1077's bytes) or 8 (the storage set written).
+// The teams the engine's tables hold this match: 4 (#1077's bytes) or 8 (the storage and bounds sets written).
 int Mode();
 // Chooses the mode for the next match (main thread, never under a running match). False, and the mode stays, when
 // teams is not 4 or 8, the layer is not ready (8), or the switch is refused (bytes, thread, handles).
 bool SetMode(int teams);
-// Fnv of the storage set's tables (0 when not installed), for the agreed-rules check of a max-8 match.
+// Fnv of the storage and bounds sets' tables (0 when not installed), for the agreed-rules check of a max-8 match.
 uint32_t PatchSetFnv();
 // The live bytes of every checked range equal #1077's (BytesFnv(live) == BytesFnv(orig)). In mode 4 this must hold.
 bool BytesVanilla();

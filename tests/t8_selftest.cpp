@@ -1,9 +1,10 @@
-// The 8-team storage layer without the game (src/teams/t8, docs/teams8-re.md "Storage layer"):
+// The 8-team storage and bounds layers without the game (src/teams/t8, docs/teams8-re.md "Storage layer", "Bounds layer"):
 // - the state contract (t8_state.cpp): not ready, mode 4, SetMode(8) refused until ready, bad counts refused;
 // - the capability flag: rules/roster_caps.h Teams8Ready (and MaxTeams 8) only when EVERY part is ready;
 // - the generated storage table (storage_patches.inc): the 8 accessors each get their bound 4 -> 8 and their load moved,
 //   only the three team tables move (never the alliance table 0x95b598), no cave, the release walk end and the init
 //   bound; no byte shared with the four w32 sets (engine, actors, entities, budgets);
+// - the generated bounds table (bounds_patches.inc): every row changes one byte, 4 -> 8; no WormManager row;
 // - the Patcher over a fake image of #1077's bytes: before any write the checked-bytes fnv is #1077's; apply writes the
 //   relocations at the Melange tables and the bounds; put back restores every byte (the fnv is #1077's again), three
 //   cycles; a tampered byte refuses the apply and writes nothing.
@@ -25,6 +26,7 @@ namespace {
 #include "teams/w32/entities_patches.inc"
 #include "teams/w32/budgets_patches.inc"
 #include "teams/t8/storage_patches.inc"
+#include "teams/t8/bounds_patches.inc"
 }  // namespace
 }  // namespace melange::teams::w32
 
@@ -184,8 +186,34 @@ static void TestTable() {
     all.Add(T8_SET("entities", Entities, 5));
     all.Add(T8_SET("budgets", Budgets, 6, 7, 8));
     all.Add(T8_SET("t8_storage", T8Storage, 9, 10, 11));
+    all.Add(T8_SET("t8_bounds", T8Bounds));
     std::string why;
     Expect(all.Validate(&why), "t8 + the w32 sets validate together: " + why);
+}
+
+static void TestBounds() {
+    using namespace w;
+    Expect(kT8BoundsNumPuts == 21 && std::size(kT8BoundsChecks) == 21 && kT8BoundsNumCaves == 0 && kT8BoundsNumBounds == 0 &&
+               kT8BoundsNumRelocs == 0,
+           "the bounds set: 21 rows written in place, nothing else");
+    bool oneByte = true, wormMgr = false;
+    for (size_t i = 0; i < kT8BoundsNumPuts; ++i) {
+        const auto& p = kT8BoundsPuts[i];
+        const W32Check* c = nullptr;
+        for (const auto& k : kT8BoundsChecks)
+            if (k.addr == p.addr && k.n == p.n) c = &k;
+        int diff = 0;
+        for (int b = 0; c && b < p.n; ++b)
+            if (c->orig[b] != p.neu[b]) {
+                ++diff;
+                oneByte = oneByte && c->orig[b] == 4 && p.neu[b] == 8;
+            }
+        oneByte = oneByte && c && diff == 1;
+        // array sizes, not counts, until Part::WormManager grows the arrays
+        wormMgr = wormMgr || p.addr == 0x5b54fb || p.addr == 0x5b5c66 || p.addr == 0x5b54d1 || p.addr == 0x5b55da;
+    }
+    Expect(oneByte, "every bounds row changes exactly one byte, 4 -> 8");
+    Expect(!wormMgr, "no row of the WormManager arrays");
 }
 
 static void TestApply() {
@@ -193,18 +221,20 @@ static void TestApply() {
     uint32_t team[8] = {}, persist[8] = {}, inv[8] = {};
     FakeMem m;
     LoadChecks(m, kT8StorageChecks);
+    LoadChecks(m, kT8BoundsChecks);
     const std::map<uintptr_t, uint8_t> vanilla = m.img;
     Patcher p(&m);
     p.Add(T8_SET("t8_storage", T8Storage, reinterpret_cast<uintptr_t>(team), reinterpret_cast<uintptr_t>(persist),
                  reinterpret_cast<uintptr_t>(inv)));
+    p.Add(T8_SET("t8_bounds", T8Bounds));
     std::string why;
     Expect(p.Validate(&why) && p.Verify(&why), "validates and verifies against #1077's bytes: " + why);
     const uint32_t orig = p.BytesFnv(false);
     Expect(orig != 0 && p.BytesFnv(true) == orig, "before any write the checked bytes are #1077's (fnv equal)");
     const uint32_t fnv = p.Fnv();
     Expect(fnv != 0 && fnv == p.Fnv(), "the set fnv is stable");
-    printf("t8 storage table: puts %zu, relocations %zu, checks %zu, fnv %08x, #1077 bytes fnv %08x\n", static_cast<size_t>(kT8StorageNumPuts),
-           static_cast<size_t>(kT8StorageNumRelocs), std::size(kT8StorageChecks), fnv, orig);
+    const Counts n = p.Count();
+    printf("t8 tables: puts %zu, relocations %zu, checks %zu, fnv %08x, #1077 bytes fnv %08x\n", n.s, n.r, n.checks, fnv, orig);
     for (int cycle = 0; cycle < 3; ++cycle) {
         const std::string c = " (cycle " + std::to_string(cycle) + ")";
         Expect(p.Apply(&why) && p.Applied(), "apply" + c + ": " + why);
@@ -219,6 +249,13 @@ static void TestApply() {
         uint8_t b[3] = {};
         m.Read(0x50bf65, b, 3);
         Expect(std::memcmp(b, "\x83\xfe\x08", 3) == 0, "accessor bound is 8" + c);
+        bool bounds = true;
+        for (size_t i = 0; i < kT8BoundsNumPuts; ++i) {
+            uint8_t live[kW32MaxOrig] = {};
+            bounds = bounds && m.Read(kT8BoundsPuts[i].addr, live, kT8BoundsPuts[i].n) &&
+                     std::memcmp(live, kT8BoundsPuts[i].neu, kT8BoundsPuts[i].n) == 0;
+        }
+        Expect(bounds, "all 21 bounds are 8" + c);
         p.Rollback();
         Expect(!p.Applied() && m.img == vanilla, "put back: every byte is #1077's again" + c);
         Expect(p.BytesFnv(true) == orig, "put back: the checked-bytes fnv equals #1077's" + c);
@@ -229,12 +266,18 @@ static void TestApply() {
     Expect(!p.Apply(&why) && why.find("50c525") != std::string::npos, "a tampered byte refuses: " + why);
     Expect(m.writes == writes && !p.Applied(), "nothing written after a refusal");
     Expect(p.BytesFnv(true) != orig, "the tampered byte shows in the live fnv");
+    m.img = vanilla;
+    m.img[0x7b8cc8 + 2] = 0x05;   // the last bounds row: the storage set must not be left written either
+    const auto tampered = m.img;
+    Expect(!p.Apply(&why) && why.find("7b8cc8") != std::string::npos && m.img == tampered && !p.Applied(),
+           "a tampered bounds byte refuses both sets: " + why);
 }
 
 int main() {
     TestParts();   // first: TestState forces the state (ForTestsForce) for good
     TestState();
     TestTable();
+    TestBounds();
     TestApply();
     printf("t8_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
