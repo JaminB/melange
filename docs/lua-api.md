@@ -185,6 +185,7 @@ Read-only game state.
 | `wum.game.theme()` | The level theme of the current match as the game names it (for example `"SPACE"`), or `nil` outside a match. |
 | `wum.game.match()` | The current match's clocks and levels, or `nil` outside a match (and on an unrecognised build or with `[GameState] Enabled=0`). See [below](#wumgamematch). |
 | `wum.game.notes([mod])` | Melange 0.21: the latest note per key that sim mods published with `wum.sim.note` in this match. With a mod id: `{key = value, ...}` for that mod; without: `{mod = {key = value, ...}, ...}`. A fresh copy per call; empty outside a match and before any note. See [AI hints and notes](#ai-hints-and-notes). |
+| `wum.game.nav()` | (Melange 0.21) The places a worm can stand and the moves between them, as `{cell, nodes, links}`. See [below](#wumgamenav). |
 | `wum.game.landRay(x0, y0, z0, x1, y1, z1)` | Casts the segment from `(x0, y0, z0)` to `(x1, y1, z1)` against the land with the game's own collision code. On a hit it returns `t, nx, ny, nz`: `t` from 0 to 1 along the segment (the point is `p0 + t * (p1 - p0)`) and the unit outward surface normal there. A miss returns `nil`. See below for the details and the other results. |
 
 **`wum.game.landRay` in detail.** It runs the straight sweep the game's camera uses for its own ray casts, against the
@@ -207,6 +208,38 @@ and restored around the call, so a ray never changes the match, online or offlin
 
 Check for the function before using it, since older Melange versions do not have it: `if wum.game.landRay then ... end`.
 Melange logs the number of rays and their average and longest time at the end of each match.
+
+### `wum.game.nav`
+
+`wum.game.nav()` (Melange 0.21) returns a graph of the places a worm can stand in this match and the moves between them, for
+a script that plans routes. It comes from the game's own AI path grid, which the game builds in every match, with or without
+CPU teams; Melange puts each point on the land and checks each move with the land sweep. It is read only and never
+changes a match, online or offline. Detect it with `if wum.game.nav then ... end`.
+
+The graph is built once per match, when a script first asks, with about 2 ms of work per frame. Until it is ready the call
+returns `nil, "building", progress` (`progress` from 0 to 1): call again next frame. It also returns `nil, "not-in-match"`, and
+`nil, "unavailable"` (an unrecognised build, `[GameState] Enabled=0`, or a level with no path grid). Afterwards every call
+in that match returns the same table, the calling mod's own copy:
+
+| Field | Meaning |
+|---|---|
+| `cell` | The distance between neighbouring points, in world units (about 19 to 34, by map size). |
+| `nodes` | An array of `{x, y, z, flags}`: a worm's feet on the land. `flags` is the sum of 1 (on a surface over other ground) and 2 (steeper than 50 degrees). |
+| `links` | An array of `{a, b, kind, cost}`: from `nodes[a]` to `nodes[b]`, with `cost` the estimated milliseconds. |
+
+| `kind` | The move |
+|---|---|
+| `"walk"` | A walk along the ground. Listed once, goes both ways. |
+| `"drop"` | A walk off an edge and a fall from `a` to `b`, without fall damage. |
+| `"jump"` | A forward jump from `a` towards `b`. |
+| `"backflip"` | A backflip from `a` that lands at `b`: the worm stands with its back to `b`. |
+
+Jumps and backflips are listed only where a short walk does not lead, and only without fall damage. A landing is within
+three quarters of a `cell` of `b`, so a script should work out its own landing before it jumps. The arcs are checked against
+the land along the worm's centre line.
+
+The graph does not know about water, worms, mines or other objects, and it does not follow later craters and girders: compare
+a point's `y` with `wum.game.match().waterLevel`, and check a route that crosses changed ground with `wum.game.landRay`.
 
 ### `wum.game.match`
 

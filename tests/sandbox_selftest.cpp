@@ -28,6 +28,7 @@
 #include "mcp/registry.h"
 #include "melange/draw.h"
 #include "melange/gamestate.h"
+#include "game/nav/nav.h"
 #include "melange/gltrace.h"
 #include "melange/graphics.h"
 #include "melange/jlog.h"
@@ -2087,7 +2088,7 @@ int main() {
         {"shader textures", TestShaderTextures},
         {"input", TestInput}, {"audio", TestAudio},
         {"owner events", TestOwnerEvents}, {"media", TestMedia}, {"peer", TestPeer}, {"mod input", TestModInput},
-        {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn}, {"game notes", TestGameNotes},
+        {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn}, {"game notes", TestGameNotes}, {"game nav", TestGameNav},
         {"spotify", TestSpotify}, {"net", TestNet}, {"rules", TestRules},
         {"mcp tools", TestMcp}, {"ai", TestAi},
         {"docs", TestDocs}};

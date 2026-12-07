@@ -73,3 +73,24 @@ void TestGameNotes() {
              "each call returns a fresh copy");
     sandbox::SetNotesProvider(nullptr);
 }
+
+// wum.game.nav (Melange 0.21): the reasons, the copy filled over several calls, the same table after, a new one per match.
+void TestGameNav() {
+    ExpectEq(Eval(nullptr, "local g, w, p = wum.game.nav(); return tostring(g) .. ',' .. w .. ',' .. tostring(p)"), "nil,not-in-match,nil", "nav outside a match");
+    nav::g_why = "building";
+    ExpectEq(Eval(nullptr, "local g, w, p = wum.game.nav(); return tostring(g) .. ',' .. w .. ',' .. tostring(p < 0.9)"), "nil,building,true", "nav builds");
+    nav::g_why = nullptr;
+    nav::g_graph.cell = 20.f;
+    for (int i = 0; i < 1500; ++i) nav::g_graph.nodes.push_back({{static_cast<float>(i), 2.f, 3.f}, 1});
+    for (uint32_t i = 0; i < 1500; ++i) nav::g_graph.links.push_back({i, 0, i ? nav::Kind::Walk : nav::Kind::Backflip, 5.f});
+    ExpectEq(Eval(nullptr, "local g, w, p = wum.game.nav(); return tostring(g) .. ',' .. w .. ',' .. tostring(p > 0.9 and p < 1)"), "nil,building,true", "the copy takes more than one call");
+    ExpectEq(Eval(nullptr, "local g = wum.game.nav(); local n, l, k = g.nodes[2], g.links[1], g.links[1500]; return #g.nodes .. ',' .. #g.links .. ',' .. "
+                           "string.format('%d %d %d %d,%d %d %s %d,%d %d %s', n[1], n[2], n[3], n[4], l[1], l[2], l[3], l[4], k[1], k[2], k[3])"),
+             "1500,1500,1 2 3 1,1 1 backflip 5,1500 1 walk", "the whole graph, 1-based");
+    ExpectEq(Eval(nullptr, "return tostring(wum.game.nav() == wum.game.nav())"), "true", "later calls give the same table");
+    nav::g_id = 2;
+    nav::g_graph.links.clear();
+    ExpectEq(Eval(nullptr, "local g = wum.game.nav(); return #g.nodes .. ',' .. #g.links"), "1500,0", "a new match, a new graph");
+    nav::g_graph = {};
+    nav::g_why = "not-in-match";
+}

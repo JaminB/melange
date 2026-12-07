@@ -677,6 +677,12 @@ target_include_directories(spawns_selftest PRIVATE src src/sdk)
 target_compile_definitions(spawns_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(spawns_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
+# The nav graph (src/game/nav/nav_build.*): nodes, walks, drops and jumps over a fake land.
+add_executable(nav_selftest EXCLUDE_FROM_ALL tests/nav_selftest.cpp src/game/nav/nav_build.cpp)
+target_include_directories(nav_selftest PRIVATE src src/sdk)
+target_compile_definitions(nav_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(nav_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
 # dist/Mods/mega-bazooka (component F): the spice.json weapons array parses, sim/main.lua compiles under the
 # real Lua 5.0 dialect, and the shipped icon/HUD art matches the manifest's own size and format rules.
 add_executable(mega_bazooka_selftest EXCLUDE_FROM_ALL
