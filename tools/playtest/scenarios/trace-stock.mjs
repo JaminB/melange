@@ -44,6 +44,7 @@ const TESTENV = "C:/Users/Jamin/Desktop/WUMFix/testenv";
 fs.mkdirSync(OUT, { recursive: true });
 
 let L = null, INST = null, c = null;
+const T_START = Date.now();
 const save = (name, v) => fs.writeFileSync(`${OUT}/${PHASE}-${name}`, typeof v === "string" ? v : JSON.stringify(v, null, 1));
 
 function pt(args, { timeoutSec = 300, quiet = false } = {}) {
@@ -84,7 +85,7 @@ async function begin(ini) {
     const r = await pt(["lease", ...(INST_PREF ? ["--inst", INST_PREF] : ["--solo"]), "--guards", "on,matchStarted,allowKills,allowWater",
       "--max-minutes", String(MINUTES), "--agent", AGENT, "--purpose", `trace-stock ${PHASE}: stock CPU1/3/5 intent trace (offline Versus)`,
       "--wait", "3600"], { timeoutSec: 540 });
-    if (r.ok && r.lease) { L = r.lease.id; INST = r.lease.inst || r.lease.insts?.[0]; } else { log("no lease yet:", String((r.reasons || [r.error]).join("; ")).slice(0, 200)); await sleep(15000); }
+    if (r.ok && r.lease) { L = r.lease.id; INST = r.lease.inst || r.lease.insts?.[0]; } else { log("no lease yet:", String((r.reasons || [r.error]).join("; ")).slice(0, 200)); await sleep(1000); }
   }
   if (!L) throw new Error("no lease in 3 hours");
   log("lease", L, "on", INST);
@@ -127,13 +128,28 @@ const ROUTE_VERSUS4 = ["moveto 20 740", "wait 300", "key RETURN", "wait 3000", "
   "key LEFT", "wait 800", "key RETURN", "wait 3000", "key RETURN", "wait 3000", "key RETURN", "wait 3000",
   "key DOWN", "wait 700", "key DOWN", "wait 700", "key RIGHT", "wait 800", "key RETURN"];
 
-async function startVersus4() {
-  const p0 = await probe();
-  if (p0 && p0.scene === "match") { log("the attract demo runs: leaving it"); await pt(["flow", "leave", "--lease", L, "--inst", INST], { timeoutSec: 60 }); await sleep(8000); }
-  await keys(ROUTE_VERSUS4.join(";"));
-  for (let i = 0; i < 60; i++) { await sleep(2000); const p = await probe(); if (p?.scene === "match") return { ok: true }; }
-  await shot("route-fail");
-  return { ok: false, why: "no match scene in 120 s" };
+// The main menu's attract demo (CPU vs CPU) can start under the route; the keys then end in it or in a Quick Game
+// (Human vs CPU2), seen on W 2026-12-07. So the match is accepted only with 4 teams, 3 of them CPU; anything else is left
+// (pt flow leave) and the route runs again.
+async function startVersus4(beforeRoute) {
+  let why = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const p0 = await probe();
+    if (p0 && p0.scene === "match") { log("a match runs (attract demo?): leaving it"); await pt(["flow", "leave", "--lease", L, "--inst", INST], { timeoutSec: 90 }); await sleep(8000); }
+    if (beforeRoute) await beforeRoute(attempt);
+    const mk = await mark();
+    await keys(ROUTE_VERSUS4.join(";"));
+    let inMatch = false;
+    for (let i = 0; i < 60 && !inMatch; i++) { await sleep(2000); inMatch = (await probe())?.scene === "match"; }
+    if (!inMatch) { why = "no match scene in 120 s"; await shot(`route-fail-${attempt}`); await keys("key ESCAPE;wait 2500;key ESCAPE;wait 2500;key ESCAPE;wait 2500"); continue; }
+    await sleep(4000);
+    const tms = await teamsNow();
+    if (Array.isArray(tms) && tms.length === 4 && tms.filter((x) => x.ai).length === 3) return { ok: true, attempt, teams: tms, mark: mk };
+    why = `wrong match: ${JSON.stringify(tms)}`;
+    log(why, "- leaving it");
+    await shot(`wrong-match-${attempt}`);
+  }
+  return { ok: false, why };
 }
 
 async function teamsNow() {
@@ -146,15 +162,23 @@ async function teamsNow() {
 // premade teams (CPU Easy = CPU1, CPU Normal = CPU3, CPU Hard = CPU5: docs/w32-re.md gt-w32-ai).
 const LEVEL_OF = { "CPU Easy": 1, "CPU Normal": 3, "CPU Hard": 5 };
 
+// The lines of the last match only: the tracer WARNs `[aitrace] match <serial>` at every match start (a demo before the
+// real match would otherwise mix in); logs without that line (StockTrace=0) are kept whole.
+function thisMatch(lines) {
+  let i = -1;
+  lines.forEach((l, k) => { if (/\[aitrace\] match \d+/.test(l)) i = k; });
+  return i < 0 ? lines : lines.slice(i);
+}
+
 // ================================================================ phases
 async function phaseTrace() {
   await begin(["CpuTest.StockTrace=1", "Wormsign.Record=1", "Teams.W32Trace=1"]);
   const boot = await logs(null, "\\[aitrace\\]|\\[w32\\] trace on");
   const inst = A.installed(boot);
   c.add("tracer-installed", !!inst && inst.hooks === 5 && inst.of === 5, JSON.stringify(inst));
-  const m0 = await mark();
   const r = await startVersus4();
   if (!c.add("versus-start", r.ok, r.why || "match")) throw new Error("versus4");
+  const m0 = r.mark;
   const tms = await teamsNow();
   c.add("one-human-three-cpu", Array.isArray(tms) && tms.length === 4 && tms.filter((x) => x.ai).length === 3 && !tms[0].ai, JSON.stringify(tms));
   c.fact("teams", tms);
@@ -176,18 +200,18 @@ async function phaseTrace() {
     const p = await probe();
     if (p) lastP = p;
     if (!p || p.scene !== "match") { if (Date.now() - t0 > 90000) { log("left the match scene:", p?.scene); break; } continue; }
-    recs = A.records(await logs(m0, "\\[aitrace\\] (think|plan|act)"));
+    recs = A.records(thisMatch(await logs(m0, "\\[aitrace\\]")));
     const cur = p.turn;
-    overN = recs.filter((x) => x.turn < cur).length;
+    overN = Math.max(0, recs.length - 1);   // every AI turn but the last one traced is over (a later turn began)
     log(`turn ${cur} team ${p.team} phase ${p.phase}: ${recs.length} AI turns traced, ${overN} over`);
     if (p.team > 0 && p.phase === "play" && shots < 2 && recs.length >= 3 * (shots + 1)) { shots++; c.fact(`shotCpu${shots}`, await shot(`cpu-${shots}`)); }
     if (overN >= AI_TURNS) break;
   }
-  const lines = await logs(m0, "\\[aitrace\\]");
+  const lines = thisMatch(await logs(m0, "\\[aitrace\\]"));
   save("aitrace.log", lines.join("\n"));
   const p1 = await probe();
   recs = A.records(lines);
-  const over = recs.filter((x) => p1 && x.turn < p1.turn);
+  const over = recs.slice(0, -1);   // the last traced AI turn may still run
   save("records.json", recs);
   c.fact("lastProbe", lastP);
   c.fact("records", over.map(A.brief));
@@ -209,7 +233,7 @@ async function phaseTrace() {
   c.fact("shotEnd", await shot("end"));
   // the recording of this match (TestIso ReplaysDir = <inst>/Melange/replays-va): the newest .wsr
   const rdir = `${TESTENV}/${INST}/Melange/replays-va`;
-  const wsrs = fs.existsSync(rdir) ? fs.readdirSync(rdir).filter((f) => f.endsWith(".wsr")).map((f) => ({ f, t: fs.statSync(`${rdir}/${f}`).mtimeMs })).sort((x, y) => y.t - x.t) : [];
+  const wsrs = fs.existsSync(rdir) ? fs.readdirSync(rdir).filter((f) => f.endsWith(".wsr") && fs.statSync(`${rdir}/${f}`).mtimeMs > T_START).map((f) => ({ f, t: fs.statSync(`${rdir}/${f}`).mtimeMs })).sort((x, y) => y.t - x.t) : [];
   c.fact("recordingDir", rdir);
   // a copy now (the writer flushes every 10 s; whole chunks replay), and the final file again after the release
   if (wsrs[0]) fs.copyFileSync(`${rdir}/${wsrs[0].f}`, `${OUT}/trace-live.wsr`);
@@ -223,13 +247,17 @@ async function armAndReplay(wsrFile) {
   fs.mkdirSync(rdir, { recursive: true });
   const dst = `${rdir}/${path.basename(wsrFile)}`;
   if (path.resolve(dst) !== path.resolve(wsrFile)) fs.copyFileSync(wsrFile, dst);
-  const ar = await verb(`wormsign.replay arm ${dst.replace(/\//g, "\\")}`);
-  const armed = ar.some((l) => /replay armed:/.test(l));
-  c.add("replay-armed", armed, (ar.find((l) => /replay (armed|arm refused)/.test(l)) || ar.slice(-2).join(" | ")).slice(-220));
-  if (!armed) throw new Error("arm");
-  const m0 = await mark();
-  const r = await startVersus4();
+  // armed again before every attempt: a wrong match (the attract demo) takes the armed replay and fails it
+  const arm = async (attempt) => {
+    if (attempt > 0) await verb("wormsign.replay disarm");
+    const ar = await verb(`wormsign.replay arm ${dst.replace(/\//g, "\\")}`);
+    const armed = ar.some((l) => /replay armed:/.test(l));
+    c.add(`replay-armed${attempt ? "-" + attempt : ""}`, armed, (ar.find((l) => /replay (armed|arm refused)/.test(l)) || ar.slice(-2).join(" | ")).slice(-220));
+    if (!armed) throw new Error("arm");
+  };
+  const r = await startVersus4(arm);
   if (!c.add("versus-start", r.ok, r.why || "match")) throw new Error("versus4");
+  const m0 = r.mark;
   await sleep(5000);
   await verb(`wormsign.replay speed ${SPEED}`);
   let fin = null;
@@ -243,7 +271,7 @@ async function armAndReplay(wsrFile) {
     if (sl) log(sl.slice(sl.indexOf("replay status:")));
     if (sl && /status: (finished|diverged|failed)/.test(sl) && !fin) fin = sl;
   }
-  const lines = await logs(m0, "\\[wormsign\\]|\\[aitrace\\]");
+  const lines = thisMatch(await logs(m0, "\\[wormsign\\]|\\[aitrace\\]|\\[w32\\] trace ai: think"));
   save("replay-lines.log", lines.join("\n"));
   const div = lines.filter((l) => /REPLAY DIVERGENCE/.test(l));
   const cm = /compared (\d+),? matched (\d+)/.exec(fin || "");
@@ -253,12 +281,19 @@ async function armAndReplay(wsrFile) {
 }
 
 async function phaseOff(wsr) {
-  await begin(["CpuTest.StockTrace=0", "Wormsign.Record=0"]);
+  await begin(["CpuTest.StockTrace=0", "Wormsign.Record=0", "Teams.W32Trace=1"]);
   const boot = await logs(null, "\\[aitrace\\]");
   c.add("key-off-no-installed-line", !boot.some((l) => /\[aitrace\] installed/.test(l)), `${boot.length} [aitrace] lines since launch`);
   const { lines } = await armAndReplay(wsr);
   const ai = lines.filter((l) => /\[aitrace\]/.test(l));
   c.add("key-off-no-aitrace-lines", ai.length === 0, `${ai.length} lines during the replay`);
+  // [Teams] W32Trace=1 (its own hooks, 0x4b2feb / 0x4b3edc) names every think without the tracer: the same worms think
+  // in the same order as in the traced recording
+  const offStarts = lines.map((l) => /\[w32\] trace ai: think start worm (-?\d+) \(team (-?\d+)\)/.exec(l)).filter(Boolean).map((m) => `${m[1]}/${m[2]}`);
+  const tr = A.thinkTrace(fs.readFileSync(`${OUT}/trace-aitrace.log`, "utf8").split(/\r?\n/)).filter((x) => x.ev === "start").map((x) => `${x.worm}/${x.team}`);
+  const k = Math.min(offStarts.length, tr.length);
+  c.add("key-off-think-order-equals-traced", k >= 20 && offStarts.slice(0, k).join(" ") === tr.slice(0, k).join(" "),
+    `${k} thinks compared (off ${offStarts.length}, traced ${tr.length})`);
 }
 
 async function phaseAiTest(wsr, traceLog) {
