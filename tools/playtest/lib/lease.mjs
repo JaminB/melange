@@ -428,7 +428,8 @@ export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {
     const after = gamesOf(cfg, lease, sys); // a launch that passed its ending check just before the claim
     if (after.length) { left = killAll(after); restored = restoreAll(cfg, lease, sys, touch); touch(); } // it wrote its ini at launch: restore again
     const verdict = guardVerdict(cfg, lease, restored, sys);
-    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...killed])], killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
+    const det = readJson(`${D.runs}/${id}/detached.json`); // peers ended on purpose by `pt kill` (lib/peerkill.mjs)
+    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...killed])], killedAt, survivors: left.map((g) => g.pid), restored, ...(det && det !== "bad" ? { detached: det } : {}), ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);
     sweepLease(cfg, id);
     unlink(leaseFile(cfg, id));

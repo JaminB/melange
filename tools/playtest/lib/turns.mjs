@@ -100,7 +100,46 @@ export function brief(p) {
   if (!p) return null;
   const m = p.match || {};
   return { seq: p.seq, scene: p.scene, online: !!p.online, tick: m.tick, turn: m.turn, team: m.team, worm: m.worm, phase: m.phase ?? null,
-    localTurn: !!m.localTurn, own: m.own, turnLeftMs: m.turnLeftMs, health: p.health || null, alive: p.alive || null, weapon: p.weapon ?? null, weaponId: p.weaponId ?? null };
+    localTurn: !!m.localTurn, own: m.own, ai: !!m.ai, aiLocal: !!m.aiLocal, cpu: m.cpu ?? null, turnLeftMs: m.turnLeftMs, health: p.health || null, alive: p.alive || null, weapon: p.weapon ?? null, weaponId: p.weaponId ?? null };
+}
+
+// ---------------------------------------------------------------- [cpu] lines
+/**
+ * Melange's `[cpu]` lines (core-aiteam, Melange 0.21: the AI team facts on fallback enter/exit and takeover) as records
+ * {team, owner, level, fallback, taken, event, line}. The format is read leniently, key by key, so a later wording still
+ * parses: `team <n>` / `team=<n>`, `owner <key>`, `level <n>` (CPU<n> also counts), `fallback` (a bare word, `enter`/`exit`
+ * around it, or `fallback=0|1|true|false`), `taken` likewise. A build without the lines gives [] and the fields stay null.
+ */
+export function cpuLines(lines) {
+  const out = [];
+  const flag = (l, k) => {
+    const m = new RegExp(`\\b${k}[ =:](0|1|true|false|on|off|yes|no)\\b`, "i").exec(l);
+    if (m) return /^(1|true|on|yes)$/i.test(m[1]);
+    if (new RegExp(`\\b(enter|start|begin)\\w*\\s+${k}\\b|\\b${k}\\s+(enter|start|on)\\b`, "i").test(l)) return true;
+    if (new RegExp(`\\b(exit|leave|end)\\w*\\s+${k}\\b|\\b${k}\\s+(exit|leave|end|off)\\b`, "i").test(l)) return false;
+    return new RegExp(`\\b${k}\\b`, "i").test(l) ? true : null;
+  };
+  for (const l of lines) {
+    const i = l.indexOf("[cpu]");
+    if (i < 0) continue;
+    const t = l.slice(i + 5);
+    const team = /\bteam[ =:#]?(\d+)/i.exec(t);
+    const owner = /\bowner[ =:]([^\s,;]+)/i.exec(t);
+    const level = /\blevel[ =:](\d+)/i.exec(t) || /\bCPU(\d)\b/.exec(t);
+    const ev = /\b(enter|exit|apply|applied|flip|takeover|reclaim|alive)\b/i.exec(t);
+    out.push({ team: team ? +team[1] : null, owner: owner ? owner[1] : null, level: level ? +level[1] : null, fallback: flag(t, "fallback"), taken: flag(t, "taken"), event: ev ? ev[1].toLowerCase() : null, line: t.trim().slice(0, 240) });
+  }
+  return out;
+}
+/** The latest [cpu] facts of one team ({owner, level, fallback, taken}, null fields when no line said so). */
+export function cpuFacts(lines, team) {
+  const f = { owner: null, level: null, fallback: null, taken: null, lines: 0 };
+  for (const r of cpuLines(lines)) {
+    if (r.team !== team) continue;
+    f.lines++;
+    for (const k of ["owner", "level", "fallback", "taken"]) if (r[k] !== null) f[k] = r[k];
+  }
+  return f;
 }
 
 /** The real driver of one launched instance (cfg, inst, info from game.mjs resolveTarget). */
@@ -144,10 +183,16 @@ async function panelOpen(drv) {
 // ---------------------------------------------------------------- wait
 /**
  * The next turn in play over one or more instances (a pair lease passes both): a probe status with phase "play", a turn
- * number above `after` (when given), the team asked (when given) and, online, the machine whose probe says localTurn.
- * Returns {ok, turn, team, worm, local, online, byInst: {A: brief, ...}} or {ok:false, why}.
+ * number above `after` (when given), the team asked (when given) and, online, the machine that plays it. A human turn
+ * counts on the machine whose probe says localTurn; an AI turn (va-probe 0.3.0 `ai`) on the machine whose probe says
+ * `aiLocal` (offline: the one machine; online: the owner, or a takeover successor: probe V10 found the old waiter
+ * skipped CPU turns whose team carried a member's name). `ai`: "include" (default) | "exclude" (human turns only, the
+ * old behaviour) | "only". An AI turn's result has ai: true, localTurn: true (local to `local`) and the team's AI facts:
+ * owner, level, fallback, taken from the probe's `cpu` object and the latest `[cpu]` lines of that machine's Melange.log
+ * (`cpuLog(inst)` in the driver; both may be absent before core-aiteam: the fields are then null).
+ * Returns {ok, turn, team, worm, local, online, localTurn, ai, owner, level, fallback, taken, byInst} or {ok:false, why}.
  */
-export async function waitTurn(drvs, { after = null, team = null, local = null, sec = 90 } = {}) {
+export async function waitTurn(drvs, { after = null, team = null, local = null, sec = 90, ai = "include" } = {}) {
   let last = null;
   const hit = await poll(drvs[0], async () => {
     const by = {};
@@ -155,16 +200,33 @@ export async function waitTurn(drvs, { after = null, team = null, local = null, 
     last = by;
     for (const d of drvs) {
       const b = by[d.inst];
-      if (!b || b.scene !== "match" || b.phase !== "play" || !b.localTurn) continue;
+      if (!b || b.scene !== "match" || b.phase !== "play") continue;
+      const isAi = !!b.ai;
+      const here = isAi ? b.aiLocal : b.localTurn;
+      if (!here) continue;
+      if (isAi && ai === "exclude") continue;
+      if (!isAi && ai === "only") continue;
       if (after !== null && !(b.turn > after)) continue;
       if (team !== null && b.team !== team) continue;
       if (local && d.inst !== local) continue;
-      return { inst: d.inst, b, by };
+      return { inst: d.inst, b, by, d };
     }
     return null;
   }, sec, 400);
-  if (!hit) return { ok: false, why: `no turn in play${after !== null ? ` after turn ${after}` : ""}${team !== null ? ` for team ${team}` : ""}${local ? ` local to ${local}` : ""} within ${sec} s`, byInst: last };
-  return { ok: true, turn: hit.b.turn, team: hit.b.team, worm: hit.b.worm, local: hit.inst, online: hit.b.online, byInst: hit.by };
+  if (!hit) return { ok: false, why: `no ${ai === "only" ? "AI " : ai === "exclude" ? "human " : ""}turn in play${after !== null ? ` after turn ${after}` : ""}${team !== null ? ` for team ${team}` : ""}${local ? ` local to ${local}` : ""} within ${sec} s`, byInst: last };
+  const b = hit.b;
+  const res = { ok: true, turn: b.turn, team: b.team, worm: b.worm, local: hit.inst, online: b.online, localTurn: true, ai: !!b.ai, byInst: hit.by };
+  if (b.ai) {
+    let f = { owner: null, level: null, fallback: null, taken: null, lines: 0 };
+    try { if (hit.d.log) f = cpuFacts(hit.d.log(hit.d.cpuMark ?? null), b.team); } catch { /* no log: probe fields only */ }
+    const c = b.cpu || {};
+    res.owner = f.owner ?? c.owner ?? null;
+    res.level = f.level ?? c.level ?? null;
+    res.fallback = f.fallback ?? c.fallback ?? null;
+    res.taken = f.taken ?? c.taken ?? null;
+    res.cpuLines = f.lines;
+  }
+  return res;
 }
 
 // ---------------------------------------------------------------- select
