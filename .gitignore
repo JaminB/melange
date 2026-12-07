@@ -13,6 +13,7 @@ dist/tools/
 !/tools/playtest/
 !/tools/w32/
 !/tools/teams8/
+!/tools/re-nav/
 /tools/erg-mcp/dist/
 /tools/erg-mcp/src/tools/groups.gen.ts
 /tools/erg-mcp/test/out/
