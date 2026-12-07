@@ -86,7 +86,7 @@ inline bool Make(rl::Registry* out) {
     rl::ModInput kindjal;
     kindjal.id = "kindjal", kindjal.name = "Kindjal", kindjal.version = "1.5.0", kindjal.enabled = true;
     kindjal.clones = {{"kWeaponAcidSpitter", "Acid Spitter", "Bazooka", "kindjal"}, {"kWeaponGraveSpade", "Grave Spade", "BaseballBat", "kindjal"}};
-    kindjal.ai = R"({"version":1,"weapons":{"kWeaponGraveSpade":{"once":{"effect":"kill","note":"kindjal.execUsed","per":"team"},"roles":["melee","dig","execute"]}}})";
+    kindjal.aiHints = R"({"version":1,"weapons":{"kWeaponGraveSpade":{"once":{"effect":"kill","note":"kindjal.execUsed","per":"team"},"roles":["melee","dig","execute"]}}})";
     mods.push_back(kindjal);
     rl::ModInput st;
     st.id = sandtide.id, st.name = sandtide.name, st.version = sandtide.version, st.enabled = true;

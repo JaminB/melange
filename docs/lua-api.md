@@ -1324,7 +1324,7 @@ the change.
 -- sim (kindjal): who has used the execution
 wum.sim.note("execUsed", {t0 = true})
 -- client (an AI plugin)
-wum.events.on("melange.note", function(_, e)
+wum.events.on("melange.note", function(e)
   if e.mod == "kindjal" and e.key == "execUsed" then used = e.value or {} end
 end)
 local spade = wum.game.notes("kindjal").execUsed
