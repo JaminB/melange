@@ -22,6 +22,7 @@ struct Data {
     // Match rules (Melange 0.18): the applied resolved document (canonical JSON), its SHA-256 and the dereferencing
     // scheme fnv read back at tick 1 (hex). Empty when the match had no rules.
     std::string rules, rulesHash, rulesFnv;
+    std::string roster;              // the AI roster (Melange 0.21; teams::RosterJson), "" for a match without one
     bool haveScheme = false, haveInit = false;
     std::vector<Team> teams;
 };

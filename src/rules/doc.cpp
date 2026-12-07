@@ -911,6 +911,7 @@ std::vector<Problem> Validate(const Value& doc, const Registry& reg, Resolved* o
             bool rosterOk = true;
             auto brain = [&](const std::string& id, const std::string& path) -> const AiCatalog* {
                 const AiCatalog* c = reg.FindAi(id);
+                if (!c && reg.aiWaived) return nullptr;   // the game's own AI plays the roster: no catalogue to check against
                 if (!c) {
                     o.Add(path, "ai_unavailable", path + ": no enabled mod '" + id + "' with an aiCatalog (AI teams need the brain mod on every machine)");
                     rosterOk = false;

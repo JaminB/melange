@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ extern "C" {
 }
 
 #include "teams/core.h"
+#include "teams/roster.h"
 #include "teams/w32/w32.h"
 
 namespace t = melange::teams;
@@ -830,6 +832,208 @@ void TestW32Lua() {
         lua_close(L);
     }
 }
+// ---------------------------------------------------------------- the roster (Melange 0.21)
+// Two people online as begin-game leaves them; `joiner` gives the unused blocks the junk a joiner's hold (probe V2).
+t::InitImage Start(int n, bool joiner = false) {
+    t::InitImage g;
+    g.n = n;
+    for (int i = 0; i < 4; ++i) {
+        t::TeamBlock& b = g.t[i];
+        g.allyTeam[i] = i < n ? i : -1;
+        b.num[t::kInAlly] = i;
+        b.num[t::kInFirst] = i < n ? 2 : -1;
+        if (i < n) {
+            b.str[t::kIsName] = "Team" + std::to_string(i);
+            b.str[t::kIsPlayer] = "ST:dbba" + std::to_string(i);
+            b.str[t::kIsSpeech] = "vo" + std::to_string(i);
+            b.str[t::kIsFlag] = "Flag" + std::to_string(i);
+            b.str[t::kIsHat] = "Hat" + std::to_string(i);
+            b.num[t::kInWorms] = 4;
+            b.num[t::kInHandicap] = 1;
+            b.custom = static_cast<uintptr_t>(0x100 + i);
+        } else if (joiner) {
+            b.str[t::kIsName] = "TeamName3";
+            b.isLocal = 1;
+            b.num[t::kInSkill] = 4;
+            b.custom = 0x777;
+        }
+    }
+    return g;
+}
+t::RosterAi Ai(const char* name, const char* owner, int level = 3, int side = 0, int worms = 4) {
+    t::RosterAi a;
+    a.name = name;
+    a.owner = owner;
+    a.level = level;
+    a.side = side;
+    a.worms = worms;
+    a.speech = "vopersona";
+    a.cosmetics = {{"hat", "HatP"}, {"grave", "3"}};
+    a.wormNames[0] = "Osk";
+    return a;
+}
+t::RosterSpec Doc(std::vector<t::RosterAi> ai, std::vector<std::vector<std::string>> sides = {}) {
+    t::RosterSpec s;
+    s.has = true;
+    s.ai = std::move(ai);
+    s.sides = std::move(sides);
+    return s;
+}
+std::string Allies(const t::InitImage& g) {
+    std::string s;
+    for (int i = 0; i < g.n; ++i) s += std::to_string(g.t[i].num[t::kInAlly]);
+    s += " start " + std::to_string(g.allyToStart) + " q";
+    for (int a : g.allyTeam) s += " " + std::to_string(a);
+    return s;
+}
+
+void TestRoster() {
+    t::RosterOptions net;
+    net.online = true;
+    {   // 2 people + 2 AI teams: after the people in roster order, human-flagged, their owners' keys
+        const auto spec = Doc({Ai("One", "ST:dbba1"), Ai("Two", "ST:dbba0", 6, 0, 8)});
+        const auto r = t::ComposeRoster(Start(2), spec, net);
+        Expect(r.errors.empty() && r.img.n == 4 && r.humans == 2 && r.ai[1] == -1 && r.ai[2] == 0 && r.ai[3] == 1, "two AI teams follow the people");
+        const t::TeamBlock& b = r.img.t[2];
+        Expect(b.str[t::kIsName] == "One" && b.str[t::kIsPlayer] == "ST:dbba1" && b.num[t::kInSkill] == 0 && b.num[t::kInFirst] == 0 &&
+                   b.num[t::kInHandicap] == 0 && b.custom == 0x101,
+               "the block is the owner's, human-flagged");
+        Expect(b.str[t::kIsSpeech] == "vopersona" && b.str[t::kIsHat] == "HatP" && b.str[t::kIsGloves].empty() && b.str[t::kIsFlag] == "Flag1" &&
+                   b.num[t::kInGrave] == 3,
+               "the persona's look and voice");
+        Expect(b.str[t::kIsW1] == "Osk" && b.str[t::kIsW2] == "Worm 2", "the worm names");
+        Expect(r.worms[0] == 0 && r.worms[2] == 4 && r.worms[3] == 8, "the counts to plan with");
+        Expect(Allies(r.img) == "0123 start 0 q 0 1 2 3", "each on a side of its own: " + Allies(r.img));
+        Expect(r.img.t[0] == Start(2).t[0] && r.img.t[1] == Start(2).t[1], "the people's blocks are unchanged");
+        // probe V2: peers whose unused blocks differ get the same start data
+        Expect(t::ComposeRoster(Start(2, true), spec, net).img == r.img, "the joiner's unused blocks leave nothing behind");
+        // a test key on one online machine changes nothing
+        t::RosterOptions bad = net;
+        bad.stock = bad.only = true;
+        Expect(t::ComposeRoster(Start(2), spec, bad).img == r.img, "StockRoster and RosterOnly do nothing online");
+    }
+    {   // sides: each person with an AI ally; T2 first in the list
+        auto s = Doc({Ai("One", "ST:dbba0", 3, 1), Ai("Two", "ST:dbba1", 3, 2)}, {{"ST:dbba1"}, {"ST:dbba0"}});
+        auto r = t::ComposeRoster(Start(2), s, net);
+        Expect(Allies(r.img) == "0110 start 0 q 0 1 -1 -1", "sides by player key, numbered in start order: " + Allies(r.img));
+        // the people together against one AI team: the stale AllyTeam1 (coopstale) is fixed
+        r = t::ComposeRoster(Start(2), Doc({Ai("One", "ST:dbba0", 3, 2)}, {{"ST:dbba0", "ST:dbba1"}}), net);
+        Expect(Allies(r.img) == "001 start 0 q 0 2 -1 -1", "people together: " + Allies(r.img));
+        auto g = Start(2);
+        g.allyToStart = 1;
+        g.allyTeam[0] = 1;
+        r = t::ComposeRoster(g, Doc({}, {{"ST:dbba0", "ST:dbba1"}}), net);
+        Expect(Allies(r.img) == "00 start 0 q 1 -1 -1 -1", "sides alone; a valid AllyTeam is kept, an empty start alliance moves on: " + Allies(r.img));
+        s = Doc({Ai("One", "", 3, 1)}, {{"2"}});
+        s.sidesNumeric = true;
+        r = t::ComposeRoster(Start(2), s, {});
+        Expect(Allies(r.img) == "011 start 0 q 0 1 -1 -1", "offline sides by team number: " + Allies(r.img));
+        g = Start(2);
+        g.t[1].num[t::kInAlly] = 0;   // the frontend allied both people
+        g.allyTeam[1] = -1;
+        r = t::ComposeRoster(g, Doc({Ai("One", "")}), {});
+        Expect(Allies(r.img) == "001 start 0 q 0 2 -1 -1", "no sides: the frontend's alliances stay: " + Allies(r.img));
+        r = t::ComposeRoster(Start(2), Doc({Ai("One", "", 3, 2), Ai("Two", "", 3, 2)}), {});
+        Expect(Allies(r.img) == "0122 start 0 q 0 1 2 -1", "two AI teams on one side: " + Allies(r.img));
+    }
+    {   // left out: no owner in the match, no slot
+        auto r = t::ComposeRoster(Start(2), Doc({Ai("One", "ST:gone"), Ai("Two", "ST:dbba0")}), net);
+        Expect(r.errors.size() == 1 && r.img.n == 3 && r.ai[2] == 1 && r.img.t[2].str[t::kIsName] == "Two", "an owner who left: that team only is left out");
+        r = t::ComposeRoster(Start(3), Doc({Ai("One", "ST:dbba0"), Ai("Two", "ST:dbba0")}), net);
+        Expect(r.errors.size() == 1 && r.img.n == 4, "a fifth team is reported, not written");
+    }
+    {   // offline: local owner (not a frontend CPU team), the test modes
+        auto g = Start(2);
+        g.t[0].num[t::kInSkill] = 2;
+        auto r = t::ComposeRoster(g, Doc({Ai("One", "")}), {});
+        Expect(r.errors.empty() && r.img.t[2].str[t::kIsPlayer] == "ST:dbba1" && r.img.t[2].num[t::kInSkill] == 0, "offline the first human-played team's player owns it");
+        t::RosterOptions o;
+        o.stock = true;
+        r = t::ComposeRoster(Start(2), Doc({Ai("One", "", 4), Ai("Two", "", 6)}), o);
+        Expect(r.img.t[2].num[t::kInSkill] == 4 && r.img.t[3].num[t::kInSkill] == 5 && r.img.t[0].num[t::kInSkill] == 0, "StockRoster: Skill is the level, God 5");
+        o = {};
+        o.only = true;
+        auto spec = Doc({Ai("One", "", 4, 0, 2), Ai("Two", "", 6, 0, 3)});
+        spec.worms[0] = 7;
+        r = t::ComposeRoster(Start(2), spec, o);
+        Expect(r.img.n == 2 && r.humans == 0 && r.ai[0] == 0 && r.img.t[0].str[t::kIsName] == "One" && r.worms[0] == 2 && r.worms[1] == 3, "RosterOnly: the roster's teams only");
+        Expect(Allies(r.img) == "01 start 0 q 0 1 -1 -1", "RosterOnly alliances: " + Allies(r.img));
+        spec.ai.clear();
+        Expect(t::ComposeRoster(Start(2), spec, o).img == Start(2), "max or takeover alone (and RosterOnly without AI teams) change nothing");
+    }
+    {   // names and the fnv
+        std::vector<std::string> pool = {"a", "b", "c", "d", "e", "f", "g", "h"}, used, used2;
+        std::string n1[6], n2[6], n3[6];
+        t::PickNames(pool, 7, &used, n1, 6);
+        t::PickNames(pool, 7, &used2, n2, 6);
+        bool same = true, distinct = true, fresh = true;
+        for (int i = 0; i < 6; ++i) {
+            same = same && n1[i] == n2[i];
+            for (int k = 0; k < i; ++k) distinct = distinct && n1[i] != n1[k];
+        }
+        Expect(same && distinct, "the same seed gives the same six names");
+        t::PickNames(pool, 8, &used, n3, 6);
+        for (int k = 0; k < 6; ++k) fresh = fresh && n3[0] != n1[k] && n3[1] != n1[k];
+        Expect(fresh, "names another team has are used last");
+        std::string e[2];
+        t::PickNames({}, 1, &used, e, 2);
+        Expect(e[0].empty() && e[1].empty(), "an empty pool");
+        auto g = t::ComposeRoster(Start(2), Doc({Ai("One", "ST:dbba0")}), net).img;
+        int c[4] = {4, 4, 4, 0}, l[4] = {0, 0, 3, 0};
+        const uint64_t h = t::FoldRoster(1, 3, g, c, l);
+        auto g2 = g;
+        g2.t[2].str[t::kIsPlayer] = "ST:dbba1";
+        auto g3 = g;
+        g3.t[2].num[t::kInAlly] = 0;
+        int c2[4] = {4, 4, 3, 0}, l2[4] = {0, 0, 4, 0};
+        Expect(h != t::FoldRoster(1, 3, g2, c, l) && h != t::FoldRoster(1, 3, g3, c, l) && h != t::FoldRoster(1, 3, g, c2, l) &&
+                   h != t::FoldRoster(1, 3, g, c, l2) && h != t::FoldRoster(1, 2, g, c, l) && h != 1 && h == t::FoldRoster(1, 3, g, c, l),
+               "the roster fnv counts players, alliances, worms, levels and teams");
+    }
+}
+
+// GameInitData with strings kept aside (an XString field holds a pointer, so its dword is not a number here).
+struct FakeInit final : t::InitMem {
+    alignas(4) uint8_t buf[0x190] = {};
+    std::map<uint32_t, std::string> str;
+    std::map<uintptr_t, int> refs;
+    uintptr_t Base() const { return reinterpret_cast<uintptr_t>(buf); }
+    bool Read32(uintptr_t a, int32_t* v) override { return std::memcpy(v, reinterpret_cast<const void*>(a), 4), true; }
+    bool Write32(uintptr_t a, int32_t v) override { return std::memcpy(reinterpret_cast<void*>(a), &v, 4), true; }
+    bool Read8(uintptr_t a, uint8_t* v) override { return *v = *reinterpret_cast<uint8_t*>(a), true; }
+    bool Write8(uintptr_t a, uint8_t v) override { return *reinterpret_cast<uint8_t*>(a) = v, true; }
+    bool ReadStr(uintptr_t a, std::string* s) override { return *s = str[static_cast<uint32_t>(a - Base())], true; }
+    bool WriteStr(uintptr_t a, const std::string& s) override { return str[static_cast<uint32_t>(a - Base())] = s, true; }
+    void AddRef(uintptr_t o) override { ++refs[o]; }
+    void Release(uintptr_t o) override { --refs[o]; }
+};
+
+void TestRosterMemory() {
+    FakeInit f;
+    const t::InitImage blank{}, start = Start(2, true);
+    for (int i = 0; i < 4; ++i) f.refs[start.t[i].custom] += 0;
+    t::WriteInit(&f, f.Base(), blank, start);   // the frontend's own data (each custom weapon: one reference, the field's)
+    t::InitImage in;
+    Expect(t::ReadInit(&f, f.Base(), &in) && in == start, "the image reads back (no two fields share an offset)");
+    const auto refs0 = f.refs;
+    const auto r = t::ComposeRoster(in, Doc({Ai("One", "ST:dbba1"), Ai("Two", "ST:dbba0")}, {{"ST:dbba0", "ST:dbba1"}}), {});
+    Expect(t::WriteInit(&f, f.Base(), in, r.img) && t::ReadInit(&f, f.Base(), &in) && in == r.img, "the roster is written");
+    int32_t v = 0;
+    f.Read32(f.Base() + 0x14, &v);
+    Expect(v == 4 && f.str[0x14c] == "Two" && f.str[0xf4] == "One", "where the engine reads it");
+    Expect(f.refs[0x777] == refs0.at(0x777), "the replaced references stay alive for the restore");
+    const auto x = t::RestoreInit(&f, f.Base(), start, r.img);
+    Expect(x.kept == 0 && x.restored > 0 && t::ReadInit(&f, f.Base(), &in) && in == start && f.refs == refs0, "everything and every reference goes back");
+    // the frontend changed two fields since: they are left, the rest goes back
+    t::WriteInit(&f, f.Base(), start, r.img);
+    auto moved = r.img;
+    moved.t[2].str[t::kIsName] = "Frontend";
+    moved.n = 3;
+    t::WriteInit(&f, f.Base(), r.img, moved);
+    const auto y = t::RestoreInit(&f, f.Base(), start, r.img);
+    t::ReadInit(&f, f.Base(), &in);
+    Expect(y.kept == 2 && in.n == 3 && in.t[2].str[t::kIsName] == "Frontend" && in.t[3] == start.t[3], "the frontend's later values are kept");
+}
 }  // namespace
 
 int main() {
@@ -839,6 +1043,8 @@ int main() {
     TestChunk();
     TestSpecialistClamp();
     TestW32Lua();
+    TestRoster();
+    TestRosterMemory();
     printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

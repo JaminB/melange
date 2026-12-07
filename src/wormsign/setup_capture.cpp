@@ -5,6 +5,7 @@
 #include "lua/sim/bridge_internal.h"
 #include "melange/gamestate.h"
 #include "rules/apply.h"
+#include "teams/apply.h"
 #include "tools/json_read.h"
 #include "wormsign/hash_engine.h"
 #include "wormsign/setup.h"
@@ -123,6 +124,7 @@ bool Capture(Data* out) {
             out->teams.push_back(std::move(t));
         }
     }
+    out->roster = teams::RosterJson();
     if (const auto applied = rules::Applied()) {
         out->rules = applied->canonical;
         out->rulesHash = applied->sha256;

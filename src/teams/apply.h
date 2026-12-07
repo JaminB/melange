@@ -81,4 +81,32 @@ bool RecordingFeature();         // this match VM plays with teams
 constexpr const char* kRecordingFeature32 = "worms-32";
 bool RecordingFeature32();       // this match VM plays with 32 slots (the w32 mode when the VM was created)
 
+// The roster of this match VM (Melange 0.21; docs/rules.md "AI teams"): the document has ai, sides, max or takeover. Set
+// at the VM's creation, the same on every machine.
+struct RosterSlot {
+    bool ai = false;             // a roster AI team; else a human (or a frontend CPU) team
+    std::string name, player;    // the team name and Ti_Player, the key of the machine that owns its turns
+    int worms = 0, alliance = 0;
+    int level = 0;               // 1..6 for an AI team, 0 otherwise
+    std::string persona, brain;  // AI teams
+    int64_t seed = 0;
+};
+struct Roster {
+    bool has = false;            // the applied document has a roster
+    bool ok = false;             // the start data was written (else the match plays as the frontend set it up)
+    bool stock = false, only = false;   // the [CpuTest] modes this match runs with (offline, test only)
+    int n = 0;
+    RosterSlot slots[kEngineTeams];
+    std::string fnv16;           // the roster's fold alone (the teams fnv folds the same bytes)
+};
+Roster CurrentRoster();
+// The roster as the Wormsign setup capture holds it, "" without one (a recording without a roster keeps 0.20's bytes).
+std::string RosterJson();
+// A replay is armed: the test modes its recording was made with, used in place of [CpuTest] while the replay's rules are
+// the frozen ones.
+void SetReplayRosterModes(bool stock, bool only);
+// [CpuTest] StockRoster=1 with [Testing] Enabled=1: the rules accept a roster without its brain mod on this machine (the
+// lobby's ack gate does not; the mode acts offline only).
+bool StockRosterWaiver();
+
 }  // namespace melange::teams

@@ -124,6 +124,11 @@ bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     if (!out->setup.empty() && json::Parse(out->setup, &head, &je) && head.IsObject()) {
         out->rules = Str(head, "rules");
         out->rulesHash = Str(head, "rulesHash");
+        if (const json::Value* ro = head.Get("roster"); ro && ro->IsObject()) {
+            const json::Value *st = ro->Get("stock"), *on = ro->Get("only");
+            out->rosterStock = st && st->type == json::Type::Bool && st->boolean;
+            out->rosterOnly = on && on->type == json::Type::Bool && on->boolean;
+        }
     }
     std::stable_sort(out->inputs.begin(), out->inputs.end(),
                      [](const rec::Input& a, const rec::Input& b) { return a.callT < b.callT; });

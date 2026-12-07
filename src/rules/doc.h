@@ -83,6 +83,7 @@ struct Registry {
     std::vector<ModEntry> mods;
     std::vector<Clone> clones;
     std::vector<AiCatalog> ai;   // enabled mods' AI catalogues, in mod order (Melange 0.21)
+    bool aiWaived = false;       // test only ([CpuTest] StockRoster=1): a roster is valid without its brain mod here
 
     const Style* FindStyle(std::string_view key) const;
     const Mode* FindMode(std::string_view id) const;

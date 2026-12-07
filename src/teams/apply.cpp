@@ -12,20 +12,27 @@
 #include <string>
 #include <vector>
 
+#include "core/config.h"
 #include "core/events.h"
 #include "core/log.h"
 #include "lua/sim/bridge_internal.h"
 #include "melange/gamestate.h"
 #include "melange/jlog.h"
 #include "melange/testcmd.h"
+#include "net/net.h"
 #include "rules/apply.h"
 #include "rules/doc.h"
+#include "rules/registry.h"
+#include "rules/roster_caps.h"
 #include "spawns/spawns.h"
 #include "teams/core.h"
 #include "teams/cputest/stocktrace.h"
+#include "teams/roster.h"
 #include "teams/t8/t8.h"
 #include "teams/w32/w32.h"
+#include "tools/json_mini.h"
 #include "tools/json_read.h"
+#include "weapons/engine.h"
 
 namespace melange::teams {
 namespace {
@@ -49,9 +56,47 @@ bool Wr32(uintptr_t a, int32_t v) {
     }
 }
 
-struct GameMem final : Mem {
+bool Rd8(uintptr_t a, uint8_t* v) {
+    __try {
+        *v = *reinterpret_cast<const uint8_t*>(a);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool Wr8(uintptr_t a, uint8_t v) {
+    __try {
+        *reinterpret_cast<uint8_t*>(a) = v;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// A XOM object's AddRef (slot 1) or Release (slot 2), stdcall.
+void RefCall(uintptr_t obj, int slot) {
+    __try {
+        reinterpret_cast<unsigned long(__stdcall*)(uintptr_t)>((*reinterpret_cast<uintptr_t**>(obj))[slot])(obj);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        LOG_ERROR("[teams] a reference call on %08x faulted", static_cast<unsigned>(obj));
+    }
+}
+
+struct GameMem final : InitMem {
     bool Read32(uintptr_t a, int32_t* v) override { return Rd32(a, v); }
     bool Write32(uintptr_t a, int32_t v) override { return Wr32(a, v); }
+    bool Read8(uintptr_t a, uint8_t* v) override { return Rd8(a, v); }
+    bool Write8(uintptr_t a, uint8_t v) override { return Wr8(a, v); }
+    bool ReadStr(uintptr_t a, std::string* s) override {
+        int32_t p = 0;
+        if (!Rd32(a, &p)) return false;
+        *s = weapons::engine::XStringValue(a);
+        return true;
+    }
+    bool WriteStr(uintptr_t a, const std::string& s) override { return weapons::engine::AssignXString(a, s.c_str()); }
+    void AddRef(uintptr_t o) override { RefCall(o, 1); }
+    void Release(uintptr_t o) override { RefCall(o, 2); }
 };
 
 GameMem g_mem;
@@ -65,6 +110,8 @@ struct Vm {
     int teamsWrapped = 0;
     int teams = 4;   // the t8 mode this VM runs in (4, or 8 with the 8-team tables)
     uint32_t frames = 0;
+    Roster roster;
+    InitImage rosterImg;   // the start data the roster plays with (roster.ok)
 };
 Vm g_vm;
 bool g_installed = false;
@@ -74,6 +121,15 @@ int g_frozenSlots = 16;
 int g_frozenMax = 4;
 bool g_testArmed = false;
 TestSpec g_test;
+bool g_replayStock = false, g_replayOnly = false;   // SetReplayRosterModes
+
+// The roster's write to GM.GameInitData, until it is put back (the match VM's close).
+struct RosterBackup {
+    bool held = false;
+    uintptr_t init = 0;
+    InitImage orig, ours;
+};
+RosterBackup g_rosterBackup;
 
 // The Init hook (the melangeInitialise swap) is wanted while the frozen rules have teams or a Test's override waits.
 void UpdateHookWanted() { simbridge::SetInitHookWanted(g_frozenTeams || g_testArmed); }
@@ -149,6 +205,180 @@ uintptr_t GameInitAddr() {
     if (!gamestate::Var1("GM.GameInitData", &v) || v.type != gamestate::VarType::Container) return 0;
     const char* a = std::strstr(v.value, "\"addr\":");
     return a ? static_cast<uintptr_t>(std::strtoull(a + 7, nullptr, 10)) : 0;
+}
+
+// ---------------------------------------------------------------- the roster (Melange 0.21)
+bool TestKey(const char* key) { return config::GetBool("CpuTest", key, false); }
+bool TestingOn() { return config::GetBool("Testing", "Enabled", false); }
+
+// The applied document's roster with each AI team's persona preset. Pure in the document and the brain mod's catalogue,
+// which the ack gate holds equal on every machine.
+RosterSpec ParseRoster(const std::string* canonical) {
+    RosterSpec s;
+    if (!canonical || canonical->find("\"teams\"") == std::string::npos) return s;
+    json::Value doc;
+    json::Error e;
+    if (!json::Parse(*canonical, &doc, &e) || !doc.IsObject()) return s;
+    const json::Value* tv = doc.Get("teams");
+    rules::TeamsSpec t;
+    std::vector<rules::Problem> problems;
+    if (!tv || !rules::ParseTeams(*tv, &t, &problems) || !t.HasRoster()) return s;   // ParseSpec reports a bad member
+    s.has = true;
+    s.sides = t.sides;
+    s.sidesNumeric = t.sidesNumeric;
+    for (int i = 0; i < kEngineTeams; ++i) s.worms[i] = t.worms[i];
+    const std::shared_ptr<const rules::Registry> reg = rules::Current();
+    std::vector<std::string> used;
+    for (const rules::AiEntry& a : t.ai) {
+        RosterAi x;
+        x.name = a.name;
+        x.owner = a.owner;
+        x.persona = a.persona;
+        x.brain = a.Brain();
+        x.level = a.level;
+        x.worms = a.worms;
+        x.side = a.side;
+        x.seed = a.seed;
+        const rules::AiCatalog* c = reg ? reg->FindAi(x.brain) : nullptr;
+        const rules::AiPersonaDecl* p = c ? c->FindPersona(a.persona) : nullptr;
+        if (p) {
+            x.speech = p->speech;
+            x.cosmetics = p->cosmetics;
+            PickNames(p->wormNames, a.seed, &used, x.wormNames, 6);
+        } else {
+            LOG_WARN("[teams] ai: '%s': no persona '%s' of %s here; the team gets its owner's voice and plain worm names", a.name.c_str(),
+                     a.persona.c_str(), x.brain.c_str());
+        }
+        s.ai.push_back(std::move(x));
+    }
+    return s;
+}
+
+// The test modes of this match. They change what is written, so they act offline only: on one machine of an online match
+// they would desync it.
+RosterOptions RosterModes() {
+    RosterOptions o;
+    o.online = wum::Phase() != wum::SessionPhase::None;
+    const std::shared_ptr<const rules::MatchRules> m = rules::Applied();
+    if (!o.online && m && m->source == "replay") {
+        o.stock = g_replayStock;
+        o.only = g_replayOnly;
+        if (o.stock || o.only)
+            LOG_WARN("[teams] ai: the replay was recorded with%s%s (test only): used here too", o.stock ? " StockRoster" : "", o.only ? " RosterOnly" : "");
+        return o;
+    }
+    const bool allowed = !o.online && TestingOn();
+    for (const char* key : {"StockRoster", "RosterOnly"}) {
+        if (!TestKey(key)) continue;
+        if (allowed) {
+            (key[0] == 'S' ? o.stock : o.only) = true;
+            LOG_WARN("[teams] ai: [CpuTest] %s=1 (test only): %s", key,
+                     key[0] == 'S' ? "the game's own AI plays the roster's AI teams" : "the match has the roster's teams only");
+        } else {
+            LOG_ERROR("[teams] ai: [CpuTest] %s=1 is IGNORED: %s", key,
+                      o.online ? "it acts offline only (one machine with it would desync the match)" : "it needs [Testing] Enabled=1");
+            jlog::Rec("teams", jlog::Level::Error, "cputest_ignored").Str("key", key).Bool("online", o.online);
+        }
+    }
+    return o;
+}
+
+bool RestoreRoster(const char* why) {
+    if (!g_rosterBackup.held) return false;
+    const InitRestore r = RestoreInit(&g_mem, g_rosterBackup.init, g_rosterBackup.orig, g_rosterBackup.ours);
+    g_rosterBackup = RosterBackup{};
+    g_machine.Forget();   // the roster's image held the counts too
+    LOG_INFO("[teams] ai: the start data was put back (%s): %d field(s)%s", why, r.restored,
+             r.kept ? (", " + std::to_string(r.kept) + " changed by the game since and left").c_str() : "");
+    jlog::Rec("teams", jlog::Level::Info, "ai_restored").Str("why", why).Int("restored", r.restored).Int("kept", r.kept);
+    return true;
+}
+
+// Writes the roster into GM.GameInitData, before the counts are planned; sets the counts to plan with in *s.
+bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult* out, std::string* err) {
+    Roster& ro = g_vm.roster;
+    const RosterOptions o = RosterModes();
+    InitImage in;
+    if (!init || !ReadInit(&g_mem, init, &in) || in.n < 1 || in.n > kEngineTeams) {
+        *err = "GM.GameInitData is unreadable";
+        return false;
+    }
+    *out = ComposeRoster(in, spec, o);
+    for (const std::string& x : out->errors) {
+        LOG_ERROR("[teams] ai: NOT added: %s", x.c_str());
+        jlog::Rec("teams", jlog::Level::Error, "ai_left_out").Str("why", x);
+    }
+    ro.stock = o.stock;
+    ro.only = o.only;
+    g_rosterBackup.held = true;
+    g_rosterBackup.init = init;
+    g_rosterBackup.orig = in;
+    g_rosterBackup.ours = out->img;
+    if (!WriteInit(&g_mem, init, in, out->img)) {
+        *err = "writing the roster into GM.GameInitData failed";
+        return false;
+    }
+    for (int i = 0; i < kEngineTeams; ++i) s->worms[i] = out->worms[i];
+    return true;
+}
+
+// After the counts: what the match plays, for the report, the capture and the readers.
+void FinishRoster(const RosterSpec& spec, const RosterResult& rr) {
+    Roster& ro = g_vm.roster;
+    if (!ReadInit(&g_mem, g_rosterBackup.init, &g_vm.rosterImg)) return;
+    g_rosterBackup.ours = g_vm.rosterImg;   // the plan's counts are part of what the restore undoes
+    const InitImage& g = g_vm.rosterImg;
+    ro.ok = true;
+    ro.n = g.n;
+    int levels[kEngineTeams] = {};
+    for (int i = 0; i < g.n && i < kEngineTeams; ++i) {
+        RosterSlot& x = ro.slots[i];
+        const TeamBlock& b = g.t[i];
+        x.name = b.str[kIsName];
+        x.player = b.str[kIsPlayer];
+        x.worms = g_vm.p.counts[i];
+        x.alliance = b.num[kInAlly];
+        if (rr.ai[i] >= 0) {
+            const RosterAi& a = spec.ai[static_cast<size_t>(rr.ai[i])];
+            x.ai = true;
+            x.level = levels[i] = a.level;
+            x.persona = a.persona;
+            x.brain = a.brain;
+            x.seed = a.seed;
+        }
+        LOG_INFO("[teams] ai: team %d '%s' %s player %s worms %d alliance %d%s", i + 1, x.name.c_str(), x.ai ? "AI" : "human", x.player.c_str(),
+                 x.worms, x.alliance,
+                 x.ai ? (" level " + std::to_string(x.level) + " persona " + x.persona + " seed " + std::to_string(x.seed) + " skill " +
+                         std::to_string(b.num[kInSkill]) + " speech " + b.str[kIsSpeech] + " worms " + b.str[kIsW1] + ", " + b.str[kIsW2] + ", ...").c_str()
+                      : "");
+    }
+    ro.fnv16 = Hex16(FoldRoster(0xcbf29ce484222325ull, ro.n, g, g_vm.p.counts, levels));
+    LOG_INFO("[teams] ai: roster %s: %d teams (%d AI), turns start with alliance %d, queues %d/%d/%d/%d", ro.fnv16.c_str(), ro.n,
+             ro.n - rr.humans, g.allyToStart, g.allyTeam[0], g.allyTeam[1], g.allyTeam[2], g.allyTeam[3]);
+    jlog::Rec("teams", jlog::Level::Info, "ai_roster").Str("fnv", ro.fnv16).Int("teams", ro.n).Int("ai", ro.n - rr.humans)
+        .Bool("stock", ro.stock).Bool("only", ro.only);
+}
+
+// teams.ai: the roster of this match VM and every field of the live start data.
+bool VerbAi(std::string_view, void*) {
+    LOG_INFO("[teams] ai: layer %s; roster %s; StockRoster %d RosterOnly %d (Testing %d); backup %s", rules::roster::AiLayerReady() ? "ready" : "off",
+             g_vm.live && g_vm.roster.has ? RosterJson().c_str() : "none", TestKey("StockRoster") ? 1 : 0, TestKey("RosterOnly") ? 1 : 0, TestingOn() ? 1 : 0,
+             g_rosterBackup.held ? "held" : "none");
+    InitImage g;
+    if (!ReadInit(&g_mem, GameInitAddr(), &g)) {
+        LOG_INFO("[teams] ai: GM.GameInitData is unreadable");
+        return true;
+    }
+    LOG_INFO("[teams] ai: data: teams %d allyToStart %d allyTeam %d/%d/%d/%d", g.n, g.allyToStart, g.allyTeam[0], g.allyTeam[1], g.allyTeam[2], g.allyTeam[3]);
+    for (int i = 0; i < kEngineTeams; ++i) {
+        const TeamBlock& b = g.t[i];
+        std::string line;
+        for (const std::string& s : b.str) line += (line.empty() ? "'" : " '") + s + "'";
+        LOG_INFO("[teams] ai: data: T%d %s worms %d skill %d grave %d sweapon %d ally %d first %d handicap %d local %d custom %08x", i + 1, line.c_str(),
+                 b.num[kInWorms], b.num[kInSkill], b.num[kInGrave], b.num[kInSWeapon], b.num[kInAlly], b.num[kInFirst], b.num[kInHandicap], b.isLocal,
+                 static_cast<unsigned>(b.custom));
+    }
+    return true;
 }
 
 // melangeTeams(op, ...): the wrap chunk's calls into C (core.h WrapChunk). Never raises.
@@ -294,6 +524,8 @@ void Install() {
     simbridge::SetAfterInit(&AfterInit);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     testcmd::Register("teams.status", &VerbStatus);
+    testcmd::Register("teams.ai", &VerbAi);
+    rules::roster::SetAiLayerReady(true);   // roster documents can be acked and played (rules/roster_caps.h)
     w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
     t8::Install();    // the 8-team storage layer: verified now, written per match (docs/teams8-re.md "Storage layer"); after w32 (release hook)
     cputest::InstallStockTrace();   // [CpuTest] StockTrace=1 only (test only; docs/developer-guide.md "Stock AI trace")
@@ -318,13 +550,15 @@ void OnFrozen(const std::string* canonical) {
         ChooseTeams(g_frozenMax == t8::kMaxTeams ? t8::kMaxTeams : t8::kVanillaTeams,
                     g_frozenMax == t8::kMaxTeams ? "the frozen rules (teams.max 8)" : s.has ? "the frozen rules have 4 teams" : "the frozen rules are dropped");
     }
-    if (!s.has && !g_vm.live && !g_testArmed) LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
+    if (!s.has && !g_vm.live && !g_testArmed && !RestoreRoster("the frozen rules have no teams any more"))
+        LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
 }
 
 void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm = Vm{};
     g_vm.live = true;
     g_vm.p.vm = l5::ContextSerial();
+    RestoreRoster("missed at the last match VM's close");   // a frontend value changed since is left
     Spec s = ParseSpec(canonical);
     bool testWas = g_testArmed;
     if (g_testArmed) {
@@ -359,6 +593,16 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         LogRestore(g_machine.Restore(), "a match VM without teams");
         return;
     }
+    // The roster first: its teams are part of the start data the counts are planned from. A Test's teams have none.
+    const RosterSpec roster = testWas ? RosterSpec{} : ParseRoster(canonical);
+    RosterResult rr;
+    std::string rosterErr;
+    g_vm.roster.has = roster.has;
+    const bool rosterOk = !roster.has || InjectRoster(GameInitAddr(), roster, &s, &rr, &rosterErr);
+    if (!rosterOk) {
+        LOG_ERROR("[teams] ai: the roster is NOT applied: %s", rosterErr.c_str());
+        jlog::Rec("teams", jlog::Level::Error, "ai_failed").Str("error", rosterErr);
+    }
     SwapCtx ctx;
     ctx.L = L;
     const VmResult r = g_machine.Apply(GameInitAddr(), s, &Swap, &ctx);
@@ -374,6 +618,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.p.n = r.n;
     for (int i = 0; i < kEngineTeams; ++i) g_vm.p.counts[i] = r.counts[i];
     g_vm.p.wrap = ctx.done;
+    if (roster.has && rosterOk) FinishRoster(roster, rr);
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
              fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? (s.slots == kMaxSlots ? "on (32 slots)" : "on (mines hook only)") : "off",
@@ -392,7 +637,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
 void OnVmClosed() {
     if (!g_vm.live) return;
     g_vm.live = false;
-    LogRestore(g_machine.Restore(), "the match VM closed");
+    if (!RestoreRoster("the match VM closed")) LogRestore(g_machine.Restore(), "the match VM closed");
     if (w32::Mode() != 16) {
         w32::SetMode(16);
         LOG_INFO("[teams] w32 mode 16 (the match VM closed)");
@@ -439,8 +684,14 @@ void PublishApplied(uint64_t solverDigest) {
     for (int i = 0; i < kEngineTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
     g_vm.rep.digest = solverDigest;
     g_vm.rep.slots = g_vm.p.slots;
-    g_vm.rep.fnv16 = Hex16(TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv(),
-                                    g_vm.teams == t8::kMaxTeams ? t8::PatchSetFnv() : 0));
+    uint64_t fnv = TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv(),
+                            g_vm.teams == t8::kMaxTeams ? t8::PatchSetFnv() : 0);
+    if (g_vm.roster.has) {   // only with ai, sides, max or takeover: every other document reports 0.20's bytes
+        int levels[kEngineTeams] = {};
+        for (int i = 0; i < kEngineTeams; ++i) levels[i] = g_vm.roster.slots[i].level;
+        fnv = FoldRoster(fnv, g_vm.roster.n, g_vm.rosterImg, g_vm.p.counts, levels);   // n 0 when it could not be applied
+    }
+    g_vm.rep.fnv16 = Hex16(fnv);
     LOG_INFO("[teams] applied: teams fnv %s (%d teams, %s worms, solver digest %016llx)", g_vm.rep.fnv16.c_str(), g_vm.p.n,
              Counts(g_vm.p.counts, g_vm.p.n).c_str(), static_cast<unsigned long long>(solverDigest));
     jlog::Rec("teams", jlog::Level::Info, "published").Str("fnv", g_vm.rep.fnv16).Hex("digest", solverDigest);
@@ -451,5 +702,29 @@ Report Applied() { return g_vm.live ? g_vm.rep : Report{}; }
 void SetPublishSink(PublishFn fn) { g_sink = fn; }
 bool RecordingFeature() { return g_vm.live && g_vm.p.hasTeams; }
 bool RecordingFeature32() { return g_vm.live && g_vm.p.slots == 32; }
+
+Roster CurrentRoster() { return g_vm.live ? g_vm.roster : Roster{}; }
+
+std::string RosterJson() {
+    const Roster& r = g_vm.roster;
+    if (!g_vm.live || !r.has) return "";
+    jsonmini::Arr teams;
+    for (int i = 0; i < r.n; ++i) {
+        const RosterSlot& x = r.slots[i];
+        jsonmini::Obj o;
+        // A human's name is left out: the engine's text need not be UTF-8 (setup's own "teams" converts it).
+        o.Str("player", x.player).Int("worms", x.worms).Int("ally", x.alliance).Int("level", x.level);
+        if (x.ai) o.Str("name", x.name).Str("persona", x.persona).Str("brain", x.brain).Int("seed", x.seed);
+        teams.Raw(o.End());
+    }
+    return jsonmini::Obj().Str("fnv", r.fnv16).Bool("stock", r.stock).Bool("only", r.only).Raw("teams", teams.End()).End();
+}
+
+void SetReplayRosterModes(bool stock, bool only) {
+    g_replayStock = stock;
+    g_replayOnly = only;
+}
+
+bool StockRosterWaiver() { return TestKey("StockRoster") && TestingOn(); }
 
 }  // namespace melange::teams

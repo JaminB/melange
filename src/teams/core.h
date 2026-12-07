@@ -80,6 +80,7 @@ public:
     // document dropped while no match VM is up). Restored counts are held to 6 or fewer.
     RestoreResult Restore();
     const Backup& State() const { return b_; }
+    void Forget() { b_ = Backup{}; }           // the caller put the counts back itself (the roster's restore)
 
 private:
     Mem* m_;

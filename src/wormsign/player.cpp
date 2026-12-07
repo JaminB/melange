@@ -33,6 +33,7 @@
 #include "wormsign/rngtap.h"
 #include "wormsign/session.h"
 #include "rules/apply.h"
+#include "teams/apply.h"
 #include "teams/w32/w32.h"
 #include "wormsign/setup.h"
 
@@ -466,6 +467,7 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     melange::rules::UnfreezeReplay();
     if (!rec->rulesHash.empty() && !melange::rules::FreezeReplay(rec->rules, rec->rulesHash, &why))
         return refuse("recorded with match rules (" + rec->rulesHash.substr(0, 16) + ") that cannot be applied here: " + why);
+    melange::teams::SetReplayRosterModes(rec->rosterStock, rec->rosterOnly);
     const bool sameEngine = rec->engineHash == static_cast<int>(kEngineHashVersion);
     g_note.clear();
     if (!sameEngine) g_note = "recorded with engine hash v" + std::to_string(rec->engineHash) + ": ticks are not compared";

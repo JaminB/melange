@@ -32,6 +32,7 @@
 #include "rules/draft.h"
 #include "rules/lobby.h"
 #include "rules/registry.h"
+#include "teams/apply.h"
 #include "rules/report.h"
 #include "schemes/builder.h"
 #include "xom/xom.h"
@@ -158,6 +159,7 @@ void Build() {
     };
     std::vector<RegistryError> errors;
     auto reg = std::make_shared<Registry>(BuildRegistry(std::move(styles), ins, card, &errors));
+    reg->aiWaived = teams::StockRosterWaiver();
     for (const RegistryError& e : errors) {
         LOG_ERROR("[rules] %s: %s: %s", e.mod.c_str(), e.path.c_str(), e.text.c_str());
         jlog::Rec("rules", jlog::Level::Error, "registry_error").Str("mod", e.mod).Str("path", e.path).Str("why", e.text);

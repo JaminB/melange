@@ -986,6 +986,8 @@ void Roster() {
         bad(nw.reg, ai(""), "teams.ai[0]", "ai_unavailable", "AI teams without the brain mod");
         bad(nw.reg, R"({"takeover":{"on":true}})", "teams.takeover", "ai_unavailable", "takeover without the brain mod");
         Check(ValidateText(RosterDoc(R"({"max":8,"sides":[["ST:a"],["ST:b"]]})"), nw.reg, &r).empty(), "max and sides need no brain mod");
+        nw.reg.aiWaived = true;   // [CpuTest] StockRoster=1
+        Check(ValidateText(RosterDoc(ai("")), nw.reg, &r).empty(), "the test waiver accepts AI teams without their brain mod");
     }
     // A brain mod at another version: the resolved document's deps entry is ai_unavailable, not deps.
     {
