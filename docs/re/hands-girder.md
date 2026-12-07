@@ -131,7 +131,7 @@ All measured offline on the solo lease `L-20261207-002431-8dee` (section 7) by `
 
 - One `Girder.Place` that succeeds ends the kit (+0x2ac reaches +0x2a8 = 1, state 6, 0x55ac30): the worm is back to
   no weapon and the turn **goes on** (the turn clock kept running and the same worm could act). VERIFIED (after a place `test_state` stayed in
-  `play` with the same team and 250+ s left, and Skip Go could then be used: the pair run, section 7).
+  `play` with the same team and over 240 s left, and Skip Go could then be used: the pair run, section 7).
 - **One girder a turn.** With `Girder.AllowMultiple` 0 (every normal match) a place delays the girder: 0x55a3f0 sets
   the team's `Inventory<team>.WeaponDelays` entry for item 34 (`FUN_0065a496(0x22, 1)`), unless the weapon's properties
   flag +0x4a is set. This holds even when the rules give unlimited ammo and delay 0: on the pair, right after a place, a
