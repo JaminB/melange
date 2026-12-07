@@ -3,7 +3,7 @@
 //
 //   node core-reads.mjs base     W, the 0.20 build: records a plain Quick Game (level.test, 2x4 humans, no shots, the
 //                                turns run out) = a no-AI match the new build must replay unchanged
-//   node core-reads.mjs solo     W, this build: (1) the 0.20 recording replays clean (compared == matched); (2) a match
+//   node core-reads.mjs solo     W, this build: (1) the 0.20 recording replays clean with >= 100k extra sweeps; (2) a match
 //                                recorded with >= 100k extra sweeps (seeded), then replayed with none: compared ==
 //                                matched; (3) a match with 20 fired bazookas: each shell's sweep prediction (from its
 //                                p0/v0/a at first sight) against its crater (Land.NewShape) within 1 unit; a Sheep read
@@ -13,7 +13,8 @@
 //                                fired by press) with 20k sweeps on the owner and on the spectator each, pt desync PASS
 //
 // Flags: --out D, --build <dist> (this build, default <wt>/dist-va-corereads), --b20 <0.20 dist>, --seed N, --turns n,
-//        --shots n (20), --sweeps n (100000), --netsweeps n (20000), --inst W.
+//        --shots n (20), --sweeps n (100000), --netsweeps n (20000), --inst W (default --solo),
+//        --only live|replay.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -40,7 +41,7 @@ const TURNS = Number(a.turns || 10);
 const MAP = "Multi.DinerMight";
 const PY = process.env.PYTHON || "python";
 const STAMP = new Date().toISOString().replace(/\D/g, "").slice(4, 12);
-const INST = String(a.inst || "W").toUpperCase();
+let INST = String(a.inst || "").toUpperCase();   // default: pt lease --solo (W first, else a free A..D)
 fs.mkdirSync(OUT, { recursive: true });
 
 let L = null, H = "A", J = "B", c = null;
@@ -67,8 +68,8 @@ async function soloLease(build, purpose, mods) {
   const gb = freeGb();
   if (gb < 15) throw new Error(`C: has ${gb} GB free (< 15)`);
   for (let i = 0; i < 400 && !L; i++) {
-    const r = await pt(["lease", "--inst", INST, "--guards", "on,matchStarted", "--max-minutes", "50", "--agent", AGENT, "--purpose", purpose, "--wait", "3600"], { timeoutSec: 3640 });
-    if (r.ok) L = r.lease.id; else { log("waiting for", INST, String((r.reasons || [r.error]).join("; ")).slice(0, 160)); await sleep(10000); }
+    const r = await pt(["lease", ...(INST ? ["--inst", INST] : ["--solo"]), "--guards", "on,matchStarted", "--max-minutes", "50", "--agent", AGENT, "--purpose", purpose, "--wait", "3600"], { timeoutSec: 3640 });
+    if (r.ok) { L = r.lease.id; INST = r.lease.inst || r.lease.insts[0]; } else { log("waiting for", INST || "a solo instance", String((r.reasons || [r.error]).join("; ")).slice(0, 160)); await sleep(10000); }
   }
   if (!L) throw new Error("no lease");
   H = J = INST;
@@ -102,9 +103,24 @@ async function toMenu() {
   return false;
 }
 async function startTest(body) {
-  const r = await rpc(INST, "level.test", body, 60);
-  log("level.test", JSON.stringify(body).slice(0, 160), "->", JSON.stringify(r).slice(0, 300));
-  for (let i = 0; i < 100; i++) { await sleep(1000); const p = (await rpc(INST, "level.test.probe", {}))?.probe; if (p?.playing) return { r, p }; }
+  // A Test pressed within a couple of seconds of the last match's end only arms, and the menu's attract demo then starts
+  // first ("test failed ... the attract demo started first"): settle, and try again from the menu.
+  let r = null;
+  for (let k = 0; k < 3; k++) {
+    await sleep(k ? 3000 : 6000);
+    const m0 = await mark(L, INST);
+    r = await rpc(INST, "level.test", body, 60);
+    log("level.test", JSON.stringify(body).slice(0, 160), "->", JSON.stringify(r).slice(0, 300));
+    const t0 = Date.now();
+    while (Date.now() - t0 < 100000) {
+      await sleep(1000);
+      const p = (await rpc(INST, "level.test.probe", {}, 20))?.probe;
+      if (p?.playing) return { r, p };
+      if ((await melange(INST, m0, "\[levels\] test failed")).length) break;
+    }
+    await rpc(INST, "level.test.quit", {}, 20);
+    if (!(await toMenu())) { await keys(L, INST, "key ESCAPE;wait 2500"); await toMenu(); }
+  }
   return { r, p: null };
 }
 async function turnsStarted() { try { return (await cl(INST, "local m=wum.game.match() return wum.json.encode({n=m and m.turnsStarted or 0})"))?.n ?? 0; } catch { return 0; } }
@@ -157,26 +173,44 @@ async function replay(tag, rec, { during = null } = {}) {
   const cm = /compared (\d+), matched (\d+)/.exec(fin);
   const sweepLines = (await melange(INST, ml, "\\[gamestate\\] sweep")).map((l) => l.replace(/^.*\[gamestate\]/, "[gamestate]"));
   const res = { file, fin: fin.replace(/^.*\[wormsign\]/, "[wormsign]").slice(0, 300), fail: fail.slice(0, 300), facts, sweepLines };
-  c.add(`replay-${tag}-compared-equals-matched`, !!cm && cm[1] === cm[2] && +cm[1] > 1000 && !fail, res.fin || fail || "no finish line");
+  // The recording's last tick is the one level.test.quit tears the match down in. Quit is not a recorded input, so the
+  // replay, which plays on, cannot match that one tick; the control (the 0.20 build replaying its own recording, `base`)
+  // shows the same. Every tick before it must match, and the sim RNG at the last tick too.
+  const dv = /DIVERGENCE at tick (\d+):.*differing: ([\w,]+); rng (\w+)\/(\w+)/.exec(((await melange(INST, ml, "REPLAY DIVERGENCE"))[0]) || "");
+  res.divergence = dv ? { tick: +dv[1], differing: dv[2], rngEqual: dv[3] === dv[4] } : null;
+  res.compared = cm ? +cm[1] : 0; res.matched = cm ? +cm[2] : 0;
+  const teardownOnly = !!cm && !!dv && rec.ticks === +cm[1] && +dv[1] === rec.ticks - 1 && +cm[2] === +cm[1] - 1 && dv[2] === "worms,tasks" && dv[3] === dv[4];
+  c.add(`replay-${tag}-all-live-ticks-match`, !!cm && +cm[1] > 1000 && ((cm[1] === cm[2] && !dv) || teardownOnly), { fin: res.fin || fail || "no finish line", divergence: res.divergence, teardownOnly });
   await rpc(INST, "level.test.quit", {});
   await toMenu();
   return res;
 }
 
+/** n fired bazookas by replicated (recorded) input, the turns left to run out: craters and payloads in the recording. */
+async function baseShots(n) {
+  const r = [];
+  let after = 0;
+  for (let k = 0; k < n; k++) { const f = await firedTurn(after, "bazooka", `up:${200 + 150 * k}`, 500 + 150 * k, { endAfter: false }); r.push(f); if (!f.turn) break; after = f.turn; }
+  c.add("base-shots-fired", r.filter((x) => x.ok).length >= n, r);
+  return r;
+}
 async function baseMain() {
   c = new Checks(`core-reads-${RUN}`);
   save("replays-before.txt", listing(DOCS_REPLAYS).join("\n"));
   await soloLease(B20, "core-reads base: a plain match recorded on 0.20", [`va-probe=${PROBE_MOD}`]);
   const ver = (await melange(INST, null, "Melange 0\\.\\d+\\.\\d+ starting")).pop() || "";
   c.add("base-build-0.20", /Melange 0\.20\.0/.test(ver), ver.replace(/^.*(Melange \S+).*$/, "$1"));
-  const rec = await record("base020", { turns: 4, capSec: 240 });
+  const rec = await record("base020", { turns: 4, capSec: 240, during: () => baseShots(2) });
   fs.writeFileSync(`${OUT}/rec-base020.json`, JSON.stringify(rec, null, 1));
+  // the control: 0.20 replays its own recording
+  if (rec) c.fact("replay-control020", await replay("control020", rec));
 }
 
 // ---------------------------------------------------------------- the solo checks on this build
 /** (2) >= SWEEPS extra sweeps while the match records (the turns run out on their own). */
 async function stressDuring() {
-  const per = 60;
+  const per = 120;
+  await crl(INST, "return CR_READS.reset()");
   const r0 = await crl(INST, `return CR_READS.stress(${per}, ${SEED})`);
   const t0 = Date.now();
   let st = null;
@@ -262,7 +296,7 @@ async function bazookas() {
     const sh = shapes.find((x) => x.shell === s.h);
     if (!sh || !s.hit) { rows.push({ h: s.h, pred: s.hit, crater: sh?.pos ?? null, d: null }); continue; }
     const d = Math.hypot(sh.pos[0] - s.hit[0], sh.pos[1] - s.hit[1], sh.pos[2] - s.hit[2]);
-    rows.push({ h: s.h, pred: s.hit.slice(0, 3).map((v) => +v.toFixed(3)), crater: sh.pos.map((v) => +v.toFixed(3)), d: +d.toFixed(4), t: s.hit[3] });
+    rows.push({ h: s.h, pred: s.hit.slice(0, 3).map((v) => +v.toFixed(3)), crater: sh.pos.map((v) => +v.toFixed(3)), d: +d.toFixed(4), t: s.hit[3], flewMs: s.lastNow ? s.lastNow - s.t0 : null });
   }
   save("bazooka-rows.json", rows);
   const good = rows.filter((r) => r.d != null && r.d <= 1);
@@ -292,17 +326,20 @@ async function soloMain() {
   await soloLease(BUILD, "core-reads solo: sweeps in replays, bazooka predictions, entities, ammo", [`va-probe=${PROBE_MOD}`, `cr-reads=${CR_MOD}`]);
   const ver = (await melange(INST, null, "Melange 0\\.\\d+\\.\\d+ starting")).pop() || "";
   c.fact("version", ver.replace(/^.*(Melange \S+).*$/, "$1"));
+  if (String(a.only || "") !== "live") {
   // (1) the 0.20 plain match replays unchanged
   let base = null;
   try { base = JSON.parse(fs.readFileSync(`${OUT}/rec-base020.json`, "utf8")); } catch { /* */ }
-  if (base) c.fact("replay-base020", await replay("base020", base));
-  else c.add("replay-base020-compared-equals-matched", false, "no rec-base020.json: run `base` first");
+  if (base) c.fact("replay-base020", await replay("base020", base, { during: stressDuring }));
+  else c.add("replay-base020-all-live-ticks-match", false, "no rec-base020.json: run `base` first");
+  if (String(a.only || "") === "replay") return;
   // (2) the stress recording, replayed without sweeps
   const rec = await record("stress", { turns: 3, capSec: 420, during: stressDuring });
   if (rec) {
     fs.writeFileSync(`${OUT}/rec-stress.json`, JSON.stringify(rec, null, 1));
     c.add("stress-engine-count", rec.sweepLines.some((l) => { const m = /sweep: (\d+) calls/.exec(l); return m && +m[1] >= SWEEPS; }), rec.sweepLines.slice(-2));
     c.fact("replay-stress", await replay("stress", rec));
+  }
   }
   // (3) a live match
   await toMenu();

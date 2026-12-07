@@ -78,7 +78,7 @@ local function trackFrame()
     seen[e.handle] = true
     if (e.kind == "projectile") and e.motion == "parabolic" and not S.shells[e.handle] then
       local h = wum.game.sweep(e.p0, e.v0, e.a, 10000)
-      local rec = {h = e.handle, label = e.label, now = now, t0 = e.t0, p0 = v3(e.p0), v0 = v3(e.v0), a = v3(e.a),
+      local rec = {h = #S.log + 1, handle = e.handle, label = e.label, now = now, t0 = e.t0, p0 = v3(e.p0), v0 = v3(e.v0), a = v3(e.a),
                    hit = h and {h.x, h.y, h.z, h.t, h.frame} or false}
       S.shells[e.handle] = rec
       S.log[#S.log + 1] = rec
@@ -113,7 +113,8 @@ local function trackFrame()
   for h, rec in pairs(S.shells) do
     if not rec.gone and not seen[h] then
       rec.gone = true
-      out("shell-", {h = h, last = rec.last, lastP0 = rec.lastP0, lastNow = rec.lastNow, hit = rec.hit})
+      S.shells[h] = nil  -- the engine reuses handles: a later shell may come with this one
+      out("shell-", {h = rec.h, last = rec.last, lastP0 = rec.lastP0, lastNow = rec.lastNow, hit = rec.hit})
     end
   end
   -- worm states: log each change of the active worm's state
