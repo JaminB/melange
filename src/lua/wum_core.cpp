@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "core/game.h"
 #include "lua/sandbox_core.h"
+#include "lua/wum_game_nav.h"
 #include "melange/gamestate.h"
 #include "melange/weapons.h"
 #include "tools/json_mini.h"
@@ -594,7 +595,7 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kGame[] = {{"scene", GameScene}, {"inMatch", GameInMatch}, {"online", GameOnline},
                                      {"turn", GameTurn}, {"tick", GameTick}, {"worms", GameWorms}, {"teams", GameTeams},
                                      {"activeWorm", GameActiveWorm}, {"slots", GameSlots}, {"theme", GameTheme},
-                                     {"landRay", GameLandRay},
+                                     {"landRay", GameLandRay}, {"nav", GameNav},
                                      {"match", GameMatch}, {"ui", GameUi}, {"notes", GameNotes},
                                      {nullptr, nullptr}};
     struct Ns {
