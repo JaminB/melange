@@ -290,6 +290,12 @@ can ask for 8 teams it has run with #1077's bytes, so the game's tables hold slo
 boot pass (the same reason w32 never patches the worm init bound 0x50d487). The init rows are in the set only so the
 patched code is consistent as a whole.
 
+**Slots 04 and 05 already exist** [V, game run L-20261207-003953-f1ea]: the game's own data carries `Team.Data04/05`,
+`TeamPersist.Data04/05` and `Inventory.Team04/05`, so the boot pass makes 6 containers (06 and 07), not 12, and keeps the
+game's 04 and 05. Their alliance bytes (+0x6c) are **4 and 5**, outside the 4-entry alliance table; the clones 06 and 07
+carry slot 03's alliance 3. t8-init must set the alliance (0..3) of every team 4..7 before anything reads it (0x50cae0
+indexes the colour table by it).
+
 **The static thunks** [V]: each old table is an array of 4 handle objects built at CRT start by
 `eh vector ctor iterator(table, 4, 4, 0x4054ba, 0x4194bb)` (0x7e1e80, 0x7e1eb0, 0x7e1f10; 0x4054ba zeroes) with an
 atexit `eh vector dtor iterator` (0x8067e0, 0x806800, 0x806840). They stay on the old tables (which keep handles 0..3 in
