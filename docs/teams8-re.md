@@ -390,6 +390,11 @@ set with `Part::Storage`.
   while it lives (`rules.test` at the match VM; the VM close). After the bytes are switched, `wormmgr::Move` moves each live
   object's vectors (found in the class's own instance list, head 0x95fe58). Going to 4 it frees team vectors 4..7.
 - The EH unwind funclets of the ctor and dtor (0x7d6ef8, 0x7d6f15) are in the set.
+- **Run** [V, L-20261207-144421-e826]: a 4-team match in mode 8 played 14 turns in #1077's order (its first 6 turns are those
+  of the mode 4 match after it), team 0 unspawned left both its vectors and was skipped. One switch each way moved a live
+  object (4 -> 8 at the demo's match VM, 8 -> 4 at the VM close after `GameLogic.QuitGame`); the next match was clean. Teams
+  4..7 with worms are t8-init's test: after the VM close their vectors are gone while the alliance vectors still list
+  them, so nothing may start a turn then.
 - `teams.t8 dump` also logs `[t8] wormmgr [{addr, teams: [[worms]..], alliances: [[teams]..]}]`.
 
 ```sh
