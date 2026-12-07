@@ -18,6 +18,7 @@ extern "C" {
 
 #include "teams/core.h"
 #include "teams/nostats.h"
+#include "teams/cpu/state.h"
 #include "teams/roster.h"
 #include "teams/w32/w32.h"
 
@@ -1045,6 +1046,137 @@ void TestNoStats() {
     Expect(ns::Armed(Doc{false, false, true}) && !ns::Skips(Doc{false, false, true}, false) && ns::Skips(Doc{false, false, true}, true),
            "no stats: takeover only once one happened");
 }
+
+// ---------------------------------------------------------------- AI teams: inputs, idle turns, the stock fallback
+namespace c = melange::teams::cpu;
+
+struct Cpu {
+    c::State s;
+    bool engineAi[c::kTeams] = {};
+    Cpu() {   // two human teams, then an AI team of each player; seat 4 is a frontend CPU team
+        const char* key[] = {"A", "B", "A", "B", "A"};
+        for (int i = 0; i < 5; ++i) s.t[i].owner = s.t[i].player = key[i];
+        s.t[2].roster = s.t[3].roster = true;
+        s.t[2].level = 3;
+        s.t[3].level = 6;
+        engineAi[4] = true;
+    }
+    c::Flip Start(int team) {
+        const c::Flip f = s.OnActivate(team, engineAi[team]);
+        if (f != c::Flip::None) engineAi[team] = f == c::Flip::On;
+        s.OnTurnStarted();
+        return f;
+    }
+    c::TurnEnd End(bool timer) {
+        if (timer) s.OnTimedOut();
+        s.OnInputDisabled();
+        s.OnInput();   // a late message is not this turn's input
+        return s.OnTurnEnded();
+    }
+    c::Flip Dead(int team) {
+        const c::Flip f = Start(team);
+        End(true);
+        return f;
+    }
+};
+
+void TestCpu() {
+    using c::Alive;
+    using c::Flip;
+    Cpu x;
+    Expect(x.s.Current() == -1 && x.s.OnTurnEnded().team == -1, "cpu: no turn yet");
+    x.Start(0);
+    x.s.OnInput();
+    x.s.OnInput();
+    auto e = x.End(true);
+    Expect(e.team == 0 && e.inputs == 2 && !e.dead && e.idleTurns == 0 && x.s.Turn() == 1, "cpu: a human turn with inputs");
+    x.Dead(0);
+    e = (x.Start(0), x.End(true));
+    Expect(e.dead && e.idleTurns == 2 && !e.newlyMarked && !x.s.t[0].marked, "cpu: a human team's idle turns count, never a fallback");
+    e = (x.Start(0), x.End(false));
+    Expect(!e.dead && e.idleTurns == 2, "cpu: a turn that damage ended leaves the count");
+    x.Start(0);
+    x.s.OnInput();
+    Expect(x.End(false).idleTurns == 0, "cpu: one input starts it again");
+
+    // dead -> fallback at the next own turn, until PilotAlive
+    e = (x.Start(2), x.End(false));
+    Expect(!e.dead && !x.s.t[2].marked, "cpu: a roster turn ended early without input is not dead");
+    e = (x.Start(2), x.End(true));
+    Expect(e.dead && e.newlyMarked && x.s.t[2].marked && !x.s.FallbackTurn(2), "cpu: a dead roster turn marks the team, no more");
+    Expect(x.Start(1) == Flip::None, "cpu: another team's turn");
+    Expect(x.s.OnPilotAlive(2) == Alive::NotOwner && x.s.t[2].marked, "cpu: another player's turn cannot say it is alive");
+    x.End(false);
+    Expect(x.s.OnActivate(2, false) == Flip::On && x.s.FallbackTurn(2), "cpu: the stock AI from the next own turn's Activate");
+    Expect(x.s.OnActivate(2, true) == Flip::None, "cpu: a worm change in the turn does nothing");
+    x.engineAi[2] = true;
+    x.s.OnTurnStarted();
+    x.s.OnInput();
+    Expect(x.s.OnActivate(2, true) == Flip::None, "cpu: nor after the start");
+    Expect(x.s.OnPilotAlive(2) == Alive::Returning && x.s.FallbackTurn(2), "cpu: alive in the fallback turn: not in mid-turn");
+    e = x.End(true);
+    Expect(!e.dead && e.stock && e.inputs == 0 && e.idleTurns == 1, "cpu: a fallback turn counts nothing");
+    x.Dead(1);
+    Expect(x.Start(2) == Flip::Off && !x.s.FallbackTurn(2), "cpu: its pilot plays at the following own turn");
+    x.s.OnInput();
+    e = x.End(false);
+    Expect(e.inputs == 1 && e.idleTurns == 0 && !x.s.t[2].marked, "cpu: and its inputs count again");
+
+    // the fallback stays without a word; alive before the flip cancels it
+    x.Dead(3);
+    x.Start(1);
+    Expect(x.s.OnPilotAlive(3) == Alive::Cancelled && x.s.OnPilotAlive(3) == Alive::Ignored, "cpu: alive before the switch cancels it");
+    x.End(false);
+    Expect(x.Dead(3) == Flip::None && x.Dead(3) == Flip::On && x.Dead(3) == Flip::None && x.s.FallbackTurn(3), "cpu: else it stays");
+    x.Start(1);
+    Expect(x.s.OnPilotAlive(3) == Alive::Returning, "cpu: alive in the owner's human turn");
+    x.End(false);
+    Expect(x.Dead(3) == Flip::Off && x.s.t[3].marked && x.Dead(3) == Flip::On, "cpu: dead again: fallback again");
+
+    Cpu off;   // offline: no player keys
+    for (auto& y : off.s.t) y.owner = y.player = "";
+    off.Dead(2);
+    off.Start(0);
+    Expect(off.s.OnPilotAlive(2) == Alive::Cancelled, "cpu: offline every turn is this machine's");
+
+    // frontend CPU teams are never touched, taken seats are computer teams
+    Expect(x.Dead(4) == Flip::None && x.s.t[4].idleTurns == 0, "cpu: a frontend CPU team is the game's own");
+    x.Dead(0);
+    x.s.Take(0, 4, "fremen", 9, "B");
+    Expect(x.s.t[0].Computer() && x.s.t[0].owner == "A" && x.s.t[0].player == "B" && x.s.t[0].idleTurns == 0, "cpu: a taken seat");
+    Expect(x.Dead(0) == Flip::None && x.Start(0) == Flip::On, "cpu: a taken seat falls back too");
+    x.End(true);
+    x.Start(1);
+    Expect(x.s.OnPilotAlive(0) == Alive::Returning, "cpu: its player is who plays it now");
+    x.End(true);
+    Expect(x.Dead(0) == Flip::Off, "cpu: and comes back");
+    x.Dead(0);
+    x.s.GiveBack(0);
+    Expect(!x.s.t[0].Computer() && x.s.t[0].player == "A" && x.Start(0) == Flip::Off, "cpu: reclaimed in a fallback: the human plays");
+    x.End(false);
+    x.s.Take(2, 1, "x", 1, "B");
+    Expect(!x.s.t[2].taken, "cpu: a roster team cannot be taken");
+    Expect(c::StockLevel(6) == 5 && c::StockLevel(1) == 1 && c::StockLevel(0) == 1, "cpu: God is CPU5");
+
+    uint8_t a[c::State::kHashBytes], b[c::State::kHashBytes];
+    Cpu p, q;
+    Expect(p.s.HashBytes(a, sizeof a) == sizeof a && q.s.HashBytes(b, sizeof b) == sizeof b && !std::memcmp(a, b, sizeof a), "cpu: equal states, equal bytes");
+    p.Start(2);
+    q.Start(2);
+    p.s.OnInput();
+    p.s.HashBytes(a, sizeof a);
+    q.s.HashBytes(b, sizeof b);
+    Expect(std::memcmp(a, b, sizeof a) != 0 && p.s.HashBytes(a, 4) == 0, "cpu: one input differs");
+    size_t n = 0;
+    const c::InputName* in = c::Inputs(&n);
+    bool clean = n > 60;
+    std::map<std::string, int> seen;
+    for (size_t i = 0; i < n; ++i) {
+        const std::string s = in[i].name;
+        if (seen[s]++ || s.find("Camera") != s.npos || s.find("SomeInput") != s.npos || s.find("Melange.") == 0 || s.find("Panel.") != s.npos) clean = false;
+    }
+    Expect(clean, "cpu: the input list has no camera, signal or repeated name");
+}
 }  // namespace
 
 int main() {
@@ -1057,6 +1189,7 @@ int main() {
     TestRoster();
     TestRosterMemory();
     TestNoStats();
+    TestCpu();
     printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

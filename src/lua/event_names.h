@@ -32,7 +32,7 @@ inline constexpr const char kInputChar[] = "melange.input.char";    // {text} (f
 inline constexpr const char kInputPaste[] = "melange.input.paste";  // {text} (focus only, Ctrl+V)
 
 // wum.game (every listener)
-inline constexpr const char kTurn[] = "melange.turn";  // {index, team, worm, mine, ai, online}
+inline constexpr const char kTurn[] = "melange.turn";  // {index, team, worm, mine, ai, online[, pilot, fallback]}
 inline constexpr const char kUi[] = "melange.ui";      // {weaponPanel, pause, readyIntro}
 
 // wum.level.water's sea material (every listener, Melange 0.15): {on = true, r, g, b, opacity, reflection, foam} when

@@ -27,6 +27,10 @@ void TestGameTurn() {
     g.phase = "retreat";
     ExpectEq(Eval(nullptr, "local t = wum.game.turn(); return t.team .. ',' .. t.worm .. ',' .. tostring(t.ai) .. ',' .. tostring(t.mine) .. ',' .. t.phase"),
              "0,0,true,false,retreat", "team and worm 0 are present (0 is a value)");
+    ExpectEq(Eval(nullptr, "local t = wum.game.turn(); return tostring(t.pilot) .. ',' .. tostring(t.fallback)"), "nil,nil", "no pilot or fallback without a roster");
+    g.computer = g.pilot = g.fallback = true;
+    ExpectEq(Eval(nullptr, "local t = wum.game.turn(); return tostring(t.pilot) .. ',' .. tostring(t.fallback)"), "true,true", "an AI team's turn");
+    g.computer = g.pilot = g.fallback = false;
     Expect(Eval(nullptr, "wum.game.turn().phase = 'x'; return 1") == "1", "the returned table is a copy");
     ExpectEq(Eval(nullptr, "return wum.game.turn().phase"), "retreat", "and changing it changes nothing");
 

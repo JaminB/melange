@@ -102,7 +102,7 @@ Names:
   - `melange.note` `{mod, key, seq, value}` (Melange 0.21): a sim mod changed a note with `wum.sim.note`; `value` is
     absent when the key was cleared. Sent in call order, the same on every machine. See
     [AI hints and notes](#ai-hints-and-notes).
-  - `melange.turn` `{index, team, worm, mine, ai, online}`: a turn started (after the game state snapshot of that
+  - `melange.turn` `{index, team, worm, mine, ai, online[, pilot, fallback]}`: a turn started (after the game state snapshot of that
     frame); see `wum.game.turn()`. `melange.ui` `{weaponPanel, pause, readyIntro}`: one of `wum.game.ui()`'s flags
     changed. (Melange 0.12)
   - `melange.lobby.enter` `{isHost}`, `melange.lobby.leave`, `melange.lobby.members`, `melange.lobby.owner`
@@ -175,11 +175,11 @@ Read-only game state.
 | `wum.game.scene()` | `"boot"`, `"menu"`, `"loading"` or `"match"`. |
 | `wum.game.inMatch()` | A match (including the attract demo) is running. |
 | `wum.game.online()` | A net session exists: the online lobby, its loading screens, the match and its results (Melange 0.12; before 0.12 it was true only once the online match was running). |
-| `wum.game.turn()` | `{index, team, worm, ai, mine, phase}`: `index` = turns started in this match, counted from 1 as `sim.turnStarted`'s `turn` is (before Melange 0.13 a first turn that started in the frame the match's VM appeared was missed, so `index` ran one behind for the whole match); `team` = the current team's index and `worm` = the active worm's index, both absent between turns; `ai` = the current team is computer-controlled; `mine` = the current turn is played on this machine (online: the turn owner's player is local, kept across the gap between turns; offline: the team is local and not AI); `phase` = `"intro"` (the hot-seat timer), `"play"`, `"retreat"`, `"settle"` or `"none"`. The fields after `index` are Melange 0.12. |
+| `wum.game.turn()` | `{index, team, worm, ai, mine, phase}`: `index` = turns started in this match, counted from 1 as `sim.turnStarted`'s `turn` is (before Melange 0.13 a first turn that started in the frame the match's VM appeared was missed, so `index` ran one behind for the whole match); `team` = the current team's index and `worm` = the active worm's index, both absent between turns; `ai` = the current team is computer-controlled; `mine` = the current turn is played on this machine (online: the turn owner's player is local, kept across the gap between turns; offline: the team is local and not AI); `phase` = `"intro"` (the hot-seat timer), `"play"`, `"retreat"`, `"settle"` or `"none"`. The fields after `index` are Melange 0.12. In the turn of an [AI team](#ai-teams) (Melange 0.21) `ai` is `true` and `mine` is `false` on every machine, and two more fields may be there: `pilot = true` on the machine that plays the turn, `fallback = true` when the game's own AI plays it. |
 | `wum.game.ui()` | `{weaponPanel, pause, readyIntro, feCursor, attract}` booleans: the weapon panel is open, a pause menu or popup is up, the "Ready?" turn intro shows, the frontend's own menu cursor is active, the attract demo runs. `nil` on an unrecognised build. Changes are also sent as `melange.ui`. (Melange 0.12) |
 | `wum.game.tick()` | Simulation ticks (50 per second) since the match started, when the sim bridge is running; otherwise 0. |
 | `wum.game.worms()` | The worms of the current match, an array of `{slot, team, name, health, alive, pos={x,y,z}, vel={x,y,z}, yaw, weapon}` (`vel` is the engine's own velocity in world units per second: the game keeps it per millisecond of game time and Melange multiplies by 1000; it is the worm's physics velocity, so it is about zero while the worm stands or walks and large while it flies, falls or is knocked back; `weapon` is the weapon id, absent when none; `yaw` is the facing angle in radians about +Y, the facing direction is `(sin yaw, 0, cos yaw)`, it is not wrapped to a range and it spins while a worm is thrown; `aim` (Melange 0.16) is the aim pitch in radians, the angle an aimed weapon fires at; `clone` (Melange 0.16) is the name of the weapon clone the active worm holds, for example `"kWeaponGraveSpade"`, with `weapon` its base's id, and absent for a vanilla weapon; `voice` (Melange 0.17) is the speech bank the game speaks the worm with, such as `"voclassi"`, for `wum.audio.voice`, absent when it could not be read). Empty outside a match; `nil, "unavailable"` on an unrecognised game build or with `[GameState] Enabled=0`. It lists the worms of slots 0 to `wum.game.slots() - 1`: up to 16, or up to 32 in a 32-slot match (Melange 0.20). Melange 0.21 adds `state`, `physicsState`, `anchored`, `moveScale` and `poisoned`; see [world reads](#world-reads-melange-021). |
-| `wum.game.teams()` | The teams of the current match, an array of `{slot, name, active, ai, local, voice}`; empty outside a match, `nil, "unavailable"` as above. `voice` (Melange 0.17) is the team's speech bank, such as `"voclassi"`, for `wum.audio.voice`; it is absent when it could not be read (in build #1077 the team's own field is empty during a match, so the worms' `voice` is the one to use). `alliance` (Melange 0.21) is the team's allied group: teams with the same number play on one side. |
+| `wum.game.teams()` | The teams of the current match, an array of `{slot, name, active, ai, local, voice}` (`ai` is also `true` for a roster AI team or a seat the computer took, Melange 0.21); empty outside a match, `nil, "unavailable"` as above. `voice` (Melange 0.17) is the team's speech bank, such as `"voclassi"`, for `wum.audio.voice`; it is absent when it could not be read (in build #1077 the team's own field is empty during a match, so the worms' `voice` is the one to use). `alliance` (Melange 0.21) is the team's allied group: teams with the same number play on one side. |
 | `wum.game.activeWorm()` | The slot of the worm whose turn it is, or `nil`. |
 | `wum.game.slots()` | The worm slots of the current match: `16`, or `32` when the agreed rules say `teams.slots: 32` (four teams of eight; see [rules.md](rules.md)). Slots run from 0 to `slots() - 1`; `wum.game.worms()`, `wum.game.turn().worm` and `wum.game.activeWorm()` use the same slots. Melange 0.20; on an older core use `(wum.game.slots and wum.game.slots()) or 16`. |
 | `wum.game.theme()` | The level theme of the current match as the game names it (for example `"SPACE"`), or `nil` outside a match. |
@@ -1406,6 +1406,39 @@ wum.events.on("melange.note", function(e)
   if e.mod == "kindjal" and e.key == "execUsed" then used = e.value or {} end
 end)
 local spade = wum.game.notes("kindjal").execUsed
+```
+
+## AI teams
+
+Melange 0.21. A match whose rules document has AI teams ([rules.md](rules.md)) plays them as human teams of their owner's
+machine. What every machine knows about them:
+
+- **Client side:** `wum.game.turn()`, the `melange.turn` event and `wum.game.teams()` (above). For a roster AI team or a
+  seat the computer took, `ai` is `true` and `mine` is `false` everywhere. `pilot = true` is present only on the machine
+  that plays the turn and `fallback = true` only in a turn the game's own AI plays. Without a roster nothing changes.
+- **Sim side (Lua 5.0):** `wum.sim.cpu(team)`, with the team's index as `wum.game.teams()[i].slot` has it (0-based). It
+  returns `nil, reason` in a match without a roster (`"no roster"`), for a team that does not play (`"no team"`) and for
+  a `team` that is not a number. Otherwise a handle with these methods. Every value is a fact of the sim, equal on every
+  machine at the same tick, and covered by the Wormsign contributor `melange.cpu`:
+
+| Method | Value |
+|---|---|
+| `isRoster()` | An AI team of the rules document. |
+| `taken()` | A human seat the computer plays. |
+| `level()` | 1 to 6; 0 for a human team. |
+| `persona()`, `seed()` | The document's persona id (`""` for a human team) and seed. |
+| `owner()` | The player key the team belongs to, such as `"ST:dbba0"`; `""` offline. |
+| `player()` | The key of the player whose machine plays the team now: the owner's, unless the seat was taken. |
+| `inputs()` | The gameplay inputs applied in the team's current (or last) turn. |
+| `idleTurns()` | The team's own turns in a row that the turn timer ended without an input. |
+| `fallback()` | The game's own AI plays the team's turns now. |
+
+What counts as an input and when the fallback starts and ends: [developer-guide.md](developer-guide.md#ai-teams).
+
+```lua
+-- sim: how long has this team done nothing?
+local c = wum.sim.cpu and wum.sim.cpu(2)
+if c and c:isRoster() and c:idleTurns() > 0 then ... end
 ```
 
 ## `wum.wormsign`

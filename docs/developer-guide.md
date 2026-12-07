@@ -907,6 +907,7 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.carve(x, y, z, radius)`, `carveLine(x0, y0, z0, x1, y1, z1, radius[, step])` | Removes land without an explosion (Melange 0.16); see [Carving the land](#carving-the-land) |
 | `wum.sim.melee.claim/on/off/held/reach/mode/strike/result/list` | Takes over a vanilla melee weapon's fire input and hits (Melange 0.16); see [Melee weapons](#melee-weapons-wumsimmelee) |
 | `wum.sim.hints([mod])` | Melange 0.21: a copy of a content mod's `spice.json` `ai` block (the calling mod's own without an argument), or `nil`; the same on every machine. See [lua-api.md](lua-api.md#wumsimhints) |
+| `wum.sim.cpu(team)` | Melange 0.21: the facts of an AI team (level, inputs, idle turns, fallback), equal on every machine. See [lua-api.md](lua-api.md#ai-teams) |
 | `wum.sim.note(key, value)` | Melange 0.21: publishes a live fact for client mods (`wum.game.notes`, `melange.note`): latest value per key, at most 1 KB as JSON and 64 keys per mod, `nil` clears. Presentation only: the match, Wormsign and replays are untouched. See [lua-api.md](lua-api.md#wumsimnote) |
 | `wum.sim.announce(text[, seconds])` | Shows `text` (at most 160 bytes of UTF-8) centred near the top of the screen for `seconds` (0.5 to 15, default 4), up to three at once (a fourth replaces the oldest); returns `true`. Every machine runs the sim, so every player sees it. It only draws ([SimAnnounce], after the engine's HUD): the match, Wormsign and replays are untouched, so it is safe in deterministic code. Melange 0.14; check `if wum.sim.announce then` |
 
@@ -1264,6 +1265,59 @@ The new Wormsign contributors (`melange.land`, `melange.wormkill`, `melange.mele
 modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player needs the same Melange.
 Melange 0.18 adds `melange.wormdamage` the same way.
 Melange 0.18 adds `melange.wormmove` (the move scales) the same way, so a 0.17 and a 0.18 peer differ at tick 0 too.
+
+## AI teams
+
+A roster AI team (docs/rules.md "AI teams") is a human team to the engine: the machine that owns it posts its inputs, and
+the network carries them like any player's. `src/teams/cpu` adds the facts around that. They are there only in a match
+whose rules document has a roster: at the match VM's creation it hooks the engine's `Activate` (0x5aaac0), subscribes to
+the messages below, registers `Melange.PilotAlive` and adds the Wormsign contributor `melange.cpu`. At the VM's close the
+hook, the subscriptions and the contributor come out. A match without a roster has none of it and logs no `[cpu]` line.
+
+**Inputs.** `inputs()` of [`wum.sim.cpu`](lua-api.md#ai-teams) counts applied input messages from a closed list
+(`src/teams/cpu/state.cpp`), from `GameLogic.Turn.Started` to `Net.DisableAllInput` of a turn:
+
+- the worm's `Input.*` buttons, pressed and released: MoveForward, MoveBackward, MoveLeft, MoveRight, TurnLeft, TurnRight,
+  AimUp, AimDown, Jump, JumpBack, Fire, FireUtil, Fuse, Bounce, Jetpack.Forward/Back/Left/Right; and
+  AutoAimLeft/Right, WormSelectCyclePressed, WormSelectAcceptPressed;
+- the axes Input.AimMouse, MoveX, MoveY, AimMoveX, AimMoveY, Rope.SwingX and SwingY, when the value is not 0;
+- Fly.Yaw/Pitch/Roll, Girder.Move/Raise/Lower/Place/Cancel and NinjaRope.Shorten/Lengthen/Swing;
+- Weapon.DelayedPanelChanged, the weapon panel's pick.
+
+Never counted: the camera, first-person and blimp views, menus, taunts, `Input.SomeInputFrom`, Melange's signals, the
+engine's time sync and validation, anything a Lua script sends, and everything in a turn the game's own AI plays.
+
+**Idle and dead turns.** A turn is dead when the turn timer itself ended it (the engine's own `Timer.TurnTimedOut`, not a
+script's `wum.sim.endTurn`) and it had no input. It adds 1 to `idleTurns()`; a turn with an input sets it to 0. A turn
+that ended early without an input (damage, death, drowning, sudden death) and a fallback turn leave it as it is.
+
+**The stock fallback.** If the machine's brain stops, the team must not stand still all match:
+
+1. A roster AI team or a taken seat whose turn was dead is marked.
+2. At its next own turn, as its worm is activated, every machine flags the team as the game's CPU team (team `+0x6e`,
+   `+0x74`) and runs the game's own copy of `AIParams.CPU<level>` into its worms (God plays as CPU5). The game's own AI
+   then plays in lockstep, this turn and the next ones.
+3. The machine that plays the team posts `Melange.PilotAlive` (`teams::cpu::PostAlive`), in any turn of its player: a
+   human turn, another AI team's, or the fallback turn. It clears the mark. If the team was not switched yet, it never
+   is; otherwise it is switched back at its next own turn. There is never a switch in mid-turn: `Activate` copies the flag
+   into the worm, and the walk and aim code read that copy.
+
+A post is sent only while the engine sends inputs (that player's turn, before `Net.DisableAllInput`, not paused); a
+message posted outside would be applied on one machine alone. Receivers ignore it in a turn of another player.
+
+**AIParams.** The match's `AIParams.Worm*` and `AIParams.CPU1..5` are copied at the VM's creation and put back at its
+close, so a fallback leaves nothing for the next match. The log has a digest of both moments.
+
+```
+[cpu] team 2 level 3 persona fremen owner ST:dbba0 seed 917253
+[cpu] turn 7 team 3 ended: inputs=0 idle=1 dead=1 simT=214560: the stock AI plays its next turn
+[cpu] fallback on: team 3 turn 11 level 6 plays as CPU5, simT=352040
+[cpu] alive: team 3 turn 15 simT=498220: its pilot plays from its next turn
+[cpu] fallback off: team 3 turn 19, its pilot plays again, simT=602400
+```
+
+Verbs: `cpu.status`; `cpu.alive <team>` (posts PilotAlive); `cpu.hurt <team> <ticks>` (tests only, `[Testing] Enabled=1`,
+on every machine before that turn: the team's active worm takes damage that many ticks into its next turn).
 
 ## Roster test modes
 

@@ -377,6 +377,14 @@ int GameTurn(lua_State* L) {
     lua_setfield(L, -2, "ai");
     lua_pushboolean(L, g.mine);
     lua_setfield(L, -2, "mine");
+    if (g.computer && g.pilot) {  // Melange 0.21, AI teams: only when true
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "pilot");
+    }
+    if (g.computer && g.fallback) {
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "fallback");
+    }
     lua_pushstring(L, g.phase);
     lua_setfield(L, -2, "phase");
     return 1;
@@ -510,7 +518,7 @@ int GameTeams(lua_State* L) {
         lua_pushstring(L, t.name);
         lua_setfield(L, -2, "name");
         SetBool(L, "active", t.active);
-        SetBool(L, "ai", t.ai);
+        SetBool(L, "ai", t.ai || (t.slot >= 0 && t.slot < 32 && ((Game().computerTeams >> t.slot) & 1)));  // 0.21: the roster's too
         SetBool(L, "local", t.local);
         if (t.voice[0]) {  // the speech bank, for wum.audio.voice (Melange 0.17)
             lua_pushstring(L, t.voice);

@@ -195,6 +195,10 @@ struct GameState {
     // Melange 0.12: wum.game.turn() beyond index/team, and wum.game.ui() (filled by sandbox_module.cpp each frame).
     int worm = -1;
     bool ai = false, mine = false;
+    // Melange 0.21: a roster AI team's or a taken seat's turn (pilot: this machine plays it; fallback: the stock AI does), and
+    // the bit of every such team. All clear in a match without a roster.
+    bool computer = false, pilot = false, fallback = false;
+    uint32_t computerTeams = 0;
     const char* phase = "none";  // "intro" | "play" | "retreat" | "settle" | "none"
     struct Ui {
         bool valid = false;  // false on an unrecognised build: wum.game.ui() is nil

@@ -816,6 +816,30 @@ void TestTurn() {
     offIn.team = 0;
     offIn.teamLocal = true;
     Expect(off.Update(offIn).mine, "offline uses the team");
+    // Melange 0.21: the turn of a roster AI team or a taken seat.
+    offIn.computer = offIn.pilotHere = true;
+    v = off.Update(offIn);
+    Expect(v.ai && !v.mine && v.pilot && !v.fallback, "a computer team's turn offline");
+    gs::TurnTracker c;
+    gs::TurnInput ci;
+    ci.inMatch = ci.online = ci.computer = ci.pilotHere = ci.fallback = true;
+    ci.team = 2;
+    ci.current = Local::Yes;
+    v = c.Update(ci);
+    Expect(v.ai && !v.mine && v.pilot && v.fallback, "online, on the machine that plays it");
+    ci.team = -1;
+    ci.computer = ci.pilotHere = ci.fallback = false;
+    ci.current = Local::Unknown;
+    v = c.Update(ci);
+    Expect(!v.mine && !v.ai && !v.pilot, "mine does not flash in the gap after it");
+    ci.team = 0;
+    ci.current = Local::Yes;
+    Expect(c.Update(ci).mine, "my own turn after it");
+    ci.team = 3;
+    ci.computer = true;
+    ci.current = Local::No;
+    v = c.Update(ci);
+    Expect(v.ai && !v.mine && !v.pilot, "another machine plays it");
 
     // melange.ui reports three of the five flags.
     gs::UiView a, b;

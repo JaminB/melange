@@ -9,6 +9,15 @@
 - `[NetSession] DeadPeerForfeit=1` (off by default) never applied: it looked at the wrong address. What it does now is in
   docs/multiplayer-fixes.md.
 
+### AI-team facts and the stock fallback (core-aiteam)
+
+- `wum.sim.cpu(team)`: a team's level, persona, owner, inputs this turn and idle turns, equal on every machine.
+- `wum.game.turn()`, `melange.turn` and `wum.game.teams()`: an AI team's turn is `ai` and not `mine` on every machine, with
+  `pilot` on the one that plays it and `fallback` when the game's own AI does.
+- An AI team whose turn ran out without an input is played by the game's own AI from its next turn, in lockstep, until its
+  machine says it is alive again (`Melange.PilotAlive`). AIParams are put back at the match end.
+- Every hook is there only in a match with a roster. docs/developer-guide.md "AI teams".
+
 ### AI teams in the match (core-inject)
 
 - A rules document's AI teams (up to team 4) are written into the match's start data on every machine, as human-flagged

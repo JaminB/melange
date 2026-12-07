@@ -26,6 +26,7 @@
 #include "melange/testcmd.h"
 #include "net/net.h"
 #include "render/mirage/modfs.h"
+#include "teams/cpu/cpu.h"
 #include "tools/json_mini.h"
 
 namespace melange::sandbox {
@@ -157,6 +158,7 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
     gamestate::TurnInput in;
     in.inMatch = inMatch;
     in.online = g.online;
+    uint32_t computerTeams = 0;
     if (inMatch) {
         gamestate::Snapshot snap;
         if (gamestate::Read(&snap)) {
@@ -169,12 +171,23 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
                 }
         }
         if (in.online) in.current = CurrentLocal();
+        for (int i = 0; teams::cpu::Active() && i < teams::cpu::kTeams; ++i)
+            if (teams::cpu::Computer(i)) computerTeams |= 1u << i;
+        if (in.team >= 0 && ((computerTeams >> in.team) & 1)) {
+            in.computer = true;
+            in.pilotHere = teams::cpu::PilotHere(in.team);
+            in.fallback = teams::cpu::Fallback(in.team);
+        }
     }
     const gamestate::TurnView v = g_tracker.Update(in);
     g.team = v.team;
     g.worm = v.worm;
     g.ai = v.ai;
     g.mine = v.mine;
+    g.computer = v.computer;
+    g.pilot = v.pilot;
+    g.fallback = v.fallback;
+    g.computerTeams = computerTeams;
     g.phase = gamestate::PhaseName(v.phase);
 
     // melange.turn: at GameLogic.Turn.Started, after this frame's snapshot (so team and worm are the new turn's).
@@ -182,6 +195,8 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
         g_turnPending = false;
         if (inMatch) {
             json::Value p = Obj({{"index", Num(g.turn)}, {"mine", Bool(v.mine)}, {"ai", Bool(v.ai)}, {"online", Bool(g.online)}});
+            if (v.pilot) p.members.emplace_back("pilot", Bool(true));  // 0.21, AI teams: only when true
+            if (v.fallback) p.members.emplace_back("fallback", Bool(true));
             if (v.team >= 0) p.members.emplace_back("team", Num(v.team));
             if (v.worm >= 0) p.members.emplace_back("worm", Num(v.worm));
             QueueEvent(ev::kTurn, std::move(p));

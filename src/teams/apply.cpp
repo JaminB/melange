@@ -26,6 +26,7 @@
 #include "rules/roster_caps.h"
 #include "spawns/spawns.h"
 #include "teams/core.h"
+#include "teams/cpu/cpu.h"
 #include "teams/cputest/stocktrace.h"
 #include "teams/nostats.h"
 #include "teams/roster.h"
@@ -566,6 +567,7 @@ void Install() {
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     testcmd::Register("teams.status", &VerbStatus);
     testcmd::Register("teams.ai", &VerbAi);
+    cpu::Install();
     rules::roster::SetAiLayerReady(true);   // roster documents can be acked and played (rules/roster_caps.h)
     w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
     t8::Install();    // the 8-team storage layer: verified now, written per match (docs/teams8-re.md "Storage layer"); after w32 (release hook)
@@ -660,7 +662,10 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm.p.n = r.n;
     for (int i = 0; i < kEngineTeams; ++i) g_vm.p.counts[i] = r.counts[i];
     g_vm.p.wrap = ctx.done;
-    if (roster.has && rosterOk) FinishRoster(roster, rr);
+    if (roster.has && rosterOk) {
+        FinishRoster(roster, rr);
+        cpu::OnRoster(g_vm.roster);
+    }
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
              fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? (s.slots == kMaxSlots ? "on (32 slots)" : "on (mines hook only)") : "off",
@@ -678,6 +683,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
 
 void OnVmClosed() {
     if (!g_vm.live) return;
+    cpu::OnVmClosed();
     g_vm.live = false;
     nostats::OnVmClosed();
     if (!RestoreRoster("the match VM closed")) LogRestore(g_machine.Restore(), "the match VM closed");

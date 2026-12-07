@@ -36,13 +36,17 @@ struct TurnInput {
     int team = -1, worm = -1;               // CurrentTeamIndex, ActiveWormIndex; -1 between turns
     bool teamLocal = false, teamAi = false; // of the current team (offline "mine")
     Local current = Local::Unknown;         // online: NetPlayer +0x4e of CurrentPlayer
+    // Melange 0.21: the current team is a roster AI team or a taken seat (never set in a match without a roster).
+    bool computer = false, pilotHere = false, fallback = false;
 };
 struct TurnView {
     int team = -1, worm = -1;
     bool ai = false, mine = false;
+    bool computer = false, pilot = false, fallback = false;  // a computer team's turn; this machine plays it; the stock AI does
     TurnPhase phase = TurnPhase::None;
     bool operator==(const TurnView& o) const {
-        return team == o.team && worm == o.worm && ai == o.ai && mine == o.mine && phase == o.phase;
+        return team == o.team && worm == o.worm && ai == o.ai && mine == o.mine && computer == o.computer && pilot == o.pilot &&
+               fallback == o.fallback && phase == o.phase;
     }
 };
 struct UiView {
@@ -86,15 +90,19 @@ public:
         if (in.team >= 0) {
             v.team = in.team;
             v.worm = in.worm >= 0 ? in.worm : -1;
-            v.ai = in.teamAi;
+            v.ai = in.teamAi || in.computer;
+            computer_ = in.computer;
+            v.computer = in.computer;
+            v.pilot = in.computer && in.pilotHere;
+            v.fallback = in.computer && in.fallback;
         }
         if (in.online) {
             // Unknown between turns (CurrentPlayer is 0): keep the last known value, so nothing flickers at the boundary.
             if (in.current != Local::Unknown) latched_ = in.current == Local::Yes;
-            v.mine = latched_;
+            v.mine = latched_ && !computer_;  // a computer's turn is nobody's, also in the gap after it
         } else {
             latched_ = false;
-            v.mine = in.team >= 0 && in.teamLocal && !in.teamAi;
+            v.mine = in.team >= 0 && in.teamLocal && !in.teamAi && !in.computer;
         }
         v.phase = in.team >= 0 ? phase_ : TurnPhase::None;
         return v;
@@ -105,6 +113,6 @@ public:
 
 private:
     TurnPhase phase_ = TurnPhase::None;
-    bool panel_ = false, latched_ = false;
+    bool panel_ = false, latched_ = false, computer_ = false;
 };
 }  // namespace melange::gamestate

@@ -45,7 +45,7 @@ struct Extra {
     char name[32];
     l5::CFunction fn;
 };
-Extra g_extra[16];
+Extra g_extra[24];
 int g_extraCount = 0;
 
 // wum.log.*(...) and print: upvalue 1 = mod, upvalue 2 = level.
@@ -679,7 +679,7 @@ void SetRulesProvider(const RulesProvider* p) { simcore::g_rules = p; }
 
 bool AddSimFunction(const char* name, lua50::CFunction fn) {
     using namespace simcore;
-    if (!name || !fn || std::strlen(name) >= sizeof g_extra[0].name || g_extraCount >= 16) return false;
+    if (!name || !fn || std::strlen(name) >= sizeof g_extra[0].name || g_extraCount >= 24) return false;
     for (int i = 0; i < g_extraCount; ++i)
         if (std::strcmp(g_extra[i].name, name) == 0) return false;
     snprintf(g_extra[g_extraCount].name, sizeof g_extra[0].name, "%s", name);
