@@ -63,6 +63,8 @@ bool BytesVanilla();
 uintptr_t CustomWeaponBlock(uintptr_t gameInit, int team);
 // Installs the storage part at ASI start (idempotent; t8.cpp only: the selftests link t8_state.cpp and never call it).
 void Install();
+// A match's scene is still live (its WormManager): the HUD keeps drawing the worms for a moment after the match VM closes.
+bool SceneLive();
 // Selftests only: forces Ready() and Mode().
 void ForTestsForce(bool ready, int mode);
 

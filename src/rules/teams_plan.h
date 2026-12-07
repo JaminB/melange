@@ -23,4 +23,9 @@ struct PlanResult {
 // 8/8/8/8 -> 4/4/4/4. The algorithm is 0.20's: for nTeams <= 4 the result is byte-for-byte 0.20's (selftested exhaustively).
 PlanResult Plan(const int* worms, const int* lobby, int nTeams, int cap = kMaxTotal);
 
+// Why a match of `teams` teams can't be played on a level of this Level_Type, for the lobby to show; null: it can. The modes
+// whose map has places, statues or scores for four teams only take at most 4 (docs/rules.md "AI teams"): Destruction (1),
+// Statue Defend (2), Survivor (3) and Fort (11).
+const char* LevelRefusal(int levelType, int teams);
+
 }  // namespace melange::teams

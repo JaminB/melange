@@ -81,8 +81,9 @@ void FixAllyTeams(InitImage* g) {
 }
 
 // Every team's alliance. With `sides`, alliances are numbered in start order: a side's teams share one, a team on no side
-// gets its own. Without, the frontend's teams keep theirs and each AI side (or AI team) takes the lowest free one.
-void Alliances(const RosterSpec& spec, const int* ai, InitImage* g) {
+// gets its own. Without, the frontend's teams keep theirs and each AI side (or AI team) takes the lowest free one. Returns the
+// first team that found none of the 4 free (an AI team: the humans come first and are at most 4), or -1.
+int Alliances(const RosterSpec& spec, const int* ai, InitImage* g) {
     bool used[4] = {};
     int ofSide[5] = {0, -1, -1, -1, -1};
     auto sideOf = [&](int i) {
@@ -101,12 +102,15 @@ void Alliances(const RosterSpec& spec, const int* ai, InitImage* g) {
         int a = s >= 1 && s <= 4 ? ofSide[s] : -1;
         for (int k = 0; k < 4 && a < 0; ++k)
             if (!used[k]) a = k;
-        if (a < 0) a = 3;   // at most 4 teams here, so a free one is always found
+        if (a < 0) return i;
         used[a] = true;
         if (s >= 1 && s <= 4) ofSide[s] = a;
         g->t[i].num[kInAlly] = a;
     }
+    return -1;
 }
+
+int32_t EngineN(int32_t n) { return std::min<int32_t>(n, kEngineTeams); }
 }  // namespace
 
 bool ReadInit(InitMem* m, uintptr_t init, InitImage* out) {
@@ -141,7 +145,7 @@ bool WriteInit(InitMem* m, uintptr_t init, const InitImage& was, const InitImage
     }
     for (int a = 0; a < 4; ++a) num(kAllyTeamAt + 4 * static_cast<uint32_t>(a), was.allyTeam[a], now.allyTeam[a]);
     num(kAllyToStartAt, was.allyToStart, now.allyToStart);
-    num(kTeamsAt, was.n, now.n);   // last: a half-written block is never counted
+    num(kTeamsAt, EngineN(was.n), EngineN(now.n));   // last: a half-written block is never counted
     return ok;
 }
 
@@ -176,7 +180,7 @@ InitRestore RestoreInit(InitMem* m, uintptr_t init, const InitImage& orig, const
     }
     for (int a = 0; a < 4; ++a) field(orig.allyTeam[a], ours.allyTeam[a], cur.allyTeam[a], &next.allyTeam[a]);
     field(orig.allyToStart, ours.allyToStart, cur.allyToStart, &next.allyToStart);
-    field(orig.n, ours.n, cur.n, &next.n);
+    field(EngineN(orig.n), EngineN(ours.n), cur.n, &next.n);
     WriteInit(m, init, cur, next);
     return r;
 }
@@ -200,8 +204,8 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
     for (size_t k = 0; k < spec.ai.size(); ++k) {
         const RosterAi& a = spec.ai[k];
         const std::string who = "AI team " + std::to_string(k + 1) + " (" + a.name + ")";
-        if (r.img.n >= kEngineTeams) {
-            r.errors.push_back(who + ": no free team slot (teams 5 to 8 need the 8-team layer)");
+        if (r.img.n >= o.maxTeams) {
+            r.errors.push_back(who + (o.maxTeams > kEngineTeams ? ": no free team slot" : ": no free team slot (teams 5 to 8 need the 8-team layer)"));
             continue;
         }
         int owner = -1;
@@ -225,9 +229,69 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         r.ai[slot] = static_cast<int>(k);
         r.worms[slot] = b.num[kInWorms];
     }
-    Alliances(spec, r.ai, &r.img);
+    const InitImage before = r.img;   // the humans' alliances as they were: each try starts from them
+    for (int i; (i = Alliances(spec, r.ai, &r.img)) >= 0;) {
+        if (r.ai[i] < 0) break;       // never: humans are at most 4
+        r.errors.push_back("AI team " + std::to_string(r.ai[i] + 1) + " (" + r.img.t[i].str[kIsName] +
+                           "): no alliance is free (at most 4; give it a side)");
+        for (int k = i; k + 1 < r.img.n; ++k) {
+            r.img.t[k] = r.img.t[k + 1];
+            r.ai[k] = r.ai[k + 1];
+            r.worms[k] = r.worms[k + 1];
+        }
+        --r.img.n;
+        // The block falls back to what the frontend had there, or to an empty one past the fourth.
+        r.img.t[r.img.n] = r.img.n < kEngineTeams ? in.t[r.img.n] : TeamBlock{};
+        r.ai[r.img.n] = -1;
+        r.worms[r.img.n] = 0;
+        for (int k = 0; k < r.humans; ++k) r.img.t[k].num[kInAlly] = before.t[k].num[kInAlly];
+    }
     FixAllyTeams(&r.img);
     return r;
+}
+
+void GrowTeams(InitImage* g, int teams) {
+    if (g->n != kEngineTeams) return;
+    for (; g->n < teams && g->n < kMaxTeams; ++g->n) {
+        TeamBlock b = g->t[g->n - kEngineTeams];
+        b.str[kIsName] = Utf8Cut(b.str[kIsName], 28) + " II";
+        b.num[kInFirst] = 0;
+        g->t[g->n] = b;
+    }
+}
+
+SetupArg TeamSetupArg(const TeamBlock& b, int k) {
+    SetupArg a;
+    const auto text = [&](int s) {
+        a.kind = SetupArg::Text;
+        a.text = b.str[s];
+    };
+    const auto num = [&](int n) {
+        a.kind = SetupArg::Number;
+        a.number = b.num[n];
+    };
+    switch (k) {
+        case 1: text(kIsName); break;
+        case 2: text(kIsPlayer); break;
+        case 3: num(kInWorms); break;
+        case 4: case 5: case 6: case 7: case 8: case 9: text(kIsW1 + k - 4); break;
+        case 10: num(kInSkill); break;
+        case 11: num(kInGrave); break;
+        case 12: text(kIsFlag); break;
+        case 13: text(kIsSpeech); break;
+        case 14:
+            a.kind = SetupArg::Flag;
+            a.number = b.isLocal ? 1 : 0;
+            break;
+        case 15: num(kInAlly); break;
+        case 16: num(kInHandicap); break;
+        case 17: text(kIsHat); break;
+        case 18: text(kIsGlasses); break;
+        case 19: text(kIsTash); break;
+        case 20: text(kIsGloves); break;
+        default: break;
+    }
+    return a;
 }
 
 void PickNames(const std::vector<std::string>& pool, int64_t seed, std::vector<std::string>* used, std::string* out, int count) {
@@ -249,11 +313,11 @@ void PickNames(const std::vector<std::string>& pool, int64_t seed, std::vector<s
     }
 }
 
-uint64_t FoldRoster(uint64_t h, int n, const InitImage& img, const int counts[kEngineTeams], const int levels[kEngineTeams]) {
+uint64_t FoldRoster(uint64_t h, int n, const InitImage& img, const int counts[kMaxTeams], const int levels[kMaxTeams]) {
     auto byte = [&h](uint8_t b) { h = (h ^ b) * 0x100000001b3ull; };
     byte('R');
     byte(static_cast<uint8_t>(n));
-    for (int i = 0; i < n && i < kEngineTeams; ++i) {
+    for (int i = 0; i < n && i < kMaxTeams; ++i) {
         for (char c : img.t[i].str[kIsPlayer]) byte(static_cast<uint8_t>(c));
         byte(0);
         byte(static_cast<uint8_t>(counts[i]));

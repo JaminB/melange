@@ -16,7 +16,9 @@ constexpr std::string_view kTeamTest = "if worm.Active and worm.TeamIndex < 4 th
 constexpr std::string_view kTeamLine = "if p < 4 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 4 + p) end\n";
 // Spare knots (teams): a match of at most two teams leaves the knots of teams 3 and 4 (WORM8..15) unused, so a team's
 // worms 5..8 stand on the unused group's knots, WORM<4 x team + place + 4>, where the level has them (the table).
-// A level with all 32 WORM knots (WORM0..WORM31) gives each team eight: WORM<8 x team + place> (4 teams x 8 worms).
+// A level with all 32 WORM knots (WORM0..WORM31) gives each team eight: WORM<8 x team + place> (4 teams x 8 worms). In a match
+// of 5 to 8 teams (Melange 0.21) it gives each four: WORM<4 x team + place>. A level with fewer knots has none for teams 5..8.
+constexpr std::string_view kTeamTest8 = "if worm.Active and worm.TeamIndex < 8 then\n";
 constexpr std::string_view kTeamLine8 = "if p < 8 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 8 + p) end\n";
 // The worm containers the match has: Melange defines melangeWormSlots (16 or 32) on the match VM; a VM without it has 16.
 constexpr std::string_view kSlotsLine = "local W = (melangeWormSlots or 16)\n";
@@ -614,7 +616,8 @@ void AreaLines(const SpawnAreas& a, const std::string& in, std::string* out, boo
 
 // form16: the text Melange 0.19 and older generated (no W, the worm loops over slots 0..15), which levels and packs
 // built before 0.20 carry; only a spec of at most 16 knots has one.
-std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred, bool form16 = false) {
+// full20: the text Melange 0.20 generated for 32 team knots (no 5 to 8 teams).
+std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred, bool form16 = false, bool full20 = false) {
     if (form16 && (c.knotCount > 16 || c.teamsFull)) return {};
     if (!c.knots && !c.teams && !c.areas && !c.placeObjects && c.objects.empty() && !c.water) return {};
     if (c.knots + c.teams + c.areas.has_value() > 1) return {};
@@ -662,12 +665,15 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred, bool 
             out += in + "end\n";
         }
         if (c.teams) {
-            out += in + "local placed = {0, 0, 0, 0}\n";
+            const bool full = c.teamsFull && !full20;
+            out += in + (full ? "local placed = {0, 0, 0, 0, 0, 0, 0, 0}\n" : "local placed = {0, 0, 0, 0}\n");
             if (c.teamSpare) {
                 std::string have;
                 for (int n = 8; n < 16; ++n)
                     if (c.teamSpare >> n & 1u) have += (have.empty() ? "[" : ", [") + std::to_string(n) + "] = 1";
                 out += in + std::string(kSpareOpen) + have + "}\n";
+            }
+            if (c.teamSpare || full) {
                 // the match's teams, counted from its worms' team indexes
                 out += in + "local nt = 0\n";
                 out += in + slotLoop;
@@ -678,10 +684,11 @@ std::string Emit(std::string_view stem, const ChunkSpec& c, bool deferred, bool 
             }
             out += in + slotLoop;
             out += in + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n";
-            out += in + "    " + std::string(kTeamTest);
+            out += in + "    " + std::string(full ? kTeamTest8 : kTeamTest);
             out += in + "        local p = placed[worm.TeamIndex + 1]\n";
             out += in + "        placed[worm.TeamIndex + 1] = p + 1\n";
-            out += in + "        " + std::string(c.teamsFull ? kTeamLine8 : kTeamLine);
+            if (full) out += in + "        if nt > 4 then\n" + in + "            " + std::string(kTeamLine) + in + "        else\n" + in + "            " + std::string(kTeamLine8) + in + "        end\n";
+            else out += in + "        " + std::string(c.teamsFull ? kTeamLine8 : kTeamLine);
             if (c.teamSpare) out += in + "        " + std::string(kSpareLine);
             out += in + "    end\n";
             out += in + "    CloseContainer(lock)\n";
@@ -811,9 +818,11 @@ bool Upgrade(std::string_view stem, std::string_view text, std::string* out, std
     ChunkSpec c;
     if (Parse(stem, text, &c)) {
         std::string want = Text(stem, c);
-        // the 0.19 forms (loops over slots 0..15, no W) upgrade too: a level or pack built before 0.20 still runs
+        // the 0.19 forms (loops over slots 0..15, no W) and 0.20's 32 team knots upgrade too: a level or pack built before
+        // 0.21 still runs
         if (!want.empty() && (want == text || LegacyText(stem, c) == text || Emit(stem, c, true, true) == text ||
-                              Emit(stem, c, false, true) == text)) {
+                              Emit(stem, c, false, true) == text || Emit(stem, c, true, false, true) == text ||
+                              Emit(stem, c, false, false, true) == text)) {
             *out = std::move(want);
             return true;
         }

@@ -360,7 +360,7 @@ target_link_libraries(rules_apply_selftest PRIVATE melange_xom bcrypt)
 # The lobby agreement's wire values and decisions (src/rules/lobby_wire.*): header, chunks, acks, applied, status, the
 # version gate, the start hold verdict and the change count.
 add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/doc.cpp src/rules/fields.cpp
-    src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/rules/teams_plan.cpp src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_lobby_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_lobby_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

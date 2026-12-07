@@ -114,6 +114,10 @@ HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vec
 // previous document. The next poll sees the held start and publishes (or clears) at once.
 HoldVerdict HoldNow(const std::string& wantHash, const std::string& pubHash, const HoldVerdict& polled);
 
+// Adds the hold for a match of more than 4 teams (the document's AI teams and `players`) on a level whose mode takes 4
+// (teams/LevelRefusal): `canonical` is the published document, `levelType` the picked level's. The line says what to change.
+void HoldForLevel(HoldVerdict* v, std::string_view canonical, int players, int levelType);
+
 // A member's applied value against the host's own: "" when it matches, else what differs.
 std::string CompareApplied(const Applied& ours, const Applied& theirs);
 

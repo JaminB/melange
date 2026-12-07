@@ -64,6 +64,8 @@ uint32_t __cdecl CustomWeapon(uintptr_t gameInit, uint32_t team) {
 uint32_t(__cdecl* const g_custom)(uintptr_t, uint32_t) = &CustomWeapon;
 }  // namespace
 
+uintptr_t CustomTable() { return reinterpret_cast<uintptr_t>(&g_custom); }
+
 w32::PatchSet Set() {
     w32::PatchSet s;
     s.name = "t8_containers";

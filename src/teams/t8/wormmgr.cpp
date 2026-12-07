@@ -56,6 +56,8 @@ int Move(bool to8) {
     return static_cast<int>(live.size());
 }
 
+int LiveCount() { return static_cast<int>(Live().size()); }
+
 std::string Json(bool mode8) {
     std::string out = "[";
     for (const uintptr_t o : Live()) {

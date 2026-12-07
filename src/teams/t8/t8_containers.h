@@ -9,6 +9,7 @@
 
 namespace melange::teams::t8::containers {
 
+uintptr_t CustomTable();   // &fn, cdecl (GameInitData*, team) -> the team's custom weapon or 0 (for the init set)
 w32::PatchSet Set();   // containers_patches.inc, bound to this file's tables
 // Resolves the 8 WeaponDelays handles afresh (before the set is written); false names the first missing one in *why.
 bool Refresh(bool (*resolve)(const char* name, uint32_t* out), void (*release)(uint32_t), std::string* why);

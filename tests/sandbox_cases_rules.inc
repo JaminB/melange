@@ -57,6 +57,10 @@ void TestRules() {
              "registry: the teams limits");
     ExpectEq(E("rl-read", "local p = wum.rules.teamPlan({worms = 8}, 3) return table.concat(p.counts, '/'), table.concat(p.requested, '/'), tostring(p.clamped), p.total"),
              "6/5/5\t8/8/8\ttrue\t16", "teamPlan: 8/8/8 -> 6/5/5");
+    melange::levels::engine::g_fakeLevelType = 11;
+    ExpectEq(E("rl-read", "return wum.rules.teamPlan({worms = 2, max = 8}, 5).refused, tostring(wum.rules.teamPlan({worms = 2}, 4).refused)"),
+             std::string(melange::teams::LevelRefusal(11, 5)) + "	nil", "teamPlan: a Fort level takes 4 teams");
+    melange::levels::engine::g_fakeLevelType = -1;
     ExpectEq(E("rl-read", "local p = wum.rules.teamPlan({teams = {worms = {8, 3, 3, 2}}, format = 'melange-rules-1', mode = 'x'}, 4) return table.concat(p.counts, '/'), tostring(p.clamped)"),
              "8/3/3/2\tfalse", "teamPlan: a document's teams member");
     ExpectEq(E("rl-read", "local p = wum.rules.teamPlan('{\"worms\":[0,0]}', 2, {4, 4}) return table.concat(p.counts, '/'), p.total"), "4/4\t8",

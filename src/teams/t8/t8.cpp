@@ -13,6 +13,8 @@
 //   the w32 layer frees, so this layer needs the w32 layer. Every mode switch also moves a live WormManager (wormmgr.h).
 // - The containers set (t8_containers.cpp, tools/teams8/gen_containers.py), in the same Patcher: the other users of those
 //   containers and the custom weapon of teams 4..7.
+// - The init set (t8_init.cpp, tools/teams8/gen_init.py), in the same Patcher: GameInitData's per-team readers for teams
+//   4..7, and the 4-entry arrays that a worm of those teams writes past in every match.
 // - Per match, like the w32 B layer: SetMode(8) verifies every checked range against #1077 and writes the set, when the
 //   frozen document has teams.max 8 (teams/apply.cpp, before the load frame); SetMode(4) puts #1077's bytes back. A
 //   match with 4 or fewer teams therefore runs on the exe's own bytes (BytesVanilla, the `teams.t8` status).
@@ -43,6 +45,7 @@
 #include "melange/testcmd.h"
 #include "teams/t8/t8.h"
 #include "teams/t8/t8_containers.h"
+#include "teams/t8/t8_init.h"
 #include "teams/t8/t8_internal.h"
 #include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
@@ -272,6 +275,7 @@ void OnFrame() {
         SetPartReady(Part::Bounds, true);   // its set is in the same Patcher, verified at install
         SetPartReady(Part::WormManager, true);   // the same
         SetPartReady(Part::Containers, true);   // the same; the containers were made above
+        SetPartReady(Part::Init, g_blanks);   // the same; the set-up resets teams 4..7 from the blanks
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",
                  g_blanks ? "made" : "missing", LayerReady() ? "ready" : "not ready yet:", PartsJson().c_str());
         jlog::Rec("t8", jlog::Level::Info, "ready").Int("made", g_made).Int("handles", CountHigh()).Bool("blanks", g_blanks);
@@ -323,6 +327,7 @@ bool BackendSetMode(int teams) {
                 return false;
             }
             managers = wormmgr::Move(true);
+            start::Begin();
         }
     } else if (g_p.Applied()) {
         g_p.Rollback();
@@ -447,6 +452,8 @@ void Refuse(const std::string& why) {
 }
 }  // namespace
 
+bool SceneLive() { return wormmgr::LiveCount() > 0; }
+
 void Install() {
     if (g_installed) return;
     g_installed = true;
@@ -509,6 +516,7 @@ void Install() {
     m.tables = {reinterpret_cast<uintptr_t>(g_pending)};   // wormmgr_patches.inc tables: 0 = pending
     g_p.Add(std::move(m));
     g_p.Add(containers::Set());
+    g_p.Add(start::Set());
     std::string why;
     if (!g_p.Validate(&why) || !g_p.Verify(&why)) {   // nothing is written until a match asks for 8 teams
         Refuse(why);

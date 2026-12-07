@@ -23,6 +23,7 @@
 #include "core/game.h"
 #include "core/log.h"
 #include "input/controls.h"
+#include "levels/engine.h"
 #include "lua/sandbox_core.h"
 #include "lua/sandbox_internal.h"
 #include "mcp/registry.h"
@@ -47,6 +48,7 @@
 #include "mods/spice.h"
 #include "rules/apply.h"
 #include "rules/draft.h"
+#include "rules/teams_plan.h"
 #include "rules/lobby.h"
 #include "rules/registry.h"
 #include "rules/roster_caps.h"
@@ -600,6 +602,14 @@ void Release(const void* owner) {
 #include "sandbox_fakes_mcp.inc"
 #include "sandbox_fakes_ai.inc"
 #include "sandbox_fakes_rules.inc"
+namespace levels::engine {   // the level wum.rules.teamPlan looks at
+int g_fakeLevelType = -1;
+const char* CurrentLevelKey() { return g_fakeLevelType < 0 ? "" : "Multi.Fake"; }
+bool LevelDetails(const char*, Details* out) {
+    if (out) out->levelType = g_fakeLevelType;
+    return true;
+}
+}  // namespace levels::engine
 }  // namespace melange
 
 // ---------------------------------------------------------------- helpers

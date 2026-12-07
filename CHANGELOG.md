@@ -2,6 +2,12 @@
 
 ## 0.21.0 (in progress)
 
+### Teams 5 to 8 (t8-init)
+
+- A rules document with `teams.max` 8 plays up to 8 teams in at most 4 alliances: the roster's AI teams past the fourth are
+  set up with the others. Destruction, Statue Defend, Survivor and Fort levels take 4 and are refused with a reason.
+  `level.test` takes up to 8 teams. docs/teams8-re.md "Init layer".
+
 ### Dropped players (core-netfix)
 
 - Fixed: in a match of three or more, a player leaving while a desync report about them was pending crashed the

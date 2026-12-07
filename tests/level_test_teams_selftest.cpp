@@ -65,9 +65,23 @@ int main() {
     Bad(R"({"teams":[{"worms":-1},{"worms":1}]})", "1 to 8");
     Bad(R"({"teams":[{"worms":2.5},{"worms":1}]})", "1 to 8");
     Bad(R"({"teams":[{"worms":"8"},{"worms":1}]})", "1 to 8");
-    Bad(R"({"teams":[{"worms":4}]})", "2 to 4");
-    Bad(R"({"teams":[{},{},{},{},{}]})", "2 to 4");
-    Bad(R"({"teams":"x"})", "2 to 4");
+    Bad(R"({"teams":[{"worms":4}]})", "2 to 8");
+    Bad(R"({"teams":[{},{},{},{},{},{},{},{},{}]})", "2 to 8");
+    Bad(R"({"teams":"x"})", "2 to 8");
+    for (int n = 2; n <= 8; ++n) {
+        std::string t = R"({"teams":[{"worms":3})";
+        for (int i = 1; i < n; ++i) t += R"(,{"worms":)" + std::to_string(i) + "}";
+        tt::Ask a;
+        std::string err;
+        Expect(Run((t + "]}").c_str(), false, &a, &err) && a.n == n && a.humans == n && a.worms[0] == 3 && a.worms[static_cast<size_t>(n) - 1] == n - 1 &&
+                   a.wantsTeamsFeature(),
+               std::to_string(n) + " human teams");
+        json::Value v;
+        json::Error e;
+        json::Parse(t + "]}", &v, &e);
+        Expect(tt::Parse(v, false, &a, &err, true, false) == (n <= 4), std::to_string(n) + " teams without the 8-team layer: " + err);
+    }
+    Bad(R"({"teams":[{},{},{},{},{"human":false}]})", "Quick Game starts");
     Bad(R"({"teams":[1,2]})", "object");
     Bad(R"({"teams":[{"human":"yes"},{}]})", "true or false");
     Bad(R"({"teams":[{"human":false},{"human":true}]})", "Quick Game starts");

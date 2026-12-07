@@ -40,6 +40,7 @@
 #include "rules/lobby_wire.h"
 #include "rules/registry.h"
 #include "rules/roster_caps.h"
+#include "levels/engine.h"
 #include "teams/apply.h"
 #include "teams/w32/w32.h"
 #include "version.h"
@@ -402,6 +403,12 @@ void Evaluate() {
     // The owner holds for its published hash; a member evaluates the lobby's document the same way (for its banner).
     const std::string hash = owner ? g_pubHash : g_doc.hash16;
     g_verdict = wire::EvaluateHold(hash, owner && g_pending, GatherMembers(nullptr));
+    if (owner && g_doc.ok && g_doc.hash16 == hash) {
+        levels::engine::Details d;
+        const std::string key = levels::engine::CurrentLevelKey();
+        if (!key.empty() && levels::engine::LevelDetails(key.c_str(), &d))
+            wire::HoldForLevel(&g_verdict, g_doc.canonical, static_cast<int>(hl::Members().size()) + 1, d.levelType);
+    }
     if (owner && g_verdict.why != g_lastWhy) {
         g_lastWhy = g_verdict.why;
         if (g_verdict.hold) LOG_INFO("[rules] lobby: waiting: %s", g_verdict.why.c_str());

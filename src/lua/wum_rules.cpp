@@ -24,6 +24,7 @@
 #include "rules/registry.h"
 #include "rules/report.h"
 #include "rules/roster_caps.h"
+#include "levels/engine.h"
 #include "rules/teams_plan.h"
 
 namespace melange::sandbox {
@@ -368,7 +369,8 @@ int RulesRegistry(lua_State* L) {
 // docOrTeams is a rules document (table or JSON text; its "teams" member, if any) or a teams table itself. nTeams is the
 // human teams (1..8); the document's teams.ai entries start after them with their own worms (Melange 0.21), at most 8
 // teams in all and at most teams.max (4 unless max 8). The same teams::Plan the match apply uses, so a preview shows what
-// will play (including the cap: 16, or 32 with the document's teams.slots).
+// will play (including the cap: 16, or 32 with the document's teams.slots). `refused` (only then set): why the level picked on
+// this machine can't be played with that many teams (Fort, Statue Defend, Destruction and Survivor take 4).
 int RulesTeamPlan(lua_State* L) {
     Caller(L);
     const lua_Integer n = luaL_checkinteger(L, 2);
@@ -438,6 +440,13 @@ int RulesTeamPlan(lua_State* L) {
     SetI(L, "cap", t.slots);
     SetI(L, "humans", humans);
     SetI(L, "ai", nai);
+    melange::levels::engine::Details d;
+    const std::string level = melange::levels::engine::CurrentLevelKey();
+    if (!level.empty() && melange::levels::engine::LevelDetails(level.c_str(), &d))
+        if (const char* no = melange::teams::LevelRefusal(d.levelType, total)) {
+            lua_pushstring(L, no);
+            lua_setfield(L, -2, "refused");
+        }
     return 1;
 }
 

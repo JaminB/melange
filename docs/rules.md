@@ -264,8 +264,12 @@ of the 0.20 function over every count 0-8 of every team, with and without lobby 
 planned, on every machine and in a Wormsign replay, the AI teams are written into `GM.GameInitData` and put back when the
 VM closes (a field the frontend changed since is left alone):
 
-- **Slots.** The humans keep theirs; each AI team takes the next free one, in roster order. Only teams 1-4 are written: an
-  AI team past the fourth is logged as an ERROR and left out (teams 5-8 need the 8-team layer).
+- **Slots.** The humans keep theirs; each AI team takes the next free one, in roster order. With `max` 8 up to 8 teams play:
+  the start data holds teams 1-4 and the set-up wrap adds teams 5-8 ([teams8-re.md](teams8-re.md) "Init layer"). With `max` 4 an
+  AI team past the fourth is logged as an ERROR and left out.
+- **Levels for 4 teams.** Destruction, Statue Defend, Survivor and Fort levels have a layout or scores for 4 teams. With more the
+  owner's start is held and the banner says why (`wum.rules.teamPlan`'s `refused` has the text); a match that starts
+  anyway plays without the AI teams, logged as an ERROR.
 - **The block** starts as a copy of the owner's own (`Ti_Player`, `Ti_IsLocal`, the special weapon and the custom-weapon
   reference, which the engine uses unchecked), so nothing of an unused block is left: those differ between machines. Then
   the name, the worm names (six of the persona's, drawn with the team's `seed`, no name twice while others are left), the
@@ -275,6 +279,7 @@ VM closes (a field the frontend changed since is left alone):
   every machine). Offline the first human-played team's player.
 - **Alliances.** With `sides`, alliances are numbered in start order: a side's teams share one, a team on no side has its
   own. Without `sides` the frontend's alliances stay and each AI side (or sideless AI team) takes the lowest free one.
+  There are four: an AI team with none left is an ERROR and left out.
   Then `AllyTeam<a>` must be a member of alliance `a` with worms (else its lowest such team, else -1), and `AllyToStart`
   an alliance that has one: a stale value gives one team every turn ([re/multipeer.md](re/multipeer.md)).
 - **The applied report** keeps its 4-field form. With `ai`, `sides`, `max` or `takeover` the teams fnv also folds `R`, the

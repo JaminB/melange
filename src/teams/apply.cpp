@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include "core/config.h"
 #include "core/events.h"
 #include "core/log.h"
+#include "levels/engine.h"
 #include "lua/sim/bridge_internal.h"
 #include "melange/gamestate.h"
 #include "melange/jlog.h"
@@ -31,6 +33,7 @@
 #include "teams/nostats.h"
 #include "teams/roster.h"
 #include "teams/t8/t8.h"
+#include "teams/t8/t8_init.h"
 #include "teams/w32/w32.h"
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
@@ -114,6 +117,8 @@ struct Vm {
     uint32_t frames = 0;
     Roster roster;
     InitImage rosterImg;   // the start data the roster plays with (roster.ok)
+    int extra = 0;         // teams 5..8 that the set-up wrap adds (t8 mode 8): blocks rosterImg.t[4..]
+    int extraAdded = 0;    // how many it has added
 };
 Vm g_vm;
 bool g_installed = false;
@@ -184,12 +189,15 @@ int ChooseSlots(int want, const char* who) {
     return 16;
 }
 
+bool g_played8 = false;      // the last VM was a mode 8 match's, and no start has asked for 8 since
+
 // Chooses the 8-team storage mode (t8) for `want` teams (4 or 8): 8 only when the layer is ready. Never silent: a
 // refused 8 is an ERROR line and a jlog record (owner rule: never play 4 teams in place of 8 without saying so).
 int ChooseTeams(int want, const char* who) {
     if (want == t8::kMaxTeams) {
         const int was = t8::Mode();
         if (t8::SetMode(t8::kMaxTeams)) {
+            g_played8 = false;
             if (was != t8::kMaxTeams) LOG_INFO("[teams] t8 mode 8 (8-team tables) for %s", who);
             jlog::Rec("teams", jlog::Level::Info, "t8_mode").Int("teams", 8).Str("who", who);
             return t8::kMaxTeams;
@@ -211,6 +219,16 @@ uintptr_t ContainerAddr(const char* name) {
 uintptr_t GameInitAddr() { return ContainerAddr("GM.GameInitData"); }
 
 // ---------------------------------------------------------------- the roster (Melange 0.21)
+// The Level_Type of the level this match loads, -1 when it can not be read.
+int LevelType() {
+    std::string key = levels::engine::CurrentLevelKey();
+    const char* from = "";
+    const std::string loading = levels::engine::LoadingLevelKey(&from);   // a Test's or pack's override of that key
+    if (!loading.empty() && key == from) key = loading;
+    levels::engine::Details d;
+    return !key.empty() && levels::engine::LevelDetails(key.c_str(), &d) ? d.levelType : -1;
+}
+
 bool TestKey(const char* key) { return config::GetBool("CpuTest", key, false); }
 bool TestingOn() { return config::GetBool("Testing", "Enabled", false); }
 
@@ -317,7 +335,8 @@ bool RestoreRoster(const char* why) {
 // Writes the roster into GM.GameInitData, before the counts are planned; sets the counts to plan with in *s.
 bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult* out, std::string* err) {
     Roster& ro = g_vm.roster;
-    const RosterOptions o = RosterModes();
+    RosterOptions o = RosterModes();
+    o.maxTeams = g_vm.teams;
     InitImage in;
     if (!init || !ReadInit(&g_mem, init, &in) || in.n < 1 || in.n > kEngineTeams) {
         *err = "GM.GameInitData is unreadable";
@@ -327,6 +346,10 @@ bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult*
     for (const std::string& x : out->errors) {
         LOG_ERROR("[teams] ai: NOT added: %s", x.c_str());
         jlog::Rec("teams", jlog::Level::Error, "ai_left_out").Str("why", x);
+    }
+    if (const char* no = LevelRefusal(LevelType(), out->img.n)) {
+        *err = no;
+        return false;
     }
     ro.stock = o.stock;
     ro.only = o.only;
@@ -338,7 +361,8 @@ bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult*
         *err = "writing the roster into GM.GameInitData failed";
         return false;
     }
-    for (int i = 0; i < kEngineTeams; ++i) s->worms[i] = out->worms[i];
+    for (int i = 0; i < kMaxTeams; ++i) s->worms[i] = out->worms[i];
+    s->extra = std::max(0, out->img.n - kEngineTeams);
     return true;
 }
 
@@ -346,12 +370,18 @@ bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult*
 void FinishRoster(const RosterSpec& spec, const RosterResult& rr) {
     Roster& ro = g_vm.roster;
     if (!ReadInit(&g_mem, g_rosterBackup.init, &g_vm.rosterImg)) return;
+    // Teams 5..8 are not in GameInitData: they stay the composed image's, with the planned counts.
+    for (int i = kEngineTeams; i < g_vm.p.n; ++i) {
+        g_vm.rosterImg.t[i] = rr.img.t[i];
+        g_vm.rosterImg.t[i].num[kInWorms] = g_vm.p.counts[i];
+    }
+    g_vm.rosterImg.n = g_vm.p.n;
     g_rosterBackup.ours = g_vm.rosterImg;   // the plan's counts are part of what the restore undoes
     const InitImage& g = g_vm.rosterImg;
     ro.ok = true;
     ro.n = g.n;
-    int levels[kEngineTeams] = {};
-    for (int i = 0; i < g.n && i < kEngineTeams; ++i) {
+    int levels[kMaxTeams] = {};
+    for (int i = 0; i < g.n && i < kMaxTeams; ++i) {
         RosterSlot& x = ro.slots[i];
         const TeamBlock& b = g.t[i];
         x.name = b.str[kIsName];
@@ -435,7 +465,28 @@ int LuaTeams(l5::State* L) {
             a.pushstring(L, n.c_str());
             return 1;
         }
-        if (std::strcmp(op, "team") == 0) {
+        if (std::strcmp(op, "extra") == 0) {
+            const int i = a.isnumber(L, 2) ? static_cast<int>(a.tonumber(L, 2)) : 0;
+            if (i == 0) {
+                a.pushnumber(L, static_cast<float>(g_vm.extra));
+                return 1;
+            }
+            const SetupArg x = i >= 1 && i <= g_vm.extra ? TeamSetupArg(g_vm.rosterImg.t[kEngineTeams + i - 1], static_cast<int>(a.tonumber(L, 3))) : SetupArg{};
+            if (x.kind == SetupArg::Text) a.pushstring(L, x.text.c_str());
+            else if (x.kind == SetupArg::Number) a.pushnumber(L, static_cast<float>(x.number));
+            else if (x.kind == SetupArg::Flag) a.pushboolean(L, x.number);
+            else return 0;
+            return 1;
+        }
+        if (std::strcmp(op, "added") == 0) {
+            ++g_vm.extraAdded;
+            LOG_INFO("[teams] team %.0f was set up from the roster (WormIndex now %.0f)", a.tonumber(L, 2), a.tonumber(L, 3));
+        } else if (std::strcmp(op, "t8") == 0) {
+            LOG_INFO("[teams] t8 Lua installed: 8-team name helpers; teams 5-8 %s, %d to add", a.toboolean(L, 2) ? "reset from the blanks" : "have no blanks (kept)",
+                     g_vm.extra);
+        } else if (std::strcmp(op, "nosetup") == 0) {
+            LOG_ERROR("[teams] melangeInitialise: no lib_SetupMultiplayerWormsAndTeams to add teams 5-8 to");
+        } else if (std::strcmp(op, "team") == 0) {
             ++g_vm.teamsWrapped;
             LOG_INFO("[teams] a team was set up with %.0f worms (worms 7..%.0f added; WormIndex now %.0f)", a.tonumber(L, 2),
                      a.tonumber(L, 2), a.tonumber(L, 3));
@@ -471,14 +522,17 @@ struct SwapCtx {
     std::string why;
 };
 
+bool CanSwap(std::string* why) {
+    if (simbridge::InInit() && std::strcmp(simbridge::InitEntry(), "Initialise") == 0) return true;
+    *why = simbridge::InInit() ? "this Init's entry is not Initialise" : "the Init hook was off when this match VM was created";
+    return false;
+}
+
 // Machine::Apply's swap: defines melangeTeams and melangeInitialise on the new VM (before the libraries load, so the
 // strict loader's snapshot holds them unchanged) and makes Init call melangeInitialise.
 bool Swap(bool wrapTeams, void* user) {
     auto* c = static_cast<SwapCtx*>(user);
-    if (!simbridge::InInit() || std::strcmp(simbridge::InitEntry(), "Initialise") != 0) {
-        c->why = simbridge::InInit() ? "this Init's entry is not Initialise" : "the Init hook was off when this match VM was created";
-        return false;
-    }
+    if (!CanSwap(&c->why)) return false;
     if (!c->L || !l5::Check()) {
         c->why = "the engine's Lua is not available";
         return false;
@@ -493,7 +547,7 @@ bool Swap(bool wrapTeams, void* user) {
     a.pushstring(c->L, "melangeWormSlots");
     a.pushnumber(c->L, static_cast<float>(w32::Slots()));
     a.settable(c->L, l5::kGlobals);
-    const std::string chunk = WrapChunk(wrapTeams, w32::Slots() == 32);
+    const std::string chunk = WrapChunk(wrapTeams, w32::Slots() == 32, t8::Mode() == t8::kMaxTeams);
     bool ok = a.loadbuffer(c->L, chunk.data(), chunk.size(), "=melangeTeams") == 0 && a.pcall(c->L, 0, 0, 0) == 0;
     if (!ok) {
         const char* e = a.tostring(c->L, -1);
@@ -521,11 +575,24 @@ void LogRestore(const RestoreResult& r, const char* why) {
         .Uint("kept", static_cast<uint64_t>(r.kept)).Str("now", Counts(r.now, kEngineTeams));
 }
 
+uint32_t g_sinceClose = 0;   // frames since the match VM closed
+
+// Mode 8 -> 4 once the match's scene is gone. Going back at the VM's close is a crash: the worm labels (0x5eb68f) draw a
+// worm of team 5 once more, and the 4-team accessor gives them another object.
+void LeaveTeams8WhenClear() {
+    if (t8::Mode() == t8::kVanillaTeams || g_sinceClose < 30 || t8::SceneLive()) return;
+    ChooseTeams(t8::kVanillaTeams, "nothing asks for 8 teams any more");
+}
+
 void AfterInit(l5::State* L, int result) {
     if (!g_vm.live || !g_vm.p.hasTeams) return;
     if (g_vm.p.wrap && !g_vm.left)
         LOG_WARN("[teams] Init returned %d but melangeInitialise did not finish (the level's Initialise raised, or the strict loader "
                  "refused the list)", result);
+    if (g_vm.extraAdded != g_vm.extra) {
+        LOG_ERROR("[teams] %d of the %d teams past the fourth were set up", g_vm.extraAdded, g_vm.extra);
+        jlog::Rec("teams", jlog::Level::Error, "extra_missing").Int("added", g_vm.extraAdded).Int("wanted", g_vm.extra);
+    }
     if (g_afterInitialise) g_afterInitialise(L, g_afterInitialiseUser);
     if (!g_vm.rep.published) PublishApplied(0);
 }
@@ -538,10 +605,14 @@ void OnFrame() {
     }
     nostats::OnFrame();
     // Mode 32 is kept only for a Test that is armed or frozen rules that ask for it (a disarmed Test goes back to 16).
+    ++g_sinceClose;
     if (!g_vm.live && !g_testArmed && w32::Mode() != 16 && !(g_frozenTeams && g_frozenSlots == 32) && w32::SetMode(16))
         LOG_INFO("[teams] w32 mode 16 (nothing asks for 32 slots any more)");
-    if (!g_vm.live && !g_testArmed && t8::Mode() != t8::kVanillaTeams && !(g_frozenTeams && g_frozenMax == t8::kMaxTeams))
-        ChooseTeams(t8::kVanillaTeams, "nothing asks for 8 teams any more");
+    // Mode 8 too; and frozen rules that asked for it stay frozen after the match, so back at the frontend it goes as well
+    // (the next start freezes again).
+    if (!g_vm.live && !g_testArmed && t8::Mode() != t8::kVanillaTeams &&
+        (!(g_frozenTeams && g_frozenMax == t8::kMaxTeams) || (g_played8 && levels::engine::AtFrontend())))
+        LeaveTeams8WhenClear();
     if (g_vm.live && g_vm.p.hasTeams && !g_vm.rep.published && ++g_vm.frames > 120) {
         LOG_WARN("[teams] the applied report did not follow Initialise (the Init hook did not run for this VM): reported now");
         PublishApplied(0);
@@ -590,12 +661,48 @@ void OnFrozen(const std::string* canonical) {
             LOG_INFO("[teams] w32 mode 16 (%s)", s.has ? "the frozen rules have 16 slots" : "the frozen rules are dropped");
         }
         // The 8-team tables, the same way: decided here, before the load frame (docs/teams8-re.md "Storage layer").
-        ChooseTeams(g_frozenMax == t8::kMaxTeams ? t8::kMaxTeams : t8::kVanillaTeams,
-                    g_frozenMax == t8::kMaxTeams ? "the frozen rules (teams.max 8)" : s.has ? "the frozen rules have 4 teams" : "the frozen rules are dropped");
+        // Back to 4 is OnFrame's: never under a scene that still draws worms of teams 5-8.
+        if (g_frozenMax == t8::kMaxTeams) ChooseTeams(t8::kMaxTeams, "the frozen rules (teams.max 8)");
+        else LeaveTeams8WhenClear();
     }
     if (!s.has && !g_vm.live && !g_testArmed && !RestoreRoster("the frozen rules have no teams any more"))
         LogRestore(g_machine.Restore(), "the frozen rules have no teams any more");
 }
+
+namespace {
+int LeaveTeams8(const std::string& why) {
+    LOG_ERROR("[teams] t8 mode 8 NOT used: %s; the engine keeps 4-team tables", why.c_str());
+    jlog::Rec("teams", jlog::Level::Error, "t8_refused").Int("teams", 8).Str("why", why);
+    return ChooseTeams(t8::kVanillaTeams, "mode 8 can not be used");
+}
+
+// Teams 5..8 of this match: the image's, for the set-up wrap.
+void SetExtra(const InitImage& g) {
+    g_vm.extra = std::max(0, g.n - kEngineTeams);
+    for (int i = 0; i < kMaxTeams; ++i) g_vm.rosterImg.t[i] = g.t[i];
+}
+
+// A Test with 5..8 teams: the start data's four, then the same again (level.test; no roster).
+void AddTestTeams(int teams, Spec* s) {
+    InitImage g;
+    std::string why;
+    if (const char* no = LevelRefusal(LevelType(), teams)) why = no;
+    else if (g_vm.teams != t8::kMaxTeams) why = "the 8-team tables are not in use";
+    else if (!ReadInit(&g_mem, GameInitAddr(), &g) || g.n != kEngineTeams) why = "the start data does not have four teams";
+    if (!why.empty()) {
+        LOG_ERROR("[teams] the Test's %d teams are NOT played: %s", teams, why.c_str());
+        jlog::Rec("teams", jlog::Level::Error, "test_teams_refused").Int("teams", teams).Str("why", why);
+        s->maxTeams = kEngineTeams;
+        if (g_vm.teams == t8::kMaxTeams) g_vm.teams = LeaveTeams8(why);
+        return;   // the four teams play
+    }
+    GrowTeams(&g, teams);
+    SetExtra(g);
+    s->extra = g_vm.extra;
+    for (int i = kEngineTeams; i < teams; ++i)
+        if (!s->worms[i]) s->worms[i] = std::clamp(g.t[i].num[kInWorms], 1, kMaxPerTeam);
+}
+}  // namespace
 
 void OnVmCreated(l5::State* L, const std::string* canonical) {
     g_vm = Vm{};
@@ -604,6 +711,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     RestoreRoster("missed at the last match VM's close");   // a frontend value changed since is left
     Spec s = ParseSpec(canonical);
     bool testWas = g_testArmed;
+    int testTeams = 0;
     if (g_testArmed) {
         // A Test's own teams win over a frozen rules member; never summed or mixed.
         if (s.has)
@@ -611,7 +719,9 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
                      g_test.worms[1], g_test.worms[2], g_test.worms[3], g_test.safeSpawns ? "safe" : "engine");
         s = Spec{};
         s.has = true;
-        for (int i = 0; i < kEngineTeams; ++i) s.worms[i] = g_test.worms[i];
+        for (int i = 0; i < kMaxTeams; ++i) s.worms[i] = g_test.worms[i];
+        testTeams = g_test.teams;
+        if (testTeams > kEngineTeams) s.maxTeams = t8::kMaxTeams;
         s.safeSpawns = g_test.safeSpawns;
         s.slots = g_test.slots;
         if (g_test.skipPass1) spawns::SetDebugSkip(g_test.skipPass1);
@@ -631,13 +741,16 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     const int wantTeams = s.has && s.maxTeams == t8::kMaxTeams ? t8::kMaxTeams : t8::kVanillaTeams;
     if (t8::Mode() != wantTeams && (wantTeams == t8::kMaxTeams ? t8::Ready() : true))
         LOG_WARN("[teams] t8 late switch %d -> %d at the match VM (%s)", t8::Mode(), wantTeams, testWas ? "the Test" : s.has ? "the applied rules" : "no teams");
-    g_vm.teams = ChooseTeams(wantTeams, wantTeams == t8::kMaxTeams ? "the applied rules (teams.max 8)" : "");
+    g_vm.teams = ChooseTeams(wantTeams, wantTeams != t8::kMaxTeams ? "" : testWas ? "the Test" : "the applied rules (teams.max 8)");
+    // Mode 8 needs the set-up wrap (it resets teams 5..8): without it the match keeps the 4-team tables, and says so.
+    if (std::string no; g_vm.teams == t8::kMaxTeams && !CanSwap(&no)) g_vm.teams = LeaveTeams8(no);
     if (!s.has) {
         // A restore that was missed (an abort path): this VM must not read our counts.
         LogRestore(g_machine.Restore(), "a match VM without teams");
         return;
     }
     // The roster first: its teams are part of the start data the counts are planned from. A Test's teams have none.
+    if (testTeams > kEngineTeams) AddTestTeams(testTeams, &s);
     const RosterSpec roster = testWas ? RosterSpec{} : ParseRoster(canonical);
     RosterResult rr;
     std::string rosterErr;
@@ -646,7 +759,10 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     if (!rosterOk) {
         LOG_ERROR("[teams] ai: the roster is NOT applied: %s", rosterErr.c_str());
         jlog::Rec("teams", jlog::Level::Error, "ai_failed").Str("error", rosterErr);
+        g_vm.roster.error = rosterErr;
     }
+    s.teams8 = g_vm.teams == t8::kMaxTeams;
+    if (roster.has && rosterOk) SetExtra(rr.img);
     SwapCtx ctx;
     ctx.L = L;
     const VmResult r = g_machine.Apply(GameInitAddr(), s, &Swap, &ctx);
@@ -657,10 +773,18 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         // n 0 and no counts: the teams fnv then differs from every peer that applied them, and the host says so.
         LOG_ERROR("[teams] NOT applied: %s", r.error.c_str());
         jlog::Rec("teams", jlog::Level::Error, "apply_failed").Str("error", r.error);
+        if (g_vm.teams == t8::kMaxTeams) {
+            RestoreRoster("the teams were not applied");
+            g_vm.extra = 0;
+            g_vm.roster.error = r.error;
+            g_vm.teams = LeaveTeams8(r.error);
+        }
         return;
     }
     g_vm.p.n = r.n;
-    for (int i = 0; i < kEngineTeams; ++i) g_vm.p.counts[i] = r.counts[i];
+    for (int i = 0; i < kMaxTeams; ++i) g_vm.p.counts[i] = r.counts[i];
+    for (int i = kEngineTeams; i < r.n; ++i) g_vm.rosterImg.t[i].num[kInWorms] = r.counts[i];
+    if (g_vm.extra) t8::start::SetTeams(g_vm.rosterImg.t + kEngineTeams, g_vm.extra);
     g_vm.p.wrap = ctx.done;
     if (roster.has && rosterOk) {
         FinishRoster(roster, rr);
@@ -668,7 +792,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     }
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
-             fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? (s.slots == kMaxSlots ? "on (32 slots)" : "on (mines hook only)") : "off",
+             fin.c_str(), r.plan.clamped ? (" (" + std::to_string(s.slots) + "-worm cap)").c_str() : "", was.c_str(), r.wrapTeams ? "on (worms 7-8)" : g_vm.p.wrap ? (s.slots == kMaxSlots ? "on (32 slots)" : s.teams8 ? "on (8 teams)" : "on (mines hook only)") : "off",
              r.firstFixed ? (", " + std::to_string(r.firstFixed) + " FirstWorm moved into range").c_str() : "", s.safeSpawns ? "armed" : "off");
     if (r.needWrap && !ctx.why.empty())
         LOG_WARN("[teams] the set-up wrap is not in place (%s)%s", ctx.why.c_str(),
@@ -691,7 +815,9 @@ void OnVmClosed() {
         w32::SetMode(16);
         LOG_INFO("[teams] w32 mode 16 (the match VM closed)");
     }
-    if (t8::Mode() != t8::kVanillaTeams) ChooseTeams(t8::kVanillaTeams, "the match VM closed");
+    // The 8-team tables stay: the HUD still draws every worm until the scene is gone (OnFrame, LeaveTeams8WhenClear).
+    g_sinceClose = 0;
+    g_played8 = t8::Mode() != t8::kVanillaTeams;
     g_vm.p = Policy{};
     g_vm.rep = Report{};
 }
@@ -707,7 +833,9 @@ void SetTestOverride(const TestSpec* t) {
     if (g_vm.live) return;
     // A disarm (any thread) is undone by OnFrame on the main thread.
     if (t && (t->slots == 32 || w32::Mode() != 16)) ChooseSlots(t->slots == 32 ? 32 : 16, "the Test (armed)");
-    if (t && t8::Mode() != t8::kVanillaTeams) ChooseTeams(t8::kVanillaTeams, "the Test (armed)");
+    const int want = t && t->teams > kEngineTeams ? t8::kMaxTeams : t8::kVanillaTeams;
+    if (t && want == t8::kMaxTeams) ChooseTeams(want, "the Test (armed)");
+    else if (t) LeaveTeams8WhenClear();
 }
 bool TestOverrideArmed() { return g_testArmed; }
 
@@ -730,14 +858,14 @@ void PublishApplied(uint64_t solverDigest) {
     if (!g_vm.live || !g_vm.p.hasTeams || g_vm.rep.published) return;
     g_vm.rep.published = true;
     g_vm.rep.n = g_vm.p.n;
-    for (int i = 0; i < kEngineTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
+    for (int i = 0; i < kMaxTeams; ++i) g_vm.rep.counts[i] = g_vm.p.counts[i];
     g_vm.rep.digest = solverDigest;
     g_vm.rep.slots = g_vm.p.slots;
     uint64_t fnv = TeamsFnv(g_vm.p.n, g_vm.p.counts, solverDigest, g_vm.p.slots, w32::PatchSetFnv(),
                             g_vm.teams == t8::kMaxTeams ? t8::PatchSetFnv() : 0);
     if (g_vm.roster.has) {   // only with ai, sides, max or takeover: every other document reports 0.20's bytes
-        int levels[kEngineTeams] = {};
-        for (int i = 0; i < kEngineTeams; ++i) levels[i] = g_vm.roster.slots[i].level;
+        int levels[kMaxTeams] = {};
+        for (int i = 0; i < kMaxTeams; ++i) levels[i] = g_vm.roster.slots[i].level;
         fnv = FoldRoster(fnv, g_vm.roster.n, g_vm.rosterImg, g_vm.p.counts, levels);   // n 0 when it could not be applied
     }
     g_vm.rep.fnv16 = Hex16(fnv);

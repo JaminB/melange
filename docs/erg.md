@@ -70,6 +70,9 @@ A map's spawn mode is either:
   (`WORM<8 x team + place>`), for 4 teams x 8 worms. Such a map does not use the spare-marker rule above; a map with
   fewer than 32 markers keeps the four-per-team behaviour. Levels already published keep their loops over `0..15`: their
   worms 16 to 31 get the engine's spawn and the safe-spawn solver, with no marker.
+  **Five to eight teams (Melange 0.21):** in such a match a map with all 32 markers gives each team four, `WORM<4 x team + place>`
+  (team 8's on `WORM28`..`WORM31`); maps built with 0.20 do too. A map with fewer markers has none for teams 5 to 8: they get
+  the game's own spawn anywhere on the map, and the safe-spawn solver.
 - **Areas dealt per match** (Melange 0.15): named spawn areas, each in a group (for example four `sand` areas and one
   `palace`), with 1-8 markers each (at most 8 areas and 32 markers, `WORM0`..`WORM31`: area 1's markers first, then
   area 2's, and so on). At the start of every match Melange deals each team one area from the match's seed, so every
@@ -431,7 +434,8 @@ Test shows them only when the pack is installed and on. A bank changed since it 
 the folder.
 
 The Test match is the Quick Game: a human team against a computer team. A test tool can ask for other teams
-(`level.test {teams}`, erg-mcp's `test {teams}`): two to four human teams, as the Quick Game's 2-4 player starts make,
+(`level.test {teams}`, erg-mcp's `test {teams}`): two to four human teams, as the Quick Game's 2-4 player starts make
+(`level.test` alone also takes five to eight, Melange 0.21),
 or a human team then a computer team, each with one to eight worms (Melange 0.19+; sixteen worms at most in all: a
 larger sum is cut, the largest team dropping by one and ties going to the highest team, so 8/8/8 plays 6/5/5; the
 answer's `plannedWorms` and the log show it). The worm counts go through the same code as a rules document's worms per

@@ -5,7 +5,9 @@
 //
 // A roster AI team is an ordinary human-flagged team (Skill 0) of its owner's player key: the owner's brain mod plays it
 // through replicated inputs, and the game's own AI ignores it. Only `stock` (a test mode, never online) sets Skill.
-// Teams 5..8 are not written here (the 8-team layer): an AI team past the fourth block is reported and left out.
+// GameInitData has four blocks. With the 8-team tables (maxTeams 8) an image holds up to 8 teams: teams 5..8 (t[4..7]) stay
+// in Melange, which adds them in the match's set-up (core.h WrapChunk), and NumberOfTeams stays at 4. Without them an AI team
+// past the fourth block is reported and left out, as is one for which none of the 4 alliances is free.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -30,10 +32,10 @@ struct TeamBlock {
     bool operator==(const TeamBlock&) const = default;
 };
 struct InitImage {
-    int32_t n = 0;               // NumberOfTeams
+    int32_t n = 0;               // the teams that start; NumberOfTeams holds at most 4
     int32_t allyToStart = 0;     // the alliance that plays first
     int32_t allyTeam[4] = {};    // per alliance: the 0-based team first in its queue, or -1
-    TeamBlock t[kEngineTeams];
+    TeamBlock t[kMaxTeams];      // 0..3 are GameInitData's, 4..7 Melange's
     bool operator==(const InitImage&) const = default;
 };
 
@@ -46,7 +48,7 @@ struct InitMem : Mem {
     virtual void Release(uintptr_t obj) = 0;
 };
 
-bool ReadInit(InitMem* m, uintptr_t init, InitImage* out);
+bool ReadInit(InitMem* m, uintptr_t init, InitImage* out);   // teams 1..4
 // Writes what differs between `was` (what the object holds) and `now`. A replaced custom-weapon reference is kept alive
 // for RestoreInit. False when a write failed (the rest is still tried).
 bool WriteInit(InitMem* m, uintptr_t init, const InitImage& was, const InitImage& now);
@@ -76,15 +78,26 @@ struct RosterOptions {
     bool online = false;
     bool stock = false;                   // test only: Skill = the level (God 5), so the game's own AI plays the team
     bool only = false;                    // test only: the frontend's teams are dropped
+    int maxTeams = kEngineTeams;          // 8 when the match runs with the 8-team tables
 };
 struct RosterResult {
     InitImage img;
     int humans = 0;                       // the frontend's teams that play, slots 0..humans-1
-    int ai[kEngineTeams] = {-1, -1, -1, -1};   // per slot the roster index, -1 for a human
-    int worms[kEngineTeams] = {};         // the counts to plan with (teams::Plan's `worms`)
+    int ai[kMaxTeams] = {-1, -1, -1, -1, -1, -1, -1, -1};   // per slot the roster index, -1 for a human
+    int worms[kMaxTeams] = {};            // the counts to plan with (teams::Plan's `worms`)
     std::vector<std::string> errors;      // AI teams that were left out, and why
 };
 RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const RosterOptions& o);
+// The image grown to `teams` teams (5..8) for a Test with no roster: team k is team k - 4 again, with its alliance.
+void GrowTeams(InitImage* g, int teams);
+
+// Argument k (1..20) of lib_SetupMultiplayerTeam for a block, in its order (lib_help proto 42): text, number or IsLocal.
+struct SetupArg {
+    enum Kind { None, Text, Number, Flag } kind = None;
+    std::string text;
+    int32_t number = 0;
+};
+SetupArg TeamSetupArg(const TeamBlock& b, int k);
 
 // `count` names of `pool` in an order drawn from `seed`, skipping names in *used while others are left; "" when the pool
 // runs out. The names given are added to *used. The same on every machine.
@@ -92,6 +105,6 @@ void PickNames(const std::vector<std::string>& pool, int64_t seed, std::vector<s
 
 // The roster's part of the teams fnv (only for a document with ai, sides, max or takeover): the byte 'R', the team count
 // and per team the player key (with a terminating 0), worms, alliance and level (0 for a human), folded onto `h`.
-uint64_t FoldRoster(uint64_t h, int n, const InitImage& img, const int counts[kEngineTeams], const int levels[kEngineTeams]);
+uint64_t FoldRoster(uint64_t h, int n, const InitImage& img, const int counts[kMaxTeams], const int levels[kMaxTeams]);
 
 }  // namespace melange::teams

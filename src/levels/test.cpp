@@ -49,10 +49,10 @@ std::string g_todOld;
 uint64_t g_todPinUntil = 0;        // a pack level's pin holds the value until the match VM is made (or this, a fallback)
 TodApplied g_todLast;   // under g_mx
 std::string g_wormsKey;                // SetTeamWorms; under g_mx
-std::array<uint8_t, 4> g_worms{};
+std::array<uint8_t, 8> g_worms{};
 bool g_wormsSafe = false;
 uint32_t g_wormsSkip = 0;
-int g_wormsSlots = 16;
+int g_wormsSlots = 16, g_wormsTeams = 0;
 bool g_teamsArmed = false;             // teams::SetTestOverride is set for this Test's match VM
 std::string g_schemeKey, g_schemeName, g_schemeLua;   // SetScheme; under g_mx
 bool g_schemeDue = false;              // the override for g_schemeKey was taken; run at the VM's creation
@@ -229,13 +229,14 @@ TodApplied LastTod() {
     return g_todLast;
 }
 
-void SetTeamWorms(const std::string& key, const std::array<uint8_t, 4>& worms, bool safeSpawns, uint32_t skipPass1, int slots) {
+void SetTeamWorms(const std::string& key, const std::array<uint8_t, 8>& worms, bool safeSpawns, uint32_t skipPass1, int slots, int teams) {
     std::lock_guard lk(g_mx);
     g_wormsKey = key;
     g_worms = worms;
     g_wormsSafe = safeSpawns;
     g_wormsSkip = skipPass1;
     g_wormsSlots = slots == 32 ? 32 : 16;
+    g_wormsTeams = teams;
     if (g_teamsArmed) ClearTeamsOverride();
 }
 
@@ -308,7 +309,8 @@ const char* Take(const char* frontendKey) {
         g_todLast = t;
         if (!g_wormsKey.empty() && g_wormsKey == k) {
             teams::TestSpec ts;
-            for (int i = 0; i < 4; ++i) ts.worms[i] = g_worms[i];
+            for (int i = 0; i < 8; ++i) ts.worms[i] = g_worms[i];
+            ts.teams = g_wormsTeams > 4 ? g_wormsTeams : 0;
             ts.safeSpawns = g_wormsSafe;
             ts.skipPass1 = g_wormsSkip;
             ts.slots = g_wormsSlots;

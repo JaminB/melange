@@ -31,7 +31,8 @@ void OnVmClosed();
 // frozen rules document's teams member (the Test wins, logged; the two are never mixed). One-shot: the VM's creation
 // consumes it; null (or Fail/Disarm of the Test) clears it. worms 0 = the lobby's count.
 struct TestSpec {
-    int worms[kEngineTeams] = {0, 0, 0, 0};
+    int teams = 0;               // 5..8: teams past the four of the start data (the 8-team tables are asked for); 0: the start data's
+    int worms[kMaxTeams] = {};
     bool safeSpawns = false;
     int slots = 16;              // 16 or 32 (level.test slots); the plan cap and the w32 mode of this VM
     uint32_t skipPass1 = 0;      // spawnsDebug.skipPass1 slot mask (slots 0..cap-1; handed to spawns::SetDebugSkip at this VM)
@@ -44,8 +45,8 @@ struct Policy {
     bool hasTeams = false;       // the applied document has a teams member
     int slots = 16;              // the plan cap and the w32 mode this VM runs with (32 only when w32 is ready)
     bool safeSpawns = false;     // spawns "safe": the solver is armed
-    int n = 0;                   // NumberOfTeams
-    int counts[kEngineTeams] = {};  // the final counts (what plays)
+    int n = 0;                   // the teams that start (NumberOfTeams, plus teams 5..8)
+    int counts[kMaxTeams] = {};  // the final counts (what plays)
     bool wrap = false;           // melangeInitialise ran in place of Initialise for this VM
     uint32_t vm = 0;             // lua50::ContextSerial() of the VM
 };
@@ -65,7 +66,7 @@ void PublishApplied(uint64_t solverDigest);
 struct Report {
     bool hasTeams = false, published = false;
     int n = 0;
-    int counts[kEngineTeams] = {};
+    int counts[kMaxTeams] = {};
     uint64_t digest = 0;
     int slots = 16;
     std::string fnv16;           // TeamsFnv(n, counts, digest[, slots, patch fnv]) once published
@@ -96,7 +97,8 @@ struct Roster {
     bool ok = false;             // the start data was written (else the match plays as the frontend set it up)
     bool stock = false, only = false;   // the [CpuTest] modes this match runs with (offline, test only)
     int n = 0;
-    RosterSlot slots[kEngineTeams];
+    RosterSlot slots[kMaxTeams];
+    std::string error;           // why it is not ok ("" when it is)
     std::string fnv16;           // the roster's fold alone (the teams fnv folds the same bytes)
 };
 Roster CurrentRoster();

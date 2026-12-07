@@ -998,6 +998,31 @@ void TestChunkGrammar() {
             luagen::ChunkSpec tb;
             Expect(luagen::Parse(stem, t32, &tb) && tb.teams && tb.teamsFull && !tb.teamSpare && luagen::Text(stem, tb) == t32,
                    "the 32-team chunk parses and emits byte for byte");
+            Expect(t32.find("local placed = {0, 0, 0, 0, 0, 0, 0, 0}\n") != std::string::npos && t32.find("if nt > 4 then\n") != std::string::npos &&
+                       t32.find("if p < 4 then worm.Spawn = \"WORM\" .. (worm.TeamIndex * 4 + p) end\n") != std::string::npos,
+                   "32 team knots, 5 to 8 teams: each team's worm p stands on WORM<4 x team + p>");
+            {
+                // Melange 0.20's text of the same spec upgrades to it.
+                std::string old = t32;
+                auto cut = [&old](const std::string& from, const std::string& to) {
+                    const size_t at = old.find(from);
+                    if (at != std::string::npos) old.replace(at, from.size(), to);
+                };
+                const size_t nt = old.find("local nt = 0\n"), in = nt - (old.rfind('\n', nt) + 1);
+                const std::string pad(in, ' ');
+                cut(pad + "local nt = 0\n" + pad + "for i = 0, W - 1 do\n" + pad + "    local lock, worm = EditContainer(lib_GetWormContainerName(i))\n" + pad +
+                        "    if worm.Active and worm.TeamIndex >= nt then nt = worm.TeamIndex + 1 end\n" + pad + "    CloseContainer(lock)\n" + pad + "end\n", "");
+                cut("local placed = {0, 0, 0, 0, 0, 0, 0, 0}\n", "local placed = {0, 0, 0, 0}\n");
+                cut("worm.TeamIndex < 8 then", "worm.TeamIndex < 4 then");
+                const size_t a = old.find(pad + "        if nt > 4 then\n");
+                cut(old.substr(a, old.find(pad + "        else\n", a) - a) + pad + "        else\n", "");
+                cut("    if p < 8 then", "if p < 8 then");
+                const size_t e = old.find("if p < 8 then");
+                const size_t eol = old.find('\n', e) + 1;
+                old.erase(eol, (pad + "        end\n").size());
+                std::string up, uw;
+                Expect(luagen::Upgrade(stem, old, &up, &uw) && up == t32, "Melange 0.20's 32 team knot chunk upgrades: " + uw);
+            }
             luagen::ChunkSpec forged32;
             forged32.teams = true;
             forged32.teamsFull = true;

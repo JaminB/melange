@@ -21,4 +21,6 @@ int Move(bool to8);
 // [{"addr":"..","teams":[[worms]...],"alliances":[[teams]...]}], read with the layout of `mode8`.
 std::string Json(bool mode8);
 
+// The live WormManagers (a match's scene is still there, even when its VM is closed).
+int LiveCount();
 }  // namespace melange::teams::t8::wormmgr

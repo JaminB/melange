@@ -7,7 +7,7 @@ namespace melange::oasis::testteams {
 bool Ask::wantsTeamsFeature() const {
     for (uint8_t w : worms)
         if (w) return true;
-    return spawns == "safe" || slots == 32;
+    return spawns == "safe" || slots == 32 || n > 4;
 }
 
 namespace {
@@ -17,7 +17,7 @@ bool Bad(std::string* err, const char* why) {
 }
 }  // namespace
 
-bool Parse(const json::Value& p, bool online, Ask* out, std::string* err, bool w32Ready) {
+bool Parse(const json::Value& p, bool online, Ask* out, std::string* err, bool w32Ready, bool t8Ready) {
     Ask a;
     if (const json::Value* sl = p.Get("slots"); sl && !sl->IsNull()) {
         if (!sl->IsNumber() || (sl->number != 16 && sl->number != 32)) return Bad(err, "slots: 16 (the default) or 32 (up to four teams of 8)");
@@ -46,8 +46,9 @@ bool Parse(const json::Value& p, bool online, Ask* out, std::string* err, bool w
     }
     const json::Value* t = p.Get("teams");
     if (t && !t->IsNull()) {
-        if (!t->IsArray() || t->items.size() < 2 || t->items.size() > 4)
-            return Bad(err, "teams: an array of 2 to 4 teams, each {human: true|false, worms?: 1-8}");
+        if (!t->IsArray() || t->items.size() < 2 || t->items.size() > teams::kMaxTeams)
+            return Bad(err, "teams: an array of 2 to 8 teams, each {human: true|false, worms?: 1-8}");
+        if (t->items.size() > 4 && !t8Ready) return Bad(err, "teams: this machine can't hold more than 4 teams (the 8-team layer is not ready here)");
         a.hasTeams = true;
         a.n = static_cast<int>(t->items.size());
         for (size_t i = 0; i < t->items.size(); ++i) {
@@ -68,7 +69,7 @@ bool Parse(const json::Value& p, bool online, Ask* out, std::string* err, bool w
         }
         const bool allHuman = a.humans == a.n;
         if (!allHuman && !(a.n == 2 && a.humans == 1 && a.secondIsComputer))
-            return Bad(err, "teams: the Quick Game starts 2-4 human teams, or a human team then a computer team");
+            return Bad(err, "teams: the Quick Game starts 2-8 human teams, or a human team then a computer team");
     }
     *out = a;
     return true;

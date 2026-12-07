@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "rules/teams_plan.h"
 #include "tools/json_read.h"
 
 namespace melange::rules::wire {
@@ -282,6 +283,22 @@ HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vec
     v.hold = !v.lines.empty();
     for (const auto& l : v.lines) v.why += (v.why.empty() ? "" : "; ") + l;
     return v;
+}
+
+void HoldForLevel(HoldVerdict* v, std::string_view canonical, int players, int levelType) {
+    if (canonical.find("\"ai\":[") == std::string_view::npos) return;
+    json::Value d;
+    json::Error e;
+    if (!json::Parse(std::string(canonical), &d, &e) || !d.IsObject()) return;
+    const json::Value* tv = d.Get("teams");
+    TeamsSpec t;
+    std::vector<Problem> problems;
+    if (!tv || !ParseTeams(*tv, &t, &problems)) return;
+    const char* no = teams::LevelRefusal(levelType, players + static_cast<int>(t.ai.size()));
+    if (!no) return;
+    v->hold = true;
+    v->lines.push_back(no);
+    v->why += (v->why.empty() ? "" : "; ") + std::string(no);
 }
 
 HoldVerdict HoldNow(const std::string& wantHash, const std::string& pubHash, const HoldVerdict& polled) {

@@ -438,6 +438,43 @@ python tools/teams8/gen_containers.py --check   # every range against the exe, t
 python tools/teams8/gen_containers.py --show    # disassembles the new code
 ```
 
+## Init layer (task t8-init, built)
+
+Teams 5..8 in a match. Generator `tools/teams8/gen_init.py` -> `src/teams/t8/init_patches.inc` (41 puts, 10 relocations, 3 caves,
+56 checked ranges; the fifth set of the t8 Patcher), `src/teams/t8/t8_init.cpp` (the side channel), `src/teams/roster.cpp` (compose
+up to 8 teams), `src/teams/core.cpp` `WrapChunk` (the match VM's Lua), `src/teams/apply.cpp`. `Part::Init` is set with
+`Part::Storage` once the blank containers exist.
+
+- **NumberOfTeams** stays at most 4: `GM.GameInitData` holds teams 1..4, with their worms; teams 5..8 are in Melange only.
+  Their name, player key, alliance, handicap (0) and worms go to the engine through the five per-slot accessors
+  (0x67c67f, 0x67c6c8, 0x67c74f, 0x67c798, 0x67c836); the three setters ignore a team past the fourth.
+- **Set-up.** In mode 8 `melangeInitialise` always wraps `lib_SetupMultiplayerWormsAndTeams`: after the game's own four calls it
+  calls `lib_SetupMultiplayerTeam` for each further team with the 20 arguments its block would have had. No fourth team, no fifth.
+  Before that every `Team.Data04..07`, `Inventory.Team04..07` (and in round 1 `TeamPersist.Data04..07`) is copied from
+  the blanks; a team that does not play has `Active` false, `Surrendered` true, `AlliedGroup` 0. The name helpers
+  (`lib_GetTeamContainerName` and its kind) know 8 teams; the weapon delays of team t are also set for t + 4. Without the
+  wrap (no Init hook) the match keeps the 4-team tables and says so in an ERROR.
+- **Alliances** are at most 4. An AI team with no free one is left out with an ERROR.
+- **Custom weapon**: 0x597fd9 and 0x4f7bff call `t8::CustomWeaponBlock`, as the two text sites do.
+- **Arrays.** A worm of team 5 reaches these in every match, so they are in this set: 0x4f66c0 (a stack u8[4]: its own return
+  address), the sentry flags (u8[4] at 0x95dfa8 -> u8[8]; 0x95dfa4 is by alliance and stays), and the guards of EnergyBarEntity,
+  HealthPreview, WormHealthName and the scanner. Every `arrays` row of t8sites.tsv is covered; the game's bars stay those of
+  teams 1..4 (t8-hud).
+- **Worm stats** (missed by the sweep: the index is an addend). WormStatsSource sends a stat of type 0x11, 0x15 (damage, 0x613230)
+  or 0x19 (kill, 0x613340) plus the **victim's** team. 0x19 + 4 is no type: an ASSERT ("Unknown Raw Stat Type!") and a crash on
+  the first kill of a team-5 worm [V]; 0x11 + 4 and 0x15 + 4 count on another team. In mode 8 they are sent for teams 1..4 only.
+- **Refused modes.** `teams::LevelRefusal(Level_Type, teams)`: Destruction (1), Statue Defend (2), Survivor (3) and Fort (11) with more
+  than 4 teams. Online the owner's start is held with that text in the banner; `wum.rules.teamPlan` has it in `refused`;
+  a match that starts anyway plays without the roster's AI teams, with an ERROR.
+- **Back to mode 4** waits for the scene to go (no live WormManager, 30 frames after the match VM closed). At the VM's close it
+  crashed [V]: the worm labels draw once more (0x5eb68f), and the 4-team accessor gives them another object for team 5.
+
+```sh
+python tools/teams8/gen_init.py           # writes src/teams/t8/init_patches.inc
+python tools/teams8/gen_init.py --check   # every range against the exe, the .inc current, no byte shared with another set
+python tools/teams8/gen_init.py --show    # disassembles the new code
+```
+
 ## 8. What is still open
 
 - 0x5f4ba0 (`HUD.MiniBackR/G/..`, switch 0x5f4c23): the selector was not traced to a team or an alliance.

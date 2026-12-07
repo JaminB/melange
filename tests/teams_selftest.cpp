@@ -91,7 +91,7 @@ bool SwapNo(bool, void*) {
 t::Spec Worms(std::vector<int> w, bool safe = false) {
     t::Spec s;
     s.has = true;
-    for (size_t i = 0; i < w.size() && i < 4; ++i) s.worms[i] = w[i];
+    for (size_t i = 0; i < w.size() && i < 8; ++i) s.worms[i] = w[i];
     s.safeSpawns = safe;
     return s;
 }
@@ -344,8 +344,22 @@ struct Calls {
 };
 Calls g_calls;
 
+std::vector<t::TeamBlock> g_extra;   // teams 5.. of a TestTeams8 run
+
 int LuaHook(lua_State* L) {
     const char* op = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    if (!std::strcmp(op, "extra")) {
+        const int i = lua_isnumber(L, 2) ? static_cast<int>(lua_tonumber(L, 2)) : 0;
+        if (i == 0) {
+            lua_pushnumber(L, static_cast<float>(g_extra.size()));
+            return 1;
+        }
+        const t::SetupArg x = t::TeamSetupArg(g_extra[static_cast<size_t>(i) - 1], static_cast<int>(lua_tonumber(L, 3)));
+        if (x.kind == t::SetupArg::Text) lua_pushstring(L, x.text.c_str());
+        else if (x.kind == t::SetupArg::Number) lua_pushnumber(L, static_cast<float>(x.number));
+        else lua_pushboolean(L, x.number);
+        return 1;
+    }
     if (!std::strcmp(op, "name")) {
         ++g_calls.names;
         const int k = static_cast<int>(lua_tonumber(L, 2));
@@ -834,6 +848,132 @@ void TestW32Lua() {
         lua_close(L);
     }
 }
+// ---------------------------------------------------------------- teams 5..8 (Melange 0.21)
+// Containers by name; lib_SetupMultiplayerTeam notes its 20 arguments.
+constexpr char kT8Base[] = R"LUA(
+cont = {}
+for i = 0, 7 do
+  cont['Team.Data0' .. i] = {Active = true, AlliedGroup = i, Surrendered = false, Name = 'old' .. i}
+  cont['Inventory.Team0' .. i] = {x = 'old'}
+  cont['TeamPersist.Data0' .. i] = {x = 'old'}
+end
+cont['Team.Data.T8Blank'] = {AlliedGroup = 3, Name = ''}
+cont['Inventory.Team.T8Blank'] = {x = 'blank'}
+cont['TeamPersist.Data.T8Blank'] = {x = 'blank'}
+cont['Inventory.WeaponDelays.Default'] = {x = 'delays'}
+round = 0
+function GetData(n) if n == 'GameOver.RoundNumber' then return round end end
+function QueryContainer(n) return cont[n] end
+function EditContainer(n) return n, cont[n] end
+function CloseContainer(l) end
+function CopyContainer(src, dst)
+  local t = {}
+  for k, v in pairs(cont[src]) do t[k] = v end
+  cont[dst] = t
+end
+setups = {}
+WormIndex = 0
+TeamIndex = 0
+function lib_SetupMultiplayerWorm(n, s, e) WormIndex = WormIndex + 1 end
+function lib_GetWormContainerName(i) return i end
+function lib_SetupMultiplayerTeam(TeamName, PlayerName, NumWorms, W1, W2, W3, W4, W5, W6, Skill, Grave, Flag, Speech, IsLocal, AlliedGroup, Handicap, Hat, Glasses, Tash, Gloves)
+  local lock, team = EditContainer(lib_GetTeamContainerName(TeamIndex))
+  team.Active = true
+  team.Name = TeamName
+  team.AlliedGroup = AlliedGroup
+  table.insert(setups, TeamName .. ',' .. PlayerName .. ',' .. NumWorms .. ',' .. W1 .. ',' .. W6 .. ',' .. Skill .. ',' .. Grave .. ',' .. Flag .. ',' .. Speech .. ',' .. tostring(IsLocal) .. ',' .. AlliedGroup .. ',' .. Handicap .. ',' .. Hat .. ',' .. Glasses .. ',' .. Tash .. ',' .. Gloves)
+  for i = 1, NumWorms do WormIndex = WormIndex + 1 end
+  TeamIndex = TeamIndex + 1
+end
+function lib_GetTeamContainerName(i) return 'Team.Data0' .. i end
+function lib_SetupMultiplayerWormsAndTeams()
+  for i = 1, 4 do lib_SetupMultiplayerTeam('H' .. i, 'p', 2, '', '', '', '', '', '', 0, 0, '', '', true, i - 1, 0, '', '', '', '') end
+end
+origAllRef = lib_SetupMultiplayerWormsAndTeams
+function Initialise()
+  for t = 0, 3 do lib_SetupTeamWeaponDelays(t, 'Inventory.WeaponDelays.Default') end
+  lib_SetupMultiplayerWormsAndTeams()
+end
+)LUA";
+
+std::string RunT8(int extra, int worms, const std::string& pre, const std::string& scenario) {
+    g_extra.clear();
+    for (int i = 0; i < extra; ++i) {
+        t::TeamBlock b;
+        const std::string n = std::to_string(i + 5);
+        b.str[t::kIsName] = "Team" + n;
+        b.str[t::kIsPlayer] = "ST:" + n;
+        b.str[t::kIsW1] = "w1";
+        b.str[t::kIsW6] = "w6";
+        b.str[t::kIsFlag] = "fl";
+        b.str[t::kIsSpeech] = "sp";
+        b.str[t::kIsHat] = "ha";
+        b.str[t::kIsGlasses] = "gs";
+        b.str[t::kIsTash] = "ta";
+        b.str[t::kIsGloves] = "gl";
+        b.num[t::kInWorms] = worms;
+        b.num[t::kInSkill] = 2;
+        b.num[t::kInGrave] = 5;
+        b.num[t::kInAlly] = i;
+        b.num[t::kInHandicap] = 1;
+        b.isLocal = 1;
+        g_extra.push_back(b);
+    }
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    luaopen_table(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err, out;
+    if (!Do(L, t::WrapChunk(worms > 6, false, true), "=melangeTeams", &err) || !Do(L, std::string(kT8Base) + pre + "\nmelangeInitialise()\n" + scenario, "=t8case", &err))
+        out = "ERR:" + err;
+    else {
+        lua_getglobal(L, "out");
+        out = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(nil)";
+    }
+    lua_close(L);
+    return out;
+}
+
+void TestTeams8() {
+    const std::string list = "out = '' .. WormIndex for i = 0, 7 do local c = cont['Team.Data0' .. i] out = out .. ' ' .. c.Name .. ':' .. c.AlliedGroup .. "
+                             "(c.Active and 'A' or '-') .. (c.Surrendered and 'S' or '-') end\n";
+    Expect(RunT8(2, 3, "", list) == "14 H1:0A- H2:1A- H3:2A- H4:3A- Team5:0A- Team6:1A- :0-S :0-S", "6 teams: two set up, two unused: " + RunT8(2, 3, "", list));
+    Expect(RunT8(0, 3, "", list) == "8 H1:0A- H2:1A- H3:2A- H4:3A- :0-S :0-S :0-S :0-S", "mode 8 with 4 teams: the unused four are reset: " + RunT8(0, 3, "", list));
+    Expect(RunT8(4, 8, "", list).rfind("40 H1", 0) == 0, "8 worms: teams 5..8 go through the wrap for worms 7 and 8: " + RunT8(4, 8, "", list));
+    Expect(RunT8(1, 3, "", "out = setups[5]\n") == "Team5,ST:5,3,w1,w6,2,5,fl,sp,true,0,1,ha,gs,ta,gl", "the 20 arguments, in order: " + RunT8(1, 3, "", "out = setups[5]\n"));
+    Expect(RunT8(1, 3, "", "out = lib_GetTeamContainerName(7) .. ' ' .. lib_GetTeamInventoryName(4) .. ' ' .. lib_GetTeamName(4) .. ' [' .. lib_GetTeamName(8) .. lib_GetTeamName(-1) .. ']'\n") ==
+               "Team.Data07 Inventory.Team04 Team5 []", "the name helpers know 8 teams");
+    Expect(RunT8(1, 3, "", "out = '' for i = 0, 7 do out = out .. (cont['Inventory' .. i .. '.WeaponDelays'].x == 'delays' and 1 or 0) end\n") == "11111111", "every team's weapon delays are set");
+    const std::string persist = "out = cont['TeamPersist.Data06'].x .. ' ' .. cont['Inventory.Team06'].x .. ' ' .. cont['TeamPersist.Data02'].x\n";
+    Expect(RunT8(1, 3, "", persist) == "blank blank old" && RunT8(1, 3, "round = 1", persist) == "old blank old", "the persistent data is reset in round 1 only");
+    Expect(RunT8(1, 3, "", "out = lib_SetupMultiplayerWormsAndTeams == origAllRef and 'back' or 'kept'\n") == "back", "the set-up wrap is put back");
+    Expect(t::WrapChunk(true, true).find("t8done") == std::string::npos, "without the 8-team tables the chunk has none of it");
+    // the counts
+    Fake f;
+    f.Frontend(4, {4, 4, 4, 4});
+    t::Machine m(&f);
+    t::Spec s = Worms({8, 8, 8, 8, 6, 5}, true);
+    s.slots = 32;
+    s.teams8 = true;
+    s.extra = 2;
+    t::VmResult r = m.Apply(f.Base(), s, &SwapOk, nullptr);
+    const t::PlanResult p = t::Plan(s.worms, nullptr, 6, 32);
+    bool same = r.ok && r.n == 6 && r.plan.clamped;
+    for (int i = 0; i < 8; ++i) same = same && r.counts[i] == p.counts[i];
+    Expect(same && f.Counts() == "6/6/5/5" && f.Get(t::kTeamsAt) == 4 && p.total == 32, "6 teams planned over 32 slots, NumberOfTeams stays 4: " + f.Counts());
+    m.Restore();
+    Expect(f.Counts() == "4/4/4/4", "restored");
+    r = m.Apply(f.Base(), s, &SwapNo, nullptr);
+    Expect(!r.ok && r.error.find("set-up wrap") != std::string::npos && f.Counts() == "4/4/4/4", "without the wrap an 8-team match is refused: nothing written");
+    f.Frontend(3, {4, 4, 4});
+    r = m.Apply(f.Base(), s, &SwapOk, nullptr);
+    Expect(r.ok && r.n == 3, "no team 5 without a team 4");
+    const int c[8] = {4, 4, 4, 4, 3, 2, 0, 0}, d[8] = {4, 4, 4, 4, 3, 1, 0, 0};
+    Expect(t::TeamsFnv(6, c, 0) != t::TeamsFnv(6, d, 0) && t::TeamsFnv(4, c, 0) == t::TeamsFnv(4, d, 0), "counts 5..8 are folded with that many teams only");
+    for (int type : {1, 2, 3, 11}) Expect(t::LevelRefusal(type, 5) && !t::LevelRefusal(type, 4), "level type " + std::to_string(type) + " takes 4 teams");
+    Expect(!t::LevelRefusal(0, 8) && !t::LevelRefusal(-1, 8), "a normal level takes 8");
+}
+
 // ---------------------------------------------------------------- the roster (Melange 0.21)
 // Two people online as begin-game leaves them; `joiner` gives the unused blocks the junk a joiner's hold (probe V2).
 t::InitImage Start(int n, bool joiner = false) {
@@ -944,6 +1084,27 @@ void TestRoster() {
         r = t::ComposeRoster(Start(3), Doc({Ai("One", "ST:dbba0"), Ai("Two", "ST:dbba0")}), net);
         Expect(r.errors.size() == 1 && r.img.n == 4, "a fifth team is reported, not written");
     }
+    {   // the 8-team tables: up to 8 teams, at most 4 alliances
+        t::RosterOptions o = net;
+        o.maxTeams = 8;
+        auto r = t::ComposeRoster(Start(2), Doc({Ai("A", "ST:dbba0", 3, 3), Ai("B", "ST:dbba1", 3, 3), Ai("C", "ST:dbba0", 3, 4), Ai("D", "ST:dbba1", 3, 4)}), o);
+        Expect(r.errors.empty() && r.img.n == 6 && r.ai[5] == 3 && r.worms[5] == 4 && r.img.t[5].str[t::kIsPlayer] == "ST:dbba1", "2 people + 4 AI teams");
+        Expect(Allies(r.img) == "012233 start 0 q 0 1 2 4", "6 teams, 4 alliances: " + Allies(r.img));
+        r = t::ComposeRoster(Start(2), Doc({Ai("A", "ST:dbba0"), Ai("B", "ST:dbba0"), Ai("C", "ST:dbba0"), Ai("D", "ST:dbba0", 3, 1)},
+                                           {{"ST:dbba0"}, {"ST:dbba1"}}), o);
+        Expect(r.errors.size() == 1 && r.errors[0].find("AI team 3 (C): no alliance is free") == 0 && r.img.n == 5 && r.ai[4] == 3 && r.img.t[4].str[t::kIsName] == "D",
+               "a fifth alliance: that team only is left out");
+        Expect(Allies(r.img) == "01230 start 0 q 0 1 2 3", "the others keep theirs: " + Allies(r.img));
+        std::vector<t::RosterAi> many;
+        for (int i = 0; i < 7; ++i) many.push_back(Ai("X", "ST:dbba0", 3, 3));
+        r = t::ComposeRoster(Start(2), Doc(many), o);
+        Expect(r.img.n == 8 && r.errors.size() == 1, "a ninth team is reported");
+        auto g = Start(4);
+        t::GrowTeams(&g, 7);
+        Expect(g.n == 7 && g.t[6].num[t::kInAlly] == 2 && g.t[6].str[t::kIsName] == "Team2 II" && Allies(g) == "0123012 start 0 q 0 1 2 3", "a Test's 7 teams: " + Allies(g));
+        const int c[8] = {4, 4, 4, 4, 4, 4, 4, 4}, l[8] = {}, l2[8] = {0, 0, 0, 0, 0, 0, 1, 0};
+        Expect(t::FoldRoster(1, 7, g, c, l) != t::FoldRoster(1, 7, g, c, l2), "team 7 is folded");
+    }
     {   // offline: local owner (not a frontend CPU team), the test modes
         auto g = Start(2);
         g.t[0].num[t::kInSkill] = 2;
@@ -1026,6 +1187,14 @@ void TestRosterMemory() {
     Expect(f.refs[0x777] == refs0.at(0x777), "the replaced references stay alive for the restore");
     const auto x = t::RestoreInit(&f, f.Base(), start, r.img);
     Expect(x.kept == 0 && x.restored > 0 && t::ReadInit(&f, f.Base(), &in) && in == start && f.refs == refs0, "everything and every reference goes back");
+    {   // 6 teams: GameInitData holds 4 of them and goes back whole
+        t::RosterOptions o;
+        o.maxTeams = 8;
+        const auto six = t::ComposeRoster(start, Doc({Ai("A", "", 3, 3), Ai("B", "", 3, 3), Ai("C", "", 3, 4), Ai("D", "", 3, 4)}), o);
+        Expect(six.img.n == 6 && t::WriteInit(&f, f.Base(), start, six.img) && f.Read32(f.Base() + 0x14, &v) && v == 4, "NumberOfTeams is 4 of 6");
+        const auto z = t::RestoreInit(&f, f.Base(), start, six.img);
+        Expect(z.kept == 0 && t::ReadInit(&f, f.Base(), &in) && in == start && f.refs == refs0, "a 6-team start goes back");
+    }
     // the frontend changed two fields since: they are left, the rest goes back
     t::WriteInit(&f, f.Base(), start, r.img);
     auto moved = r.img;
@@ -1186,6 +1355,7 @@ int main() {
     TestChunk();
     TestSpecialistClamp();
     TestW32Lua();
+    TestTeams8();
     TestRoster();
     TestRosterMemory();
     TestNoStats();

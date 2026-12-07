@@ -184,6 +184,22 @@ void TestHold() {
     Check(!v.hold && v.agreed == 2 && v.total == 2, "everyone acked: no hold");
     Check(!EvaluateHold("", false, all).hold, "no rules: no hold");
 
+    {   // 5 or more teams on a map for 4
+        const std::string doc = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard","teams":{"ai":[)"
+                                R"({"name":"A","persona":"a","level":3,"seed":1,"side":2,"worms":2},{"name":"B","persona":"a","level":3,"seed":1,"side":2,"worms":2},)"
+                                R"({"name":"C","persona":"a","level":3,"seed":1,"side":2,"worms":2}],"max":8}})";
+        HoldVerdict f = v;
+        HoldForLevel(&f, doc, 2, 11);
+        Check(f.hold && f.lines.size() == 1 && f.why.find("Fort maps have forts for 4 teams only") == 0, "5 teams on a Fort map hold with the reason: " + f.why);
+        f = v;
+        HoldForLevel(&f, doc, 1, 11);
+        Check(!f.hold, "4 teams on it do not");
+        HoldForLevel(&f, doc, 5, 0);
+        Check(!f.hold, "8 teams on a normal map do not");
+        HoldForLevel(&f, "{}", 8, 11);
+        Check(!f.hold, "no AI teams: no hold");
+    }
+
     all[1].ack = "";
     v = EvaluateHold(h, false, all);
     Check(v.hold && v.lines.size() == 1 && v.lines[0].find("Bob has not confirmed") == 0, "missing ack holds: " + v.why);
