@@ -31,6 +31,7 @@
 #include "melange/testcmd.h"
 #include "mods/lobby.h"
 #include "net/net.h"
+#include "pilot/tag.h"
 #include "render/input_logic.h"
 #include "render/input_regions.h"
 #include "render/internal.h"
@@ -279,6 +280,7 @@ bool InBlimpView() {
 
 // Mid hook at the entry of 0x505990: ctx.esp -> return address, then msgId, x, y (the callee pops them).
 void OnPost(SafetyHookContext& ctx) {
+    if (melange::pilot::Posting()) return;  // wum.pilot's own posts: not this player's mouse, so not their options
     ResolveIds();
     uint32_t* a = reinterpret_cast<uint32_t*>(ctx.esp);
     const Kind k = KindOfId(static_cast<uint16_t>(a[1]));

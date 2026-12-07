@@ -490,6 +490,7 @@ void OnVmClosed() {
 bool Active() { return g_on; }
 const State& Facts() { return g_s; }
 bool Computer(int team) { return g_on && g_s.Valid(team) && g_s.t[team].Computer(); }
+bool Stock() { return g_on && g_stock; }
 bool Fallback(int team) { return g_on && Computer(team) && g_s.FallbackTurn(team); }
 
 bool PilotHere(int team) {

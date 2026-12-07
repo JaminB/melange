@@ -22,6 +22,7 @@ const State& Facts();                    // all defaults when !Active()
 bool Computer(int team);                 // a roster AI team or a taken seat
 // This machine plays `team` now and its brain may (no roster: false; [CpuTest] StockRoster: false).
 bool PilotHere(int team);
+bool Stock();                            // [CpuTest] StockRoster: the game's own AI plays every AI team of this match
 bool Fallback(int team);                 // the game's own AI plays the computer team's turns now
 
 // Says the brain of `team` is alive again: ends (or cancels) its stock fallback at its next own turn, on every machine.

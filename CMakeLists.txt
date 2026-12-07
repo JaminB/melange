@@ -747,6 +747,12 @@ target_include_directories(controls_selftest PRIVATE src)
 target_compile_definitions(controls_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(controls_selftest PRIVATE /W4 /utf-8 /permissive-)
 
+# wum.pilot without the game (src/pilot/logic.h): the gate, the signal gate, the input lock and the tick runner.
+add_executable(pilot_selftest EXCLUDE_FROM_ALL tests/pilot_selftest.cpp)
+target_include_directories(pilot_selftest PRIVATE src)
+target_compile_definitions(pilot_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(pilot_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
 add_executable(postfx_selftest EXCLUDE_FROM_ALL
     tests/postfx_selftest.cpp
     src/render/mirage/postfx_effect.cpp

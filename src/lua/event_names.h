@@ -43,4 +43,8 @@ inline constexpr const char kLevelHaze[] = "melange.level.haze";
 // wum.sim.note (every listener, Melange 0.21): {mod, key, seq, value} for every note a sim mod changed, in call order; seq
 // counts the match's changes from 1 (the same on every peer); value is absent when the key was cleared.
 inline constexpr const char kNote[] = "melange.note";
+
+// wum.pilot (every listener, Melange 0.21): {type = "call", id, call, ok, why?, ticks} when a call ended, {type = "signal",
+// name, text, ok} when a queued signal was sent.
+inline constexpr const char kPilot[] = "melange.pilot";
 }  // namespace melange::sandbox::ev

@@ -22,6 +22,7 @@
 #include "melange/jlog.h"
 #include "melange/testcmd.h"
 #include "net/net.h"
+#include "pilot/pilot.h"
 #include "rules/apply.h"
 #include "rules/doc.h"
 #include "rules/registry.h"
@@ -639,6 +640,7 @@ void Install() {
     testcmd::Register("teams.status", &VerbStatus);
     testcmd::Register("teams.ai", &VerbAi);
     cpu::Install();
+    pilot::Install();
     rules::roster::SetAiLayerReady(true);   // roster documents can be acked and played (rules/roster_caps.h)
     w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
     t8::Install();    // the 8-team storage layer: verified now, written per match (docs/teams8-re.md "Storage layer"); after w32 (release hook)
@@ -789,6 +791,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
     if (roster.has && rosterOk) {
         FinishRoster(roster, rr);
         cpu::OnRoster(g_vm.roster);
+        pilot::OnRoster();   // after cpu: it asks cpu whose turn it is
     }
     const std::string req = Counts(r.plan.requested, r.n), fin = Counts(r.counts, r.n), was = Counts(r.was, r.n);
     LOG_INFO("[teams] %d team%s: requested %s -> %s%s (were %s); set-up wrap %s%s; safe spawns %s", r.n, r.n == 1 ? "" : "s", req.c_str(),
@@ -807,6 +810,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
 
 void OnVmClosed() {
     if (!g_vm.live) return;
+    pilot::OnVmClosed();
     cpu::OnVmClosed();
     g_vm.live = false;
     nostats::OnVmClosed();
