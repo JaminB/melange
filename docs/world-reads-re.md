@@ -85,4 +85,5 @@ containers and the wind's current value (that one is in `match().wind`, which th
   its own recording differs at that same tick (L-20261207-075310-b5bb). The sim RNG matches there too.
 - Bazookas, wind, Sheep, ammo, entities: L-20261207-090834-b0b5. The wind read equals the shells' own acceleration
   (29 shells, worst relative error 7e-8).
-- LocalNet pair, about 140,000 sweeps per peer over 10 fired turns, pt desync PASS: L-20261207-023718-cccc.
+- LocalNet pair, about 140,000 sweeps per peer over 10 fired turns, pt desync PASS: L-20261207-023718-cccc; again on the merged
+  build: L-20261207-094049-64dd.
