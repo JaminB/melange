@@ -12,7 +12,7 @@ while [ $SECONDS -lt $end ]; do
 done
 [ -n "$L" ] || { log NOLEASE; exit 1; }
 set -- $(echo "$R" | j "(j.lease.pair||j.lease.insts).join(' ')"); H=$1; J=$2; log "LEASE $L $H $J"; echo "$L $H $J" > $OUT/lease.txt
-trap 'node $PT release --lease $L >/dev/null 2>&1; log RELEASED' EXIT
+trap 'node $PT release --id $L >/dev/null 2>&1; log RELEASED' EXIT
 D=$(node $PT deploy --lease $L --build $BUILD --version "Melange 0.20.0" --mods "va-probe=C:/Users/Jamin/Desktop/melange-private/testmods/va-probe,va-kit=$S/kit-net,foldspace=$FOLD" --only va-probe,va-kit,foldspace --exempt va-probe --ini Testing.Enabled=1 --ini Wormsign.Record=0 --ini Rules.Dir=Melange/rules-re-flight --timeout 400 2>/dev/null | tail -1); log "deploy $(echo $D | cut -c1-200)"
 [ "$(echo "$D" | j j.ok)" = true ] || exit 1
 Fl=$(node $PT flow localnet --lease $L --run-id re-flight-$TAG --timeout 580 2>$OUT/flow.err | tail -1); log "flow $(echo $Fl | cut -c1-300)"
