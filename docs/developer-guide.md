@@ -1276,7 +1276,11 @@ Each is logged as a WARN at the match start when it acts; online, or without `[T
 | `StockRoster=1` | The AI teams get `Skill` = their level (God: 5), so the game's own AI plays them as CPU1..CPU5. The document is valid without its brain mod (and without its persona names and looks). |
 | `RosterOnly=1` | The match's teams are exactly the roster's AI teams; the frontend's teams are dropped. |
 
-A recording keeps the modes it was made with, and its replay uses those, not the ini's.
+A recording keeps the modes it was made with, and its replay uses those, not the ini's. Without the brain mod the rules of
+a `StockRoster` recording are valid only with the key on, so set it to arm one. The game's own AI does not always replay
+exactly (a second match in the same process diverged at the first CPU turn; from a fresh start 9643 ticks matched): judge
+determinism with a roster that inputs drive. With `RosterOnly` the engine needs no human team: each team is the local
+machine's. `teams.ai` shows which `AIParams.CPU<n>` each worm has.
 
 ## Stock AI trace (test only)
 
