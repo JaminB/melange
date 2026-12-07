@@ -65,6 +65,11 @@ test("aitrace: records group by (turn, team, worm) with thinks, fires, strikes; 
   assert.deepEqual(A.audit([{ key: "k", plans: [], actions: [], fires: [], strikes: [] }]).problems, ["k: no plan record", "k: no actions"]);
 });
 
+test("aitrace: orphans finds the lines of no turn", () => {
+  assert.deepEqual(A.orphans(SYN), []);
+  assert.equal(A.orphans([...SYN, "[I] [aitrace] act t=0 simT=2300 worm=-1 team=-1 n=0 class=Delay type=Delay ms=0"]).length, 1);
+});
+
 test("aitrace: thinkTrace and compareThinks find the first difference", () => {
   const a = A.thinkTrace(SYN);
   assert.equal(a.length, 4);

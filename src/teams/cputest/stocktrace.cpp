@@ -15,8 +15,10 @@
 #include <safetyhook.hpp>
 
 #include "core/config.h"
+#include "core/events.h"
 #include "core/log.h"
 #include "core/mem.h"
+#include "lua/engine50.h"
 #include "melange/bus.h"
 #include "melange/wormsign.h"
 
@@ -105,7 +107,9 @@ struct Cur {
 } g_cur;
 
 bus::MsgId g_turnId = bus::kInvalidId;
-uint32_t g_turnBase = 0;
+uint32_t g_turnBase = 0, g_prevTurns = 0;   // Turn.Started posts: before this match, and one frame ago
+uint32_t g_matches = 0;                     // match VMs seen since start-up
+void* g_vm = nullptr;
 
 template <class T>
 T Rd(uintptr_t a) {
@@ -155,26 +159,33 @@ std::string WeaponName(int id) {
 
 std::string Weapon(int id) { return std::to_string(id) + " wname=" + WeaponName(id); }
 
-// The turn of this match: GameLogic.Turn.Started posts since the Wormsign session began (wum.game.turn().index and
-// gamestate's turnsStarted count the same posts).
-uint32_t Turn() {
+uint32_t TurnPosts() { return g_turnId == bus::kInvalidId ? 0 : bus::CountOf(g_turnId, bus::Path::Post); }
+
+// A new match VM rebases the turn count on the posts seen one frame earlier, as gamestate's turnsStarted does
+// (src/game/state/gamestate.cpp TrackMatch), so t equals wum.game.turn().index. Not the Wormsign session: it begins
+// after the first turn's think started. Runs every frame and before every hook's line: the first think can start in
+// the very frame the VM appears.
+void TrackMatch() {
     if (g_turnId == bus::kInvalidId && bus::Installed() && bus::RegistryReady()) g_turnId = bus::IdOf("GameLogic.Turn.Started");
-    if (g_turnId == bus::kInvalidId) return 0;
-    return bus::CountOf(g_turnId, bus::Path::Post) - g_turnBase;
+    void* vm = lua50::MatchState();
+    if (vm == g_vm) return;
+    g_vm = vm;
+    if (!vm) return;
+    g_turnBase = g_prevTurns;
+    g_cur = Cur{};
+    LOG_WARN("[aitrace] match %u: [CpuTest] StockTrace=1 (test only): the stock AI intent trace is on%s", ++g_matches,
+             g_aiTest ? "; [CpuTest] AiTestLog=1: /AITEST is set (AIPlanLog.txt)" : "");
 }
 
-void OnSession(bool begin, uint32_t serial, void*) {
-    if (!begin) return;
-    if (g_turnId == bus::kInvalidId && bus::Installed() && bus::RegistryReady()) g_turnId = bus::IdOf("GameLogic.Turn.Started");
-    g_turnBase = g_turnId == bus::kInvalidId ? 0 : bus::CountOf(g_turnId, bus::Path::Post);
-    g_cur = Cur{};
-    LOG_WARN("[aitrace] match %u: [CpuTest] StockTrace=1 (test only): the stock AI intent trace is on%s", serial,
-             g_aiTest ? "; [CpuTest] AiTestLog=1: /AITEST is set (AIPlanLog.txt)" : "");
+void OnFrame() {
+    TrackMatch();
+    g_prevTurns = TurnPosts();
 }
 
 // A new turn resets the per-turn state (the plan and weapon of the previous worm must not leak into this one).
 uint32_t Sync() {
-    const uint32_t t = Turn();
+    TrackMatch();
+    const uint32_t t = TurnPosts() - g_turnBase;
     if (t != g_cur.turn) {
         const int w = g_cur.worm, tm = g_cur.team;
         g_cur = Cur{};
@@ -415,7 +426,7 @@ void InstallStockTrace() {
         // what the /AITEST switch does (0x4dac84): the flag only; the game opens AIPlanLog.txt at its first plan line
         g_aiTest = mem::Put<uint32_t>(kAiTest, 2);
     }
-    wormsign::OnSession(&OnSession, nullptr);
+    events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     LOG_WARN("[aitrace] installed: %d of %d hooks ([CpuTest] StockTrace=1, test only; AiTestLog=%d)", ok,
              static_cast<int>(std::size(kSites)), g_aiTest ? 1 : 0);
 }

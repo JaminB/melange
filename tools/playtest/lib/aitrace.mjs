@@ -131,6 +131,11 @@ export function records(lines) {
   return [...byKey.values()];
 }
 
+/** Think, plan and act entries that belong to no turn (no worm, or before turn 1): records() leaves them out. */
+export function orphans(lines) {
+  return parse(lines).filter((e) => ["think-start", "think-done", "plan", "act"].includes(e.kind) && !(e.worm >= 0 && e.team >= 0 && e.t >= 1));
+}
+
 /** The think trace: [{ ev: "start"|"done", t, worm, team, simT, rng }] in log order (for run-to-run comparison). */
 export function thinkTrace(lines) {
   const es = Array.isArray(lines) && lines.length && typeof lines[0] === "object" ? lines : parse(lines);

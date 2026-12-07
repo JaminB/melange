@@ -195,13 +195,16 @@ async function phaseTrace() {
   // play: the human's turns run out by themselves; stop once AI_TURNS AI turns are over
   const t0 = Date.now(), capMs = Math.max(5, MINUTES - 8) * 60000;
   let recs = [], lastP = null, overN = 0, shots = 0;
+  const turnPairs = [];
   while (Date.now() - t0 < capMs) {
     await sleep(15000);
     const p = await probe();
     if (p) lastP = p;
     if (!p || p.scene !== "match") { if (Date.now() - t0 > 90000) { log("left the match scene:", p?.scene); break; } continue; }
     recs = A.records(thisMatch(await logs(m0, "\\[aitrace\\]")));
-    const cur = p.turn;
+    const cur = p.turn, last = recs[recs.length - 1];
+    // the probe before the lines: a turn that began in between shows as another worm
+    if (last && p.phase === "play" && last.worm === p.worm && last.team === p.team) turnPairs.push({ t: last.turn, probe: p.turn });
     overN = Math.max(0, recs.length - 1);   // every AI turn but the last one traced is over (a later turn began)
     log(`turn ${cur} team ${p.team} phase ${p.phase}: ${recs.length} AI turns traced, ${overN} over`);
     if (p.team > 0 && p.phase === "play" && shots < 2 && recs.length >= 3 * (shots + 1)) { shots++; c.fact(`shotCpu${shots}`, await shot(`cpu-${shots}`)); }
@@ -219,6 +222,10 @@ async function phaseTrace() {
   for (const x of over) byTeam[x.team] = (byTeam[x.team] || 0) + 1;
   c.add("ai-turns-20-plus", over.length >= 20, `${over.length} AI turns over (${JSON.stringify(byTeam)})`);
   c.add("every-cpu-team-traced", [1, 2, 3].every((t) => (byTeam[t] || 0) >= 3), JSON.stringify(byTeam));
+  const orph = A.orphans(lines);
+  c.add("every-line-in-a-turn", orph.length === 0, orph.length ? `${orph.length} lines without a worm or turn: ${JSON.stringify(orph[0])}` : `${lines.length} lines`);
+  // t is wum.game.turn().index (the probe's turn), so the records join other per-turn data
+  c.add("turn-equals-probe", turnPairs.length >= 5 && turnPairs.every((x) => x.t === x.probe), JSON.stringify(turnPairs.slice(0, 12)));
   const au = A.audit(over);
   c.add("every-turn-plan-and-actions-fire-weapon-strike-point", au.ok && over.length > 0, au.ok ? `${au.turns} turns` : au.problems.slice(0, 8).join("; "));
   const fires = over.flatMap((x) => x.fires), strikes = over.flatMap((x) => x.strikes);
@@ -287,13 +294,16 @@ async function phaseOff(wsr) {
   const { lines } = await armAndReplay(wsr);
   const ai = lines.filter((l) => /\[aitrace\]/.test(l));
   c.add("key-off-no-aitrace-lines", ai.length === 0, `${ai.length} lines during the replay`);
-  // [Teams] W32Trace=1 (its own hooks, 0x4b2feb / 0x4b3edc) names every think without the tracer: the same worms think
-  // in the same order as in the traced recording
-  const offStarts = lines.map((l) => /\[w32\] trace ai: think start worm (-?\d+) \(team (-?\d+)\)/.exec(l)).filter(Boolean).map((m) => `${m[1]}/${m[2]}`);
-  const tr = A.thinkTrace(fs.readFileSync(`${OUT}/trace-aitrace.log`, "utf8").split(/\r?\n/)).filter((x) => x.ev === "start").map((x) => `${x.worm}/${x.team}`);
-  const k = Math.min(offStarts.length, tr.length);
-  c.add("key-off-think-order-equals-traced", k >= 20 && offStarts.slice(0, k).join(" ") === tr.slice(0, k).join(" "),
-    `${k} thinks compared (off ${offStarts.length}, traced ${tr.length})`);
+  // [Teams] W32Trace=1 (its own hooks, 0x4b2feb / 0x4b3edc) prints every think's simT and rng without the tracer: they
+  // must equal the traced recording's, entry by entry
+  const off = lines.map((l) => /\[w32\] trace ai: think (start|done) worm (-?\d+) \(team (-?\d+)\).*? simT (\d+) rng ([0-9a-f]{8})/.exec(l)).filter(Boolean)
+    .map((m) => ({ ev: m[1], worm: +m[2], team: +m[3], simT: +m[4], rng: m[5] }));
+  const tr = A.thinkTrace(fs.readFileSync(`${OUT}/trace-aitrace.log`, "utf8").split(/\r?\n/));
+  const k = Math.min(off.length, tr.length);
+  const cmp = A.compareThinks(off.slice(0, k), tr.slice(0, k));
+  save("thinks.json", { off, traced: tr });
+  c.add("key-off-think-trace-equals-traced", cmp.equal && k >= 40,
+    cmp.equal ? `${k} think lines equal (simT, rng); off ${off.length}, traced ${tr.length}` : JSON.stringify(cmp).slice(0, 300));
 }
 
 async function phaseAiTest(wsr, traceLog) {

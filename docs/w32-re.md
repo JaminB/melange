@@ -743,9 +743,9 @@ patch-set fnv), so `InstallTrace` checks their bytes itself and skips a site tha
   its own "Worm '%s' (index %u, team %u) set to CPU%u" only into AIPlanLog.txt under the command-line switch `/AITEST`
   (0x959ac0 = 2, set at 0x4dac84), which the harness cannot pass [V dis].
 - 0x4b2feb (FUN_004b2fe0, the "Start a Default AI Turn" handler, after its reset of the thinking state; [esp+8] worm,
-  [esp+0xc] team): `[w32] trace ai: think start worm <n> (team <t>)`.
+  [esp+0xc] team): `[w32] trace ai: think start worm <n> (team <t>) simT <ms> rng <hex>` (simT, rng: 0.21).
 - 0x4b3edc (0x4b3da0, the first frame the thinking state reads finished, retail's "AIService: Thinking process has
-  finished"): `[w32] trace ai: think done worm <n> (team <t>) in <ms> ms` (QueryPerformanceCounter). A turn can plan
+  finished"): `[w32] trace ai: think done worm <n> (team <t>) in <ms> ms simT <ms> rng <hex>` (QueryPerformanceCounter). A turn can plan
   more than once (a move or a weapon that does not end the turn).
 `teams.w32`'s `trace` adds `aiSlots`, `aiSet`, `aiSetHigh`, `aiThink`, `aiDone`, `aiDoneHigh`, `aiLastWorm`, `aiLastMs`,
 `aiMaxMs`.
