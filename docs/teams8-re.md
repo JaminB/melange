@@ -42,7 +42,7 @@ Known noise in t8flow: lines tagged `T*` / `A*` are a scaled value that stays ta
 
 ## 2. Facts that the plan rests on [V]
 
-- **The assert function 0x638889 does not stop the game.** It logs once (flag 0x962698) and returns. So a failed
+- **The assert function 0x638889 does not stop the game.** It logs every time (0x962698 is only a re-entrancy flag) and returns. So a failed
   `uTeamIndex < kMaxTeams` assert is noise, and the code after it **runs with the bad index**. Asserts are not guards.
 - **Rm handle tables** (4 handles each, between the 16-entry worm tables): 0x95b528 Team.Data, **0x95b538
   TeamPersist.Data** (rounds won at +0x14), **0x95b588 Inventory.Team**, 0x95b598 Inventory.Alliance. This corrects the
@@ -248,6 +248,8 @@ instruction text recorded in `out/t8sites.txt` before it emits a row.
 
 ### Page-guard probe design (4x2 and 8x4)
 
+(The plan. What was built is in "Arrays and the probe".)
+
 A dev-only switch (`MELANGE_T8_PROBE=1`, never in a release build), in the style of the w32 probes:
 
 1. **Relocated tables on guard pages.** The three `handle[8]` tables, the sentry `u8[8]` and the container handle table
@@ -440,8 +442,8 @@ python tools/teams8/gen_containers.py --show    # disassembles the new code
 
 ## Init layer (task t8-init, built)
 
-Teams 5..8 in a match. Generator `tools/teams8/gen_init.py` -> `src/teams/t8/init_patches.inc` (41 puts, 10 relocations, 3 caves,
-56 checked ranges; the fifth set of the t8 Patcher), `src/teams/t8/t8_init.cpp` (the side channel), `src/teams/roster.cpp` (compose
+Teams 5..8 in a match. Generator `tools/teams8/gen_init.py` -> `src/teams/t8/init_patches.inc` (48 puts, 10 relocations, 6 caves,
+67 checked ranges; the fifth set of the t8 Patcher), `src/teams/t8/t8_init.cpp` (the side channel), `src/teams/roster.cpp` (compose
 up to 8 teams), `src/teams/core.cpp` `WrapChunk` (the match VM's Lua), `src/teams/apply.cpp`. `Part::Init` is set with
 `Part::Storage` once the blank containers exist.
 
@@ -475,10 +477,39 @@ python tools/teams8/gen_init.py --check   # every range against the exe, the .in
 python tools/teams8/gen_init.py --show    # disassembles the new code
 ```
 
+## Arrays and the probe (task t8-arrays, built)
+
+`Part::Arrays` is set. Most `arrays` rows were in the init set already; this task added, in that set:
+
+- **RankedMatchStatService** 0x633b20 adds points to `points[4]` (+0x8c) by the worm's team, outside the no-stats hooks: caves at
+  0x6343c5, 0x6343d8 and 0x63453f add nothing for teams 5..8.
+- **RoundStatsSummary** 0x618aed left an award's text colour unset for teams 5..8: it now takes the alliance's (Team.Data).
+- Read and left alone: 0x631fe0, 0x632190, 0x632390, 0x633400, 0x634f1f and 0x63505d are bounded by
+  `GameInitData.NumberOfTeams`, at most 4.
+
+**The probe** (`src/teams/t8/t8_probe.cpp`) is only in a private build (`MELANGE_PRIVATE_BUILD`) with `[T8Probe] Enabled=1`, and only
+armed in mode 8.
+
+| Kind | What | A hit is |
+|---|---|---|
+| guard | 7 tables that end at a `PAGE_NOACCESS` page: `Team.Data`, `TeamPersist.Data`, `Inventory.Team`, uTeamPending, the sentry flags, the WeaponDelays handles and names | an access past the end |
+| watch | DR0-2 on the old tables 0x95b528, 0x95b538, 0x95b588 (one slot at a time, the next every 600 frames), DR3 on 0x95dfa8 | an access from the game's code |
+| index | an `int3` at 75 instructions (`gen_probe.py`) that index arrays which cannot have a guard page (stack, member, static) | a register at or past the bound |
+
+`teams.t8probe` logs the counts, `teams.t8probe selftest` first causes one hit of each kind. Asserts need no hook: grep `ASSERT`
+in Melange.log. Not built: the guard page behind WormManager and the stack cookies (the index breaks check their indexes instead).
+
+**Runs** [V], offline, private build, the game's own AI on the roster teams: 4x2 (4 teams, `teams.max` 8, all AI) 26 turns; 8x4 (2 idle
+humans + 6 AI, every team had turns) 26 turns. Self-test passed, 0 hits of each kind, no ASSERT, no crash, #1077's bytes back after
+each.
+
+**Every site with its test**: `tools/teams8/out/t8tests.txt` (`t8tests.py <Melange.log>`). Of the 75 breaks 28 ran. The other 47
+have **not** run, so for them "no hit" says nothing: mainly the sentry gun, the results side, and branches of the HUD
+functions. The three 0x633b20 caves and the award colour have not run in the game either (t8-offline-gt).
+
 ## 8. What is still open
 
-- 0x5f4ba0 (`HUD.MiniBackR/G/..`, switch 0x5f4c23): the selector was not traced to a team or an alliance.
-- 0x56b2d0 (switch 0x56b471 on a byte argument) and 0x6183c0 (an array of 4) were not identified.
+- (Done in t8-arrays: 0x5f4ba0 and 0x56b2d0 select by alliance; 0x6183c0's 4 are award rows, not teams.)
 - t8flow follows one level into callees and does not follow values through heap objects other than the members it
   reports (MEMBER lines). A team index stored in an object and used as an index two calls later is caught only by the
   probe (assert log and guard pages), not by the sweep.
