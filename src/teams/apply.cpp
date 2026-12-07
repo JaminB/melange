@@ -27,6 +27,7 @@
 #include "spawns/spawns.h"
 #include "teams/core.h"
 #include "teams/cputest/stocktrace.h"
+#include "teams/nostats.h"
 #include "teams/roster.h"
 #include "teams/t8/t8.h"
 #include "teams/w32/w32.h"
@@ -284,6 +285,23 @@ RosterOptions RosterModes() {
     return o;
 }
 
+// What the match's stats and save follow (teams/nostats.h): ai, max 8 or takeover; never sides alone.
+nostats::Doc StatsDoc(const std::string* canonical) {
+    nostats::Doc d;
+    if (!canonical || canonical->find("\"teams\"") == std::string::npos) return d;
+    json::Value doc;
+    json::Error e;
+    if (!json::Parse(*canonical, &doc, &e) || !doc.IsObject()) return d;
+    const json::Value* tv = doc.Get("teams");
+    rules::TeamsSpec t;
+    std::vector<rules::Problem> problems;
+    if (!tv || !rules::ParseTeams(*tv, &t, &problems)) return d;
+    d.ai = !t.ai.empty();
+    d.max8 = t.max == 8;
+    d.takeover = t.takeover.on;
+    return d;
+}
+
 bool RestoreRoster(const char* why) {
     if (!g_rosterBackup.held) return false;
     const InitRestore r = RestoreInit(&g_mem, g_rosterBackup.init, g_rosterBackup.orig, g_rosterBackup.ours);
@@ -517,6 +535,7 @@ void OnFrame() {
         g_lastFrozen = f.get();
         OnFrozen(f ? &f->canonical : nullptr);
     }
+    nostats::OnFrame();
     // Mode 32 is kept only for a Test that is armed or frozen rules that ask for it (a disarmed Test goes back to 16).
     if (!g_vm.live && !g_testArmed && w32::Mode() != 16 && !(g_frozenTeams && g_frozenSlots == 32) && w32::SetMode(16))
         LOG_INFO("[teams] w32 mode 16 (nothing asks for 32 slots any more)");
@@ -598,6 +617,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
         g_test = TestSpec{};
         UpdateHookWanted();
     }
+    nostats::OnVmCreated(testWas ? nostats::Doc{} : StatsDoc(canonical));   // a Test has no roster
     // The mode is normally set before the load (OnFrozen, the Test arm): the HUD and the WormManager are built in the load
     // frame, before this VM (docs/w32-re.md Q1). A switch here is late: memory-safe (S sizes everything for 32), but the
     // first HUD pass walked the old mode.
@@ -659,6 +679,7 @@ void OnVmCreated(l5::State* L, const std::string* canonical) {
 void OnVmClosed() {
     if (!g_vm.live) return;
     g_vm.live = false;
+    nostats::OnVmClosed();
     if (!RestoreRoster("the match VM closed")) LogRestore(g_machine.Restore(), "the match VM closed");
     if (w32::Mode() != 16) {
         w32::SetMode(16);

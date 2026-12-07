@@ -17,6 +17,7 @@ extern "C" {
 }
 
 #include "teams/core.h"
+#include "teams/nostats.h"
 #include "teams/roster.h"
 #include "teams/w32/w32.h"
 
@@ -1034,6 +1035,16 @@ void TestRosterMemory() {
     t::ReadInit(&f, f.Base(), &in);
     Expect(y.kept == 2 && in.n == 3 && in.t[2].str[t::kIsName] == "Frontend" && in.t[3] == start.t[3], "the frontend's later values are kept");
 }
+
+void TestNoStats() {
+    using melange::teams::nostats::Doc;
+    namespace ns = melange::teams::nostats;
+    Expect(!ns::Armed(Doc{}) && !ns::Skips(Doc{}, true), "no stats: a document without ai, max 8 or takeover touches nothing");
+    Expect(ns::Armed(Doc{true, false, false}) && ns::Skips(Doc{true, false, false}, false), "no stats: AI teams");
+    Expect(ns::Armed(Doc{false, true, false}) && ns::Skips(Doc{false, true, false}, false), "no stats: max 8");
+    Expect(ns::Armed(Doc{false, false, true}) && !ns::Skips(Doc{false, false, true}, false) && ns::Skips(Doc{false, false, true}, true),
+           "no stats: takeover only once one happened");
+}
 }  // namespace
 
 int main() {
@@ -1045,6 +1056,7 @@ int main() {
     TestW32Lua();
     TestRoster();
     TestRosterMemory();
+    TestNoStats();
     printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

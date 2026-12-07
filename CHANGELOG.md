@@ -9,6 +9,11 @@
   is put back when the match ends. Recordings and the applied report hold the roster only when there is one. docs/rules.md.
 - Test only: `[CpuTest] StockRoster` and `RosterOnly` (docs/developer-guide.md "Roster test modes"), verb `teams.ai`.
 
+### No stats or save from AI matches (core-nostats)
+
+- A match with AI teams, with `teams.max` 8 or with a seat the AI took over writes no save, saved stats, achievements or
+  leaderboard records. The hooks are live only for such a match and 10 s after it. docs/rules.md "No stats or save".
+
 ### World reads for client scripts (core-reads)
 
 - `wum.game.sweep(p, v, a[, maxMs])` and `wum.game.sweepBatch(list)`: the game's own parabola-against-land sweep

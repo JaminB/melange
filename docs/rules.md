@@ -282,6 +282,20 @@ VM closes (a field the frontend changed since is left alone):
 - **Recordings.** `SETP` has a `roster` object (`fnv`, the test modes, the teams) only for a match with a roster. A replay
   writes the roster again from the recorded rules, and its `fnv` must be the recorded one.
 
+**No stats or save** (`src/teams/nostats.cpp`). A match whose applied document has `ai` or `max: 8` writes nothing of
+the player's: no SaveGame.xom, saved stats, achievements (or their progress) or leaderboard records. With `takeover` alone
+the match is a normal one until a seat is taken over (`nostats::MarkTakeover()`). `sides` alone changes nothing. A settings
+change made in such a match stays in memory and is saved with the game's next save after it.
+
+- The hooks are live only while the match VM of a document with `ai`, `max: 8` or `takeover` is up, through an online match's
+  results, and 10 s after; otherwise those functions are the game's own bytes. A Test has no roster and is not affected.
+- What is skipped (build #1077): the save writer 0x4d62c0 (every SaveGame.xom write), StatsCollectorService's import into
+  the saved stats 0x6107b0, TrackAchievement 0x61b260 (OnlineMatchesCompleted and the rest, and the Steam achievements),
+  the leaderboard records of `LB.WriteStats` 0x62fc30, and RankedMatchStat's per-team sums 0x633400 (an array of 4, 0x6334e7).
+  The in-memory ones matter because the menu and Quit save the same data later.
+- The log: `[cpu] stats and save hooks on ...`, `[cpu] stats skipped: ...`, `[cpu] stats and save hooks off (...)` with the
+  counts. To drive the end-of-match writers in a sandboxed test: `SendMessage('Stats.PresentAwards')` in the match VM.
+
 The log lines are `[teams] ai: ...`; the automation verb `teams.ai` logs the roster and every team field of the live start
 data. Two test-only keys change what is written: developer-guide.md "Roster test modes".
 
