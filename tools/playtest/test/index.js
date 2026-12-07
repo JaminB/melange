@@ -12,3 +12,4 @@ require('./turns.test.mjs');
 require('./sandtide-clock.test.mjs');
 require('./peerkill.test.mjs');
 require('./mentat.test.mjs');
+require('./aitrace.test.mjs');

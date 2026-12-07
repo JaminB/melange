@@ -22,6 +22,7 @@
 #include "rules/doc.h"
 #include "spawns/spawns.h"
 #include "teams/core.h"
+#include "teams/cputest/stocktrace.h"
 #include "teams/t8/t8.h"
 #include "teams/w32/w32.h"
 #include "tools/json_read.h"
@@ -295,6 +296,7 @@ void Install() {
     testcmd::Register("teams.status", &VerbStatus);
     w32::Install();   // the 32-worm engine layer: S now, before the first frame (docs/w32-re.md "Engine layer")
     t8::Install();    // the 8-team storage layer: verified now, written per match (docs/teams8-re.md "Storage layer"); after w32 (release hook)
+    cputest::InstallStockTrace();   // [CpuTest] StockTrace=1 only (test only; docs/developer-guide.md "Stock AI trace")
 }
 
 void OnFrozen(const std::string* canonical) {
