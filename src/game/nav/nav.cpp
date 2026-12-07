@@ -31,7 +31,11 @@ bool RdVec(uintptr_t at, std::vector<T>* out) {
     const uintptr_t b = Rd<uintptr_t>(at), e = Rd<uintptr_t>(at + 4);
     if (!b || e <= b || (e - b) / sizeof(T) > (1u << 20)) return false;
     out->resize((e - b) / sizeof(T));
-    return gs::Peek(b, out->data(), static_cast<uint32_t>(out->size() * sizeof(T)));
+    auto* to = reinterpret_cast<uint8_t*>(out->data());
+    const size_t bytes = out->size() * sizeof(T);
+    for (size_t at = 0; at < bytes; at += 4096)   // the most one Peek reads
+        if (!gs::Peek(b + at, to + at, static_cast<uint32_t>((std::min)(bytes - at, size_t{4096})))) return false;
+    return true;
 }
 
 bool ReadSource(Source* out) {
