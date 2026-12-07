@@ -49,15 +49,18 @@ std::string PartsJson();
 
 // True once the storage part is installed and its containers and handles exist: SetMode(8) can succeed.
 bool Ready();
-// The teams the engine's tables hold this match: 4 (#1077's bytes) or 8 (the storage and bounds sets written).
+// The teams the engine's tables hold this match: 4 (#1077's bytes) or 8 (the sets written).
 int Mode();
 // Chooses the mode for the next match (main thread, never under a running match). False, and the mode stays, when
 // teams is not 4 or 8, the layer is not ready (8), or the switch is refused (bytes, thread, handles).
 bool SetMode(int teams);
-// Fnv of the storage and bounds sets' tables (0 when not installed), for the agreed-rules check of a max-8 match.
+// Fnv of the storage, bounds and containers sets' tables (0 when not installed), for the agreed-rules check of a max-8 match.
 uint32_t PatchSetFnv();
 // The live bytes of every checked range equal #1077's (BytesFnv(live) == BytesFnv(orig)). In mode 4 this must hold.
 bool BytesVanilla();
+// The GameInitData team block that holds a team's custom weapon (block +0x14 the weapon, +0x18 its second reference), 0
+// for none. GameInitData has four: team 0..3 its own; team 4..7 that of team - 4, or the next lower team that has one.
+uintptr_t CustomWeaponBlock(uintptr_t gameInit, int team);
 // Installs the storage part at ASI start (idempotent; t8.cpp only: the selftests link t8_state.cpp and never call it).
 void Install();
 // Selftests only: forces Ready() and Mode().

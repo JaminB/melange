@@ -91,13 +91,13 @@ The full table is `tools/teams8/t8sites.tsv` (and `out/t8sites.txt` with the ins
 | Assert on a team index, nothing behind it | 0x58efa5, 0x5aa3e1, 0x5aa4b2, 0x5c8871, 0x5ca7fb, 0x5f808c | B (4 -> 8) so the log stays quiet |
 | Assert in front of an array of 4 | 0x5e7c43, 0x5e982b, 0x5e9a43, 0x5e9f9b, 0x5eb6b7, 0x5fde6e (HUD), 0x600b95 (sentry, static u8[4] 0x95dfa8) | G (HUD), R (sentry) |
 | Team bound or guard | 0x5b3e75, 0x5b54fb, 0x7b8c2c | B |
-| 4-case switch on the team | 0x55a450 (GirderKit), 0x5c8581 (Crate), 0x600f08 (WeaponPanel): `InventoryN.WeaponDelays`; 0x597fd9 (WeaponFactory, GameInitData custom weapon); 0x61358d, 0x618aed (stats); 0x62fe3d (Leaderboards) | H for the first four, G / keep for stats |
+| 4-case switch on the team | 0x55a450 (GirderKit): `InventoryN.WeaponDelays`; 0x5c8581 (Crate), 0x600f08 (WeaponPanel), 0x597fd9 (WeaponFactory): GameInitData custom weapon; 0x61358d, 0x618aed (stats); 0x62fe3d (Leaderboards) | H for the first four, G / keep for stats |
 | Alliance | 0x4fc096, 0x59035d, 0x5b50b8, 0x5b5596 | keep |
 | GameInitData team count | 0x4cb1e8, 0x635181, 0x706523 | keep (NumberOfTeams stays <= 4) |
 | Not a team (weapon fields, worm state, resource type checks, tries, row counters, a `% 5` comment switch) | 0x493dda, 0x5985e4, 0x5988f5, 0x5abac0, 0x5abad4, 0x5abd35, 0x5abdce, 0x5ad827, 0x5b4673, 0x5b46b6, 0x5ca383, 0x5ca4aa, 0x5ca8af, 0x5e0c5a, 0x5f697f, 0x5f7e37, 0x603797, 0x6135ac, 0x618760, 0x61877e, 0x6188ff, 0x61b5dc, 0x61e10e | none |
 
-The default case of 0x5c8581 (0x5c85b9) asserts and then **uses a stale pointer**; of 0x597fd9 (0x598116) asserts and
-returns; of 0x55a450 asserts and skips; of 0x600f08 is 0x600f40.
+The default cases of 0x5c8581 (0x5c85b9) and 0x600f08 assert and then **read through a null pointer**; of 0x597fd9 (0x598116) asserts and
+returns; of 0x55a450 asserts, then uses the null handle it never resolved (0x55a49e).
 
 ## 4. What the data-flow sweep added (item 2)
 
@@ -117,11 +117,14 @@ returns; of 0x55a450 asserts and skips; of 0x600f08 is 0x600f40.
 Each team has a named data container. It is **not** behind an accessor, so the storage relocation does not cover it.
 
 - Format sites (`push 0x821cb0`): 0x493e8b, 0x4f4e4f, 0x4f5f05, 0x50d6df, 0x50d97c.
-- Literal names `Inventory0..3.WeaponDelays`: the switches 0x55a450, 0x5c8581, 0x600f08, the if-chain in 0x54ff40, and
+- Literal names `Inventory0..3.WeaponDelays`: the switch 0x55a450, the if-chain in 0x54ff40, and
   0x601070, which loads the 4 handles into WeaponPanel members +0x28..+0x34. Those are read as `[this+team*4+0x28]` at
   0x6027db and 0x602f62.
 
-Fix [I]: Melange clones `Inventory4..7.WeaponDelays` at boot (the w32 boot-clone path), the format sites work as they
+Corrected by t8-containers: the switches 0x5c8581 and 0x600f08 are **not** in this family. They pick the team's custom
+weapon from GameInitData, as 0x597fd9 and 0x4f7bff do. What was built is in "Containers layer" below.
+
+Plan of re-t8 [I]: Melange clones `Inventory4..7.WeaponDelays` at boot (the w32 boot-clone path), the format sites work as they
 are, the three switches and the if-chain get a cave that formats the name for team >= 4, and the WeaponPanel sites
 read a Melange table for team >= 4 (the panel is only ever shown for the local player's own team).
 
@@ -235,7 +238,7 @@ writes no B row.
 | `t8_bounds` | `tools/teams8/gen_bounds.py` | B | 21 | **built (t8-bounds), per match, see "Bounds layer"**: loops 0x4ebfd2, 0x4f524d, 0x4f52a9, 0x4f5fca, 0x4f6115, 0x5b40d7, 0x5d63d6, 0x5d66a9, 0x7b8be1, 0x7b8c49, 0x7b8cc8, 0x4fa15d, 0x4fa1c0; guards 0x5b3e75, 0x7b8c2c; asserts 0x58efa5, 0x5aa3e1, 0x5aa4b2, 0x5c8871, 0x5ca7fb, 0x5f808c |
 | `t8_arrays` | `gen_arrays.py` | H | 1 | 0x4f66c0 stack u8[4] |
 | | | R | 4 | sentry u8[4] 0x95dfa8: 0x56c364, 0x56d290, 0x600bae, assert 0x600b95 |
-| | | H | 9 | containers: 0x55a450, 0x5c8581, 0x600f08, 0x54ff40, 0x601070 / 0x6027db / 0x602f62, and a check of the 5 format sites |
+| `t8_containers` | `tools/teams8/gen_containers.py` | H | 6 | **built (t8-containers), per match, see "Containers layer"**: 0x55a450, 0x5c8581, 0x600f08, 0x54ff40, 0x6027db, 0x602f62, and a check of the 5 format sites |
 | | | G | 12 | HUD and scanner guards (section 6), stats guards 0x61358d, 0x618aed |
 | `t8_init` | `gen_init.py` | H | 10 | GameInitData accessors x8, 0x597fd9, 0x4f7bff |
 | `t8_net` | (C++ hook) | H | 1 | 0x708a97 |
@@ -348,7 +351,7 @@ all or nothing. `Part::Bounds` is set with `Part::Storage`.
 - **0x4f5fca needs `Inventory4..7.WeaponDelays`** [V]: the loop resolves the name and calls through the handle without a
   null check (0x4f5f35..0x4f5f41). So the boot pass also clones those four from `Inventory3.WeaponDelays`, and mode 8 is
   refused while one is missing (`delaysHigh` in the status, 4 when complete). This is only the containers' existence: the
-  switches, the if-chain and the WeaponPanel of section 4.2 are still `Part::Containers`.
+  switches, the if-chain and the WeaponPanel of section 4.2 are the "Containers layer".
 
 **For t8-init** (teams 4..7, the used **and the unused** ones, in a mode 8 match) [V sites]:
 
@@ -400,6 +403,35 @@ set with `Part::Storage`.
 ```sh
 python tools/teams8/gen_wormmgr.py           # writes src/teams/t8/wormmgr_patches.inc
 python tools/teams8/gen_wormmgr.py --check   # every row, the .inc current, no byte shared, the new place free
+```
+
+## Containers layer (task t8-containers, built)
+
+Generator `tools/teams8/gen_containers.py` -> `src/teams/t8/containers_patches.inc`; tables and the custom weapon rule in
+`src/teams/t8/t8_containers.cpp`; the fourth set of the t8 Patcher, so it is verified, written (mode 8) and put
+back (mode 4) with the other three, all or nothing. `Part::Containers` is set with `Part::Storage`.
+
+| Site | #1077 | Mode 8 |
+|---|---|---|
+| 0x54ff40 (bubble, 0x54ffd9) | if-chain over the 4 names, else team 3's | `names[team]` |
+| 0x55a3f0 (girder, 0x55a450) | switch over the 4 names; default: a null handle | bound 7, `names[team]` |
+| 0x6026a0, 0x602ea0 (weapon panel, 0x6027db, 0x602f62) | handle from the panel's member [4] at +0x28 | `delays[team]` (two caves) |
+| 0x5c83e0 (crate text, 0x5c8581), 0x600db0 (panel text, 0x600f08) | switch over GameInitData's 4 custom weapons; default: null pointer read | call `CustomWeapon(GameInitData, team)`; 0 leaves by the function's own "no worm" path |
+| 0x493e8b, 0x4f4e4f, 0x4f5f05, 0x50d6df, 0x50d97c | `Inventory%d.WeaponDelays` | unchanged (the 24-byte buffer holds one digit); checked |
+
+- `names` keeps the game's own literals for teams 0..3. `delays` is resolved afresh at every switch to mode 8, through the
+  same DRM call (vtable +0x74) the panel uses at 0x601070, and released in the Rm release. 0x601070 is untouched: its four
+  members are just not read in mode 8.
+- **Custom weapon of teams 4..7** (`t8::CustomWeaponBlock`, `t8.h`): GameInitData has four, so team t uses that of team
+  t - 4, or of the next lower team that has one. It is a placeholder rule: **t8-init must use the same function at
+  0x597fd9 and 0x4f7bff**, so the weapon's name and the weapon that fires agree.
+- `teams.t8` reports `delayHandles` (8 in mode 8); `teams.t8 dump` adds the handles, the panel's own four (`panelSame`: equal
+  to ours for teams 0..3), each team's girder and bubble delay, and the custom weapon per team.
+
+```sh
+python tools/teams8/gen_containers.py           # writes src/teams/t8/containers_patches.inc
+python tools/teams8/gen_containers.py --check   # every range against the exe, the .inc current, no byte shared with another set
+python tools/teams8/gen_containers.py --show    # disassembles the new code
 ```
 
 ## 8. What is still open

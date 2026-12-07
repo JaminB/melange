@@ -103,7 +103,7 @@ addr	fn	src	class	act	must	set	insn	note
 5b5c66	5b5bf0	N	BOUND	B	Y	wormmgr	mov ebp, 4	WormManager 5b5bf0: count-down mov ebp,4 over the team vectors (lea esi,[ebx+0x70])
 5b5d5f	5b5bf0	N	ARRAY	KEEP	Y	wormmgr	add eax, 9	team vector, add eax,9 form
 5b5d8f	5b5bf0	N	ARRAY	KEEP	Y	wormmgr	add eax, 9	team vector, add eax,9 form
-5c8581	5c83e0	C	SWITCH	H	Y	containers	cmp eax, 3	Crate 5c83e0: per-team switch; default 5c85b9 asserts then uses a stale pointer
+5c8581	5c83e0	C	SWITCH	H	Y	containers	cmp eax, 3	Crate 5c83e0: custom weapon of the team from GameInitData (not WeaponDelays); default 5c85b9 asserts, then reads through null
 5c8871	5c8820	C	ASSERT	B	n	bounds	cmp edi, 4	assert team < kMaxTeams
 5ca383	5ca1f0	C	OTHER	NONE	n	-	cmp edi, 3	3 tries
 5ca4aa	5ca1f0	C	OTHER	NONE	n	-	cmp ebp, 3	3 tries
@@ -138,8 +138,8 @@ addr	fn	src	class	act	must	set	insn	note
 5fde6e	5fde50	C	ASSERT	G	Y	hud	cmp ebx, 4	WormHealthName 5fde50: assert, class has member +0x7c[4] by team
 600b95	600b50	C	ASSERT	R	Y	arrays	cmp bl, 3	Sentry 600b50: "uTeam <= 3" then static u8[4] 0x95dfa8
 600bae	600b50	N	ARRAY	R	Y	arrays	cmp byte ptr [eax + 0x95dfa8], 0	Sentry 600b50: static u8[4] 0x95dfa8 by team
-600f08	600db0	C	SWITCH	H	Y	containers	cmp eax, 3	WeaponPanel 600db0: per-team switch; default 600f40
-601070	601070	N	ARRAY	H	Y	containers	sub esp, 8	WeaponPanel: 4 WeaponDelays handles unrolled into members +0x28..+0x34
+600f08	600db0	C	SWITCH	H	Y	containers	cmp eax, 3	WeaponPanel 600db0: custom weapon of the team from GameInitData (not WeaponDelays); default 600f40 asserts, then reads through null
+601070	601070	N	ARRAY	H	Y	containers	sub esp, 8	WeaponPanel: 4 WeaponDelays handles unrolled into members +0x28..+0x34 (left as is; 6027db and 602f62 no longer read them in mode 8)
 6027db	6026a0	N	ARRAY	G	Y	containers	mov eax, dword ptr [esi + ecx*4 + 0x28]	WeaponPanel 6026a0: [this+team*4+0x28]
 602f62	602ea0	N	ARRAY	G	Y	containers	mov edi, dword ptr [esi + eax*4 + 0x28]	WeaponPanel 602ea0: [this+team*4+0x28]
 603797	602ea0	C	OTHER	NONE	n	-	cmp dword ptr [edi + 0x2c], 3	panel field [edi+0x2c]

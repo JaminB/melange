@@ -7,6 +7,7 @@
 // - the generated bounds table (bounds_patches.inc): every row changes one byte, 4 -> 8; no WormManager row;
 // - the generated WormManager table (wormmgr_patches.inc): its caves write Melange's uTeamPending, no byte shared; the
 //   move of a live WormManager between the two layouts (wormmgr_layout.cpp);
+// - the generated containers table (containers_patches.inc): its rows, caves and relocations;
 // - the Patcher over a fake image of #1077's bytes: before any write the checked-bytes fnv is #1077's; apply writes the
 //   relocations at the Melange tables and the bounds; put back restores every byte (the fnv is #1077's again), three
 //   cycles; a tampered byte refuses the apply and writes nothing.
@@ -31,6 +32,7 @@ namespace {
 #include "teams/t8/storage_patches.inc"
 #include "teams/t8/bounds_patches.inc"
 #include "teams/t8/wormmgr_patches.inc"
+#include "teams/t8/containers_patches.inc"
 }  // namespace
 }  // namespace melange::teams::w32
 
@@ -63,8 +65,14 @@ struct FakeMem final : w::CodeMem {
         for (size_t i = 0; i < n; ++i) img[a + i] = static_cast<const uint8_t*>(d)[i];
         return true;
     }
-    uint8_t exec[512] = {};
-    uint8_t* AllocExec(size_t n) override { return n <= sizeof exec ? exec : nullptr; }   // one set with caves
+    uint8_t exec[4096] = {};   // the caves: real memory, never run
+    size_t used = 0;
+    uint8_t* AllocExec(size_t n) override {
+        if (n > sizeof exec - used) used = 0;
+        uint8_t* p = exec + used;
+        used += n;
+        return p;
+    }
 };
 
 template <size_t N>
@@ -193,6 +201,7 @@ static void TestTable() {
     all.Add(T8_SET("t8_storage", T8Storage, 9, 10, 11));
     all.Add(T8_SET("t8_bounds", T8Bounds));
     all.Add(T8_SET("t8_wormmgr", T8WormMgr, 12));
+    all.Add(T8_SET("t8_containers", T8Containers, 13, 14, 15));
     std::string why;
     Expect(all.Validate(&why), "t8 + the w32 sets validate together: " + why);
 }
@@ -222,6 +231,28 @@ static void TestBounds() {
     Expect(!wormMgr, "no row of the WormManager arrays");
 }
 
+static void TestContainers() {
+    using namespace w;
+    Expect(kT8ContainersNumPuts == 9 && kT8ContainersNumRelocs == 6 && kT8ContainersNumCaves == 2 && std::size(kT8ContainersChecks) == 23,
+           "the containers set: 9 puts, 6 relocations, 2 caves, 23 checked ranges");
+    // A relocation is written before the puts: no put may cover its field.
+    bool apart = true;
+    for (size_t i = 0; i < kT8ContainersNumRelocs; ++i)
+        for (size_t k = 0; k < kT8ContainersNumPuts; ++k) {
+            const auto& r = kT8ContainersRelocs[i];
+            const auto& q = kT8ContainersPuts[k];
+            apart = apart && (r.cave >= 0 || r.field + 4 <= q.addr || q.addr + q.n <= r.field);
+        }
+    Expect(apart, "no put overwrites a relocated field");
+    // the 5 format sites are checked, never written
+    for (uint32_t a : {0x493e8bu, 0x4f4e4fu, 0x4f5f05u, 0x50d6dfu, 0x50d97cu}) {
+        bool checked = false, put = false;
+        for (const auto& k : kT8ContainersChecks) checked = checked || (k.addr == a && k.n == 5);
+        for (size_t i = 0; i < kT8ContainersNumPuts; ++i) put = put || kT8ContainersPuts[i].addr == a;
+        Expect(checked && !put, "format site " + std::to_string(a) + " checked, not written");
+    }
+}
+
 static void TestApply() {
     using namespace w;
     uint32_t team[8] = {}, persist[8] = {}, inv[8] = {};
@@ -230,12 +261,16 @@ static void TestApply() {
     LoadChecks(m, kT8BoundsChecks);
     LoadChecks(m, kT8WormMgrChecks);
     uint8_t pending[8] = {};
+    LoadChecks(m, kT8ContainersChecks);
+    uint32_t names[8] = {}, delays[8] = {}, custom[1] = {};
     const std::map<uintptr_t, uint8_t> vanilla = m.img;
     Patcher p(&m);
     p.Add(T8_SET("t8_storage", T8Storage, reinterpret_cast<uintptr_t>(team), reinterpret_cast<uintptr_t>(persist),
                  reinterpret_cast<uintptr_t>(inv)));
     p.Add(T8_SET("t8_bounds", T8Bounds));
     p.Add(T8_SET("t8_wormmgr", T8WormMgr, reinterpret_cast<uintptr_t>(pending)));
+    p.Add(T8_SET("t8_containers", T8Containers, reinterpret_cast<uintptr_t>(names), reinterpret_cast<uintptr_t>(delays),
+                 reinterpret_cast<uintptr_t>(custom)));
     std::string why;
     Expect(p.Validate(&why) && p.Verify(&why), "validates and verifies against #1077's bytes: " + why);
     const uint32_t orig = p.BytesFnv(false);
@@ -277,6 +312,25 @@ static void TestApply() {
         }
         Expect(caves, "the 6 uTeamPending caves point at Melange's u8[8]" + c);
         Expect(U32At(m, 0x5b2b53) == t8::wormmgr::kAlliance8 && U32At(m, 0x5b54e5) == t8::wormmgr::kAlliance8 + 4, "the alliance vectors are read at +0x24" + c);
+        Expect(U32At(m, 0x54ffdf) == reinterpret_cast<uintptr_t>(names) && U32At(m, 0x55a45c) == reinterpret_cast<uintptr_t>(names) &&
+                   U32At(m, 0x5c8585) == reinterpret_cast<uintptr_t>(custom) && U32At(m, 0x600f0c) == reinterpret_cast<uintptr_t>(custom),
+               "containers: the bubble and girder read the names, the crate and panel call the custom weapon" + c);
+        // the two panel loads: jmp cave; the cave loads delays[team] and returns after the stolen bytes
+        const uint32_t site[2] = {0x6027db, 0x602f62}, back[2] = {0x6027e3, 0x602f68}, body[2] = {11, 9};
+        for (size_t k = 0; k < 2; ++k) {
+            const uint8_t* cave = p.CaveAddr(3, k);
+            uint8_t op = 0;
+            m.Read(site[k], &op, 1);
+            uint32_t load = 0, rel = 0;
+            if (cave) {
+                std::memcpy(&load, cave + 3, 4);
+                std::memcpy(&rel, cave + body[k] + 1, 4);
+            }
+            const uint32_t to = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cave));
+            Expect(cave && op == 0xe9 && site[k] + 5 + U32At(m, site[k] + 1) == to && load == reinterpret_cast<uintptr_t>(delays) &&
+                       cave[body[k]] == 0xe9 && to + body[k] + 5 + rel == back[k],
+                   "containers: the panel load " + std::to_string(site[k]) + " goes through its cave" + c);
+        }
         p.Rollback();
         Expect(!p.Applied() && m.img == vanilla, "put back: every byte is #1077's again" + c);
         Expect(p.BytesFnv(true) == orig, "put back: the checked-bytes fnv equals #1077's" + c);
@@ -291,7 +345,12 @@ static void TestApply() {
     m.img[0x7b8cc8 + 2] = 0x05;   // the last bounds row: the storage set must not be left written either
     const auto tampered = m.img;
     Expect(!p.Apply(&why) && why.find("7b8cc8") != std::string::npos && m.img == tampered && !p.Applied(),
-           "a tampered bounds byte refuses both sets: " + why);
+           "a tampered bounds byte refuses every set: " + why);
+    m.img = vanilla;
+    m.img[0x55a5c8] = 0x61;   // a checked, never written range of the containers set (the girder's switch table)
+    const auto tampered2 = m.img;
+    Expect(!p.Apply(&why) && why.find("55a5c8") != std::string::npos && m.img == tampered2 && !p.Applied(),
+           "a tampered containers byte refuses every set: " + why);
 }
 
 static int g_freed = 0;
@@ -322,6 +381,7 @@ int main() {
     TestState();
     TestTable();
     TestBounds();
+    TestContainers();
     TestApply();
     TestMove();
     printf("t8_selftest: %d passed, %d failed\n", g_pass, g_fail);

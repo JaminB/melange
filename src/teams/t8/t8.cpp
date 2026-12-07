@@ -11,6 +11,8 @@
 // - The WormManager set (tools/teams8/gen_wormmgr.py, wormmgr_patches.inc), the third of the Patcher: the WormManager's
 //   team vectors [8], its alliance vectors at +0x24, the turn order's uTeamPending in g_pending. It reuses object space
 //   the w32 layer frees, so this layer needs the w32 layer. Every mode switch also moves a live WormManager (wormmgr.h).
+// - The containers set (t8_containers.cpp, tools/teams8/gen_containers.py), in the same Patcher: the other users of those
+//   containers and the custom weapon of teams 4..7.
 // - Per match, like the w32 B layer: SetMode(8) verifies every checked range against #1077 and writes the set, when the
 //   frozen document has teams.max 8 (teams/apply.cpp, before the load frame); SetMode(4) puts #1077's bytes back. A
 //   match with 4 or fewer teams therefore runs on the exe's own bytes (BytesVanilla, the `teams.t8` status).
@@ -40,6 +42,7 @@
 #include "melange/jlog.h"
 #include "melange/testcmd.h"
 #include "teams/t8/t8.h"
+#include "teams/t8/t8_containers.h"
 #include "teams/t8/t8_internal.h"
 #include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
@@ -138,6 +141,14 @@ bool RawResolve(uintptr_t drm, uintptr_t fn, uintptr_t* xs, uint32_t* out) {
         return false;
     }
     return true;
+}
+
+bool ResolveName(const char* name, uint32_t* out) {
+    const uintptr_t drm = eng::Drm();
+    const uintptr_t fn = drm ? Rd<uintptr_t>(Rd<uintptr_t>(drm) + 0x74) : 0;
+    if (!fn || !eng::Lookup(name)) return false;
+    eng::XStr s(name);
+    return RawResolve(drm, fn, &s.p, out);
 }
 
 void ReleaseHandle(uint32_t h) {
@@ -260,6 +271,7 @@ void OnFrame() {
         SetPartReady(Part::Storage, true);
         SetPartReady(Part::Bounds, true);   // its set is in the same Patcher, verified at install
         SetPartReady(Part::WormManager, true);   // the same
+        SetPartReady(Part::Containers, true);   // the same; the containers were made above
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",
                  g_blanks ? "made" : "missing", LayerReady() ? "ready" : "not ready yet:", PartsJson().c_str());
         jlog::Rec("t8", jlog::Level::Info, "ready").Int("made", g_made).Int("handles", CountHigh()).Bool("blanks", g_blanks);
@@ -304,7 +316,7 @@ bool BackendSetMode(int teams) {
                 for (int i = 0; i < kVanillaTeams; ++i) t.ours[i] = Rd<uint32_t>(t.old + 4 * i);
             std::string why;
             g_mem.RestartExec();
-            if (!g_p.Apply(&why)) {
+            if (!containers::Refresh(&ResolveName, &ReleaseHandle, &why) || !g_p.Apply(&why)) {
                 ++g_refused;
                 LOG_ERROR("[t8] mode 8 refused: %s", why.c_str());
                 jlog::Rec("t8", jlog::Level::Error, "mode_refused").Int("teams", 8).Str("why", why);
@@ -330,6 +342,7 @@ bool BackendSetMode(int teams) {
 
 // Before the Rm release's own walks (w32's hook).
 void BeforeRelease() {
+    containers::Release(&ReleaseHandle);
     if (g_p.Applied()) {
         // The patched walk releases g_*[0..7]; the old tables hold the same handles 0..3: zero them so their atexit
         // dtors (release if non-zero) find nothing.
@@ -409,17 +422,20 @@ std::string StatusJson() {
     o.Bool("ready", Ready()).Int("mode", Mode()).Bool("installed", g_ok).Bool("applied", g_p.Applied()).Bool("off", g_off).Str("why", g_why)
         .Raw("sites", sites.End()).Str("fnv", Hex8(g_p.Fnv())).Str("bytesFnv", Hex8(live)).Str("vanillaFnv", Hex8(g_vanillaFnv))
         .Bool("bytesVanilla", g_ok && live == g_vanillaFnv).Int("teamContainers", teamContainers).Int("handlesHigh", CountHigh()).Int("delaysHigh", CountDelays())
+        .Int("delayHandles", containers::CountHandles())
         .Bool("blanks", g_blanks).Int("made", g_made).Int("switches", g_switches).Int("refused", g_refused)
         .Bool("layerReady", LayerReady()).Raw("parts", PartsJson());
     return o.End();
 }
 
-// `teams.t8` logs `[t8] status {...}`; `teams.t8 dump` also logs `[t8] containers [...]` (one entry per team 0..7) and `[t8] wormmgr [...]`.
+// `teams.t8` logs `[t8] status {...}`; `teams.t8 dump` also logs `[t8] containers [...]` (one entry per team 0..7),
+// `[t8] wormmgr [...]` and `[t8] weaponDelays {...}`.
 bool VerbStatus(std::string_view args, void*) {
     LOG_INFO("[t8] status %s", StatusJson().c_str());
     if (args.find("dump") != std::string_view::npos) {
         LOG_INFO("[t8] containers %s", ContainersJson().c_str());
         LOG_INFO("[t8] wormmgr %s", wormmgr::Json(g_p.Applied()).c_str());
+        LOG_INFO("[t8] weaponDelays %s", containers::Json().c_str());
     }
     return true;
 }
@@ -492,6 +508,7 @@ void Install() {
     m.nRelocs = kT8WormMgrNumRelocs;
     m.tables = {reinterpret_cast<uintptr_t>(g_pending)};   // wormmgr_patches.inc tables: 0 = pending
     g_p.Add(std::move(m));
+    g_p.Add(containers::Set());
     std::string why;
     if (!g_p.Validate(&why) || !g_p.Verify(&why)) {   // nothing is written until a match asks for 8 teams
         Refuse(why);

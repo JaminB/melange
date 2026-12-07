@@ -59,7 +59,7 @@
 5b50b8	C	ALLIANCE	KEEP	n	-	WormManager 5b4f70: alliance bound
 5b54fb	C	BOUND	B	Y	wormmgr	WormManager 5b52b0: GroupFirstTeamIndex value < 4 (a team index)
 5b5596	C	ALLIANCE	KEEP	n	-	WormManager 5b52b0: alliance bound
-5c8581	C	SWITCH	H	Y	containers	Crate 5c83e0: per-team switch; default 5c85b9 asserts then uses a stale pointer
+5c8581	C	SWITCH	H	Y	containers	Crate 5c83e0: custom weapon of the team from GameInitData (not WeaponDelays); default 5c85b9 asserts, then reads through null
 5c8871	C	ASSERT	B	n	bounds	assert team < kMaxTeams
 5ca383	C	OTHER	NONE	n	-	3 tries
 5ca4aa	C	OTHER	NONE	n	-	3 tries
@@ -76,7 +76,7 @@
 5f808c	C	ASSERT	B	n	bounds	ScannerHud 5f7cf0: assert team < kMaxTeams
 5fde6e	C	ASSERT	G	Y	hud	WormHealthName 5fde50: assert, class has member +0x7c[4] by team
 600b95	C	ASSERT	R	Y	arrays	Sentry 600b50: "uTeam <= 3" then static u8[4] 0x95dfa8
-600f08	C	SWITCH	H	Y	containers	WeaponPanel 600db0: per-team switch; default 600f40
+600f08	C	SWITCH	H	Y	containers	WeaponPanel 600db0: custom weapon of the team from GameInitData (not WeaponDelays); default 600f40 asserts, then reads through null
 603797	C	OTHER	NONE	n	-	panel field [edi+0x2c]
 61358d	C	SWITCH	G	n	results	WormStatsSource 613340: per-team switch; stats are not written in AI matches
 6135ac	C	OTHER	NONE	n	-	stat field [esi+0x50]
@@ -113,7 +113,7 @@
 50d6df	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays"
 50d97c	N	BOUND	H	Y	containers	format site of "Inventory%d.WeaponDelays"
 54ff40	N	SWITCH	H	Y	containers	if-chain on team over the 4 WeaponDelays literals
-601070	N	ARRAY	H	Y	containers	WeaponPanel: 4 WeaponDelays handles unrolled into members +0x28..+0x34
+601070	N	ARRAY	H	Y	containers	WeaponPanel: 4 WeaponDelays handles unrolled into members +0x28..+0x34 (left as is; 6027db and 602f62 no longer read them in mode 8)
 6027db	N	ARRAY	G	Y	containers	WeaponPanel 6026a0: [this+team*4+0x28]
 602f62	N	ARRAY	G	Y	containers	WeaponPanel 602ea0: [this+team*4+0x28]
 56c364	N	ARRAY	R	Y	arrays	Sentry: static u8[4] 0x95dfa8 by team
