@@ -240,7 +240,17 @@ export function shares(xs) { const c = counts(xs), n = xs.length, o = {}; for (c
 /** TVD with a bootstrap CI (each arm resampled on its own). */
 export function tvdBootstrap(a, b, { B = 2000, level = 0.9, seed = 1 } = {}) {
   const r = rng(seed), vals = new Array(B);
-  for (let i = 0; i < B; i++) vals[i] = tvd(resample(a, r), resample(b, r));
+  // tvd(resample(a), resample(b)), the same draws, counted on label numbers
+  const keys = [...new Set([...a, ...b].map(String))], no = new Map(keys.map((k, i) => [k, i]));
+  const ai = Int32Array.from(a, (x) => no.get(String(x))), bi = Int32Array.from(b, (x) => no.get(String(x)));
+  const ca = new Int32Array(keys.length), cb = new Int32Array(keys.length);
+  for (let i = 0; i < B; i++) {
+    ca.fill(0); cb.fill(0);
+    for (let k = 0; k < ai.length; k++) ca[ai[r.int(ai.length)]]++;
+    for (let k = 0; k < bi.length; k++) cb[bi[r.int(bi.length)]]++;
+    let s = 0; for (let k = 0; k < keys.length; k++) s += Math.abs(ca[k] / ai.length - cb[k] / bi.length);
+    vals[i] = s / 2;
+  }
   const al = (1 - level) / 2;
   return { est: tvd(a, b), lo: quantile(vals, al), hi: quantile(vals, 1 - al), B, seed };
 }
@@ -347,7 +357,8 @@ export function o2(A, B, { alpha = 0.05, tol = DEFAULT_TOLERANCES, B: nBoot = 10
     if (a.think.length < 2 || b.think.length < 2) out.P4 = { pass: false, inside: false, why: "no think times" };
     else {
       const r = rng(seed + 7), vals = new Array(nBoot);
-      for (let i = 0; i < nBoot; i++) vals[i] = median(resample(b.think, r)) / median(resample(a.think, r));
+      const med = (xs) => { const o = new Float64Array(xs.length); for (let k = 0; k < o.length; k++) o[k] = xs[r.int(o.length)]; o.sort(); const h = (o.length - 1) / 2, lo = Math.floor(h); return o[lo] + (h - lo) * (o[Math.ceil(h)] - o[lo]); }; // median(resample(xs))
+      for (let i = 0; i < nBoot; i++) vals[i] = med(b.think) / med(a.think);
       const al = (1 - level) / 2, lo = quantile(vals, al), hi = quantile(vals, 1 - al), est = median(b.think) / median(a.think);
       const ks = ksTest(a.think, b.think);
       out.P4 = { pass: lo >= tol.p4.lo && hi <= tol.p4.hi && ks.d <= tol.p4.ksMax, inside: est >= tol.p4.lo && est <= tol.p4.hi && ks.d <= tol.p4.ksMax, ratio: est, ci: [lo, hi], ks };
