@@ -1,0 +1,3840 @@
+{
+ "build": 1077,
+ "nameTable": "0x90c920",
+ "panelTable": "0x920e58",
+ "generatedBy": "tools/re-arsenal/census.py",
+ "defaultScheme": {
+  "style": "FE.Scheme.Beginner",
+  "from": "GS.DefaultScheme = 'Beginner' (LOCAL.XOM)"
+ },
+ "templateScheme": {
+  "object": "<default#2594>",
+  "from": "WXD.DefaultSchemeData (LOCAL.XOM): the blank style a new one starts from"
+ },
+ "schemes": [
+  "FETXT.Scheme.Thekitchensink",
+  "FETXT.Scheme.MultiDestruction",
+  "FETXT.Scheme.QuickGame",
+  "FETXT.Scheme.Ranked",
+  "FE.Scheme.QuickGameDemo",
+  "FE.Scheme.Family",
+  "FE.Scheme.Beginner",
+  "FE.Scheme.Standard",
+  "FE.Scheme.Pro",
+  "FE.Scheme.Bng",
+  "FE.Scheme.Shopping",
+  "FE.Scheme.Allaction",
+  "FE.Scheme.Strategy",
+  "FETXT.Scheme.Rootnshoot",
+  "FETXT.Scheme.MegaPower",
+  "FETXT.Scheme.HolyGrail",
+  "FETXT.Scheme.Mystery",
+  "FETXT.Scheme.Darksider"
+ ],
+ "families": [
+  "parabolic",
+  "fuse/bounce",
+  "hitscan",
+  "melee",
+  "placed",
+  "cursor/strike",
+  "homing",
+  "walker/flyer",
+  "girder",
+  "rope",
+  "flight",
+  "turn utility"
+ ],
+ "items": [
+  {
+   "id": 0,
+   "name": "kWeaponOneBeforeFirst",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 1,
+   "name": "kWeaponBazooka",
+   "category": "weapon",
+   "panelCell": 0,
+   "panelIcon": "0xc01",
+   "panelItem": true,
+   "container": "kWeaponBazooka",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kProjectile",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "parabolic",
+   "subMunitionOf": null,
+   "schemeKey": "Bazooka",
+   "defaultScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": -1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 18,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "availability": "panel",
+   "owner": "done before Mentat (P:V7, WumBot; pt turn fire)",
+   "recipe": "Pick it, aim, hold Input.Fire (hold time = power), release",
+   "humanVisible": "the shell, its trail, the wind arrow and the power bar",
+   "status": "VERIFIED",
+   "evidence": [
+    "done before Mentat (pt turn fire, WumBot)"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "kWeaponGrenade",
+   "category": "weapon",
+   "panelCell": 6,
+   "panelIcon": "0x301",
+   "panelItem": true,
+   "container": "kWeaponGrenade",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": true,
+    "HasAdjustableBounce": true,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "fuse/bounce",
+   "subMunitionOf": null,
+   "schemeKey": "Grenade",
+   "defaultScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": -1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 17,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "also": "close-range planner FUN_004a1cf0 (cheap-dynamite variant)"
+   },
+   "availability": "panel",
+   "owner": "re-fuse",
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanVisible": "the grenade, its bounces and its countdown",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 3,
+   "name": "kWeaponClusterGrenade",
+   "category": "weapon",
+   "panelCell": 7,
+   "panelIcon": "0x2",
+   "panelItem": true,
+   "container": "kWeaponClusterGrenade",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": true,
+    "HasAdjustableBounce": true,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 4,
+    "BombletWeaponName": "kWeaponClusterBomb",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "fuse/bounce",
+   "subMunitionOf": null,
+   "schemeKey": "ClusterGrenade",
+   "defaultScheme": {
+    "Ammo": 3,
+    "Crate": 20,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 2,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 3,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "also": "close-range planner FUN_004a1cf0 (cheap-dynamite variant)"
+   },
+   "availability": "panel",
+   "owner": "re-fuse",
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanVisible": "the grenade, its countdown, then the bomblets",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 4,
+   "name": "kWeaponAirstrike",
+   "category": "weapon",
+   "panelCell": 15,
+   "panelIcon": "0xe01",
+   "panelItem": true,
+   "container": "kWeaponAirstrike",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kStrike",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": true,
+    "IsBomberWeapon": true,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "target-line",
+   "family": "cursor/strike",
+   "subMunitionOf": null,
+   "schemeKey": "Airstrike",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 5
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the target cross on the ground, then the bomber and its bombs",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 5,
+   "name": "kWeaponDynamite",
+   "category": "weapon",
+   "panelCell": 19,
+   "panelIcon": "0x201",
+   "panelItem": true,
+   "container": "kWeaponDynamite",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kMelee",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": true,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 5000
+   },
+   "aimClass": "placed",
+   "family": "placed",
+   "subMunitionOf": null,
+   "schemeKey": "Dynamite",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, face it, tap Input.Fire (150 ms), then walk away: 5 s retreat (RetreatTimeOverride 5000). Blast about 5 s after the press",
+   "humanVisible": "the stick at the worm's tail with a countdown number over it, then a large blast",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 dynamite: 75 damage to each worm close by",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "kWeaponHolyHandGrenade",
+   "category": "weapon",
+   "panelCell": 9,
+   "panelIcon": "0x501",
+   "panelItem": true,
+   "container": "kWeaponHolyHandGrenade",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "fuse/bounce",
+   "subMunitionOf": null,
+   "schemeKey": "HolyHandGrenade",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 3
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 2
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "availability": "panel",
+   "owner": "re-fuse",
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanVisible": "the grenade at rest, then the hallelujah and a big blast",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 7,
+   "name": "kWeaponBananaBomb",
+   "category": "weapon",
+   "panelCell": 10,
+   "panelIcon": "0xe02",
+   "panelItem": true,
+   "container": "kWeaponBananaBomb",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": true,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 5,
+    "BombletWeaponName": "kWeaponBananette",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "fuse/bounce",
+   "subMunitionOf": null,
+   "schemeKey": "BananaBomb",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 8
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "also": "close-range planner FUN_004a1cf0 (cheap-dynamite variant)"
+   },
+   "availability": "panel",
+   "owner": "re-fuse",
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanVisible": "the banana, its countdown, then five smaller bananas",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 8,
+   "name": "kWeaponLandmine",
+   "category": "weapon",
+   "panelCell": 18,
+   "panelIcon": "0x601",
+   "panelItem": true,
+   "container": "kWeaponLandmine",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kEnvironment",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": true,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 5000
+   },
+   "aimClass": "placed",
+   "family": "placed",
+   "subMunitionOf": null,
+   "schemeKey": "Landmine",
+   "defaultScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire, walk away. It arms, then goes off on its own fuse once a worm comes near",
+   "humanVisible": "the mine on the ground; it blinks and beeps when triggered",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 landmine: Projectile:Landmine left on the ground",
+    "L-20261207-032712-f9e5 landmine: Payload.Expire and Explosion next to the target"
+   ]
+  },
+  {
+   "id": 9,
+   "name": "kWeaponShotgun",
+   "category": "weapon",
+   "panelCell": 2,
+   "panelIcon": "0x802",
+   "panelItem": true,
+   "container": "kWeaponShotgun",
+   "class": "GunWeaponPropertiesContainer",
+   "weaponType": "kProjectile",
+   "flags": {
+    "IsAimedWeapon": true,
+    "NumberOfBullets": 2,
+    "Sniper": false,
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "hitscan",
+   "family": "hitscan",
+   "subMunitionOf": null,
+   "schemeKey": "Shotgun",
+   "defaultScheme": {
+    "Ammo": 3,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 3,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 17,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "direct",
+    "where": "FUN_004a0840"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, aim, tap Input.Fire, wait, aim again, tap Input.Fire: two shots, the turn ends after the second. Space the presses by 4 s of sim time: shorter was only tried while the game stalled and lost the second shot. GameLogic.GunWaiting is sent between the shots",
+   "humanVisible": "two flashes, the crater and the damage number of each shot (-25 on a full hit at 40 u); no projectile to see",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 shotgun: two presses 4 s apart, target 400 -> 374, turn ended",
+    "online: L-20261207-094043-4a70, two shots, GameLogic.GunWaiting"
+   ]
+  },
+  {
+   "id": 10,
+   "name": "kWeaponBaseballBat",
+   "category": "weapon",
+   "panelCell": 14,
+   "panelIcon": "0xd02",
+   "panelItem": true,
+   "container": "kWeaponBaseballBat",
+   "class": "MeleeWeaponPropertiesContainer",
+   "weaponType": "kMelee",
+   "flags": {
+    "IsAimedWeapon": true,
+    "MeleeType": 1,
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "melee",
+   "family": "melee",
+   "subMunitionOf": null,
+   "schemeKey": "BaseballBat",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, stand 9..14 u from the target, face it, tap Input.Fire (200 ms); aim sets the launch angle",
+   "humanVisible": "the swing and the target flying off",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 baseballbat at 12 u: 30 damage, target moved",
+    "L-20261207-032712-f9e5: a miss when not close"
+   ]
+  },
+  {
+   "id": 11,
+   "name": "kWeaponProd",
+   "category": "weapon",
+   "panelCell": 13,
+   "panelIcon": "0x701",
+   "panelItem": true,
+   "container": "kWeaponProd",
+   "class": "MeleeWeaponPropertiesContainer",
+   "weaponType": "kMelee",
+   "flags": {
+    "IsAimedWeapon": false,
+    "MeleeType": 3,
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "melee",
+   "family": "melee",
+   "subMunitionOf": null,
+   "schemeKey": "Prod",
+   "defaultScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": -1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, stand about 9 u from the target, face it, tap Input.Fire",
+   "humanVisible": "the poke; the target is pushed, no damage",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 prod: target moved 19 u, no damage beyond poison",
+    "L-20261207-032712-f9e5 prod: Damage.Impulse"
+   ]
+  },
+  {
+   "id": 12,
+   "name": "kWeaponFirePunch",
+   "category": "weapon",
+   "panelCell": 12,
+   "panelIcon": "0x401",
+   "panelItem": true,
+   "container": "kWeaponFirePunch",
+   "class": "MeleeWeaponPropertiesContainer",
+   "weaponType": "kMelee",
+   "flags": {
+    "IsAimedWeapon": false,
+    "MeleeType": 2,
+    "CanBeFiredWhenWormMoving": true,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "melee",
+   "family": "melee",
+   "subMunitionOf": null,
+   "schemeKey": "FirePunch",
+   "defaultScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 2,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": -1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, stand about 9 u from the target, face it, tap Input.Fire",
+   "humanVisible": "the worm punches upwards in flames; the target is thrown",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 firepunch: target moved 33 u, 30 damage at the turn end"
+   ]
+  },
+  {
+   "id": 13,
+   "name": "kWeaponHomingMissile",
+   "category": "weapon",
+   "panelCell": 1,
+   "panelIcon": "0x403",
+   "panelItem": true,
+   "container": "kWeaponHomingMissile",
+   "class": "HomingPayloadWeaponPropertiesContainer",
+   "weaponType": "kTargetted",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": true,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": true,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "homing",
+   "family": "homing",
+   "subMunitionOf": null,
+   "schemeKey": "HomingMissile",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 2
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 2
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "condition": "only when DAT_0090ea75 is set"
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the lock-on marker, then a missile that turns towards it",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 14,
+   "name": "kWeaponFlood",
+   "category": "weapon",
+   "panelCell": 24,
+   "panelIcon": "0x901",
+   "panelItem": true,
+   "container": "kWeaponFlood",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kEnvironment",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "Flood",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 9,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "flood",
+    "where": "FUN_004a3560"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire. Ends the turn. 0x555db0: launch delay, then Flood.RainDuration, then Flood.FloodDuration",
+   "humanVisible": "a cut to a purple storm cloud with lightning (Flood.CutCamera), then the water rises",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 flood: water 0 -> 43"
+   ]
+  },
+  {
+   "id": 15,
+   "name": "kWeaponSheep",
+   "category": "weapon",
+   "panelCell": 20,
+   "panelIcon": "0xd01",
+   "panelItem": true,
+   "container": "kWeaponSheep",
+   "class": "JumpingPayloadWeaponPropertiesContainer",
+   "weaponType": "kAnimal",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": true,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": true,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "walker",
+   "family": "walker/flyer",
+   "subMunitionOf": null,
+   "schemeKey": "Sheep",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 18,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "availability": "panel",
+   "owner": "re-walkers",
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanVisible": "the sheep walking and jumping; it goes off on a second press or when time is up",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 16,
+   "name": "kWeaponGasCanister",
+   "category": "weapon",
+   "panelCell": 8,
+   "panelIcon": "0xa02",
+   "panelItem": true,
+   "container": "kWeaponGasCanister",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "parabolic",
+   "subMunitionOf": null,
+   "schemeKey": "GasCanister",
+   "defaultScheme": {
+    "Ammo": 2,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, aim, hold Input.Fire for power (500 ms tried), release",
+   "humanVisible": "the canister, then a green gas cloud; worms in it go green and lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 gascanister: explosion, Worm.Poison/ApplyPoison"
+   ]
+  },
+  {
+   "id": 17,
+   "name": "kWeaponOldWoman",
+   "category": "weapon",
+   "panelCell": 21,
+   "panelIcon": "0x103",
+   "panelItem": true,
+   "container": "kWeaponOldWoman",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kControlled",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": true,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "placed",
+   "family": "walker/flyer",
+   "subMunitionOf": null,
+   "schemeKey": "OldWoman",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "availability": "panel",
+   "owner": "re-walkers",
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanVisible": "the old woman walking, then a blast",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 18,
+   "name": "kWeaponConcreteDonkey",
+   "category": "weapon",
+   "panelCell": 27,
+   "panelIcon": "0xf01",
+   "panelItem": true,
+   "container": "kWeaponConcreteDonkey",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kStrike",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": true,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "target-point",
+   "family": "cursor/strike",
+   "subMunitionOf": null,
+   "schemeKey": "ConcreteDonkey",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 11,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the target cross, then the donkey falling and bouncing down",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 19,
+   "name": "kWeaponSuperSheep",
+   "category": "weapon",
+   "panelCell": 23,
+   "panelIcon": "0x902",
+   "panelItem": true,
+   "container": "kWeaponSuperSheep",
+   "class": "FlyingPayloadWeaponPropertiesContainer",
+   "weaponType": "kAnimal",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "flyer",
+   "family": "walker/flyer",
+   "subMunitionOf": null,
+   "schemeKey": "SuperSheep",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 5
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "availability": "panel",
+   "owner": "re-walkers",
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanVisible": "the sheep walking, then flying under the player's control",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 20,
+   "name": "kWeaponStarburst",
+   "category": "weapon",
+   "panelCell": 26,
+   "panelIcon": "0x702",
+   "panelItem": true,
+   "container": "kWeaponStarburst",
+   "class": "FlyingPayloadWeaponPropertiesContainer",
+   "weaponType": "kAnimal",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": true,
+    "EndTurnImmediate": false,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "flyer",
+   "family": "walker/flyer",
+   "subMunitionOf": null,
+   "schemeKey": "Starburst",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 7,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire: the fuse runs 3.5 s (0xdac, 0x5890e0), then the worm rides the rocket with a 30 s clock; steer while flying; tap Input.Fire again after the fuse to detonate (a press before that is ignored, 0x588c10). Timer.TurnTimedOut or drowning also ends it. The user dies",
+   "humanVisible": "the worm strapped to a rocket with a lit fuse; it flies, then blows up with the worm in it",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 starburst: Fire, 5.2 s, Fire: Explosion, Worm.Vapourize, user dead"
+   ]
+  },
+  {
+   "id": 21,
+   "name": "kWeaponFactoryWeapon",
+   "category": "weapon",
+   "panelCell": 28,
+   "panelIcon": "0x603",
+   "panelItem": true,
+   "container": "kWeaponFactoryWeapon",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kProjectile",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "parabolic",
+   "subMunitionOf": null,
+   "schemeKey": "WeaponFactoryWeapon",
+   "defaultScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 3
+   },
+   "quickGameScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 17,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, for a powered factory weapon: aim, hold Input.Fire for power, release. Other factory designs may be thrown or target-picked like the stock class they copy",
+   "humanVisible": "the team's own named weapon (its name shows on the banner, e.g. \"Trooper\")",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 factoryweapon: 450 ms hold, cluster and poison payload blasts"
+   ]
+  },
+  {
+   "id": 22,
+   "name": "kWeaponAlienAbduction",
+   "category": "weapon",
+   "panelCell": 17,
+   "panelIcon": "0xf02",
+   "panelItem": true,
+   "container": "kWeaponAlienAbduction",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kStrike",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "placed",
+   "family": "cursor/strike",
+   "subMunitionOf": null,
+   "schemeKey": "AlienAbduction",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 12,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the target, then the saucer and its beam",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 23,
+   "name": "kWeaponFatkins",
+   "category": "weapon",
+   "panelCell": 11,
+   "panelIcon": "0x203",
+   "panelItem": true,
+   "container": "kWeaponFatkins",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kStrike",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": true,
+    "IsBomberWeapon": true,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 1,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "target-line",
+   "family": "cursor/strike",
+   "subMunitionOf": null,
+   "schemeKey": "Fatkins",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 12,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the target, then the strike",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 24,
+   "name": "kWeaponScouser",
+   "category": "weapon",
+   "panelCell": 22,
+   "panelIcon": "0x202",
+   "panelItem": true,
+   "container": "kWeaponScouser",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kControlled",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "placed",
+   "family": "walker/flyer",
+   "subMunitionOf": null,
+   "schemeKey": "Scouser",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 8,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "availability": "panel",
+   "owner": "re-walkers",
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanVisible": "the walker, then a blast and what it leaves",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 25,
+   "name": "kWeaponNoMoreNails",
+   "category": "weapon",
+   "panelCell": 25,
+   "panelIcon": "0xc02",
+   "panelItem": true,
+   "container": "kWeaponNoMoreNails",
+   "class": "MeleeWeaponPropertiesContainer",
+   "weaponType": "kMelee",
+   "flags": {
+    "IsAimedWeapon": false,
+    "MeleeType": 4,
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "melee",
+   "family": "melee",
+   "subMunitionOf": null,
+   "schemeKey": "NoMoreNails",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 10,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, stand about 9 u from the target, face it, tap Input.Fire",
+   "humanVisible": "the hammer blow (a mallet icon); dirt flies (DirtBall entities); small damage",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 nomorenails: 15 damage to the worm hit, DirtBallLogicEntity x2"
+   ]
+  },
+  {
+   "id": 26,
+   "name": "kWeaponPoisonArrow",
+   "category": "weapon",
+   "panelCell": 3,
+   "panelIcon": "0x502",
+   "panelItem": true,
+   "container": "kWeaponPoisonArrow",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kProjectile",
+   "flags": {
+    "IsAimedWeapon": true,
+    "IsPoweredWeapon": true,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "parabolic",
+   "family": "parabolic",
+   "subMunitionOf": null,
+   "schemeKey": "PoisonArrow",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, aim, hold Input.Fire for power (500 ms tried), release",
+   "humanVisible": "the arrow, a green cloud where it hits (\"... is a bio-hazard.\"), poisoned worms lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 poisonarrow: Projectile:PoisonArrow, poison on the worms near the hit"
+   ]
+  },
+  {
+   "id": 27,
+   "name": "kWeaponSentryGun",
+   "category": "weapon",
+   "panelCell": 4,
+   "panelIcon": "0x602",
+   "panelItem": true,
+   "container": "kWeaponSentryGun",
+   "class": "SentryGunWeaponPropertiesContainer",
+   "weaponType": "kEnvironment",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "placed",
+   "subMunitionOf": null,
+   "schemeKey": "SentryGun",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, stand at rest on flat ground, tap Input.Fire. Refused (nothing happens) unless the worm is still and five points 16..36 u ahead are flat land (normal y >= 0.7071) and free (0x56e190). Then retreat",
+   "humanVisible": "the gun on its stand; it shoots by itself at enemies that move near it in later turns",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 sentrygun on flat ground: NewSentryGunLogicEntity created; it fired in later turns",
+    "L-20261207-032712-f9e5: refused on rough ground"
+   ]
+  },
+  {
+   "id": 28,
+   "name": "kWeaponSniperRifle",
+   "category": "weapon",
+   "panelCell": 5,
+   "panelIcon": "0x101",
+   "panelItem": true,
+   "container": "kWeaponSniperRifle",
+   "class": "GunWeaponPropertiesContainer",
+   "weaponType": "kProjectile",
+   "flags": {
+    "IsAimedWeapon": true,
+    "NumberOfBullets": 1,
+    "Sniper": true,
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "hitscan",
+   "family": "hitscan",
+   "subMunitionOf": null,
+   "schemeKey": "SniperRifle",
+   "defaultScheme": {
+    "Ammo": 1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 12,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "direct",
+    "where": "FUN_004a0840"
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the first-person scope view; the shot lands at once",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 29,
+   "name": "kWeaponSuperAirstrike",
+   "category": "weapon",
+   "panelCell": 16,
+   "panelIcon": "0x703",
+   "panelItem": true,
+   "container": "kWeaponSuperAirstrike",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kStrike",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": true,
+    "IsBomberWeapon": true,
+    "IsControlledBomber": true,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 3,
+    "RetreatTimeOverride": 0
+   },
+   "aimClass": "target-line",
+   "family": "cursor/strike",
+   "subMunitionOf": null,
+   "schemeKey": "SuperAirstrike",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 13,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "the target cross, then the bomber and its bombs",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 30,
+   "name": "kWeaponClusterBomb",
+   "category": "sub-munition",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": "kWeaponClusterBomb",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "fuse/bounce",
+   "subMunitionOf": 3,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "never selectable: spawned by its parent",
+   "owner": "re-fuse",
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanVisible": "the bomblets of a cluster weapon (never picked)",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 31,
+   "name": "kWeaponBananette",
+   "category": "sub-munition",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": "kWeaponBananette",
+   "class": "PayloadWeaponPropertiesContainer",
+   "weaponType": "kThrown",
+   "flags": {
+    "IsAimedWeapon": false,
+    "IsPoweredWeapon": false,
+    "IsTargetingWeapon": false,
+    "IsBomberWeapon": false,
+    "IsControlledBomber": false,
+    "IsHoming": false,
+    "HasAdjustableFuse": false,
+    "HasAdjustableBounce": false,
+    "HasAdjustableHerd": false,
+    "DetonatesOnFirePress": false,
+    "EndTurnImmediate": true,
+    "CanBeFiredWhenWormMoving": false,
+    "NumBomblets": 0,
+    "BombletWeaponName": "",
+    "NumStrikeBombs": 0,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "fuse/bounce",
+   "subMunitionOf": 7,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "never selectable: spawned by its parent",
+   "owner": "re-fuse",
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanVisible": "the small bananas of a Banana Bomb (never picked)",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 32,
+   "name": "kWeaponOneAfterLast",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 33,
+   "name": "kUtilityOneBeforeFirst",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 34,
+   "name": "kUtilityGirder",
+   "category": "utility",
+   "panelCell": 34,
+   "panelIcon": "0x102",
+   "panelItem": true,
+   "container": "kUtilityGirder",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "girder",
+   "subMunitionOf": null,
+   "schemeKey": "Girder",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 3,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-girder",
+   "recipe": "see docs/re/hands-girder.md",
+   "humanVisible": "the girder ghost (green = can be placed, red = cannot), then the girder",
+   "status": "OWNED BY re-girder",
+   "evidence": "docs/re/hands-girder.md"
+  },
+  {
+   "id": 35,
+   "name": "kUtilityNinjaRope",
+   "category": "utility",
+   "panelCell": 31,
+   "panelIcon": "0x801",
+   "panelItem": true,
+   "container": "kUtilityNinjaRope",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "rope",
+   "subMunitionOf": null,
+   "schemeKey": "NinjaRope",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 3,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-rope",
+   "recipe": "see docs/re/hands-rope.md",
+   "humanVisible": "the hook, the rope and the swing",
+   "status": "OWNED BY re-rope",
+   "evidence": "docs/re/hands-rope.md"
+  },
+  {
+   "id": 36,
+   "name": "kUtilityParachute",
+   "category": "utility",
+   "panelCell": 30,
+   "panelIcon": "0x302",
+   "panelItem": true,
+   "container": "kUtilityParachute",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "flight",
+   "subMunitionOf": null,
+   "schemeKey": "Parachute",
+   "defaultScheme": {
+    "Ammo": 4,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 2,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 4,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 18,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-flight",
+   "recipe": "see docs/re/hands-flight.md",
+   "humanVisible": "the open parachute",
+   "status": "OWNED BY re-flight",
+   "evidence": "docs/re/hands-flight.md"
+  },
+  {
+   "id": 37,
+   "name": "kUtilityJetpack",
+   "category": "utility",
+   "panelCell": 33,
+   "panelIcon": "0x402",
+   "panelItem": true,
+   "container": "kUtilityJetpack",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "flight",
+   "subMunitionOf": null,
+   "schemeKey": "Jetpack",
+   "defaultScheme": {
+    "Ammo": 3,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 17,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-flight",
+   "recipe": "see docs/re/hands-flight.md",
+   "humanVisible": "the jetpack, its flame and its fuel count",
+   "status": "OWNED BY re-flight",
+   "evidence": "docs/re/hands-flight.md"
+  },
+  {
+   "id": 38,
+   "name": "kUtilitySkipGo",
+   "category": "utility",
+   "panelCell": 36,
+   "panelIcon": "0xa01",
+   "panelItem": true,
+   "container": "kUtilitySkipGo",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "SkipGo",
+   "defaultScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 17,
+   "schemesTotal": 18,
+   "stockAIPlans": true,
+   "stockAI": {
+    "plans": true,
+    "planner": "skip",
+    "where": "DAT_009560c8[38] read at decomp_490000.c:2614,3338,5766"
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire: the turn ends",
+   "humanVisible": "a comment such as \"Haha, maybe i'll start trying next turn!\"",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 skipgo: SkipGo.Launched, Timer.EndTurn",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 39,
+   "name": "kUtilitySurrender",
+   "category": "utility",
+   "panelCell": 38,
+   "panelIcon": "0xb01",
+   "panelItem": true,
+   "container": "kUtilitySurrender",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "Surrender",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": -1,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 10,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire; 3.5 s later (0x58bb30, 0x58b910) the team surrenders (WormManager.SurrenderTeam 0x5b4d00)",
+   "humanVisible": "the \"Surrender\" banner with a white flag, then the team is out",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 surrender as first case of a three-team match: Team.Surrender, the other two teams play on",
+    "L-20261207-032712-f9e5: as the last team it ends the match"
+   ]
+  },
+  {
+   "id": 40,
+   "name": "kUtilityChangeWorm",
+   "category": "utility",
+   "panelCell": 37,
+   "panelIcon": "0x303",
+   "panelItem": true,
+   "container": "kUtilityChangeWorm",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "SelectWorm",
+   "defaultScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 1,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire, then Input.WormSelectCyclePressed (TAB) until the wanted worm is active; any move, jump or Input.WormSelectAcceptPressed takes it. Does not end the turn. Cycling is refused while a worm of the team is in state 7 or 8 (0x59a4d0)",
+   "humanVisible": "\"Worm Select\" with two blue arrows over the worm; the camera goes to the next worm of the team",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 changeworm: active worm 2 -> 3, turn went on",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 41,
+   "name": "kUtilityRedbull",
+   "category": "utility",
+   "panelCell": 32,
+   "panelIcon": "0x1",
+   "panelItem": true,
+   "container": "kUtilityRedbull",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "Redbull",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 1,
+    "Crate": 30,
+    "Delay": 2
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 13,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire to drink (2.5 s or more), jump, then tap Input.JumpPressed in the air: each tap is a wing flap (0x587dc0 state 3). Drinking also cures poison (Worm.Antidote). Does not end the turn",
+   "humanVisible": "\"Icarus Potion\" on the banner; the worm drinks, then flaps wings in the air",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-065005-be90 redbull: worm climbed in the air from y 83 to 140 by two more taps",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 42,
+   "name": "kUtilityBubbleTrouble",
+   "category": "utility",
+   "panelCell": 35,
+   "panelIcon": "0x503",
+   "panelItem": true,
+   "container": "kUtilityBubbleTrouble",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "BubbleTrouble",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 0,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "recipe": "Pick it, tap Input.Fire: the bubble stands at once. Does not end the turn",
+   "humanVisible": "a large pink bubble round the worm that lasts into later turns",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 bubbletrouble: Bubble.Created, BubbleTroubleLogicEntity",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 43,
+   "name": "kUtilityBinoculars",
+   "category": "utility",
+   "panelCell": 41,
+   "panelIcon": "0x803",
+   "panelItem": true,
+   "container": "kUtilityBinoculars",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "cursor/strike",
+   "subMunitionOf": null,
+   "schemeKey": "Binoculars",
+   "defaultScheme": {
+    "Ammo": 5,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 3,
+    "Crate": 30,
+    "Delay": 2
+   },
+   "quickGameScheme": {
+    "Ammo": 2,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 2,
+    "Delay": 0
+   },
+   "schemesWithItem": 17,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "panel",
+   "owner": "re-cursor",
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanVisible": "a zoomed first-person view; no effect on the match",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 44,
+   "name": "kUtilityDoubleDamage",
+   "category": "utility",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "DoubleDamage",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "schemesWithItem": 11,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: sets data DoubleDamage = 1 for this turn (0x5c9800 case 0x2c); 0 again in the next turn",
+   "humanVisible": "\"Double Damage\" over the worm",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb crate-doubledamage: DoubleDamage=1, then 0"
+   ]
+  },
+  {
+   "id": 45,
+   "name": "kUtilityCrateShower",
+   "category": "utility",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "CrateShower",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "schemesWithItem": 12,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: crates drop over the map (case 0x2d)",
+   "humanVisible": "\"Equipment drop!\", then falling crates everyone sees",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb crate-crateshower: banner, more crates in the later turns"
+   ]
+  },
+  {
+   "id": 46,
+   "name": "kUtilityCrateSpy",
+   "category": "utility",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "CrateSpy",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x2e, 0x5c8b20; CrateSpy.UpdateTexts refreshes the labels",
+   "humanVisible": "\"Crate Spy\"; in the collecting team's later turns each crate carries a label such as \"1x Land Mine\". Nobody knows a crate's contents without it",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb crate-cratespy, and the labels in crate-lowgravity-b.png (same team, next turn)"
+   ]
+  },
+  {
+   "id": 47,
+   "name": "kUtilityArmour",
+   "category": "utility",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": "kUtilityArmour",
+   "class": "BaseWeaponContainer",
+   "weaponType": "kUtility",
+   "flags": {
+    "CanBeFiredWhenWormMoving": false,
+    "RetreatTimeOverride": -1
+   },
+   "aimClass": "placed",
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "Armour",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: Armour.Collected with the worm's slot (case 0x2f); from then on damage to it is cut by Armour.ProtectionPercentage (0x548fc0)",
+   "humanVisible": "\"Armour\" over the worm; the cross by its health turns into a shield",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 crate-armour: Armour.Collected and the shield icon",
+    "0x548fc0 (the cut itself: code only)"
+   ]
+  },
+  {
+   "id": 48,
+   "name": "kUtilityOneAfterLast",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 49,
+   "name": "kMysteryOneBeforeFirst",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 50,
+   "name": "kMysteryMineLayer",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "MineLayerMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x32: five random mines dropped",
+   "humanVisible": "the mystery crate burst and a comment, then mines on the ground",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-minelayer: GameLogic.CreateRandomMine (5 mines)"
+   ]
+  },
+  {
+   "id": 51,
+   "name": "kMysteryMineTriplet",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "MineTripletMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x33: up to three of the map's mines go off",
+   "humanVisible": "the mystery crate burst and a comment, then mine blasts",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-minetriplet: Payload.Arm/Expire, Explosion"
+   ]
+  },
+  {
+   "id": 52,
+   "name": "kMysteryBarrelTriplet",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "BarrelTripletMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x34: up to three of the map's barrels blow up",
+   "humanVisible": "the mystery crate burst and a comment, then barrel blasts",
+   "status": "CODE ONLY",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-barreltriplet was collected, but that map had no barrel"
+   ]
+  },
+  {
+   "id": 53,
+   "name": "kMysteryFlood",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "FloodMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 10,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 20,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x35: a Flood",
+   "humanVisible": "the mystery crate burst and a comment, then the storm and rising water",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-flood: Flood.* messages, rain, worms drowned"
+   ]
+  },
+  {
+   "id": 54,
+   "name": "kMysteryDisarm",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "DisarmMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x36: ammo taken at random from the team",
+   "humanVisible": "the mystery crate burst and a comment; the panel shows less ammo",
+   "status": "CODE ONLY",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-disarm was collected; the ammo was not read back"
+   ]
+  },
+  {
+   "id": 55,
+   "name": "kMysteryTeleport",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "TeleportMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x37: the worm is moved elsewhere (MysteryTeleport.End)",
+   "humanVisible": "the worm vanishes and appears elsewhere",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-teleport: MysteryTeleport.End, Worm.OverridePhysics"
+   ]
+  },
+  {
+   "id": 56,
+   "name": "kMysteryQuickWalk",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "QuickWalkMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x38: Worm.VelocityScale 2 for the turn",
+   "humanVisible": "the worm walks twice as fast",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-quickwalk: VelocityScale=2, then 1"
+   ]
+  },
+  {
+   "id": 57,
+   "name": "kMysteryLowGravity",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "LowGravityMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: LowGravityLogicEntity: data Low.Gravity.Multiplier 1 -> 0.5 for the turn (0x5ca1f0 case 0x39)",
+   "humanVisible": "the crate text; jumps and shots fly further",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb and L-20261207-084555-9a46 crate-lowgravity: multiplier 0.5, then 1"
+   ]
+  },
+  {
+   "id": 58,
+   "name": "kMysteryDoubleTurnTime",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "DoubleTurnTimeMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 60,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x3a: more time on this turn's clock",
+   "humanVisible": "the turn clock jumps up",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-doubleturntime: clock at 94 of a 90 s turn after collecting"
+   ]
+  },
+  {
+   "id": 59,
+   "name": "kMysteryHealth",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "HealthMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 70,
+    "Delay": 0
+   },
+   "schemesWithItem": 14,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x3b: +25 health",
+   "humanVisible": "the health number goes up",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-health: 400 -> 425"
+   ]
+  },
+  {
+   "id": 60,
+   "name": "kMysteryDamage",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "DamageMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x3c: -25 health; ends the turn",
+   "humanVisible": "the damage number",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-damage: 400 -> 375, turn ended"
+   ]
+  },
+  {
+   "id": 61,
+   "name": "kMysterySuperHealth",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "SuperHealthMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x3d: +100 health",
+   "humanVisible": "the health number goes up",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-superhealth: 400 -> 500"
+   ]
+  },
+  {
+   "id": 62,
+   "name": "kMysterySpecialWeapon",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "SpecialWeaponMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 40,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 50,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x3e: one of three special weapons, at random",
+   "humanVisible": "the mystery crate burst and a comment; the weapon is in the panel",
+   "status": "CODE ONLY",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-specialweapon was collected; the inventory was not read back"
+   ]
+  },
+  {
+   "id": 63,
+   "name": "kMysteryBadPoison",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "BadPoisonMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 20,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 20,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 20,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 20,
+    "Delay": 0
+   },
+   "schemesWithItem": 16,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x3f: every worm of the collector's team is poisoned",
+   "humanVisible": "green worms that lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-badpoison: Worm.Poison",
+    "0x5ca1f0 case 0x3f (team test ==)"
+   ]
+  },
+  {
+   "id": 64,
+   "name": "kMysteryGoodPoison",
+   "category": "mystery",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "turn utility",
+   "subMunitionOf": null,
+   "schemeKey": "GoodPoisonMystery",
+   "defaultScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "standardScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "quickGameScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "templateScheme": {
+    "Ammo": 0,
+    "Crate": 30,
+    "Delay": 0
+   },
+   "schemesWithItem": 15,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": {
+    "plans": false
+   },
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "recipe": "Collect the crate: case 0x40: every worm of the other teams is poisoned",
+   "humanVisible": "green worms that lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-goodpoison: the four enemies lost 10, the own team none"
+   ]
+  },
+  {
+   "id": 65,
+   "name": "kMysteryOneAfterLast",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 66,
+   "name": "kInventorySize",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 67,
+   "name": "kWeaponUndefined",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 68,
+   "name": "kWeaponTerminal",
+   "category": "sentinel",
+   "panelCell": null,
+   "panelIcon": null,
+   "panelItem": false,
+   "container": null,
+   "class": null,
+   "weaponType": null,
+   "flags": {},
+   "aimClass": null,
+   "family": "sentinel",
+   "subMunitionOf": null,
+   "schemeKey": null,
+   "defaultScheme": null,
+   "standardScheme": null,
+   "quickGameScheme": null,
+   "templateScheme": null,
+   "schemesWithItem": 0,
+   "schemesTotal": 18,
+   "stockAIPlans": false,
+   "stockAI": null,
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanVisible": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  }
+ ],
+ "containersWithoutId": [
+  {
+   "container": "kMineFactoryData",
+   "class": "MineFactoryContainer",
+   "aimClass": "placed",
+   "role": "the level's mine factory (scheme MineFactoryOn) settings, not an item"
+  },
+  {
+   "container": "kUtilityBridgeKit",
+   "class": "BaseWeaponContainer",
+   "aimClass": "placed",
+   "role": "a utility container with no name-table id and no panel cell: not selectable in WUM; the AI tweak PrefBridgeKit (0x928740) and the scheme flag AllowBridgeKit (0x9259c8) exist, nothing reads an id for it",
+   "owner": "re-girder (records it)"
+  },
+  {
+   "container": "kUtilityTeleport",
+   "class": "BaseWeaponContainer",
+   "aimClass": "placed",
+   "role": "a utility container with no name-table id and no panel cell: WUM has no Teleport weapon; teleporting exists only as the mystery crate effect kMysteryTeleport (55) and the level telepads (TelepadLogicEntity, scheme TelepadsOn)"
+  },
+  {
+   "container": "kWeaponFactoryCluster",
+   "class": "PayloadWeaponPropertiesContainer",
+   "aimClass": "placed",
+   "role": "a Weapon Factory (21) payload part, named in FUN_005983f0/FUN_00599990 (the factory's payload build); not selectable"
+  },
+  {
+   "container": "kWeaponFactoryHoming",
+   "class": "HomingPayloadWeaponPropertiesContainer",
+   "aimClass": "homing",
+   "role": "a Weapon Factory (21) payload part (homing), named in FUN_00585330/FUN_00599990/FUN_00599f50; not selectable"
+  },
+  {
+   "container": "kWeaponFatkinsFood",
+   "class": "PayloadWeaponPropertiesContainer",
+   "aimClass": "placed",
+   "role": "inferred from the name: the payload Fatkins (23) drops; not selectable"
+  },
+  {
+   "container": "kWeaponLandmineBomblet",
+   "class": "PayloadWeaponPropertiesContainer",
+   "aimClass": "placed",
+   "role": "the bomblet of kWeaponLandmineCluster (its BombletWeaponName)"
+  },
+  {
+   "container": "kWeaponLandmineCluster",
+   "class": "PayloadWeaponPropertiesContainer",
+   "aimClass": "placed",
+   "role": "a Landmine variant (WEAPTWK: NumBomblets 5 of kWeaponLandmineBomblet, LifeTime 6000) named only in the landmine payload code FUN_00580f10; not selectable, no scheme entry"
+  },
+  {
+   "container": "kWeaponSentryGunPayload",
+   "class": "PayloadWeaponPropertiesContainer",
+   "aimClass": "placed",
+   "role": "inferred from the name: the round a placed Sentry Gun (27) fires (WeaponType 0, LifeTime 0)"
+  }
+ ],
+ "notInWum": [
+  {
+   "name": "Bungee",
+   "evidence": "no 'bungee'/'bungie' in ASCII or UTF-16 in WormsMayhem.exe #1077 or in any of the 2803 files of the game folder (Mods and Melange folders left out); no name-table id, container, input message or logic entity; nothing in melange-private/re/out/strings.tsv",
+   "verdict": "absent: recorded as not in WUM, nothing is built"
+  },
+  {
+   "name": "kWeaponMadCow",
+   "evidence": "a string only, read by the payload spawner FUN_00585330; no name-table id, no container, no panel cell, no scheme entry",
+   "verdict": "not in WUM (left over from the engine)"
+  },
+  {
+   "name": "kWeaponHomingPidgeon",
+   "evidence": "a string only, read by FUN_00585330; no id, container, cell or scheme entry",
+   "verdict": "not in WUM"
+  },
+  {
+   "name": "kWeaponDoctorsStrike",
+   "evidence": "a string only, read by FUN_0054ddf0; no id, container, cell or scheme entry",
+   "verdict": "not in WUM"
+  }
+ ]
+}

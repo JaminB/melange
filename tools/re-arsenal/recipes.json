@@ -1,0 +1,1211 @@
+{
+ "items": [
+  {
+   "id": 0,
+   "name": "kWeaponOneBeforeFirst",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 1,
+   "name": "kWeaponBazooka",
+   "category": "weapon",
+   "family": "parabolic",
+   "availability": "panel",
+   "owner": "done before Mentat (P:V7, WumBot; pt turn fire)",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "recipe": "Pick it, aim, hold Input.Fire (hold time = power), release",
+   "humanView": "the shell, its trail, the wind arrow and the power bar",
+   "status": "VERIFIED",
+   "evidence": [
+    "done before Mentat (pt turn fire, WumBot)"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "kWeaponGrenade",
+   "category": "weapon",
+   "family": "fuse/bounce",
+   "availability": "panel",
+   "owner": "re-fuse",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "also": "close-range planner FUN_004a1cf0 (cheap-dynamite variant)"
+   },
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanView": "the grenade, its bounces and its countdown",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 3,
+   "name": "kWeaponClusterGrenade",
+   "category": "weapon",
+   "family": "fuse/bounce",
+   "availability": "panel",
+   "owner": "re-fuse",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "also": "close-range planner FUN_004a1cf0 (cheap-dynamite variant)"
+   },
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanView": "the grenade, its countdown, then the bomblets",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 4,
+   "name": "kWeaponAirstrike",
+   "category": "weapon",
+   "family": "cursor/strike",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the target cross on the ground, then the bomber and its bombs",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 5,
+   "name": "kWeaponDynamite",
+   "category": "weapon",
+   "family": "placed",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "recipe": "Pick it, face it, tap Input.Fire (150 ms), then walk away: 5 s retreat (RetreatTimeOverride 5000). Blast about 5 s after the press",
+   "humanView": "the stick at the worm's tail with a countdown number over it, then a large blast",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 dynamite: 75 damage to each worm close by",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "kWeaponHolyHandGrenade",
+   "category": "weapon",
+   "family": "fuse/bounce",
+   "availability": "panel",
+   "owner": "re-fuse",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanView": "the grenade at rest, then the hallelujah and a big blast",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 7,
+   "name": "kWeaponBananaBomb",
+   "category": "weapon",
+   "family": "fuse/bounce",
+   "availability": "panel",
+   "owner": "re-fuse",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "also": "close-range planner FUN_004a1cf0 (cheap-dynamite variant)"
+   },
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanView": "the banana, its countdown, then five smaller bananas",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 8,
+   "name": "kWeaponLandmine",
+   "category": "weapon",
+   "family": "placed",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "recipe": "Pick it, tap Input.Fire, walk away. It arms, then goes off on its own fuse once a worm comes near",
+   "humanView": "the mine on the ground; it blinks and beeps when triggered",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 landmine: Projectile:Landmine left on the ground",
+    "L-20261207-032712-f9e5 landmine: Payload.Expire and Explosion next to the target"
+   ]
+  },
+  {
+   "id": 9,
+   "name": "kWeaponShotgun",
+   "category": "weapon",
+   "family": "hitscan",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "direct",
+    "where": "FUN_004a0840"
+   },
+   "recipe": "Pick it, aim, tap Input.Fire, wait, aim again, tap Input.Fire: two shots, the turn ends after the second. Space the presses by 4 s of sim time: shorter was only tried while the game stalled and lost the second shot. GameLogic.GunWaiting is sent between the shots",
+   "humanView": "two flashes, the crater and the damage number of each shot (-25 on a full hit at 40 u); no projectile to see",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 shotgun: two presses 4 s apart, target 400 -> 374, turn ended",
+    "online: L-20261207-094043-4a70, two shots, GameLogic.GunWaiting"
+   ]
+  },
+  {
+   "id": 10,
+   "name": "kWeaponBaseballBat",
+   "category": "weapon",
+   "family": "melee",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "recipe": "Pick it, stand 9..14 u from the target, face it, tap Input.Fire (200 ms); aim sets the launch angle",
+   "humanView": "the swing and the target flying off",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 baseballbat at 12 u: 30 damage, target moved",
+    "L-20261207-032712-f9e5: a miss when not close"
+   ]
+  },
+  {
+   "id": 11,
+   "name": "kWeaponProd",
+   "category": "weapon",
+   "family": "melee",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "recipe": "Pick it, stand about 9 u from the target, face it, tap Input.Fire",
+   "humanView": "the poke; the target is pushed, no damage",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 prod: target moved 19 u, no damage beyond poison",
+    "L-20261207-032712-f9e5 prod: Damage.Impulse"
+   ]
+  },
+  {
+   "id": 12,
+   "name": "kWeaponFirePunch",
+   "category": "weapon",
+   "family": "melee",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "close",
+    "where": "FUN_004a1cf0"
+   },
+   "recipe": "Pick it, stand about 9 u from the target, face it, tap Input.Fire",
+   "humanView": "the worm punches upwards in flames; the target is thrown",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 firepunch: target moved 33 u, 30 damage at the turn end"
+   ]
+  },
+  {
+   "id": 13,
+   "name": "kWeaponHomingMissile",
+   "category": "weapon",
+   "family": "homing",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0",
+    "condition": "only when DAT_0090ea75 is set"
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the lock-on marker, then a missile that turns towards it",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 14,
+   "name": "kWeaponFlood",
+   "category": "weapon",
+   "family": "turn utility",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "flood",
+    "where": "FUN_004a3560"
+   },
+   "recipe": "Pick it, tap Input.Fire. Ends the turn. 0x555db0: launch delay, then Flood.RainDuration, then Flood.FloodDuration",
+   "humanView": "a cut to a purple storm cloud with lightning (Flood.CutCamera), then the water rises",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 flood: water 0 -> 43"
+   ]
+  },
+  {
+   "id": 15,
+   "name": "kWeaponSheep",
+   "category": "weapon",
+   "family": "walker/flyer",
+   "availability": "panel",
+   "owner": "re-walkers",
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanView": "the sheep walking and jumping; it goes off on a second press or when time is up",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 16,
+   "name": "kWeaponGasCanister",
+   "category": "weapon",
+   "family": "parabolic",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "recipe": "Pick it, aim, hold Input.Fire for power (500 ms tried), release",
+   "humanView": "the canister, then a green gas cloud; worms in it go green and lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 gascanister: explosion, Worm.Poison/ApplyPoison"
+   ]
+  },
+  {
+   "id": 17,
+   "name": "kWeaponOldWoman",
+   "category": "weapon",
+   "family": "walker/flyer",
+   "availability": "panel",
+   "owner": "re-walkers",
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanView": "the old woman walking, then a blast",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 18,
+   "name": "kWeaponConcreteDonkey",
+   "category": "weapon",
+   "family": "cursor/strike",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the target cross, then the donkey falling and bouncing down",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 19,
+   "name": "kWeaponSuperSheep",
+   "category": "weapon",
+   "family": "walker/flyer",
+   "availability": "panel",
+   "owner": "re-walkers",
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanView": "the sheep walking, then flying under the player's control",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 20,
+   "name": "kWeaponStarburst",
+   "category": "weapon",
+   "family": "walker/flyer",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "recipe": "Pick it, tap Input.Fire: the fuse runs 3.5 s (0xdac, 0x5890e0), then the worm rides the rocket with a 30 s clock; steer while flying; tap Input.Fire again after the fuse to detonate (a press before that is ignored, 0x588c10). Timer.TurnTimedOut or drowning also ends it. The user dies",
+   "humanView": "the worm strapped to a rocket with a lit fuse; it flies, then blows up with the worm in it",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 starburst: Fire, 5.2 s, Fire: Explosion, Worm.Vapourize, user dead"
+   ]
+  },
+  {
+   "id": 21,
+   "name": "kWeaponFactoryWeapon",
+   "category": "weapon",
+   "family": "parabolic",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, for a powered factory weapon: aim, hold Input.Fire for power, release. Other factory designs may be thrown or target-picked like the stock class they copy",
+   "humanView": "the team's own named weapon (its name shows on the banner, e.g. \"Trooper\")",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 factoryweapon: 450 ms hold, cluster and poison payload blasts"
+   ]
+  },
+  {
+   "id": 22,
+   "name": "kWeaponAlienAbduction",
+   "category": "weapon",
+   "family": "cursor/strike",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the target, then the saucer and its beam",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 23,
+   "name": "kWeaponFatkins",
+   "category": "weapon",
+   "family": "cursor/strike",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the target, then the strike",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 24,
+   "name": "kWeaponScouser",
+   "category": "weapon",
+   "family": "walker/flyer",
+   "availability": "panel",
+   "owner": "re-walkers",
+   "stockAI": {
+    "plans": true,
+    "planner": "animal",
+    "where": "FUN_004a2fe0"
+   },
+   "recipe": "see docs/re/hands-walkers.md",
+   "humanView": "the walker, then a blast and what it leaves",
+   "status": "OWNED BY re-walkers",
+   "evidence": "docs/re/hands-walkers.md"
+  },
+  {
+   "id": 25,
+   "name": "kWeaponNoMoreNails",
+   "category": "weapon",
+   "family": "melee",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, stand about 9 u from the target, face it, tap Input.Fire",
+   "humanView": "the hammer blow (a mallet icon); dirt flies (DirtBall entities); small damage",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 nomorenails: 15 damage to the worm hit, DirtBallLogicEntity x2"
+   ]
+  },
+  {
+   "id": 26,
+   "name": "kWeaponPoisonArrow",
+   "category": "weapon",
+   "family": "parabolic",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "projectile",
+    "where": "FUN_0049ffa0"
+   },
+   "recipe": "Pick it, aim, hold Input.Fire for power (500 ms tried), release",
+   "humanView": "the arrow, a green cloud where it hits (\"... is a bio-hazard.\"), poisoned worms lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 poisonarrow: Projectile:PoisonArrow, poison on the worms near the hit"
+   ]
+  },
+  {
+   "id": 27,
+   "name": "kWeaponSentryGun",
+   "category": "weapon",
+   "family": "placed",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, stand at rest on flat ground, tap Input.Fire. Refused (nothing happens) unless the worm is still and five points 16..36 u ahead are flat land (normal y >= 0.7071) and free (0x56e190). Then retreat",
+   "humanView": "the gun on its stand; it shoots by itself at enemies that move near it in later turns",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 sentrygun on flat ground: NewSentryGunLogicEntity created; it fired in later turns",
+    "L-20261207-032712-f9e5: refused on rough ground"
+   ]
+  },
+  {
+   "id": 28,
+   "name": "kWeaponSniperRifle",
+   "category": "weapon",
+   "family": "hitscan",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": true,
+    "planner": "direct",
+    "where": "FUN_004a0840"
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the first-person scope view; the shot lands at once",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 29,
+   "name": "kWeaponSuperAirstrike",
+   "category": "weapon",
+   "family": "cursor/strike",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": true,
+    "planner": "strike",
+    "where": "FUN_004a0eb0"
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "the target cross, then the bomber and its bombs",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 30,
+   "name": "kWeaponClusterBomb",
+   "category": "sub-munition",
+   "family": "fuse/bounce",
+   "availability": "never selectable: spawned by its parent",
+   "owner": "re-fuse",
+   "subMunitionOf": 3,
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanView": "the bomblets of a cluster weapon (never picked)",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 31,
+   "name": "kWeaponBananette",
+   "category": "sub-munition",
+   "family": "fuse/bounce",
+   "availability": "never selectable: spawned by its parent",
+   "owner": "re-fuse",
+   "subMunitionOf": 7,
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-fuse.md",
+   "humanView": "the small bananas of a Banana Bomb (never picked)",
+   "status": "OWNED BY re-fuse",
+   "evidence": "docs/re/hands-fuse.md"
+  },
+  {
+   "id": 32,
+   "name": "kWeaponOneAfterLast",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 33,
+   "name": "kUtilityOneBeforeFirst",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 34,
+   "name": "kUtilityGirder",
+   "category": "utility",
+   "family": "girder",
+   "availability": "panel",
+   "owner": "re-girder",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-girder.md",
+   "humanView": "the girder ghost (green = can be placed, red = cannot), then the girder",
+   "status": "OWNED BY re-girder",
+   "evidence": "docs/re/hands-girder.md"
+  },
+  {
+   "id": 35,
+   "name": "kUtilityNinjaRope",
+   "category": "utility",
+   "family": "rope",
+   "availability": "panel",
+   "owner": "re-rope",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-rope.md",
+   "humanView": "the hook, the rope and the swing",
+   "status": "OWNED BY re-rope",
+   "evidence": "docs/re/hands-rope.md"
+  },
+  {
+   "id": 36,
+   "name": "kUtilityParachute",
+   "category": "utility",
+   "family": "flight",
+   "availability": "panel",
+   "owner": "re-flight",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-flight.md",
+   "humanView": "the open parachute",
+   "status": "OWNED BY re-flight",
+   "evidence": "docs/re/hands-flight.md"
+  },
+  {
+   "id": 37,
+   "name": "kUtilityJetpack",
+   "category": "utility",
+   "family": "flight",
+   "availability": "panel",
+   "owner": "re-flight",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-flight.md",
+   "humanView": "the jetpack, its flame and its fuel count",
+   "status": "OWNED BY re-flight",
+   "evidence": "docs/re/hands-flight.md"
+  },
+  {
+   "id": 38,
+   "name": "kUtilitySkipGo",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": true,
+    "planner": "skip",
+    "where": "DAT_009560c8[38] read at decomp_490000.c:2614,3338,5766"
+   },
+   "recipe": "Pick it, tap Input.Fire: the turn ends",
+   "humanView": "a comment such as \"Haha, maybe i'll start trying next turn!\"",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 skipgo: SkipGo.Launched, Timer.EndTurn",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 39,
+   "name": "kUtilitySurrender",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, tap Input.Fire; 3.5 s later (0x58bb30, 0x58b910) the team surrenders (WormManager.SurrenderTeam 0x5b4d00)",
+   "humanView": "the \"Surrender\" banner with a white flag, then the team is out",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 surrender as first case of a three-team match: Team.Surrender, the other two teams play on",
+    "L-20261207-032712-f9e5: as the last team it ends the match"
+   ]
+  },
+  {
+   "id": 40,
+   "name": "kUtilityChangeWorm",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, tap Input.Fire, then Input.WormSelectCyclePressed (TAB) until the wanted worm is active; any move, jump or Input.WormSelectAcceptPressed takes it. Does not end the turn. Cycling is refused while a worm of the team is in state 7 or 8 (0x59a4d0)",
+   "humanView": "\"Worm Select\" with two blue arrows over the worm; the camera goes to the next worm of the team",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-053734-4b11 changeworm: active worm 2 -> 3, turn went on",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 41,
+   "name": "kUtilityRedbull",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, tap Input.Fire to drink (2.5 s or more), jump, then tap Input.JumpPressed in the air: each tap is a wing flap (0x587dc0 state 3). Drinking also cures poison (Worm.Antidote). Does not end the turn",
+   "humanView": "\"Icarus Potion\" on the banner; the worm drinks, then flaps wings in the air",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-065005-be90 redbull: worm climbed in the air from y 83 to 140 by two more taps",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 42,
+   "name": "kUtilityBubbleTrouble",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "panel",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Pick it, tap Input.Fire: the bubble stands at once. Does not end the turn",
+   "humanView": "a large pink bubble round the worm that lasts into later turns",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-032712-f9e5 and L-20261207-053734-4b11 bubbletrouble: Bubble.Created, BubbleTroubleLogicEntity",
+    "online: L-20261207-094043-4a70"
+   ]
+  },
+  {
+   "id": 43,
+   "name": "kUtilityBinoculars",
+   "category": "utility",
+   "family": "cursor/strike",
+   "availability": "panel",
+   "owner": "re-cursor",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "see docs/re/hands-cursor.md",
+   "humanView": "a zoomed first-person view; no effect on the match",
+   "status": "OWNED BY re-cursor",
+   "evidence": "docs/re/hands-cursor.md"
+  },
+  {
+   "id": 44,
+   "name": "kUtilityDoubleDamage",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: sets data DoubleDamage = 1 for this turn (0x5c9800 case 0x2c); 0 again in the next turn",
+   "humanView": "\"Double Damage\" over the worm",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb crate-doubledamage: DoubleDamage=1, then 0"
+   ]
+  },
+  {
+   "id": 45,
+   "name": "kUtilityCrateShower",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: crates drop over the map (case 0x2d)",
+   "humanView": "\"Equipment drop!\", then falling crates everyone sees",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb crate-crateshower: banner, more crates in the later turns"
+   ]
+  },
+  {
+   "id": 46,
+   "name": "kUtilityCrateSpy",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x2e, 0x5c8b20; CrateSpy.UpdateTexts refreshes the labels",
+   "humanView": "\"Crate Spy\"; in the collecting team's later turns each crate carries a label such as \"1x Land Mine\". Nobody knows a crate's contents without it",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb crate-cratespy, and the labels in crate-lowgravity-b.png (same team, next turn)"
+   ]
+  },
+  {
+   "id": 47,
+   "name": "kUtilityArmour",
+   "category": "utility",
+   "family": "turn utility",
+   "availability": "crate only (utility crate); not a panel cell",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: Armour.Collected with the worm's slot (case 0x2f); from then on damage to it is cut by Armour.ProtectionPercentage (0x548fc0)",
+   "humanView": "\"Armour\" over the worm; the cross by its health turns into a shield",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 crate-armour: Armour.Collected and the shield icon",
+    "0x548fc0 (the cut itself: code only)"
+   ]
+  },
+  {
+   "id": 48,
+   "name": "kUtilityOneAfterLast",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 49,
+   "name": "kMysteryOneBeforeFirst",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 50,
+   "name": "kMysteryMineLayer",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x32: five random mines dropped",
+   "humanView": "the mystery crate burst and a comment, then mines on the ground",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-minelayer: GameLogic.CreateRandomMine (5 mines)"
+   ]
+  },
+  {
+   "id": 51,
+   "name": "kMysteryMineTriplet",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x33: up to three of the map's mines go off",
+   "humanView": "the mystery crate burst and a comment, then mine blasts",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-minetriplet: Payload.Arm/Expire, Explosion"
+   ]
+  },
+  {
+   "id": 52,
+   "name": "kMysteryBarrelTriplet",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x34: up to three of the map's barrels blow up",
+   "humanView": "the mystery crate burst and a comment, then barrel blasts",
+   "status": "CODE ONLY",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-barreltriplet was collected, but that map had no barrel"
+   ]
+  },
+  {
+   "id": 53,
+   "name": "kMysteryFlood",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x35: a Flood",
+   "humanView": "the mystery crate burst and a comment, then the storm and rising water",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-flood: Flood.* messages, rain, worms drowned"
+   ]
+  },
+  {
+   "id": 54,
+   "name": "kMysteryDisarm",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x36: ammo taken at random from the team",
+   "humanView": "the mystery crate burst and a comment; the panel shows less ammo",
+   "status": "CODE ONLY",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-disarm was collected; the ammo was not read back"
+   ]
+  },
+  {
+   "id": 55,
+   "name": "kMysteryTeleport",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x37: the worm is moved elsewhere (MysteryTeleport.End)",
+   "humanView": "the worm vanishes and appears elsewhere",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-teleport: MysteryTeleport.End, Worm.OverridePhysics"
+   ]
+  },
+  {
+   "id": 56,
+   "name": "kMysteryQuickWalk",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x38: Worm.VelocityScale 2 for the turn",
+   "humanView": "the worm walks twice as fast",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-quickwalk: VelocityScale=2, then 1"
+   ]
+  },
+  {
+   "id": 57,
+   "name": "kMysteryLowGravity",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: LowGravityLogicEntity: data Low.Gravity.Multiplier 1 -> 0.5 for the turn (0x5ca1f0 case 0x39)",
+   "humanView": "the crate text; jumps and shots fly further",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb and L-20261207-084555-9a46 crate-lowgravity: multiplier 0.5, then 1"
+   ]
+  },
+  {
+   "id": 58,
+   "name": "kMysteryDoubleTurnTime",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x3a: more time on this turn's clock",
+   "humanView": "the turn clock jumps up",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-doubleturntime: clock at 94 of a 90 s turn after collecting"
+   ]
+  },
+  {
+   "id": 59,
+   "name": "kMysteryHealth",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x3b: +25 health",
+   "humanView": "the health number goes up",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-health: 400 -> 425"
+   ]
+  },
+  {
+   "id": 60,
+   "name": "kMysteryDamage",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x3c: -25 health; ends the turn",
+   "humanView": "the damage number",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-damage: 400 -> 375, turn ended"
+   ]
+  },
+  {
+   "id": 61,
+   "name": "kMysterySuperHealth",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x3d: +100 health",
+   "humanView": "the health number goes up",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-superhealth: 400 -> 500"
+   ]
+  },
+  {
+   "id": 62,
+   "name": "kMysterySpecialWeapon",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x3e: one of three special weapons, at random",
+   "humanView": "the mystery crate burst and a comment; the weapon is in the panel",
+   "status": "CODE ONLY",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-specialweapon was collected; the inventory was not read back"
+   ]
+  },
+  {
+   "id": 63,
+   "name": "kMysteryBadPoison",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x3f: every worm of the collector's team is poisoned",
+   "humanView": "green worms that lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-084555-9a46 mystery-badpoison: Worm.Poison",
+    "0x5ca1f0 case 0x3f (team test ==)"
+   ]
+  },
+  {
+   "id": 64,
+   "name": "kMysteryGoodPoison",
+   "category": "mystery",
+   "family": "turn utility",
+   "availability": "crate only (mystery crate effect)",
+   "owner": "re-arsenal",
+   "stockAI": {
+    "plans": false
+   },
+   "recipe": "Collect the crate: case 0x40: every worm of the other teams is poisoned",
+   "humanView": "green worms that lose 10 a turn",
+   "status": "VERIFIED",
+   "evidence": [
+    "L-20261207-074123-ebdb mystery-goodpoison: the four enemies lost 10, the own team none"
+   ]
+  },
+  {
+   "id": 65,
+   "name": "kMysteryOneAfterLast",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 66,
+   "name": "kInventorySize",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 67,
+   "name": "kWeaponUndefined",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  },
+  {
+   "id": 68,
+   "name": "kWeaponTerminal",
+   "category": "sentinel",
+   "family": "sentinel",
+   "availability": "not an item",
+   "owner": null,
+   "recipe": "none: not an item",
+   "humanView": "nothing",
+   "status": "VERIFIED",
+   "evidence": "name table 0x90c920"
+  }
+ ],
+ "containersWithoutId": {
+  "kMineFactoryData": {
+   "role": "the level's mine factory (scheme MineFactoryOn) settings, not an item"
+  },
+  "kUtilityBridgeKit": {
+   "role": "a utility container with no name-table id and no panel cell: not selectable in WUM; the AI tweak PrefBridgeKit (0x928740) and the scheme flag AllowBridgeKit (0x9259c8) exist, nothing reads an id for it",
+   "owner": "re-girder (records it)"
+  },
+  "kUtilityTeleport": {
+   "role": "a utility container with no name-table id and no panel cell: WUM has no Teleport weapon; teleporting exists only as the mystery crate effect kMysteryTeleport (55) and the level telepads (TelepadLogicEntity, scheme TelepadsOn)"
+  },
+  "kWeaponFactoryCluster": {
+   "role": "a Weapon Factory (21) payload part, named in FUN_005983f0/FUN_00599990 (the factory's payload build); not selectable"
+  },
+  "kWeaponFactoryHoming": {
+   "role": "a Weapon Factory (21) payload part (homing), named in FUN_00585330/FUN_00599990/FUN_00599f50; not selectable"
+  },
+  "kWeaponFatkinsFood": {
+   "role": "inferred from the name: the payload Fatkins (23) drops; not selectable"
+  },
+  "kWeaponLandmineBomblet": {
+   "role": "the bomblet of kWeaponLandmineCluster (its BombletWeaponName)"
+  },
+  "kWeaponLandmineCluster": {
+   "role": "a Landmine variant (WEAPTWK: NumBomblets 5 of kWeaponLandmineBomblet, LifeTime 6000) named only in the landmine payload code FUN_00580f10; not selectable, no scheme entry"
+  },
+  "kWeaponSentryGunPayload": {
+   "role": "inferred from the name: the round a placed Sentry Gun (27) fires (WeaponType 0, LifeTime 0)"
+  }
+ },
+ "notInWum": [
+  {
+   "name": "Bungee",
+   "evidence": "no 'bungee'/'bungie' in ASCII or UTF-16 in WormsMayhem.exe #1077 or in any of the 2803 files of the game folder (Mods and Melange folders left out); no name-table id, container, input message or logic entity; nothing in melange-private/re/out/strings.tsv",
+   "verdict": "absent: recorded as not in WUM, nothing is built"
+  },
+  {
+   "name": "kWeaponMadCow",
+   "evidence": "a string only, read by the payload spawner FUN_00585330; no name-table id, no container, no panel cell, no scheme entry",
+   "verdict": "not in WUM (left over from the engine)"
+  },
+  {
+   "name": "kWeaponHomingPidgeon",
+   "evidence": "a string only, read by FUN_00585330; no id, container, cell or scheme entry",
+   "verdict": "not in WUM"
+  },
+  {
+   "name": "kWeaponDoctorsStrike",
+   "evidence": "a string only, read by FUN_0054ddf0; no id, container, cell or scheme entry",
+   "verdict": "not in WUM"
+  }
+ ]
+}
