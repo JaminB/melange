@@ -1312,8 +1312,15 @@ Every line except `installed` carries `t=<turn of the match> simT=<sim ms> worm=
 
 `tools/playtest/lib/aitrace.mjs` turns the lines into per-turn intent records keyed by (turn, team, worm): `records(lines)`
 (thinks, plans, actions, fires, strikes, weapons, path nodes, target worms), `thinkTrace` and `compareThinks` (run to run),
-and `audit` (every turn has a plan and actions, every fire a weapon id, every strike plan a target point). The game test is
-`tools/playtest/scenarios/trace-stock.mjs`.
+and `audit` (every turn has a plan and actions, every fire a weapon id, every strike plan a target point), `orphans` (lines
+that belong to no turn). `t` is the turn of `wum.game.turn().index`. A Homing Missile has two `FireWeapon` actions (the
+target, then the shot), so count fires per weapon, not per action. The game test is `tools/playtest/scenarios/trace-stock.mjs`.
+
+**The trace or AIPlanLog.txt?** Use the trace for the chosen plan and the actions: the game's own log has no turn, sim time
+or worm slot (worm names only, which need not be unique) and no path node kinds. Add `AiTestLog=1` when every plan the AI
+considered and its score is wanted (about 500 scored lines per think). `/AITEST` does not change the decisions: a replay of
+a 24-AI-turn match with it on matched all 60500 ticks and gave the same think trace, plans and actions, and the two sources
+agree (33 of 33 chosen plans with their scores, 387 of 387 actions).
 
 ## Building from source
 
