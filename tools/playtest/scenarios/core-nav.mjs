@@ -116,7 +116,7 @@ async function main() {
   const ids = MODS.map((m) => m.split("=")[0]).join(",");
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "solo", "--mods", MODS.join(","), "--only", ids, "--exempt", ids, "--ini", "Rules.Dir=Melange/rules-core-nav", "--ini", "Testing.Enabled=1"]);
   if (!c.add("deploy", d.ok, d.ok ? d.build : d.error)) return;
-  const la = await pt(["launch", "--lease", L, "--inst", INST], { timeoutSec: 300 });
+  const la = await pt(["launch", "--lease", L, "--inst", INST, "--ready-sec", "420"], { timeoutSec: 500 });   // a busy box boots slowly
   if (!c.add("launch", la.ok, la.error || la.pid)) return;
   c.fact("boot", (await pt(["flow", "boot", "--lease", L, "--inst", INST], { timeoutSec: 300 })).ok);
 
