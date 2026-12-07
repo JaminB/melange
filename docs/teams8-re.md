@@ -427,6 +427,10 @@ back (mode 4) with the other three, all or nothing. `Part::Containers` is set wi
   0x597fd9 and 0x4f7bff**, so the weapon's name and the weapon that fires agree.
 - `teams.t8` reports `delayHandles` (8 in mode 8); `teams.t8 dump` adds the handles, the panel's own four (`panelSame`: equal
   to ours for teams 0..3), each team's girder and bubble delay, and the custom weapon per team.
+- **Run** [V]: a 4-team match in mode 8 (W, L-20261207-151847-6c00): items picked from the real weapon panel on 4 turns, a bubble
+  that put its delay in team 0's container, the factory weapon through `CustomWeapon`; a girder that put its delay in
+  team 2's (C, L-20261207-145536-f975, before the WormManager merge). Mode 8 -> 4 and a 4-team match: #1077's bytes
+  (L-20261207-152347-951f). Not run: teams 4..7 at any site (t8-init's test), and the crate text 0x5c8581.
 
 ```sh
 python tools/teams8/gen_containers.py           # writes src/teams/t8/containers_patches.inc
