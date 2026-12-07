@@ -18,8 +18,7 @@ namespace melange::gamestate::reads {
 // wum.game.var(name): the data values a client may read. The list is closed; VarAllowed is exact (case-sensitive).
 bool VarAllowed(const char* name);
 int VarAllowList(const char* const** out);   // the names, for docs and the selftest
-// The hook for the fall-damage values `re-nav` names (DESIGN C6): until that task lands this list is empty. Candidate
-// data names seen in the exe's strings (not yet proven to be the fall model): Worm.FallDamageRatio, FallDamage.
+// The fall-damage values (DESIGN C6): Worm.FallDamageRatio, the only data value in the fall model (hands-nav.md 3).
 int ExtraVarAllowList(const char* const** out);
 
 // The reading team ("viewer"): a team this machine plays. Until core-aiteam adds roster ownership (player()), that is
@@ -39,6 +38,12 @@ bool WeaponNameAllowed(const char* name);
 // An engine id a team's inventory holds: weapons 1..29 and utilities 34..47. The rest of the 0x90c920 table is range
 // markers, bomblets (30, 31), crate effects (kMystery*) and ids past the inventory, which the engine asserts on.
 bool PanelItem(int id);
+// The sweep window of a shell on p + v t + a t^2 / 2 (ms): the time it takes to fall to the sea, rounded up, 1..cap; cap
+// when it never does or starts below. A payload sweeps the land only up to its next other event, for a shell the sea
+// plane (0x576580), and the sweep's step length depends on that window: a longer one samples finer and can report a
+// corner the shell flies through. So this is what gives the game's own answer.
+constexpr float kSeaPlaneOffset = -5.f;  // the shells' sea plane, from Water.Level (measured: a shell's leg ends at -5.001)
+int SeaWindowMs(const Vec3& p, const Vec3& v, const Vec3& a, float waterLevel, int cap);
 // May `viewer` read `team`'s private state (its inventory)? Only the same team or one in its alliance (AlliedGroup
 // +0x6c). *why = "not-allied" or "no-team" when not.
 bool MayRead(const Snapshot& s, int viewer, int team, const char** why);

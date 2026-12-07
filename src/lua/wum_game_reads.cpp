@@ -69,6 +69,16 @@ bool ToVec(lua_State* L, int idx, gs::Vec3* out) {
     return true;
 }
 
+constexpr int kSeaWindow = 0;  // maxMs left out: each sweep's own rd::SeaWindowMs
+
+gs::LandRayResult RunSweep(const gs::Vec3& p, const gs::Vec3& v, const gs::Vec3& a, int maxMs, gs::SweepHit* h) {
+    if (maxMs == kSeaWindow) {
+        gs::Snapshot s;
+        maxMs = gs::Read(&s) ? rd::SeaWindowMs(p, v, a, s.match.waterLevel, gs::kSweepMaxMs) : gs::kSweepMaxMs;
+    }
+    return gs::Sweep(p, v, a, maxMs, h);
+}
+
 int MaxMsArg(lua_State* L, int idx, int dflt) {
     if (lua_isnoneornil(L, idx)) return dflt;
     int isnum = 0;
@@ -121,10 +131,10 @@ int GameSweep(lua_State* L) {
     gs::Vec3 p, v, a;
     if (!ToVec(L, 1, &p) || !ToVec(L, 2, &v) || !ToVec(L, 3, &a))
         return luaL_error(L, "wum.game.sweep(p, v, a[, maxMs]): p, v and a are {x, y, z} tables of numbers");
-    const int maxMs = MaxMsArg(L, 4, gs::kSweepMaxMs);
+    const int maxMs = MaxMsArg(L, 4, kSeaWindow);
     if (maxMs < 0) return luaL_error(L, "wum.game.sweep: maxMs is 1 to %d", gs::kSweepMaxMs);
     gs::SweepHit h{};
-    const gs::LandRayResult r = gs::Sweep(p, v, a, maxMs, &h);
+    const gs::LandRayResult r = RunSweep(p, v, a, maxMs, &h);
     if (r == gs::LandRayResult::Hit) {
         PushHit(L, h);
         return 1;
@@ -140,7 +150,7 @@ int GameSweep(lua_State* L) {
 // is the hit table or false (no land). It stops at the first refusal (the frame budget): done says how many ran.
 int GameSweepBatch(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
-    const int dflt = MaxMsArg(L, 2, gs::kSweepMaxMs);
+    const int dflt = MaxMsArg(L, 2, kSeaWindow);
     if (dflt < 0) return luaL_error(L, "wum.game.sweepBatch: maxMs is 1 to %d", gs::kSweepMaxMs);
     const lua_Integer n = luaL_len(L, 1);
     if (n > gs::kSweepsPerFrame) return luaL_error(L, "wum.game.sweepBatch: at most %d sweeps", gs::kSweepsPerFrame);
@@ -171,7 +181,7 @@ int GameSweepBatch(lua_State* L) {
             return luaL_error(L, "wum.game.sweepBatch: item %d needs p, v, a ({x, y, z}) and maxMs 1 to %d",
                               static_cast<int>(i), gs::kSweepMaxMs);
         gs::SweepHit h{};
-        const gs::LandRayResult r = gs::Sweep(p, v, a, maxMs, &h);
+        const gs::LandRayResult r = RunSweep(p, v, a, maxMs, &h);
         if (r == gs::LandRayResult::Hit) PushHit(L, h);
         else if (r == gs::LandRayResult::Miss) lua_pushboolean(L, 0);
         else {

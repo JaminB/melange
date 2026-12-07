@@ -917,11 +917,11 @@ void TestReads() {
     for (const char* ok : {"Gravity", "Gravity.Slow", "Low.Gravity.Multiplier", "Tweaks.MaxPowerUpTime", "Wind.MaxSpeed"})
         Expect(rd::VarAllowed(ok), std::string("var allowed: ") + ok);
     for (const char* no : {"gravity", "Gravity ", "Mine.DudProbability", "Mine.MaxFuse", "Mine.MinFuse", "Crate.Contents",
-                           "Inventory0.WeaponDelays", "Wind.Speed", "", "RandomSeed", "Worm.FallDamageRatio"})
+                           "Inventory0.WeaponDelays", "Wind.Speed", "", "RandomSeed", "Worm.FallDamageRatio2"})
         Expect(!rd::VarAllowed(no), std::string("var refused: '") + no + "'");
     Expect(!rd::VarAllowed(nullptr), "var refused: null");
     const char* const* list = nullptr;
-    Expect(rd::VarAllowList(&list) == 5 && rd::ExtraVarAllowList(&list) == 0, "5 vars; the re-nav hook is empty");
+    Expect(rd::VarAllowList(&list) == 5 && rd::ExtraVarAllowList(&list) == 1 && rd::VarAllowed(list[0]), "5 vars and the fall-damage ratio");
 
     for (const char* ok : {"kWeaponBazooka", "kUtilityJetpack", "kWeaponGraveSpade"})
         Expect(rd::WeaponNameAllowed(ok), std::string("weapon allowed: ") + ok);
@@ -932,6 +932,18 @@ void TestReads() {
         for (int id = -1; id < 0x60; ++id) n += rd::PanelItem(id);
         Expect(n == 43 && rd::PanelItem(1) && rd::PanelItem(29) && rd::PanelItem(34) && rd::PanelItem(47), "43 panel items");
         for (int no : {0, 30, 31, 32, 33, 48, 59, 66, 67, 68}) Expect(!rd::PanelItem(no), "not a panel item");
+    }
+    {
+        const gs::Vec3 z{0.f, 0.f, 0.f}, g{0.f, -0.0002f, 0.f};
+        const int drop = rd::SeaWindowMs({0.f, 95.f, 0.f}, z, g, 0.f, 10000);
+        Expect(drop == 1000 || drop == 1001, "sea window: a drop of 100 at 2e-4 is 1000 ms, rounded up");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, 0.1f, 0.f}, g, 0.f, 10000) == 1619, "sea window: thrown up");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, -0.5f, 0.f}, z, 0.f, 10000) == 200, "sea window: no gravity");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, 0.5f, 0.f}, z, 0.f, 10000) == 10000, "sea window: never falls");
+        Expect(rd::SeaWindowMs({0.f, -50.f, 0.f}, z, g, 0.f, 10000) == 10000, "sea window: below the sea");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, z, g, 0.f, 500) == 500, "sea window: capped");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, -0.5f, 0.f}, {0.f, 0.0002f, 0.f}, 0.f, 10000) == 209,
+               "sea window: upward acceleration, the first crossing");
     }
     Expect(!rd::WeaponNameAllowed(nullptr), "weapon refused: null");
     {

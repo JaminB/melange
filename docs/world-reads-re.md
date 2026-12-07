@@ -16,6 +16,13 @@ it is known: **verified** (an in-game test or a selftest against the decompilati
   landscape `+0xc8` around every call, and sets the filter byte `0x952d00` to 0 for the call. **Verified side-effect
   free**: see "Evidence" (a recording made with 100k extra sweeps replays clean without them; a LocalNet pair with 20k
   sweeps per peer passes pt desync).
+- **The window changes the answer.** The sweep steps along the arc in lengths scaled by the larger of the speeds at the
+  start and at `maxTicks` (`0x466ae0`, `0x468490`), so a longer window samples finer. A payload passes the ms until its
+  next other event (`0x576580`: the fuse, the sea plane at `Water.Level - 5`, ...). Measured: with a fixed 10000 ms, 3 of
+  24 land impacts were wrong (two by over 200 units, both on the edge of one land frame the shell flew past); with the
+  time to the sea, 24 of 24 were within 0.21 units. So `maxMs` left out means the time to the sea. That the window is why
+  those 3 were wrong is **inferred** from the code: the two counts are from different matches, and no shell of the second
+  run grazed an edge.
 - Budget: 512 sweeps per frame, all mods together; `maxMs` 1..10000.
 
 ## Payload kinematics (`wum.game.entities`)
@@ -71,5 +78,11 @@ containers and the wind's current value (that one is in `match().wind`, which th
 
 ## Evidence
 
-See the core-reads results (tools/playtest/scenarios/core-reads.mjs; the run outputs and the pt verdicts) for the
-in-game runs on W and on a LocalNet pair.
+`tools/playtest/scenarios/core-reads.mjs`, 2026-12-07; the leases' folders are in `testenv/.va/runs/`.
+
+- Replays, 0.20 recording: 4252 ticks recorded by 0.20, replayed by this build with 111,600 extra sweeps
+  (L-20261207-081838-f641): every tick matches but the last, where `level.test.quit` tears the match down. 0.20 replaying
+  its own recording differs at that same tick (L-20261207-075310-b5bb). The sim RNG matches there too.
+- Bazookas, wind, Sheep, ammo, entities: L-20261207-090834-b0b5. The wind read equals the shells' own acceleration
+  (29 shells, worst relative error 7e-8).
+- LocalNet pair, about 140,000 sweeps per peer over 10 fired turns, pt desync PASS: L-20261207-023718-cccc.

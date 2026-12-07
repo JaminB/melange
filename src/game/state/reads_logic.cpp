@@ -11,9 +11,9 @@ namespace {
 // Low.Gravity.Multiplier (1, or Low.Gravity.OnValue while the low-gravity effect is on), Tweaks.MaxPowerUpTime (the
 // charge time) and Wind.MaxSpeed (the wind's cap). Values every player's own aim relies on; none is hidden state.
 constexpr const char* kVars[] = {"Gravity", "Gravity.Slow", "Low.Gravity.Multiplier", "Tweaks.MaxPowerUpTime", "Wind.MaxSpeed"};
-// re-nav's fall-damage names go here once that task names them (see reads.h). Empty until then.
-constexpr const char* kExtraVars[] = {nullptr};
-constexpr int kExtraCount = 0;
+// Fall damage (docs/re/hands-nav.md 3): ftol((-0.3 - vn) * Worm.FallDamageRatio) + 1 when vn < -0.3 units/ms.
+constexpr const char* kExtraVars[] = {"Worm.FallDamageRatio"};
+constexpr int kExtraCount = static_cast<int>(sizeof kExtraVars / sizeof kExtraVars[0]);
 
 constexpr const char* kKindNames[kKindCount] = {nullptr, "mine", "barrel", "crate", "sentry", "projectile", "walker", "flyer"};
 constexpr const char* kMoveNames[] = {"unknown", "walking", "jumping", "backflipping", "falling", "sliding", "vaulting",
@@ -59,6 +59,21 @@ void ApplyOwners(Snapshot* s, const char* const* localKeys, int n) {
         t.local = false;
         for (int k = 0; k < n; ++k) t.local |= t.owner[0] && localKeys[k] && _stricmp(t.owner, localKeys[k]) == 0;
     }
+}
+
+int SeaWindowMs(const Vec3& p, const Vec3& v, const Vec3& a, float waterLevel, int cap) {
+    const double c = static_cast<double>(p.y) - (static_cast<double>(waterLevel) + kSeaPlaneOffset), b = v.y, h = 0.5 * a.y;
+    if (!(c > 0)) return cap;
+    double t = -1;
+    if (h == 0) {
+        if (b < 0) t = -c / b;
+    } else if (const double d = b * b - 4 * h * c; d >= 0) {
+        // c > 0: the first downward crossing (h < 0: the only positive root; h > 0: the smaller one, if v goes down)
+        t = (-b - std::sqrt(d)) / (2 * h);
+    }
+    if (!(t > 0)) return cap;
+    t = std::ceil(t);
+    return t < 1 ? 1 : t > cap ? cap : static_cast<int>(t);
 }
 
 int ResolveViewer(const Snapshot& s, int want, const char** why) {

@@ -77,14 +77,23 @@ local function trackFrame()
   for _, e in ipairs(ents) do
     seen[e.handle] = true
     if (e.kind == "projectile") and e.motion == "parabolic" and not S.shells[e.handle] then
-      local h = wum.game.sweep(e.p0, e.v0, e.a, 10000)
-      local rec = {h = #S.log + 1, handle = e.handle, label = e.label, now = now, t0 = e.t0, p0 = v3(e.p0), v0 = v3(e.v0), a = v3(e.a),
-                   hit = h and {h.x, h.y, h.z, h.t, h.frame} or false}
+      local h, hl = wum.game.sweep(e.p0, e.v0, e.a), wum.game.sweep(e.p0, e.v0, e.a, 10000)
+      local rec = {h = #S.log + 1, handle = e.handle, label = e.label, now = now, wind = (wum.game.match() or {}).wind, t0 = e.t0, p0 = v3(e.p0), v0 = v3(e.v0), a = v3(e.a),
+                   hit = h and {h.x, h.y, h.z, h.t, h.frame} or false,
+                   hit10s = hl and {hl.x, hl.y, hl.z, hl.t, hl.frame} or false, water = (wum.game.match() or {}).waterLevel}
       S.shells[e.handle] = rec
       S.log[#S.log + 1] = rec
       out("shell", rec)
     elseif (e.kind == "projectile") and S.shells[e.handle] then
       local rec = S.shells[e.handle]
+      -- the nearest worm or object, for a shell that ends on something the land sweep does not see
+      rec.near = nil
+      local function near(what, p)
+        local d = math.sqrt((p.x - e.pos.x) ^ 2 + (p.y - e.pos.y) ^ 2 + (p.z - e.pos.z) ^ 2)
+        if not rec.near or d < rec.near.d then rec.near = {what = what, d = d} end
+      end
+      for _, w in ipairs(wum.game.worms() or {}) do if w.alive then near("worm" .. w.slot, w.pos) end end
+      for _, o in ipairs(wum.game.entities({"mine", "barrel", "crate", "sentry"}) or {}) do if o.pos then near(o.kind, o.pos) end end
       rec.last = v3(e.pos) rec.lastP0 = e.p0 and v3(e.p0) or nil rec.lastNow = now
     end
     if e.kind == "walker" or e.kind == "flyer" then

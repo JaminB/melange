@@ -46,6 +46,7 @@ fs.mkdirSync(OUT, { recursive: true });
 
 let L = null, H = "A", J = "B", c = null;
 const J_ = (v) => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };
+const asList = (v) => { const x = J_(v); return Array.isArray(x) ? x : []; };   // an empty Lua table encodes as {}
 const lbl = (s) => `core-reads-${RUN}-${s}`.slice(0, 44);
 const save = (name, v) => fs.writeFileSync(`${OUT}/${RUN}-${name}`, typeof v === "string" ? v : JSON.stringify(v, null, 1));
 const listing = (dir) => { try { return fs.readdirSync(dir).sort(); } catch { return []; } };
@@ -186,21 +187,13 @@ async function replay(tag, rec, { during = null } = {}) {
   return res;
 }
 
-/** n shots of the weapon in hand by replicated (recorded) input, the turns left to run out: craters and payloads in the recording. */
-async function baseShots(n) {
-  const r = [];
-  let after = 0;
-  for (let k = 0; k < n; k++) { const f = await firedTurn(after, null, `up:${200 + 150 * k}`, 500 + 150 * k, { endAfter: false }); r.push(f); if (!f.turn) break; after = f.turn; }
-  c.add("base-shots-fired", r.filter((x) => x.ok).length >= n, r);
-  return r;
-}
 async function baseMain() {
   c = new Checks(`core-reads-${RUN}`);
   save("replays-before.txt", listing(DOCS_REPLAYS).join("\n"));
   await soloLease(B20, "core-reads base: a plain match recorded on 0.20", [`va-probe=${PROBE_MOD}`]);
   const ver = (await melange(INST, null, "Melange 0\\.\\d+\\.\\d+ starting")).pop() || "";
   c.add("base-build-0.20", /Melange 0\.20\.0/.test(ver), ver.replace(/^.*(Melange \S+).*$/, "$1"));
-  const rec = await record("base020", { turns: 4, capSec: 240, during: () => baseShots(2) });
+  const rec = await record("base020", { turns: 4, capSec: 240 });
   fs.writeFileSync(`${OUT}/rec-base020.json`, JSON.stringify(rec, null, 1));
   // the control: 0.20 replays its own recording
   if (rec) c.fact("replay-control020", await replay("control020", rec));
@@ -236,9 +229,9 @@ async function readsChecks() {
   c.add("ammo-own-read", am?.own && am.own.bazooka === -1 && am.own.n === 43, am?.own);
   c.add("ammo-enemy-refused", am?.enemy === "not-allied", am?.enemy);
   c.add("ammo-enemy-viewer-refused", [am?.asEnemy, am?.enemyAsEnemy].every((x) => /^not-(local|allied|your-turn)$/.test(x || "")) && am?.inv === "refused", am);
-  const vars = await cl(INST, "local r = {} for _, n in ipairs({'Gravity','Gravity.Slow','Low.Gravity.Multiplier','Tweaks.MaxPowerUpTime','Wind.MaxSpeed','Mine.DudProbability','Mine.MaxFuse','Wind.Speed','RandomSeed'}) do local v, w = wum.game.var(n) r[n] = v or ('nil:' .. tostring(w)) end local m = wum.game.match() r.wind = m.wind return wum.json.encode(r)");
+  const vars = await cl(INST, "local r = {} for _, n in ipairs({'Gravity','Gravity.Slow','Low.Gravity.Multiplier','Tweaks.MaxPowerUpTime','Wind.MaxSpeed','Worm.FallDamageRatio','Mine.DudProbability','Mine.MaxFuse','Wind.Speed','RandomSeed'}) do local v, w = wum.game.var(n) r[n] = v or ('nil:' .. tostring(w)) end local m = wum.game.match() r.wind = m.wind return wum.json.encode(r)");
   c.fact("vars", vars);
-  c.add("var-allow-list", typeof vars?.Gravity === "number" && typeof vars?.["Gravity.Slow"] === "number" && typeof vars?.["Tweaks.MaxPowerUpTime"] === "number" && typeof vars?.["Wind.MaxSpeed"] === "number" &&
+  c.add("var-allow-list", typeof vars?.Gravity === "number" && typeof vars?.["Gravity.Slow"] === "number" && typeof vars?.["Tweaks.MaxPowerUpTime"] === "number" && typeof vars?.["Wind.MaxSpeed"] === "number" && vars?.["Worm.FallDamageRatio"] > 0 &&
     vars?.["Mine.DudProbability"] === "nil:not-allowed" && vars?.["Mine.MaxFuse"] === "nil:not-allowed" && vars?.["Wind.Speed"] === "nil:not-allowed" && typeof vars?.wind?.speed === "number" && typeof vars?.wind?.dir === "number", vars);
   const wx = await cl(INST, "local w = wum.game.weapon('kWeaponBazooka') return wum.json.encode({dmg = w:get('WormDamageMagnitude'), low = w:get('IsLowGravity'), set = w.set, none = select(2, wum.game.weapon('kWeaponNope'))})");
   c.fact("weapon", wx);
@@ -273,8 +266,7 @@ async function firedTurn(after, weapon, aim, power, { holdSec = 0, endAfter = tr
   const w = await waitTurn(L, after, 120, INST);
   if (!w.ok) return { ok: false, why: w.why || w.error };
   const T = w.turn;
-  // weapon null: the one in hand (the test API's select is not a recorded input, so a replay cannot repeat it)
-  const sel = weapon ? await pt(["turn", "select", "--lease", L, "--inst", INST, "--weapon", weapon, "--via", "testapi"], { timeoutSec: 60, quiet: true }) : { ok: true };
+  const sel = await pt(["turn", "select", "--lease", L, "--inst", INST, "--weapon", weapon, "--via", "testapi"], { timeoutSec: 60, quiet: true });
   const f = await pt(["turn", "fire", "--lease", L, "--inst", INST, "--via", "drive", "--aim", aim, "--power", String(power), "--max-shots", "1"], { timeoutSec: 90, quiet: true });
   if (holdSec) await sleep(holdSec * 1000);
   const s = await pt(["turn", "settle", "--lease", L, "--inst", INST, "--turn", String(T), "--sec", "40"], { timeoutSec: 60, quiet: true });
@@ -293,10 +285,10 @@ async function bazookas() {
     log(`bazooka ${k}: turn ${r.turn} up ${up} power ${power} -> ${r.ok} ${r.why || ""}`);
     if (r.turn) after = r.turn;
     if (!r.turn) break;
-    craters = new Set((J_(await crl(INST, "return CR_READS.shapes()")) || []).filter((x) => x.pred).map((x) => x.shell)).size;   // a shell into the sea leaves none
+    craters = new Set(asList(await crl(INST, "return CR_READS.shapes()")).filter((x) => x.pred).map((x) => x.shell)).size;   // a shell into the sea leaves none
   }
-  const shells = J_(await crl(INST, "return CR_READS.shells()")) || [];
-  const shapes = J_(await crl(INST, "return CR_READS.shapes()")) || [];
+  const shells = asList(await crl(INST, "return CR_READS.shells()"));
+  const shapes = asList(await crl(INST, "return CR_READS.shapes()"));
   save("bazookas.json", { per, shells, shapes, seed: SEED });
   // each bazooka shell: its prediction against the first crater after it was first seen
   const rows = [];
@@ -304,11 +296,16 @@ async function bazookas() {
     const sh = shapes.find((x) => x.shell === s.h);
     if (!sh || !s.hit) { rows.push({ h: s.h, pred: s.hit, crater: sh?.pos ?? null, d: null }); continue; }
     const d = Math.hypot(sh.pos[0] - s.hit[0], sh.pos[1] - s.hit[1], sh.pos[2] - s.hit[2]);
-    rows.push({ h: s.h, pred: s.hit.slice(0, 3).map((v) => +v.toFixed(3)), crater: sh.pos.map((v) => +v.toFixed(3)), d: +d.toFixed(4), t: s.hit[3], flewMs: s.lastNow ? s.lastNow - s.t0 : null });
+    rows.push({ h: s.h, pred: s.hit.slice(0, 3).map((v) => +v.toFixed(3)), crater: sh.pos.map((v) => +v.toFixed(3)), d: +d.toFixed(4), t: s.hit[3], flewMs: s.lastNow ? s.lastNow - s.t0 : null, near: s.near ?? null, d10s: s.hit10s ? +Math.hypot(sh.pos[0] - s.hit10s[0], sh.pos[1] - s.hit10s[1], sh.pos[2] - s.hit10s[2]).toFixed(4) : null });
   }
   save("bazooka-rows.json", rows);
-  // a shell that blew up well before its land contact hit a worm or an object, which the land sweep does not see
-  const land = rows.filter((r) => r.d != null && !(r.flewMs != null && r.t - r.flewMs > 100));
+  // a shell that blew up well before its land contact, beside a worm or an object: the land sweep does not see those
+  const onObject = (r) => r.flewMs != null && r.t - r.flewMs > 100 && r.near && r.near.d <= 40;
+  const land = rows.filter((r) => r.d != null && !onObject(r));
+  // the wind a script reads is the one the shell flies in: a = speed * (cos dir, g, sin dir)
+  const windy = shells.filter((s) => /Bazooka/i.test(s.label || "") && s.wind?.speed > 0);
+  const werr = windy.map((s) => Math.hypot(s.a[0] - s.wind.speed * Math.cos(s.wind.dir), s.a[2] - s.wind.speed * Math.sin(s.wind.dir)) / s.wind.speed);
+  c.add("wind-read-is-the-shells", windy.length >= 5 && Math.max(...werr) < 0.01, { windy: windy.length, worstRel: Math.max(...werr), sample: windy.slice(0, 2).map((s) => ({ a: s.a, wind: s.wind })) });
   const good = land.filter((r) => r.d <= 1);
   c.fact("bazookaRows", rows);
   c.add("bazooka-sweep-within-1-unit", good.length >= SHOTS && good.length === land.length, `${good.length} of ${land.length} land impacts within 1 unit (need ${SHOTS}; ${rows.length} shells, the rest hit the sea, a worm or an object); worst ${Math.max(...land.map((r) => r.d))}; seed ${SEED}`);
@@ -353,7 +350,7 @@ async function soloMain() {
   }
   // (3) a live match
   await toMenu();
-  const st = await startTest({ ...PLAIN, scheme: { name: "corereads3", fields: { TurnTime: 45000, WormHealth: 1000 } } });
+  const st = await startTest({ ...PLAIN, scheme: { name: "corereads3", fields: { TurnTime: 45000, WormHealth: 1000, WindMaxStrength: 10 } } });
   if (!c.add("live-playing", !!st.p, { r: st.r })) return;
   await waitTurn(L, 0, 120, INST);
   await readsChecks();

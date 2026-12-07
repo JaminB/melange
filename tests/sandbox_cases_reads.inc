@@ -67,7 +67,9 @@ void TestWorldReads() {
     gs::g_sweepHit = gs::SweepHit{true, 1234.5f, {10.f, 20.f, 30.f}, -1, false};
     ExpectEq(Eval(nullptr, "local h = wum.game.sweep({0,0,0}, {1,0,0}, {0,0,0}) return h.t, h.x, h.y, h.z, h.frame, h.inside"),
              "1234.5\t10\t20\t30\t-1\tfalse", "sweep hit fields");
-    Expect(gs::g_sweepMaxMs == 10000, "sweep defaults to 10000 ms");
+    Expect(gs::g_sweepMaxMs == 10000, "sweep defaults to 10000 ms for a path that never falls to the sea");
+    Eval(nullptr, "return wum.game.sweep({0,1000,0}, {0,-1,0}, {0,0,0})");
+    Expect(gs::g_sweepMaxMs > 900 && gs::g_sweepMaxMs < 1100, "sweep defaults to the time to the sea");
     gs::g_sweepBudget = 2;
     ExpectEq(Eval(nullptr, "local r, n, why = wum.game.sweepBatch({{p={0,0,0},v={1,0,0},a={0,0,0}}, "
                            "{p={0,0,0},v={1,0,0},a={0,0,0},maxMs=50}, {p={0,0,0},v={1,0,0},a={0,0,0}}}) "
