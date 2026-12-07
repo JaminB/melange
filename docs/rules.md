@@ -245,6 +245,9 @@ play it. The owner's start is then held exactly as for a Melange 0.20 player, wh
 - `too_many_teams` / `too_many_sides`: the lobby's players plus the AI teams are more than `max`, or more than 4 sides
   are in use (every player on no side counts as a side of its own) once there are more than 4 teams.
 
+A document with `ai` or `sides` is checked again whenever a player joins or leaves the lobby, so an owner who arrives turns
+`err:ai_owner` into `ok`.
+
 The AI-team layer and the 8-team layer each set a capability flag when they are installed (`src/rules/roster_caps.h`);
 until then a 0.21 machine acks `err:ai_unavailable` / `err:teams8_unavailable`. `wum.rules.registry().teams` shows them
 as `aiReady` and `maxTeams` (4 or 8).

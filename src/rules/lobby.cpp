@@ -66,6 +66,7 @@ struct Doc {
     std::string header;          // the raw header this verdict is for
     std::string hash16, mode, modeTitle, canonical, error, message;
     uint64_t ownerTag = 0;       // the owner the header names: the document counts only while it still owns the lobby
+    std::vector<std::string> members;   // the lobby members (player keys, sorted) the verdict was made with
     int changes = -1;
     bool ok = false;
     Resolved r;
@@ -268,7 +269,14 @@ void MemberTick() {
         WriteAck("");
         return;
     }
-    if (header == g_doc.header && (g_doc.ok || !g_doc.error.empty())) return;   // decided for this value already
+    // A roster's verdict (its owners, its sides, the team count) depends on who is in the lobby: decided again when a
+    // member came or left while in the lobby. Any other document is decided once per value.
+    std::vector<std::string> members{wire::PlayerKey(hl::Me())};
+    for (uint64_t id : hl::Members()) members.push_back(wire::PlayerKey(id));   // every member other than us
+    std::sort(members.begin(), members.end());
+    const bool byMembers = g_doc.canonical.find("\"ai\":[") != std::string::npos || g_doc.canonical.find("\"sides\":[") != std::string::npos;
+    if (header == g_doc.header && (g_doc.ok || !g_doc.error.empty()) && (!byMembers || members == g_doc.members || !InLobbyScreen()))
+        return;
 
     std::vector<std::string> chunks;
     for (size_t i = 0; i < h.chunks; ++i) chunks.push_back(hl::Data(ChunkKey(i).c_str()));
@@ -277,6 +285,7 @@ void MemberTick() {
     d.header = header;
     d.hash16 = h.hash16;
     d.ownerTag = h.owner;
+    d.members = members;
     if (!wire::Join(h, chunks, &canonical, &why)) {
         if (g_mismatchHeader != header) {
             g_mismatchHeader = header;
@@ -298,8 +307,7 @@ void MemberTick() {
         caps.aiReady = roster::AiLayerReady();
         caps.teams8Ready = roster::Teams8Ready();
         caps.online = true;
-        caps.members.push_back(wire::PlayerKey(hl::Me()));
-        for (uint64_t id : hl::Members()) caps.members.push_back(wire::PlayerKey(id));   // every member other than us
+        caps.members = members;
         const std::string rgate = wire::RosterGate(canonical, *reg, caps, &rwhy);
         if (!rgate.empty()) {
             d.error = rgate;   // held exactly like unknown_field (0.20 peers)

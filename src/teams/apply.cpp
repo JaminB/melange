@@ -200,12 +200,13 @@ int ChooseTeams(int want, const char* who) {
     return t8::kVanillaTeams;
 }
 
-uintptr_t GameInitAddr() {
+uintptr_t ContainerAddr(const char* name) {
     gamestate::Var v;
-    if (!gamestate::Var1("GM.GameInitData", &v) || v.type != gamestate::VarType::Container) return 0;
+    if (!gamestate::Var1(name, &v) || v.type != gamestate::VarType::Container) return 0;
     const char* a = std::strstr(v.value, "\"addr\":");
     return a ? static_cast<uintptr_t>(std::strtoull(a + 7, nullptr, 10)) : 0;
 }
+uintptr_t GameInitAddr() { return ContainerAddr("GM.GameInitData"); }
 
 // ---------------------------------------------------------------- the roster (Melange 0.21)
 bool TestKey(const char* key) { return config::GetBool("CpuTest", key, false); }
@@ -359,6 +360,8 @@ void FinishRoster(const RosterSpec& spec, const RosterResult& rr) {
         .Bool("stock", ro.stock).Bool("only", ro.only);
 }
 
+constexpr uint32_t kAiParamsFrom = 0x14, kAiParamsTo = 0x94;   // the first 32 fields of an AIParametersContainer
+
 // teams.ai: the roster of this match VM and every field of the live start data.
 bool VerbAi(std::string_view, void*) {
     LOG_INFO("[teams] ai: layer %s; roster %s; StockRoster %d RosterOnly %d (Testing %d); backup %s", rules::roster::AiLayerReady() ? "ready" : "off",
@@ -378,6 +381,25 @@ bool VerbAi(std::string_view, void*) {
                  b.num[kInWorms], b.num[kInSkill], b.num[kInGrave], b.num[kInSWeapon], b.num[kInAlly], b.num[kInFirst], b.num[kInHandicap], b.isLocal,
                  static_cast<unsigned>(b.custom));
     }
+    // Whose AI parameters each worm has: the engine copies AIParams.CPU<level> into a CPU worm's AIParams.Worm<slot>.
+    std::string line;
+    for (int w = 0; w < 16; ++w) {
+        char name[32];
+        snprintf(name, sizeof name, "AIParams.Worm%.2d", w);
+        const uintptr_t at = ContainerAddr(name);
+        std::string of = at ? "other" : "none";
+        for (int k = 1; k <= 5 && at; ++k) {
+            const uintptr_t cpu = ContainerAddr(("AIParams.CPU" + std::to_string(k)).c_str());
+            bool same = cpu != 0;
+            for (uint32_t off = kAiParamsFrom; off < kAiParamsTo && same; off += 4) {
+                int32_t x = 0, y = 0;
+                same = Rd32(at + off, &x) && Rd32(cpu + off, &y) && x == y;
+            }
+            if (same) of = (of == "other" ? "CPU" : of + "/CPU") + std::to_string(k);
+        }
+        line += " " + std::to_string(w) + "=" + of;
+    }
+    LOG_INFO("[teams] ai: AIParams:%s", line.c_str());
     return true;
 }
 
