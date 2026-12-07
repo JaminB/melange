@@ -8,4 +8,5 @@ using SetModeFn = bool (*)(int teams);
 using BytesFn = bool (*)();
 void SetBackend(SetModeFn fn, BytesFn bytesVanilla);
 void SetPatchSetFnv(uint32_t fnv);
+void SetTeamTable(uintptr_t table);   // Melange's u32[8] of Team.Data handles
 }  // namespace melange::teams::t8::internal

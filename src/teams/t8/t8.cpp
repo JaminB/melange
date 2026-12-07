@@ -76,7 +76,7 @@ using w32::kW32MaxOrig;
 namespace eng = melange::weapons::engine;
 
 // The game's tables (u32[4] each) and the release / accessors.
-constexpr uintptr_t kTeamOld = 0x95b528, kPersistOld = 0x95b538, kInvOld = 0x95b588;
+constexpr uintptr_t kTeamOld = kGameTeamTable, kPersistOld = 0x95b538, kInvOld = 0x95b588;
 constexpr uintptr_t kAccTeam = 0x50bf60, kAccPersist = 0x50c0d0, kAccInv = 0x50c520;   // cdecl (team) -> container
 constexpr uintptr_t kAlliance = 0x6c;   // TeamDataContainer: alliance (byte; 0x50cae0 maps it to the colour)
 
@@ -277,6 +277,7 @@ void OnFrame() {
         SetPartReady(Part::WormManager, true);   // the same
         SetPartReady(Part::Containers, true);   // the same; the containers were made above
         SetPartReady(Part::Arrays, true);   // the same: every array row of t8sites.tsv is in one of the sets
+        SetPartReady(Part::State, true);   // gamestate, Wormsign and wum.game.teams read TeamTable()
         SetPartReady(Part::Init, g_blanks);   // the same; the set-up resets teams 4..7 from the blanks
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",
                  g_blanks ? "made" : "missing", LayerReady() ? "ready" : "not ready yet:", PartsJson().c_str());
@@ -534,6 +535,7 @@ void Install() {
     g_ok = true;
     g_why = "waiting for the game's containers (boot)";
     internal::SetPatchSetFnv(g_p.Fnv());
+    internal::SetTeamTable(reinterpret_cast<uintptr_t>(kTables[0].ours));
     internal::SetBackend(&BackendSetMode, &BackendBytesVanilla);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
     const Counts c = g_p.Count();

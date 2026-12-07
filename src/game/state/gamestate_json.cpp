@@ -62,8 +62,8 @@ std::string SnapshotJson(const Snapshot& s, bool available, bool attract) {
                                   .Str("theme", m.theme)
                                   .End();
     jsonmini::Arr teams, worms;
-    for (int i = 0; i < s.teamCount && i < 4; ++i) {
-        const Team& t = s.teams[i];
+    for (int i = 0; i < s.TeamTotal(); ++i) {
+        const Team& t = s.TeamAt(i);
         jsonmini::Obj o;
         o.Int("slot", t.slot)
             .Str("name", t.name)

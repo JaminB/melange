@@ -1,5 +1,5 @@
-// The engine hash's worms component (c[kWorms]): the hashed bytes of every worm data container, split out of
-// hash_engine.cpp so the offline self-test runs it against containers it builds itself (Melange 0.20: 32 slots).
+// The engine hash's worms and teams components (c[kWorms], c[kTeams]), split out of hash_engine.cpp so the offline
+// self-test runs them against containers it builds itself (Melange 0.20: 32 slots; 0.21: 8 teams).
 #include <cstring>
 
 #include "core/mem.h"
@@ -45,5 +45,21 @@ uint64_t HashWorms(uintptr_t handles, uintptr_t vt, int slots, detail::DetailRec
         }
     }
     return hw;
+}
+
+uint64_t HashTeams(uintptr_t handles, uintptr_t vt, int teams, detail::DetailRec* rec) {
+    if (teams > detail::kMaxTeams) teams = detail::kMaxTeams;
+    uint64_t h = kFnvBasis;
+    for (int i = 0; i < teams; ++i) {
+        const uintptr_t c = gamestate::detail::Container(handles, i, vt);
+        if (!c) continue;
+        uint8_t active = 0;
+        uint32_t score = 0;
+        mem::SafeRead(c + 0x68, &active, sizeof active);
+        mem::SafeRead(c + 0x48, &score, sizeof score);
+        h = FnvV(score, FnvV(active, FnvV(i, h)));
+        if (rec) rec->teams[i] = {static_cast<uint8_t>(i), active, score};
+    }
+    return h;
 }
 }  // namespace melange::wormsign

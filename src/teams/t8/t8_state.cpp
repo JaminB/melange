@@ -14,6 +14,7 @@ std::atomic<uint32_t> g_parts{0};
 bool g_forced = false, g_forcedReady = false;
 int g_mode = kVanillaTeams;
 uint32_t g_fnv = 0;
+uintptr_t g_table = 0;
 internal::SetModeFn g_backend = nullptr;
 internal::BytesFn g_bytes = nullptr;
 constexpr const char* kNames[] = {"storage", "bounds", "wormManager", "arrays", "containers", "init", "state", "net", "hud"};
@@ -59,6 +60,12 @@ bool SetMode(int teams) {
     return true;
 }
 
+uintptr_t TeamTable(int* entries) {
+    const bool eight = g_mode == kMaxTeams && g_table;
+    *entries = eight ? kMaxTeams : kVanillaTeams;
+    return eight ? g_table : kGameTeamTable;
+}
+
 uint32_t PatchSetFnv() { return Ready() ? g_fnv : 0; }
 bool BytesVanilla() { return g_bytes && !g_forced ? g_bytes() : g_mode == kVanillaTeams; }
 
@@ -74,5 +81,6 @@ void SetBackend(SetModeFn fn, BytesFn bytesVanilla) {
     g_bytes = bytesVanilla;
 }
 void SetPatchSetFnv(uint32_t fnv) { g_fnv = fnv; }
+void SetTeamTable(uintptr_t table) { g_table = table; }
 }  // namespace internal
 }  // namespace melange::teams::t8

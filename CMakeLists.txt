@@ -207,7 +207,7 @@ target_link_libraries(oasis_auth_selftest PRIVATE oasis_core bcrypt)
 set(W32_TEST_SOURCES src/teams/w32/w32_state.cpp)
 
 # Game-state readers without the game: fake containers, descriptors, RTTI and task table; JSON and Oasis parameters.
-add_executable(gamestate_selftest tests/gamestate_selftest.cpp src/game/state/gamestate_logic.cpp src/game/state/reads_logic.cpp
+add_executable(gamestate_selftest tests/gamestate_selftest.cpp tests/gamestate_v020_reader.cpp src/game/state/gamestate_logic.cpp src/game/state/reads_logic.cpp
     src/game/state/gamestate_json.cpp src/tools/json_read.cpp ${W32_TEST_SOURCES})
 target_include_directories(gamestate_selftest PRIVATE src src/sdk)
 target_compile_definitions(gamestate_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

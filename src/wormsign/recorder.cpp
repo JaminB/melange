@@ -33,6 +33,7 @@
 #include "wormsign/enginecheck.h"
 #include "wormsign/format.h"
 #include "wormsign/fpu.h"
+#include "wormsign/hash_engine.h"
 #include "wormsign/library.h"
 #include "wormsign/records.h"
 #include "wormsign/rngtap_internal.h"
@@ -166,7 +167,7 @@ std::string HeadJson() {
 
     jsonmini::Obj o;
     o.Int("format", wsr::kFormat)
-        .Int("engineHash", static_cast<long long>(kEngineHashVersion))
+        .Int("engineHash", static_cast<long long>(EngineHashVersion()))
         .Str("exeBuild", "1077")
         .Str("melange", MELANGE_VERSION)
         .Int("startUnix", static_cast<long long>(time(nullptr)))
@@ -194,6 +195,7 @@ std::string HeadJson() {
     // them refuses the recording instead of replaying another match.
     StartStep("the core features", [&] {
         if (melange::teams::RecordingFeature()) fixes.push_back(melange::teams::kRecordingFeature);
+        if (melange::teams::RecordingFeature8()) fixes.push_back(melange::teams::kRecordingFeature8);
         if (melange::teams::RecordingFeature32()) fixes.push_back(melange::teams::kRecordingFeature32);
     });
     jsonmini::Arr fx;

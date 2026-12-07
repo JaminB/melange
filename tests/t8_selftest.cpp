@@ -21,6 +21,7 @@
 
 #include "rules/roster_caps.h"
 #include "teams/t8/t8.h"
+#include "teams/t8/t8_internal.h"
 #include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
 
@@ -116,7 +117,14 @@ static void TestState() {
     t8::ForTestsForce(true, 4);
     Expect(!t8::SetMode(5) && !t8::SetMode(0) && !t8::SetMode(16) && t8::Mode() == 4, "only 4 or 8");
     Expect(t8::SetMode(8) && t8::Mode() == 8, "SetMode(8) when ready");
+    // the Team.Data table the readers walk (task t8-state)
+    int n = 0;
+    Expect(t8::TeamTable(&n) == 0x95b528 && n == 4, "mode 8 without our table: the game's, 4 entries");
+    t8::internal::SetTeamTable(0x1234);
+    Expect(t8::TeamTable(&n) == 0x1234 && n == 8, "mode 8: our table, 8 entries");
     Expect(t8::SetMode(4) && t8::Mode() == 4, "back to 4");
+    Expect(t8::TeamTable(&n) == 0x95b528 && n == 4, "mode 4: the game's table, 4 entries");
+    t8::internal::SetTeamTable(0);
     t8::ForTestsForce(false, 4);
     Expect(!t8::Ready() && !t8::SetMode(8), "forced not ready: refused");
 }

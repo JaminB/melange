@@ -226,6 +226,15 @@ void Recordings() {
         w32.w32Ready = true;
         Expect(ArmRefusal(rf, w32).find("32 worm") == std::string::npos && ArmRefusal(rf, w32).find("sim fixes") == std::string::npos,
                "and not refused for it with the layer");
+        // Melange 0.21: "teams-8" (more than 4 teams) the same; 0.20's list refuses it as a sim fix.
+        f.head = R"({"format":1,"engineHash":2,"exeBuild":"1077","melange":"test","online":false,"fixes":["teams-1","teams-8"],)"
+                 R"("contentHash":"","contributors":[],"tickMs":20})";
+        Expect(Load(WriteWsr(f), &rf, &err) && rf.fixes.empty() && rf.features.size() == 2 && rf.engineHash == 2, "teams-8 is a core feature");
+        Expect(ArmRefusal(rf, ArmEnv{}).find("more than 4 teams") != std::string::npos, "an 8-team recording is refused without the layer");
+        ArmEnv t8;
+        t8.t8Ready = true;
+        Expect(ArmRefusal(rf, t8).find("4 teams") == std::string::npos && ArmRefusal(rf, t8).find("sim fixes") == std::string::npos,
+               "and not refused for it with the 8-team layer");
     }
     Expect(rec.seeds.size() == 4 && rec.draws.size() == 4 && rec.inputs.size() == 40, "record counts");
     Expect(rec.firstTick == 1 && rec.lastTick == 1600 && rec.TickCount() == 1595, "tick range and gap");

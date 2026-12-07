@@ -178,7 +178,8 @@ void Detector::ResetMatch(Peer& p) {
     p.haveComps = false;
 }
 
-void Detector::Begin(uint32_t serial, uint64_t matchKey, std::vector<wire::ContribName> contribs) {
+void Detector::Begin(uint32_t serial, uint64_t matchKey, std::vector<wire::ContribName> contribs, uint32_t engineHash) {
+    engineHash_ = engineHash;
     session_ = true;
     serial_ = serial;
     key_ = matchKey;
@@ -213,7 +214,7 @@ void Detector::OnTick(const TickHash& h) {
 
 void Detector::SendHello(Peer& p) {
     wire::Hello h;
-    h.engineHash = kEngineHashVersion;
+    h.engineHash = engineHash_;
     h.matchKey = key_;
     h.firstTick = haveTick_ ? firstTick_ : 0;
     h.contribHash = contribHash_;
@@ -485,11 +486,11 @@ void Detector::OnPacket(uint64_t from, const uint8_t* data, size_t n) {
     switch (pk.kind) {
         case wire::Kind::Hello: {
             const wire::Hello& h = pk.hello;
-            if (h.engineHash != kEngineHashVersion) {
+            if (h.engineHash != engineHash_) {
                 if (!p.engineMismatch) {
                     char b[160];
                     snprintf(b, sizeof b, "%s uses engine hash v%u, we use v%u: no exchange", p.info.name.c_str(),
-                             h.engineHash, kEngineHashVersion);
+                             h.engineHash, engineHash_);
                     env_.Note(false, b);
                 }
                 p.engineMismatch = true;

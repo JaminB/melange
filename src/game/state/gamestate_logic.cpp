@@ -223,7 +223,7 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
     if (!m.inMatch) return;
 
     int32_t v = -1;
-    if (e.getInt && e.getInt("CurrentTeamIndex", &v) && v >= 0 && v < 4) mt.currentTeam = v;
+    if (e.getInt && e.getInt("CurrentTeamIndex", &v) && v >= 0 && v < l.teams) mt.currentTeam = v;
     v = -1;
     const int slots = Slots();
     if (e.getInt && e.getInt("ActiveWormIndex", &v) && v >= 0 && v < slots) mt.activeWorm = v;
@@ -246,7 +246,7 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
         mt.landMax = hi;
     }
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < l.teams && i < kMaxTeams; ++i) {
         const uintptr_t c = Container(l.teamHandles, i, l.teamVt);
         if (!c) continue;
         Team t{};
@@ -259,14 +259,16 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
         t.roundsWon = Rd<uint8_t>(c + 0x6f);
         t.ai = Rd<uint8_t>(c + 0x6e) != 0;
         t.local = Rd<uint8_t>(c + 0x75) != 0;
-        ReadCString(Rd<uintptr_t>(c + 0x18), t.owner, sizeof t.owner);
-        t.crateSpy = Rd<uint8_t>(c + 0x73) != 0;
+        TeamMore& more = out->teamMore[out->TeamTotal()];   // slots ascend, so this stays TeamAt's index
+        ReadCString(Rd<uintptr_t>(c + 0x18), more.owner, sizeof more.owner);
+        more.crateSpy = Rd<uint8_t>(c + 0x73) != 0;
         t.score = static_cast<int32_t>(Rd<uint32_t>(c + 0x48));
         char bank[64];
         ReadCString(Rd<uintptr_t>(c + 0x20), bank, sizeof bank);
         const std::string voice = ::melange::audio::fsb::NormalizeBankName(bank);
         memcpy(t.voice, voice.c_str(), voice.size() + 1);
-        out->teams[out->teamCount++] = t;
+        if (i < 4) out->teams[out->teamCount++] = t;
+        else out->moreTeams[out->moreTeamCount++] = t;
     }
     // The handle table grows in place to 32 (0x95b4e8 on) in a 32-slot match; never read past Slots().
     for (int i = 0; i < slots; ++i) {
@@ -289,7 +291,7 @@ void FillSnapshot(const Layout& l, const Engine& e, const MatchInfo& m, Snapshot
         w.vel = ReadVec(c + 0x50);
         w.yaw = Finite(Rd<float>(c + 0x90));
         w.aim = Finite(Rd<float>(c + 0xd0));
-        w.poisonRate = Rd<uint32_t>(c + 0x10c);
+        out->wormMore[out->wormCount].poisonRate = Rd<uint32_t>(c + 0x10c);
         // the bank the game speaks this worm with; the team's own SfxBankName is empty in a match (seen in build #1077)
         char wbank[64];
         ReadCString(Rd<uintptr_t>(c + 0xb4), wbank, sizeof wbank);

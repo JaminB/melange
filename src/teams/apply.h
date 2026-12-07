@@ -81,6 +81,9 @@ bool RecordingFeature();         // this match VM plays with teams
 // 0.20: a match that runs with 32 worm slots lists this core feature too (an older Melange refuses the recording).
 constexpr const char* kRecordingFeature32 = "worms-32";
 bool RecordingFeature32();       // this match VM plays with 32 slots (the w32 mode when the VM was created)
+// 0.21: a match with more than 4 teams lists this one too.
+constexpr const char* kRecordingFeature8 = "teams-8";
+bool RecordingFeature8();        // this match VM plays with more than 4 teams
 
 // The roster of this match VM (Melange 0.21; docs/rules.md "AI teams"): the document has ai, sides, max or takeover. Set
 // at the VM's creation, the same on every machine.

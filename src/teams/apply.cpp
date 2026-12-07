@@ -879,6 +879,7 @@ Report Applied() { return g_vm.live ? g_vm.rep : Report{}; }
 void SetPublishSink(PublishFn fn) { g_sink = fn; }
 bool RecordingFeature() { return g_vm.live && g_vm.p.hasTeams; }
 bool RecordingFeature32() { return g_vm.live && g_vm.p.slots == 32; }
+bool RecordingFeature8() { return g_vm.live && g_vm.p.n > kEngineTeams; }
 
 Roster CurrentRoster() { return g_vm.live ? g_vm.roster : Roster{}; }
 

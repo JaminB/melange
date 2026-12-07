@@ -20,6 +20,13 @@ void ComputeEngine(uint32_t t, TickHash* out, const PoppedTask& popped = {}, det
 // FNV of the slot then of its hashed container bytes; `rec` (when given) gets each worm's bytes. ComputeEngine passes
 // teams::w32::Slots() (16, or 32 in a 32-slot match); the self-test passes its own table. Pure reads, fault guarded.
 uint64_t HashWorms(uintptr_t handles, uintptr_t vt, int slots, detail::DetailRec* rec);
+// The teams component c[kTeams]: per team 0..teams-1 that has a container of class `vt` at `handles`, its index, active byte
+// and score. 4 teams is every Melange's hash version 1; more is version 2.
+uint64_t HashTeams(uintptr_t handles, uintptr_t vt, int teams, detail::DetailRec* rec);
+
+// Session begin, before its observers: how many teams this match's hash covers (4, or 5..8 in a match with more than 4).
+void BeginEngine();
+uint32_t EngineHashVersion();    // of the session begun last: kEngineHashVersion or kEngineHashVersion8
 
 // The active logical camera (detail::CameraDetail) as a hash contributor, in the mods hash rather than the engine
 // hash: peers compare the mods hash only when their contributor lists match, so a peer without it (an older

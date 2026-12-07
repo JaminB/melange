@@ -321,7 +321,7 @@ struct Scenario {
     uint32_t bBegin = 0;           // B's session opens at this frame (packets to it before are dropped)
     double loss = 0;
     std::string bAdvert = "1";
-    uint32_t bEngineHash = kEngineHashVersion;
+    uint32_t aEngineHash = kEngineHashVersion, bEngineHash = kEngineHashVersion;
     std::vector<wire::ContribName> contribs = {{"mod.desync-probe.env", 1}, {"mod.sim-sampler.env", 1}};
     std::vector<wire::ContribName> bContribs;   // B's list when it differs from A's (an older Melange)
 };
@@ -354,9 +354,9 @@ std::unique_ptr<Result> Run(const Scenario& s) {
     da.SetPeers({{B.id, "B", s.bAdvert}});
     db.SetPeers({{A.id, "A", "1"}});
     const uint64_t key = wire::MatchKey(A.id, 99);
-    da.Begin(1, key, s.contribs);
+    da.Begin(1, key, s.contribs, s.aEngineHash);
     const auto& bList = s.bContribs.empty() ? s.contribs : s.bContribs;
-    if (!s.bBegin) db.Begin(1, key, bList);
+    if (!s.bBegin) db.Begin(1, key, bList, s.bEngineHash);
     uint64_t desyncWallA = 0, desyncWallB = 0;
     const uint32_t frames = s.ticks + s.bLag + 400;
     for (uint32_t f = 1; f <= frames; ++f) {
@@ -398,7 +398,7 @@ std::unique_ptr<Result> Run(const Scenario& s) {
             if (isB && s.desyncAt && t == s.desyncAt) desyncWallB = now;
             if (!isB && s.desyncAt && t == s.desyncAt) desyncWallA = now;
         };
-        if (s.bBegin && f == s.bBegin) db.Begin(1, key, bList);
+        if (s.bBegin && f == s.bBegin) db.Begin(1, key, bList, s.bEngineHash);
         tick(A, da, f, false);
         tick(B, db, f > s.bLag ? f - s.bLag : 0, true);
         for (size_t i = 0; i < link.q.size();) {
@@ -745,6 +745,16 @@ void Pair() {
         auto r = Run(s);
         Expect(r->a.packetsSent == 0 && r->aPeers[0].state == detect::PeerState::VersionMismatch,
                "mlg.ws=2: no packets, version mismatch");
+    }
+    {   // 0.21: a match with more than 4 teams is hash version 2 on both sides; a peer that hashes 4 gets no exchange
+        Scenario s;
+        s.aEngineHash = s.bEngineHash = kEngineHashVersion8;
+        auto r = Run(s);
+        Expect(r->aPeers[0].state == detect::PeerState::Exchanging, "8 teams on both: exchanging");
+        s.bEngineHash = kEngineHashVersion;
+        r = Run(s);
+        Expect(r->aPeers[0].state == detect::PeerState::VersionMismatch && r->bPeers[0].state == detect::PeerState::VersionMismatch,
+               "8 teams on one side only: version mismatch, no desync report");
     }
 }
 

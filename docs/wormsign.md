@@ -35,6 +35,10 @@ the detail records and the worm contributors (`melange.wormanchor`, `melange.wor
 stays 1 and 0.19 and 0.20 peers compare. A detail record holds up to 32 worms (`u8 n` of the packed form is at most
 32). The detail ring has the same 1.15 MB arena, so with 32 worms it keeps about the last 360 ticks instead of 512.
 
+**More than 4 teams (Melange 0.21).** In such a match the engine hash's `teams` component covers every team and the hash
+version is 2; a recording lists `teams-8` in its `HEAD`, so Melange 0.20 and a machine without the 8-team tables refuse it. With
+4 or fewer teams the hash is exactly 0.20's and its version stays 1.
+
 **Known limitation (Melange 0.18).** A LocalNet recording that ran an agreed online sim fix (`FixDrumFuse`) cannot be
 replayed: arming it is refused with the fixes named, and replaying it offline is not planned for this
 release. To check a LocalNet match, compare the two peers' recordings with `python tools/wsr/wsr.py diff a.wsr b.wsr`.

@@ -185,10 +185,10 @@ View ReadNow() {
     if (c.inMatch && r.snap.match.currentTeam >= 0) {
         c.team = r.snap.match.currentTeam;
         c.worm = r.snap.match.activeWorm;
-        for (int i = 0; i < r.snap.teamCount; ++i)
-            if (r.snap.teams[i].slot == c.team) {
-                c.teamAi = r.snap.teams[i].ai;
-                c.teamLocal = r.snap.teams[i].local;
+        for (int i = 0; i < r.snap.TeamTotal(); ++i)
+            if (r.snap.TeamAt(i).slot == c.team) {
+                c.teamAi = r.snap.TeamAt(i).ai;
+                c.teamLocal = r.snap.TeamAt(i).local;
             }
         for (int i = 0; i < r.snap.wormCount; ++i)
             if (r.snap.worms[i].slot == c.worm) r.active = &r.snap.worms[i];
@@ -205,7 +205,7 @@ std::string DigestOf(const gs::Snapshot& s) {
     }
     std::sort(worms.begin(), worms.end(), [](const tt::DigestWorm& a, const tt::DigestWorm& b) { return a.slot < b.slot; });
     const std::vector<int> ids = PanelIds();
-    for (int t = 0; t < 4; ++t) {
+    for (int t = 0; t < gs::kMaxTeams; ++t) {
         int slot = -1;
         for (const tt::DigestWorm& w : worms)
             if (w.team == t) {
@@ -398,8 +398,8 @@ void State(std::string_view, ToolResult& out, void*) {
         o.Int("turnMsLeft", m.turnMsLeft).Int("roundMsLeft", m.roundMsLeft).Bool("suddenDeath", m.suddenDeath)
             .Float("water", m.waterLevel).UInt("tick", sim::Tick());
         jsonmini::Arr teams;
-        for (int i = 0; i < r.snap.teamCount; ++i) {
-            const gs::Team& t = r.snap.teams[i];
+        for (int i = 0; i < r.snap.TeamTotal(); ++i) {
+            const gs::Team& t = r.snap.TeamAt(i);
             teams.Raw(jsonmini::Obj().Int("team", t.slot).Str("name", t.name).Bool("ai", t.ai).Bool("local", t.local).End());
         }
         o.Raw("teams", teams.End());

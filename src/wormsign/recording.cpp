@@ -63,7 +63,7 @@ std::string ContributorKey(const std::string& headJson) {
     return KeyOf(v.Get("contributors"));
 }
 
-bool IsCoreFeature(const std::string& name) { return name == "teams-1" || name == "worms-32"; }
+bool IsCoreFeature(const std::string& name) { return name == "teams-1" || name == "worms-32" || name == "teams-8"; }
 
 bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     *out = Recording{};
@@ -166,6 +166,9 @@ std::string ArmRefusal(const Recording& rec, const ArmEnv& env) {
     // A 32-slot match (core feature "worms-32", Melange 0.20) needs the 32-worm engine layer to replay.
     if (!env.w32Ready && std::find(rec.features.begin(), rec.features.end(), "worms-32") != rec.features.end())
         return "recorded with 32 worm slots, and this machine can't hold 32 worms";
+    // A match with more than 4 teams (core feature "teams-8", Melange 0.21) needs the 8-team engine layer.
+    if (!env.t8Ready && std::find(rec.features.begin(), rec.features.end(), "teams-8") != rec.features.end())
+        return "recorded with more than 4 teams, and this machine can't hold them";
     // Match rules change the scheme the match plays; a build that cannot apply them would replay another match.
     if (!rec.rulesHash.empty() && !env.rulesAvailable)
         return "recorded with match rules (" + rec.rulesHash.substr(0, 16) +

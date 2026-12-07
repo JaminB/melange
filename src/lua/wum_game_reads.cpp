@@ -333,7 +333,7 @@ void Register(lua_State* L, int gameTable) {
 
 void BeginWorms(const gs::Snapshot& s) { rd::ObserveWorms(s); }
 
-void WormFields(lua_State* L, const gs::Snapshot&, const gs::Worm& w) {
+void WormFields(lua_State* L, const gs::Snapshot& s, const gs::Worm& w) {
     const rd::WormExtra x = rd::ExtraOf(w.slot);
     SetStr(L, "state", rd::MoveName(x.move));
     SetInt(L, "physicsState", w.physicsState);
@@ -342,7 +342,7 @@ void WormFields(lua_State* L, const gs::Snapshot&, const gs::Worm& w) {
     SetNum(L, "walk", (x.walkScale ? x.walkScale : 1000) / 1000.0);
     SetNum(L, "jump", (x.jumpScale ? x.jumpScale : 1000) / 1000.0);
     lua_setfield(L, -2, "moveScale");
-    SetBool(L, "poisoned", w.poisonRate > 0);
+    SetBool(L, "poisoned", s.wormMore[&w - s.worms].poisonRate > 0);
 }
 
 void TeamFields(lua_State* L, const gs::Team& t) { SetInt(L, "alliance", t.alliance); }

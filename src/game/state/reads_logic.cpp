@@ -20,8 +20,8 @@ constexpr const char* kMoveNames[] = {"unknown", "walking", "jumping", "backflip
                                       "roping", "jetpacking", "parachuting", "override", "passive", "dying", "drowning"};
 
 const Team* TeamAt(const Snapshot& s, int slot) {
-    for (int i = 0; i < s.teamCount; ++i)
-        if (s.teams[i].slot == slot) return &s.teams[i];
+    for (int i = 0; i < s.TeamTotal(); ++i)
+        if (s.TeamAt(i).slot == slot) return &s.TeamAt(i);
     return nullptr;
 }
 
@@ -54,10 +54,11 @@ bool WeaponNameAllowed(const char* name) {
 bool PanelItem(int id) { return (id >= 1 && id <= 29) || (id >= 34 && id <= 47); }
 
 void ApplyOwners(Snapshot* s, const char* const* localKeys, int n) {
-    for (int i = 0; i < s->teamCount; ++i) {
-        Team& t = s->teams[i];
+    for (int i = 0; i < s->TeamTotal(); ++i) {
+        Team& t = s->TeamAt(i);
+        const char* owner = s->teamMore[i].owner;
         t.local = false;
-        for (int k = 0; k < n; ++k) t.local |= t.owner[0] && localKeys[k] && _stricmp(t.owner, localKeys[k]) == 0;
+        for (int k = 0; k < n; ++k) t.local |= owner[0] && localKeys[k] && _stricmp(owner, localKeys[k]) == 0;
     }
 }
 
@@ -88,8 +89,8 @@ int ResolveViewer(const Snapshot& s, int want, const char** why) {
     }
     if (cur && Plays(*cur)) return cur->slot;
     int found = -1, n = 0;
-    for (int i = 0; i < s.teamCount; ++i)
-        if (Plays(s.teams[i])) found = s.teams[i].slot, ++n;
+    for (int i = 0; i < s.TeamTotal(); ++i)
+        if (Plays(s.TeamAt(i))) found = s.TeamAt(i).slot, ++n;
     if (n == 1) return found;
     *why = "no-viewer";
     return -1;
@@ -106,8 +107,9 @@ bool MayRead(const Snapshot& s, int viewer, int team, const char** why) {
 }
 
 bool CrateSpyOn(const Snapshot& s, int viewer) {
-    const Team* v = viewer >= 0 ? TeamAt(s, viewer) : nullptr;
-    return v && v->crateSpy;
+    for (int i = 0; i < s.TeamTotal(); ++i)
+        if (s.TeamAt(i).slot == viewer) return s.teamMore[i].crateSpy;
+    return false;
 }
 
 const char* KindName(Kind k) {

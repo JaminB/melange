@@ -26,7 +26,7 @@ void TestWorldReads() {
     s.worms[0].slot = 0;
     s.worms[0].alive = s.worms[0].active = true;
     s.worms[0].physicsState = 2;
-    s.worms[0].poisonRate = 5;
+    s.wormMore[0].poisonRate = 5;
     s.worms[0].weapon = -1;
     strcpy(s.worms[0].name, "Varo");
     gs::g_readable = true;
@@ -127,18 +127,18 @@ void TestWorldReads() {
                            "e[1].t0, e[2].pos.z"),
              "2	walker	5 100 100 -0.00025	parabolic	4000	9",
              "entities: a walker's live position (velocity per second) and its parabolic model; a sentry's position");
-    s.teams[0].crateSpy = false;
+    s.teamMore[0].crateSpy = false;
     ExpectEq(Eval(nullptr, "return tostring(wum.game.entities('crate')[1].contents)"), "nil",
              "no crate contents without the reader's Crate Spy");
-    s.teams[1].crateSpy = true;  // the ENEMY has Crate Spy: still nothing for team 0
+    s.teamMore[1].crateSpy = true;  // the ENEMY has Crate Spy: still nothing for team 0
     ExpectEq(Eval(nullptr, "return tostring(wum.game.entities('crate')[1].contents)"), "nil",
              "another team's Crate Spy shows this reader nothing");
     ExpectEq(Eval(nullptr, "return tostring(wum.game.entities('crate', 1))"), "nil",
              "a viewer this machine does not play is refused (entities is nil)");
-    s.teams[0].crateSpy = true;
+    s.teamMore[0].crateSpy = true;
     ExpectEq(Eval(nullptr, "return wum.game.entities('crate')[1].contents"), "kWeaponHomingMissile",
              "crate contents while the reader's own Crate Spy is active");
-    s.teams[0].crateSpy = s.teams[1].crateSpy = false;
+    s.teamMore[0].crateSpy = s.teamMore[1].crateSpy = false;
     ExpectEq(Eval(nullptr, "local m = wum.game.entities('mine')[1] local k = {} for n in pairs(m) do k[#k+1] = n end "
                            "table.sort(k) return table.concat(k, ',')"),
              "a,handle,kind,label,motion,p0,pos,t0,type,v0,vel", "a mine row has position and motion only: no fuse, dud or owner field");

@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -23,7 +24,15 @@ using namespace melange;
 namespace gs = melange::gamestate;
 namespace d = melange::gamestate::detail;
 
+namespace v020 {   // gamestate_v020_reader.cpp: release 0.20.0's header
+size_t SnapshotSize();
+std::string Read(const void* snapshot);
+}
+
 namespace {
+namespace GS = melange::gamestate;
+#include "gamestate_describe.inc"
+
 int g_fail = 0, g_pass = 0;
 
 void Expect(bool ok, const std::string& what) {
@@ -381,6 +390,75 @@ d::Layout MakeWorld32() {
         c.Put<uint32_t>(0x48, 10u * slot);
     }
     return l;
+}
+
+// Melange 0.21: 8 teams, and what a reader built against release 0.20.0's header sees (gamestate_v020_reader.cpp).
+void TestSnapshot8() {
+    d::Layout l = MakeWorld32();
+    Block& th = New(32);
+    l.teamHandles = th.At();
+    for (int slot = 0; slot < 8; ++slot) {
+        Block& c = Container(th.At(), slot, l.teamVt, 0x78);
+        c.Put<uintptr_t>(0x14, Str(("Team " + std::to_string(slot)).c_str()));
+        c.Put<uintptr_t>(0x18, Str(("ST:" + std::to_string(slot)).c_str()));
+        c.Put<uintptr_t>(0x20, Str("voclassi"));
+        c.Put<uint8_t>(0x68, 1);
+        c.Put<uint8_t>(0x6a, static_cast<uint8_t>(slot + 1));
+        c.Put<uint8_t>(0x6c, static_cast<uint8_t>(slot % 4));
+        c.Put<uint8_t>(0x6f, static_cast<uint8_t>(slot + 2));
+        c.Put<uint8_t>(0x73, slot == 6);
+        c.Put<uint32_t>(0x48, 100u + slot);
+    }
+    g_resources = {{"Wind.Speed", Descriptor(kFloat, "Wind.Speed", 4.5e-5f)},
+                   {"Land.Theme", Descriptor(kString, "Land.Theme", Str("ARABIAN"))},
+                   {"Land.MinBounds", Descriptor(kVector, "Land.MinBounds", kLandLo, sizeof kLandLo)},
+                   {"Land.MaxBounds", Descriptor(kVector, "Land.MaxBounds", kLandHi, sizeof kLandHi)}};
+    melange::teams::w32::ForTestsForce(true, 32);
+    g_ints = {{"CurrentTeamIndex", 6}, {"ActiveWormIndex", 27}};
+    gs::Snapshot s4{}, s8{};
+    s4.frame = s8.frame = 77;
+    const d::MatchInfo mi{true, true, true, 3, 9};
+    d::FillSnapshot(l, kEngine, mi, &s4);   // the 4-team table
+    Expect(s4.teamCount == 4 && s4.moreTeamCount == 0 && s4.TeamTotal() == 4 && s4.match.currentTeam == -1, "4 entries: teams 5..8 never read");
+    l.teams = 8;
+    d::FillSnapshot(l, kEngine, mi, &s8);
+    Expect(s8.version == gs::kSnapshotVersion && s8.teamCount == 4 && s8.moreTeamCount == 4 && s8.TeamTotal() == 8, "8 teams");
+    Expect(s8.match.currentTeam == 6, "8 teams: a turn of team 7");
+    for (int i = 0; i < 8; ++i)
+        Expect(s8.TeamAt(i).slot == i && s8.TeamAt(i).name == "Team " + std::to_string(i) && s8.teamMore[i].owner == "ST:" + std::to_string(i) &&
+                   s8.teamMore[i].crateSpy == (i == 6) && s8.TeamAt(i).score == 100 + i,
+               "8 teams: team " + std::to_string(i));
+    json::Value v;
+    Expect(ValidJson(gs::wire::SnapshotJson(s8, true), &v) && v.Get("teams") && v.Get("teams")->items.size() == 8 &&
+               v.Get("teams")->items[7].Get("slot")->number == 7,
+           "8 teams: the snapshot JSON lists 8");
+    namespace rd = melange::gamestate::reads;
+    const char* keys[] = {"ST:6"};
+    const char* why = nullptr;
+    rd::ApplyOwners(&s8, keys, 1);
+    Expect(s8.TeamAt(6).local && !s8.TeamAt(2).local && rd::ResolveViewer(s8, -1, &why) == 6, "8 teams: team 7 is the viewer by its owner");
+    Expect(rd::MayRead(s8, 6, 2, &why) && !rd::MayRead(s8, 6, 5, &why) && rd::CrateSpyOn(s8, 6) && !rd::CrateSpyOn(s8, 2), "8 teams: alliances and crate spy");
+    const gs::Snapshot empty{};
+    d::Layout gap = l;
+    Block& tg = New(32);
+    gap.teamHandles = tg.At();
+    memcpy(reinterpret_cast<void*>(tg.At()), reinterpret_cast<void*>(th.At()), 32);
+    memset(reinterpret_cast<void*>(tg.At() + 4), 0, 4);
+    gs::Snapshot sg{};
+    d::FillSnapshot(gap, kEngine, mi, &sg);
+    Expect(sg.teamCount == 3 && sg.TeamTotal() == 7 && sg.TeamAt(3).slot == 4 && std::string(sg.teamMore[3].owner) == "ST:4" &&
+               sg.TeamAt(1).slot == 2 && std::string(sg.teamMore[1].owner) == "ST:2",
+           "an empty slot: the lists stay in step");
+
+    // The 0.20 reader on 0.21's bytes.
+    Expect(offsetof(gs::Snapshot, version) == v020::SnapshotSize(), "the 0.21 fields start right after 0.20's snapshot");
+    const gs::Snapshot* const all[] = {&s4, &s8, &empty};
+    for (const gs::Snapshot* s : all) {
+        const std::string want = DescribeSnapshot(*s);
+        Expect(v020::Read(s) == want, "a 0.20 reader reads the same: " + v020::Read(s) + " / " + want);
+    }
+    Expect(v020::Read(&s8).find("teams 4") != std::string::npos && v020::Read(&s8).find("worms 32") != std::string::npos, "a 0.20 reader sees teams 1..4");
+    melange::teams::w32::ForTestsForce(false, 16);
 }
 
 void TestSnapshotGolden() {
@@ -975,8 +1053,8 @@ void TestReads() {
         gs::Snapshot o{};
         o.teamCount = 3;
         for (int i = 0; i < 3; ++i) o.teams[i].slot = o.teams[i].alliance = static_cast<uint8_t>(i);
-        strcpy(o.teams[0].owner, "ST:dbba1");
-        strcpy(o.teams[1].owner, "ST:DBBA0");
+        strcpy(o.teamMore[0].owner, "ST:dbba1");
+        strcpy(o.teamMore[1].owner, "ST:DBBA0");
         o.match.currentTeam = -1;
         const char* keys[] = {"ST:dbba0"};
         const char* w = nullptr;
@@ -1015,7 +1093,7 @@ void TestReads() {
     Expect(!rd::MayRead(s, 0, 3, &why) && !rd::MayRead(s, 2, 1, &why), "every other alliance refused");
     Expect(!rd::MayRead(s, 0, 7, &why) && std::string(why) == "no-team", "missing team refused");
     Expect(!rd::CrateSpyOn(s, 0), "no crate spy by default");
-    s.teams[1].crateSpy = true;
+    s.teamMore[1].crateSpy = true;
     Expect(!rd::CrateSpyOn(s, 0) && rd::CrateSpyOn(s, 1) && !rd::CrateSpyOn(s, -1), "crate spy is the viewer's own");
 
     auto ent = [](gs::EntityKind k, const char* type, const char* label) {
@@ -1064,7 +1142,7 @@ void TestReads() {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {{"text", TestText},         {"snapshot", TestSnapshot},
-                                                         {"golden", TestSnapshotGolden},
+                                                         {"teams8", TestSnapshot8}, {"golden", TestSnapshotGolden},
                                                          {"vars", TestVars},         {"rtti", TestRtti},
                                                          {"entities", TestEntities}, {"params", TestParams},
                                                          {"landray", TestLandRay},

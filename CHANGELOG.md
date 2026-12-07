@@ -2,6 +2,13 @@
 
 ## 0.21.0 (in progress)
 
+### Teams 5 to 8 for mods and Wormsign (t8-state)
+
+- `wum.game.teams()`, `wum.game.turn()`, Oasis `state.get` and the SDK's `gamestate::Snapshot` know teams 5 to 8. The snapshot's
+  0.20 layout is kept and the new fields come after it (use `TeamTotal()` and `TeamAt(i)`).
+- Wormsign hashes every team of a match with more than 4 (hash version 2); its recordings carry `teams-8`, which an older
+  Melange refuses. With 4 or fewer teams the hash is 0.20's. docs/teams8-re.md "State layer".
+
 ### Teams 5 to 8 (t8-init)
 
 - A rules document with `teams.max` 8 plays up to 8 teams in at most 4 alliances: the roster's AI teams past the fourth are

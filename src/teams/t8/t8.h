@@ -54,6 +54,9 @@ int Mode();
 // Chooses the mode for the next match (main thread, never under a running match). False, and the mode stays, when
 // teams is not 4 or 8, the layer is not ready (8), or the switch is refused (bytes, thread, handles).
 bool SetMode(int teams);
+// The Team.Data handle table the game uses now and its entries: #1077's (4), or in mode 8 Melange's (8). Main thread.
+constexpr uintptr_t kGameTeamTable = 0x95b528;
+uintptr_t TeamTable(int* entries);
 // Fnv of the storage, bounds and containers sets' tables (0 when not installed), for the agreed-rules check of a max-8 match.
 uint32_t PatchSetFnv();
 // The live bytes of every checked range equal #1077's (BytesFnv(live) == BytesFnv(orig)). In mode 4 this must hold.

@@ -5,6 +5,7 @@
 namespace melange::wormsign {
 constexpr uint32_t kTickMs = 20;
 constexpr uint32_t kEngineHashVersion = 1;   // the engine component set; a change is a new version
+constexpr uint32_t kEngineHashVersion8 = 2;  // a match with more than 4 teams: its teams component covers them all (0.21)
 
 bool Enabled();                  // [Wormsign] Enabled and the #1077 prologue checks passed
 bool InMatch();                  // a Wormsign match session is open (the match VM exists and ticks run)

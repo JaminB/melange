@@ -18,7 +18,6 @@ struct Worm {
     char name[32];
     float aim;                        // aim pitch, radians (container +0xd0; 0.16)
     char voice[33];                   // speech bank (the worm's SfxBankName, +0xb4), e.g. "voclassi"; "" if unreadable (0.17)
-    uint32_t poisonRate;              // container +0x10c PoisonRate: > 0 while the worm is poisoned (0.21)
 };
 struct Team {
     uint8_t slot, colour, alliance, roundsWon;
@@ -26,12 +25,19 @@ struct Team {
     int32_t score;
     char name[32];
     char voice[33];                   // speech bank (SfxBankName, container +0x20), e.g. "voclassi"; "" if unreadable (0.17)
-    char owner[33];                   // the player key that plays the team ("ST:..."; container +0x18); "" if none (0.21)
-    bool crateSpy;                    // container +0x73 IsCrateSpyActive: this team's Crate Spy shows crate contents (0.21)
+};
+// 0.21: fields added to a worm and a team. They are not in Worm and Team, whose layout (and the arrays of them in Snapshot)
+// stays Melange 0.20's.
+struct WormMore {
+    uint32_t poisonRate;              // container +0x10c PoisonRate: > 0 while the worm is poisoned
+};
+struct TeamMore {
+    char owner[33];                   // the player key that plays the team ("ST:..."; container +0x18); "" if none
+    bool crateSpy;                    // container +0x73 IsCrateSpyActive: this team's Crate Spy shows crate contents
 };
 struct Match {
     bool inMatch, online;
-    int32_t currentTeam, activeWorm;  // -1 = none
+    int32_t currentTeam, activeWorm;  // -1 = none; currentTeam is 4..7 in a turn of teams 5..8 (0.21)
     int32_t turnMs, turnMsLeft, roundMs, roundMsLeft;
     float windSpeed, windDir, waterLevel;
     uint32_t turnsStarted;            // counted from GameLogic.Turn.Started
@@ -40,11 +46,23 @@ struct Match {
     bool haveLand;                    // landMin/landMax were read
     Vec3 landMin, landMax;            // Land.MinBounds / Land.MaxBounds: the landscape's bounding box
 };
+constexpr uint32_t kSnapshotVersion = 21;
+constexpr int kMaxTeams = 8;          // team slots a snapshot can list (0.21)
 struct Snapshot {
+    // Melange 0.20's layout, byte for byte (tests/gamestate_v020_reader.cpp): code built for it sees teams 1..4.
     uint64_t frame; uint32_t matchSerial;
     Match match;
-    Team teams[4]; uint8_t teamCount;
+    Team teams[4]; uint8_t teamCount;   // the teams in slots 0..3
     Worm worms[32]; uint8_t wormCount;  // only slots with a valid container; slots 0..Slots()-1 (32 since Melange 0.20)
+    // Since 0.21, appended. To list every team use TeamTotal() and TeamAt(i).
+    alignas(8) uint32_t version = kSnapshotVersion;
+    Team moreTeams[kMaxTeams - 4]; uint8_t moreTeamCount;   // the teams in slots 4..7; only a match with more than 4 has any
+    TeamMore teamMore[kMaxTeams];     // teamMore[i] belongs to TeamAt(i)
+    WormMore wormMore[32];            // wormMore[i] belongs to worms[i]
+
+    int TeamTotal() const { return teamCount + moreTeamCount; }
+    const Team& TeamAt(int i) const { return i < teamCount ? teams[i] : moreTeams[i - teamCount]; }   // i < TeamTotal()
+    Team& TeamAt(int i) { return i < teamCount ? teams[i] : moreTeams[i - teamCount]; }
 };
 // The worm slots this match uses: 16, or 32 when the agreed rules say teams.slots 32 (Melange 0.20; teams::w32::Slots()).
 int Slots();

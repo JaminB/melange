@@ -507,6 +507,23 @@ each.
 have **not** run, so for them "no hit" says nothing: mainly the sentry gun, the results side, and branches of the HUD
 functions. The three 0x633b20 caves and the award colour have not run in the game either (t8-offline-gt).
 
+## State layer (task t8-state, built)
+
+What Melange itself reads of teams 5..8. `t8::TeamTable(&entries)` is the Team.Data handle table in use: 0x95b528 with 4
+entries, or in mode 8 Melange's with 8. `Part::State` is set with `Part::Storage`.
+
+- **Snapshot** (`melange/gamestate.h`): the first bytes are Melange 0.20's, byte for byte: `teams[4]` and `teamCount` (slots
+  0..3 only), worms. After them `version` (21), `moreTeams[4]` and `moreTeamCount` (slots 4..7), and the fields 0.21 adds to
+  a team (`teamMore[i]`) and a worm (`wormMore[i]`). List teams with `TeamTotal()` and `TeamAt(i)`. `tests/gamestate_v020_reader.cpp`
+  is a reader built against release 0.20.0's header (`tests/sdk_v020`); `gamestate_selftest` runs it on today's bytes.
+  `match.currentTeam` is 4..7 in a turn of those teams.
+- `state.get`, the `state` channel, `wum.game.teams()`, `wum.game.turn()`, the test tools and the owner checks of the world reads
+  list all of them.
+- **Wormsign**: in a match with more than 4 teams the hash's teams component covers them all, and the hash version is 2
+  (`kEngineHashVersion8`), decided at the session's start. With 4 or fewer, also in mode 8, it is 0.20's loop and version 1.
+  A detail record holds 8 teams. The recording lists the core feature `teams-8`: 0.20 refuses it, and so does a machine
+  without the 8-team tables. The setup fingerprint lists teams 5..8 with their names and worms.
+
 ## 8. What is still open
 
 - (Done in t8-arrays: 0x5f4ba0 and 0x56b2d0 select by alliance; 0x6183c0's 4 are award rows, not teams.)

@@ -164,10 +164,10 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
         if (gamestate::Read(&snap)) {
             in.team = snap.match.currentTeam;
             in.worm = snap.match.activeWorm;
-            for (int i = 0; i < snap.teamCount; ++i)
-                if (snap.teams[i].slot == in.team) {
-                    in.teamLocal = snap.teams[i].local;
-                    in.teamAi = snap.teams[i].ai;
+            for (int i = 0; i < snap.TeamTotal(); ++i)
+                if (snap.TeamAt(i).slot == in.team) {
+                    in.teamLocal = snap.TeamAt(i).local;
+                    in.teamAi = snap.TeamAt(i).ai;
                 }
         }
         if (in.online) in.current = CurrentLocal();

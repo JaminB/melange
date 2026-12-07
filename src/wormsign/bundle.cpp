@@ -134,7 +134,7 @@ std::string ReportJson(const Inputs& in) {
         .Str("engineCorrelation", in.correlation)
         .Raw("detail", detail.End())
         .Str("recording", in.recording.empty() ? "" : in.recordingName)
-        .UInt("engineHash", kEngineHashVersion)
+        .UInt("engineHash", in.engineHash)
         .Str("melange", in.melangeVersion)
         .Str("exeBuild", in.exeBuild);
     return root.End();

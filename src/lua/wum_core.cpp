@@ -510,9 +510,9 @@ int GameWorms(lua_State* L) {
 int GameTeams(lua_State* L) {
     gamestate::Snapshot s;
     if (!ReadSnapshot(L, &s)) return 2;
-    lua_createtable(L, s.teamCount, 0);
-    for (int i = 0; i < s.teamCount; ++i) {
-        const gamestate::Team& t = s.teams[i];
+    lua_createtable(L, s.TeamTotal(), 0);
+    for (int i = 0; i < s.TeamTotal(); ++i) {
+        const gamestate::Team& t = s.TeamAt(i);
         lua_createtable(L, 0, 6);
         SetInt(L, "slot", t.slot);
         lua_pushstring(L, t.name);

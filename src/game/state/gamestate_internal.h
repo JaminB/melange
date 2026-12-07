@@ -10,9 +10,10 @@
 // self-test runs them against memory it builds itself.
 namespace melange::gamestate::detail {
 struct Layout {
-    uintptr_t wormHandles, teamHandles;  // 16 (32 in a 32-slot match) and 4 resource handles: container = *(*(*(h+4i)+4)+0x1c)
+    uintptr_t wormHandles, teamHandles;  // 16 (32 in a 32-slot match) and `teams` resource handles: container = *(*(*(h+4i)+4)+0x1c)
     uintptr_t wormVt, teamVt;            // WormDataContainer, TeamDataContainer
     uintptr_t taskManager;               // table = *(*(*taskManager+0x1c))
+    int teams = 4;                       // entries of teamHandles: 4, or 8 in an 8-team match (0.21)
 };
 
 using EnumCb = bool(__cdecl*)(uintptr_t desc, void* ctx);

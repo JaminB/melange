@@ -117,7 +117,8 @@ class Detector {
     // Our identity for HELLO; call before Begin.
     void SetIdentity(const std::string& melange, const std::string& content16);
     void SetPeers(const std::vector<PeerInfo>& peers);        // lobby members other than us; [] outside a lobby
-    void Begin(uint32_t serial, uint64_t matchKey, std::vector<wire::ContribName> contribs);
+    void Begin(uint32_t serial, uint64_t matchKey, std::vector<wire::ContribName> contribs,
+               uint32_t engineHash = kEngineHashVersion);
     void End();                                               // reports pending divergences with what is known
     bool InSession() const { return session_; }
     void OnTick(const TickHash& h);
@@ -173,6 +174,7 @@ class Detector {
     std::string melange_, content16_;
     std::vector<wire::ContribName> contribs_;
     uint64_t contribHash_ = 0, key_ = 0;
+    uint32_t engineHash_ = kEngineHashVersion;   // this match's (more than 4 teams: kEngineHashVersion8)
     uint32_t serial_ = 0, firstTick_ = 0, latest_ = 0, lastBatch_ = 0, flaggedTick_ = 0, badPackets_ = 0;
     std::vector<uint32_t> engineTicks_;   // confirmed engine divergences this match
     bool session_ = false, haveTick_ = false, flagged_ = false;
