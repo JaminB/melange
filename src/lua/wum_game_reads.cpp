@@ -296,6 +296,34 @@ int GameAmmo(lua_State* L) {
     return 1;
 }
 
+// wum.game.utility() -> the rope, jetpack or parachute the active worm has out | nil
+int GameUtility(lua_State* L) {
+    gs::Snapshot s;
+    rd::UtilityState u;
+    if (!gs::Read(&s) || !rd::ReadUtility(s, &u)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 10);
+    SetStr(L, "kind", u.kind == rd::Utility::Rope ? "rope" : u.kind == rd::Utility::Jetpack ? "jetpack" : "parachute");
+    SetInt(L, "worm", u.worm);
+    SetBool(L, "active", u.active);
+    if (u.kind == rd::Utility::Jetpack) SetInt(L, "fuel", u.fuel);
+    if (u.kind == rd::Utility::Rope) {
+        using Hook = rd::UtilityState::Hook;
+        SetStr(L, "hook", u.hook == Hook::Flying ? "flying" : u.hook == Hook::Land ? "land" : u.hook == Hook::Object ? "object" : "idle");
+        SetInt(L, "shots", u.shots);
+        if (u.hook == Hook::Land || u.hook == Hook::Object) {
+            SetVec(L, "anchor", u.anchor);
+            SetNum(L, "length", u.length);
+            SetNum(L, "angle", u.angle);
+            SetNum(L, "spin", u.spin);
+            SetInt(L, "bends", u.bends);
+        }
+    }
+    return 1;
+}
+
 // weapon(name):get(field) / weapon(name).get(field)
 int WeaponGet(lua_State* L) {
     const char* name = lua_tostring(L, lua_upvalueindex(1));
@@ -327,6 +355,7 @@ int GameWeapon(lua_State* L) {
 void Register(lua_State* L, int gameTable) {
     static const luaL_Reg kFns[] = {{"var", GameVar},           {"sweep", GameSweep},   {"sweepBatch", GameSweepBatch},
                                     {"entities", GameEntities}, {"ammo", GameAmmo},     {"weapon", GameWeapon},
+                                    {"utility", GameUtility},
                                     {nullptr, nullptr}};
     RegisterFunctions(L, gameTable, kFns);
 }

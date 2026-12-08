@@ -157,6 +157,37 @@ void ObserveWorms(const Snapshot& s) {
 
 WormExtra ExtraOf(int slot) { return slot >= 0 && slot < 32 ? g_extra[slot] : WormExtra{}; }
 
+bool ReadUtility(const Snapshot& s, UtilityState* out) {
+    if (!MainThread() || !s.match.inMatch || s.match.activeWorm < 0) return false;
+    UtilityState u;
+    u.kind = ActiveUtility();
+    if (u.kind == Utility::None) return false;
+    u.worm = s.match.activeWorm;
+    for (int i = 0; i < s.wormCount; ++i)
+        if (s.worms[i].slot == u.worm) u.active = s.worms[i].physicsState == 5;
+    if (u.kind == Utility::Jetpack) {
+        VarValue v{};
+        if (ReadVar("Jetpack.Fuel", &v) && !v.isVec) u.fuel = FuelShown(static_cast<int>(v.num));
+    } else if (u.kind == Utility::Rope) {
+        using Hook = UtilityState::Hook;
+        uint32_t rope = 0, from = 0, to = 0, mode = 0;
+        if (!mem::SafeRead(0x95e114, &rope, 4) || !rope || !mem::SafeRead(rope + 0x38, &mode, 4) || !mem::SafeRead(rope + 0x3c, &u.shots, 4) ||
+            !mem::SafeRead(rope + 0x20, &from, 4) || !mem::SafeRead(rope + 0x24, &to, 4))
+            return false;
+        u.hook = mode == 2 ? Hook::Flying : mode == 3 ? Hook::Land : mode == 4 ? Hook::Object : Hook::Idle;
+        if (mode == 3 || mode == 4) {
+            constexpr uint32_t kPiece = 0x1c;
+            if (!from || to < from + kPiece || to > from + kPiece * 256) return false;
+            u.bends = static_cast<int>((to - from) / kPiece) - 1;
+            if (!mem::SafeRead(to - kPiece, &u.anchor, sizeof u.anchor) || !mem::SafeRead(to - kPiece + 0xc, &u.length, 4) ||
+                !mem::SafeRead(rope + 0x120, &u.angle, 4) || !mem::SafeRead(rope + 0x10c, &u.spin, 4))
+                return false;
+        }
+    }
+    *out = u;
+    return true;
+}
+
 bool SentryPos(uintptr_t object, Vec3* out) {
     Vec3 v{};
     if (!object || !mem::SafeRead(object + 0x20, &v, sizeof v)) return false;

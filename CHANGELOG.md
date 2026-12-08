@@ -14,6 +14,8 @@
 - `wum.pilot`: a client mod plays the AI teams its machine owns through a player's own inputs: pick a weapon, aim, walk, jump
   and fire, timed in sim ticks. Refused outside such a turn and in a match without AI teams.
 - In an AI team's turn the machine that plays it ignores its person's keys, mouse, pads and weapon panel; menus and chat work.
+- `wum.pilot` also sets a fuse, picks the worm, sets off and steers walkers and flyers, and works the rope, the jetpack, the
+  parachute and the other utilities, with `sequence` for keys at exact ticks. `wum.game.utility()` reads the one in use.
 - `wum.testing()`: whether `[Testing] Enabled=1`. docs/lua-api.md.
 
 ### Teams 5 to 8 (t8-init)

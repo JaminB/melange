@@ -42,6 +42,7 @@ struct GateIn {
     bool computer = false;    // the turn's team is a roster AI team or a taken seat
     bool stock = false;       // the game's own AI plays this turn
     bool menu = false;        // a frontend layer is open
+    bool steer = false;       // in the settle: a walker or flyer of the shot still lives, and takes inputs
     Phase phase = Phase::None;
 };
 
@@ -63,7 +64,7 @@ inline Why Gate(const GateIn& g, Need need) {
     if (!CanSend(g)) return Why::Phase;
     switch (need) {
         case Need::Play: return g.phase == Phase::Play ? Why::Ok : Why::Phase;
-        case Need::PlayOrRetreat: return g.phase == Phase::Play || g.phase == Phase::Retreat ? Why::Ok : Why::Phase;
+        case Need::PlayOrRetreat: return g.phase == Phase::Play || g.phase == Phase::Retreat || (g.phase == Phase::Settle && g.steer) ? Why::Ok : Why::Phase;
         case Need::Intro: return g.phase == Phase::Intro ? Why::Ok : Why::Phase;
     }
     return Why::Phase;
@@ -78,23 +79,50 @@ inline bool LockOn(const GateIn& g, bool inTurn) {
 }
 
 // ---------------------------------------------------------------- the runner
-constexpr const char* kInputs[] = {"MoveForward", "MoveBackward", "MoveLeft", "MoveRight", "Jump",    "JumpBack",
-                                   "TurnLeft",    "TurnRight",    "AimUp",    "AimDown",   "FireUtil"};
+struct InputDef {
+    const char *name, *down, *up;   // what a mod calls it; the engine's messages
+};
+#define MELANGE_PILOT_KEY(n) {n, "Input." n "Pressed", "Input." n "Released"}
+constexpr InputDef kInputs[] = {
+    MELANGE_PILOT_KEY("MoveForward"), MELANGE_PILOT_KEY("MoveBackward"), MELANGE_PILOT_KEY("MoveLeft"), MELANGE_PILOT_KEY("MoveRight"),
+    MELANGE_PILOT_KEY("Jump"), MELANGE_PILOT_KEY("JumpBack"), MELANGE_PILOT_KEY("TurnLeft"), MELANGE_PILOT_KEY("TurnRight"),
+    MELANGE_PILOT_KEY("AimUp"), MELANGE_PILOT_KEY("AimDown"), MELANGE_PILOT_KEY("FireUtil"),
+    {"JetForward", "Input.Jetpack.ForwardPressed", "Input.Jetpack.ForwardReleased"},
+    {"RopeShorten", "NinjaRope.Shorten.On", "NinjaRope.Shorten.Off"},
+    {"RopeLengthen", "NinjaRope.Lengthen.On", "NinjaRope.Lengthen.Off"},
+    {"RopeForward", "NinjaRope.SwingForward.On", "NinjaRope.SwingForward.Off"},
+    {"RopeBackward", "NinjaRope.SwingBackward.On", "NinjaRope.SwingBackward.Off"},
+    {"FlyLeft", "Fly.Yaw.Left.Pressed", "Fly.Yaw.Left.Released"},
+    {"FlyRight", "Fly.Yaw.Right.Pressed", "Fly.Yaw.Right.Released"},
+    {"FlyClimb", "Fly.Pitch.Down.Pressed", "Fly.Pitch.Down.Released"},   // the engine's Pitch.Up is nose down
+    {"FlyDive", "Fly.Pitch.Up.Pressed", "Fly.Pitch.Up.Released"},
+};
+#undef MELANGE_PILOT_KEY
 constexpr int kInputCount = static_cast<int>(sizeof kInputs / sizeof kInputs[0]);
-constexpr int kFire = kInputCount;   // Input.Fire: fire() only
+constexpr int kFire = kInputCount;   // Input.Fire: fire(), detonate() and a sequence only
+inline bool IsRope(int i) { return i >= 0 && i < kInputCount && std::strncmp(kInputs[i].name, "Rope", 4) == 0; }
+inline bool IsFly(int i) { return i >= 0 && i < kInputCount && std::strncmp(kInputs[i].name, "Fly", 3) == 0; }
 inline int InputOf(const char* n) {
     if (std::strncmp(n, "Input.", 6) == 0) n += 6;
     for (int i = 0; i < kInputCount; ++i)
-        if (std::strcmp(n, kInputs[i]) == 0) return i;
+        if (std::strcmp(n, kInputs[i].name) == 0) return i;
     return -1;
 }
-inline const char* InputName(int i) { return i >= 0 && i < kInputCount ? kInputs[i] : i == kFire ? "Fire" : "?"; }
+inline const char* InputName(int i) { return i >= 0 && i < kInputCount ? kInputs[i].name : i == kFire ? "Fire" : "?"; }
+inline const char* InputMsg(int i, bool down) {
+    if (i < 0 || i >= kInputCount) return down ? "Input.FirePressed" : "Input.FireReleased";
+    return down ? kInputs[i].down : kInputs[i].up;
+}
 
 constexpr int kTickMs = 20;
 constexpr int kMarginMs = 200;          // a hold ends at least this long before the turn's time does
 constexpr int kReleaseMs = 100;         // and is let go at this point whatever it was given
 constexpr int kMaxHoldTicks = 3000;
 constexpr int kTapTicks = 6;            // the press that uses Skip Go or the Prod
+constexpr int kDetonateTicks = 3;
+constexpr int kSetTicks = 50;           // how long one press of the fuse, herd or worm-select key may take to show
+constexpr int kSetTries = 3;            // presses without any effect before a setting is given up
+constexpr int kMaxSteps = 64;           // of a sequence
 constexpr int kSelectTicks = 50;        // how long a weapon pick may take to show
 constexpr int kAimTicks = 250;          // how long an aim or face may take
 constexpr float kRadPerCount = 0.002f;  // Worm.AimMouseUD/LR.Sensitivity: radians per mouse count
@@ -105,7 +133,32 @@ inline float Wrap(float a) {
     return std::remainder(a, 2 * kPi);
 }
 
+// What StartSet changes: the active worm's fuse or herd, or which worm is active (the worm-select mode).
+enum class Set : uint8_t { Fuse, Herd, Worm };
+inline const char* SetCall(Set s) { return s == Set::Fuse ? "fuse" : s == Set::Herd ? "herd" : "selectWorm"; }
+
+// One key of a sequence: pressed `at` ticks after the sequence starts and let go `ticks` later.
+struct SeqStep {
+    int input = 0, at = 0, ticks = 0;
+};
+// "" when the steps can be played: each input is let go at least a tick before its next press. Sorts them.
+inline const char* CheckSteps(std::vector<SeqStep>& steps) {
+    if (steps.empty() || steps.size() > static_cast<size_t>(kMaxSteps)) return "1 to 64 steps";
+    std::stable_sort(steps.begin(), steps.end(), [](const SeqStep& a, const SeqStep& b) { return a.at < b.at; });
+    for (size_t i = 0; i < steps.size(); ++i) {
+        const SeqStep& s = steps[i];
+        if (s.at < 0 || s.ticks < 1 || s.at > kMaxHoldTicks || s.ticks > kMaxHoldTicks || s.at + s.ticks > kMaxHoldTicks)
+            return "a step is held for at least a tick and ends by tick 3000";
+        for (size_t j = 0; j < i; ++j)
+            if (steps[j].input == s.input && steps[j].at + steps[j].ticks >= s.at) return "an input is pressed again before it is let go";
+    }
+    return "";
+}
+
 struct Io {
+    virtual bool Gone(int) { return false; }              // the rope or flyer that takes this input is not there
+    virtual int Value(Set) { return -1; }                 // the setting now; -1 unknown
+    virtual bool Press(Set, int /*want*/, bool /*accept*/) { return false; }  // one key press towards it; accept: takes the worm
     virtual bool Button(int input, bool down) = 0;        // <input>Pressed / Released, stamped for the next tick
     virtual bool Mouse(int dx, int dy) = 0;               // Input.AimMouse
     virtual bool Select(int weapon) = 0;                  // the weapon panel's pick
@@ -137,20 +190,30 @@ public:
         return std::clamp((msLeft - kMarginMs) / kTickMs, 0, ticks);
     }
 
-    bool Busy() const { return !holds_.empty() || aim_.id || sel_.id || skip_.id; }
-    bool Firing() const { return Find(kFire) != nullptr; }
+    bool Busy() const { return !holds_.empty() || aim_.id || sel_.id || skip_.id || set_.id || seq_.id; }
+    bool Firing() const { return Find(kFire) != nullptr || SeqUses(kFire); }
+    // A sequence still has a press of it to make or to let go.
+    bool SeqUses(int input) const {
+        return std::any_of(seq_.steps.begin(), seq_.steps.end(), [&](const Step& s) { return s.s.input == input && s.state < 2; });
+    }
+    bool Holding(int input) const { return Find(input) != nullptr; }
+    bool Sequence() const { return seq_.id != 0; }
     // A skip is taking its weapon or using it.
     bool Skipping() const {
         return skip_.id || std::any_of(holds_.begin(), holds_.end(), [](const Hold& h) { return h.id && std::strcmp(h.call, "skip") == 0; });
     }
     // The fire press's planned release tick, 0 when none is down.
     uint32_t FireEnd() const {
+        for (const Step& s : seq_.steps)
+            if (s.s.input == kFire && s.state == 1) return seq_.start + static_cast<uint32_t>(s.s.at + s.s.ticks);
         const Hold* h = Find(kFire);
         return h && h->down ? h->end : 0;
     }
     template <class F>
     void EachHeld(F f) const {
         for (const Hold& h : holds_) f(h.input, h.down);
+        for (const Step& s : seq_.steps)
+            if (s.state == 1) f(s.s.input, true);
     }
 
     // Each input is pressed at the next tick and let go `ticks` ticks later. An input that is held already just ends later
@@ -174,6 +237,22 @@ public:
         return id;
     }
     int StartFire(int ticks) { return StartHold({kFire}, ticks, "fire"); }
+    // Presses towards a setting until it reads `want`.
+    int StartSet(Set what, int want) {
+        if (set_.id) Finish(set_.id, SetCall(set_.what), false, "replaced", 0);
+        set_ = SetJob{};
+        set_.id = ++next_;
+        set_.what = what;
+        set_.want = want;
+        return set_.id;
+    }
+    // Steps that CheckSteps passed. It starts at the next tick.
+    int StartSequence(const std::vector<SeqStep>& steps) {
+        seq_ = Seq{};
+        seq_.id = ++next_;
+        for (const SeqStep& s : steps) seq_.steps.push_back({s, 0});
+        return seq_.id;
+    }
     int StartAim(const AimGoal& g, const char* call) {
         if (aim_.id) Finish(aim_.id, aim_.call, false, "replaced", 0);
         aim_ = Aim{};
@@ -205,6 +284,12 @@ public:
         if (aim_.id) Finish(aim_.id, aim_.call, false, why, 0);
         if (sel_.id) Finish(sel_.id, "select", false, why, 0);
         if (skip_.id) Finish(skip_.id, "skip", false, why, 0);
+        if (set_.id) Finish(set_.id, SetCall(set_.what), false, why, 0);
+        if (seq_.id) Finish(seq_.id, "sequence", false, why, 0);
+        for (const Step& s : seq_.steps)
+            if (s.state == 1) holds_.push_back({0, s.s.input, 0, 0, 0, true, true, "sequence"});
+        seq_ = Seq{};
+        set_ = SetJob{};
         aim_ = Aim{};
         sel_ = skip_ = Sel{};
     }
@@ -212,7 +297,7 @@ public:
     // every machine when the next worm is activated (0x5aaac0). Returns how many were down.
     int Abandon(const char* why) {
         int n = 0;
-        for (const Hold& h : holds_) n += h.down ? 1 : 0;
+        EachHeld([&](int, bool down) { n += down ? 1 : 0; });
         Cancel(why);
         holds_.clear();
         return n;
@@ -223,7 +308,7 @@ public:
         tick_ = tick;
         if (why != Why::Ok && Busy()) Cancel(WhyName(why));
         if (!send) return;
-        if (msLeft >= 0 && msLeft <= kReleaseMs && !holds_.empty()) Cancel("time");
+        if (msLeft >= 0 && msLeft <= kReleaseMs && (!holds_.empty() || seq_.id)) Cancel("time");
         // releases first, so a key let go and a key pressed in one tick arrive in that order
         for (size_t i = 0; i < holds_.size();) {
             Hold& h = holds_[i];
@@ -232,15 +317,17 @@ public:
                 h.start = tick;
                 h.end = tick + static_cast<uint32_t>(h.ticks);
             }
-            if (h.down && (h.drop || tick >= h.end) && io.Button(h.input, false)) {
+            const bool gone = h.down && h.id && tick - h.start >= 2 && tick < h.end && io.Gone(h.input);
+            if (h.down && (h.drop || gone || tick >= h.end) && io.Button(h.input, false)) {
                 const Hold d = h;
                 holds_.erase(holds_.begin() + static_cast<std::ptrdiff_t>(i));
-                if (d.id && !Uses(d.id)) Finish(d.id, d.call, true, "", static_cast<int>(tick - d.start));
+                if (d.id && !Uses(d.id)) Finish(d.id, d.call, !gone, gone ? "gone" : "", static_cast<int>(tick - d.start));
                 continue;
             }
             ++i;
         }
         if (why != Why::Ok) return;
+        if (seq_.id) StepSequence(io);
         for (Hold& h : holds_) {
             if (h.down || !io.Button(h.input, true)) continue;
             h.down = true;
@@ -250,6 +337,7 @@ public:
         }
         StepSelect(sel_, io, "select");
         if (skip_.id) StepSelect(skip_, io, "skip");
+        if (set_.id) StepSet(io);
         if (aim_.id) StepAim(io);
     }
 
@@ -277,6 +365,24 @@ private:
         int id = 0, weapon = 0;
         uint32_t posted = 0;
         bool sent = false;
+    };
+
+    struct SetJob {
+        int id = 0;
+        Set what = Set::Fuse;
+        int want = 0, value = -1, tries = 0, changes = 0;
+        uint32_t posted = 0;
+        bool waiting = false, accepted = false;
+    };
+    struct Step {
+        SeqStep s;
+        int state;   // 0 to come, 1 down, 2 let go
+    };
+    struct Seq {
+        int id = 0;
+        uint32_t start = 0;
+        bool started = false;
+        std::vector<Step> steps;
     };
 
     const Hold* Find(int input) const {
@@ -311,6 +417,61 @@ private:
             Finish(s.id, call, false, s.sent ? "not-taken" : "post-failed", 0);
             s = Sel{};
         }
+    }
+
+    void StepSequence(Io& io) {
+        if (!seq_.started) {
+            seq_.started = true;
+            seq_.start = tick_;
+        }
+        const uint32_t t = tick_ - seq_.start;
+        bool left = false;
+        for (Step& s : seq_.steps)
+            if (s.state == 1) {
+                const bool gone = t >= static_cast<uint32_t>(s.s.at) + 2 && io.Gone(s.s.input);
+                if ((gone || t >= static_cast<uint32_t>(s.s.at + s.s.ticks)) && io.Button(s.s.input, false)) s.state = 2;
+            }
+        for (Step& s : seq_.steps) {
+            if (s.state == 0 && t >= static_cast<uint32_t>(s.s.at) && io.Button(s.s.input, true)) s.state = 1;
+            left |= s.state < 2;
+        }
+        if (left) return;
+        Finish(seq_.id, "sequence", true, "", static_cast<int>(t));
+        seq_ = Seq{};
+    }
+
+    void StepSet(Io& io) {
+        SetJob& s = set_;
+        const auto end = [&](bool ok, const char* why) {
+            Finish(s.id, SetCall(s.what), ok, why, 0);
+            set_ = SetJob{};
+        };
+        const int v = io.Value(s.what);
+        if (v < 0) return end(false, "no-worm");
+        if (v == s.want) {
+            if (s.what != Set::Worm) return end(true, "");
+            if (!s.accepted) {   // the worm is taken by a press of its own
+                if (!io.Press(s.what, s.want, true)) return end(false, "post-failed");
+                s.accepted = true;
+                s.posted = tick_;
+            } else if (tick_ - s.posted >= 5) {
+                end(true, "");
+            }
+            return;
+        }
+        if (s.accepted) return end(false, "not-taken");
+        if (v != s.value) {
+            if (s.value >= 0) ++s.changes;
+            s.value = v;
+            s.waiting = false;
+            s.tries = 0;
+        }
+        if (s.waiting && tick_ - s.posted < static_cast<uint32_t>(kSetTicks)) return;
+        if (s.tries >= kSetTries || s.changes > 32) return end(false, "not-taken");
+        if (!io.Press(s.what, s.want, false)) return end(false, "post-failed");
+        s.waiting = true;
+        s.posted = tick_;
+        ++s.tries;
     }
 
     // The gain the last post had, when it was big enough to tell.
@@ -372,6 +533,8 @@ private:
     std::vector<Hold> holds_;
     Aim aim_;
     Sel sel_, skip_;
+    SetJob set_;
+    Seq seq_;
     int next_ = 0;
     uint32_t tick_ = 0;
 };

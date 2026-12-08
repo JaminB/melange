@@ -110,6 +110,25 @@ struct WormExtra {
 void ObserveWorms(const Snapshot& s);
 WormExtra ExtraOf(int slot);
 
+// The movement utility the active worm has out (wum.game.utility): what its player sees of it. Addresses:
+// docs/re/hands-rope.md, hands-flight.md.
+struct UtilityState {
+    Utility kind = Utility::None;
+    int worm = -1;
+    bool active = false;   // it carries the worm now: hanging, flying, or the canopy is open
+    // rope
+    enum class Hook : uint8_t { Idle, Flying, Land, Object } hook = Hook::Idle;
+    int shots = -1;        // -1 unlimited
+    int bends = 0;
+    Vec3 anchor{};         // attached: the point it hangs from, and the length to it
+    float length = 0, angle = 0, spin = 0;   // angle from straight down (rad), and its change per tick
+    // jetpack
+    int fuel = 0;          // the number over the worm
+};
+bool ReadUtility(const Snapshot& s, UtilityState* out);   // false: none
+// The jetpack's number on screen for a Jetpack.Fuel value (0x5626e0).
+constexpr int FuelShown(int fuel) { return fuel <= 0 ? 0 : (2 * fuel + 500) / 1000; }
+
 // A sentry gun's position (+0x20, from its Update 0x56de80 [I]); false if unreadable.
 bool SentryPos(uintptr_t object, Vec3* out);
 // wum.game.var: an allowed name's value. false: not readable now (outside a match, or the store has no such value).

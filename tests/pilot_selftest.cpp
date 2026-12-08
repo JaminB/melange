@@ -121,6 +121,21 @@ struct Fake final : pl::Io {
     int weapon = 1, next = 0, selects = 0, mice = 0;
     uint32_t nextAt = 0;
     bool deaf = false, fail = false;
+    bool gone = false;                  // the rope or flyer is not there
+    int value = 3, valueMax = 5, presses = 0, accepts = 0;   // a setting a key cycles
+    std::vector<uint32_t> cycles;
+    bool Gone(int in) override { return gone && (pl::IsRope(in) || pl::IsFly(in)); }
+    int Value(pl::Set) override { return value; }
+    bool Press(pl::Set what, int want, bool accept) override {
+        ++presses;
+        if (accept) return ++accepts, true;
+        if (what == pl::Set::Fuse) {
+            if (!deaf) value = want;
+        } else {
+            cycles.push_back(now + 2);
+        }
+        return true;
+    }
     bool Button(int in, bool down) override {
         if (fail) return false;
         ev.push_back({now, in, down});
@@ -144,6 +159,8 @@ struct Fake final : pl::Io {
         return true;
     }
     void Apply() {
+        for (const uint32_t c : cycles)
+            if (c == now && !deaf) value = value % valueMax + 1;
         if (next && now >= nextAt && !deaf) weapon = next, next = 0;
         int dx = 0;
         for (const Move& m : moves)
@@ -329,6 +346,107 @@ void TestSelect() {
         Check(!g.r.Skipping() && !g.r.Busy(), "skip: is over");
     }
 }
+
+void TestExt() {
+    using pl::Set;
+    Check(pl::InputOf("RopeShorten") >= 0 && pl::InputOf("Input.Jump") == pl::InputOf("Jump") && pl::InputOf("Fire") < 0, "inputs: names");
+    Check(std::string(pl::InputMsg(pl::InputOf("FlyClimb"), true)) == "Fly.Pitch.Down.Pressed" &&
+              std::string(pl::InputMsg(pl::InputOf("RopeForward"), false)) == "NinjaRope.SwingForward.Off" &&
+              std::string(pl::InputMsg(pl::InputOf("JetForward"), true)) == "Input.Jetpack.ForwardPressed" &&
+              std::string(pl::InputMsg(pl::InputOf("Jump"), false)) == "Input.JumpReleased" && std::string(pl::InputMsg(pl::kFire, true)) == "Input.FirePressed",
+          "inputs: the engine's messages");
+    pl::GateIn s = Good();
+    s.phase = pl::Phase::Settle, s.steer = true;
+    Check(pl::Gate(s, pl::Need::PlayOrRetreat) == Why::Ok && pl::Gate(s, pl::Need::Play) == Why::Phase, "gate: the settle, while a walker or flyer lives");
+    s.inputOff = true;
+    Check(pl::Gate(s, pl::Need::PlayOrRetreat) == Why::Phase, "gate: not after the input is off");
+    for (const Set what : {Set::Fuse, Set::Herd}) {
+        Rig g;
+        const int id = g.r.StartSet(what, 2);
+        g.Step(40);
+        Check(g.io.value == 2 && g.io.presses == (what == Set::Fuse ? 1 : 4) && g.io.accepts == 0 && g.Find(id) && g.Find(id)->ok && !g.r.Busy(), "set: fuse at once, herd by cycling");
+    }
+    {
+        Rig g;
+        const int id = g.r.StartSet(Set::Fuse, 3);
+        g.Step(2);
+        Check(g.io.presses == 0 && g.Find(id) && g.Find(id)->ok, "set: there already");
+    }
+    {
+        Rig g;
+        const int id = g.r.StartSet(Set::Worm, 5);
+        g.Step(40);
+        Check(g.io.value == 5 && g.io.presses == 3 && g.io.accepts == 1 && g.Find(id) && g.Find(id)->ok && std::string(g.Find(id)->call) == "selectWorm", "set: a worm is cycled to, then taken");
+    }
+    {
+        Rig g;
+        g.io.deaf = true;
+        const int id = g.r.StartSet(Set::Herd, 1);
+        g.Step(400);
+        Check(g.io.presses == pl::kSetTries && g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "not-taken", "set: given up without effect");
+    }
+    {
+        Rig g;
+        const int id = g.r.StartSet(Set::Worm, 99);
+        g.Step(2000);
+        Check(g.Find(id) && !g.Find(id)->ok && !g.r.Busy(), "set: a worm that never comes up");
+    }
+    const int util = pl::InputOf("FireUtil"), fwd = pl::InputOf("RopeForward");
+    {
+        std::vector<pl::SeqStep> bad = {{util, 0, 5}, {util, 5, 3}};
+        Check(*pl::CheckSteps(bad), "sequence: no tick between two presses");
+        bad = {{util, 0, 0}};
+        Check(*pl::CheckSteps(bad), "sequence: an empty press");
+        bad = {{util, 2990, 20}};
+        Check(*pl::CheckSteps(bad), "sequence: too long");
+        bad.clear();
+        Check(*pl::CheckSteps(bad), "sequence: no steps");
+    }
+    {
+        Rig g;
+        std::vector<pl::SeqStep> st = {{pl::kFire, 60, 3}, {util, 0, 3}, {fwd, 20, 30}, {util, 4, 3}};
+        Check(!*pl::CheckSteps(st), "sequence: its steps");
+        const int id = g.r.StartSequence(st);
+        Check(g.r.Firing() && g.r.SeqUses(fwd) && g.r.Busy(), "sequence: is on");
+        g.Step(100);
+        const std::vector<std::pair<uint32_t, int>> want = {{0, util}, {3, util}, {4, util}, {7, util}, {20, fwd}, {50, fwd}, {60, pl::kFire}, {63, pl::kFire}};
+        bool same = g.io.ev.size() == want.size();
+        for (size_t i = 0; same && i < want.size(); ++i) same = g.io.ev[i].tick - g.io.ev[0].tick == want[i].first && g.io.ev[i].input == want[i].second && g.io.ev[i].down == (i % 2 == 0);
+        Check(same, "sequence: every key on its tick");
+        Check(g.Find(id) && g.Find(id)->ok && g.Find(id)->ticks == 63 && !g.r.Busy() && !g.r.Firing(), "sequence: its result");
+    }
+    {
+        Rig g;
+        const int id = g.r.StartSequence({{fwd, 0, 100}, {util, 50, 3}});
+        g.Step(10);
+        g.Step(1, Why::Menu);
+        Check(g.io.ev.size() == 2 && !g.io.ev[1].down && !g.r.Busy() && g.Find(id) && std::string(g.Find(id)->why) == "menu", "sequence: cancelled, its key is let go");
+        g.Step(100);
+        Check(g.io.ev.size() == 2, "sequence: nothing after it");
+    }
+    {
+        Rig g;
+        g.r.StartSequence({{fwd, 0, 100}});
+        g.Step(5);
+        Check(g.r.Abandon("turn-ended") == 1 && !g.r.Busy(), "sequence: abandoned with a key down");
+    }
+    {
+        Rig g;
+        g.r.StartSequence({{fwd, 0, 100}, {util, 40, 3}});
+        g.Step(10);
+        g.io.gone = true;
+        g.Step(60);
+        Check(g.io.ev.size() == 4 && g.io.ev[1].input == fwd && !g.io.ev[1].down && g.io.ev[1].tick - g.io.ev[0].tick == 10 && g.io.ev[2].input == util, "sequence: a lost rope lets its key go, the rest plays");
+    }
+    {
+        Rig g;
+        const int id = g.r.StartHold({fwd}, 100);
+        g.Step(10);
+        g.io.gone = true;
+        g.Step(3);
+        Check(g.io.ev.size() == 2 && g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "gone", "hold: ends with the rope");
+    }
+}
 }  // namespace
 
 int main() {
@@ -337,6 +455,7 @@ int main() {
     TestHolds();
     TestAim();
     TestSelect();
+    TestExt();
     std::printf("pilot_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -1116,6 +1116,8 @@ void TestReads() {
                std::string(rd::KindName(rd::Kind::Sentry)) == "sentry",
            "kind names");
 
+    Expect(rd::FuelShown(7500) == 15 && rd::FuelShown(6000) == 12 && rd::FuelShown(5700) == 11 && rd::FuelShown(0) == 0, "the jetpack's number");
+
     rd::MoveTracker t;
     const gs::Vec3 fwd{0.f, 0.3f, 0.2f}, back{0.f, 0.3f, -0.2f}, still{0.f, 0.f, 0.f};
     // yaw 0 faces +z

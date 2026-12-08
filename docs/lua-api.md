@@ -298,6 +298,7 @@ name it or get `nil, "no-viewer"`.
 | `wum.game.entities([kinds[, viewer]])` | An array of the match's objects, each `{kind, handle, type, label, pos, vel}`: `kind` is `"mine"`, `"barrel"`, `"crate"`, `"sentry"`, `"projectile"`, `"walker"` (Sheep, Old Woman and the other walking or hopping payloads) or `"flyer"` (Super Sheep, homing payloads); `kinds` picks one kind name or a list of them (default all; worms are in `wum.game.worms()`). `type` is the engine's class and `label` a payload's weapon (`"Bazooka"`, `"Landmine"`, `"Sheep"`). `pos` and `vel` (units per second) are LIVE: a payload's position is computed every frame the way the engine computes it at the current sim time. A payload also has `motion`: `"parabolic"` (with `p0`, `v0`, `a`, `t0`: the flight `p0 + v0 dt + a dt^2 / 2` in engine units from sim time `t0` ms, ready for `wum.game.sweep`), `"linear"` (a walker's straight leg: `p0`, `v0`, `t0`), or `"raw"` (the stored values, updated by the engine as it flies). A crate has `contents` (the item's resource name) only while the viewer's Crate Spy is active. The array's `now` field is the sim time (ms) the live values are for. `nil, "not-in-match"` outside a match. |
 | `wum.game.ammo(team[, viewer])` | `{[name] = count}` for every item the panel can hold, by resource name (`kWeaponBazooka`; a clone under its own name with its base's count): `-1` unlimited, `0` none or not yet available (a weapon delay), else the count, exactly what that team's weapon panel shows. `team` is a team slot (`wum.game.teams()[i].slot`). Only the viewer's own team or a team of its alliance; any other returns `nil, "not-allied"` (and `nil, "no-team"`, `"no-worm"`, `"unavailable"`). |
 | `wum.game.weapon(name)` | `{name, get}` for a weapon or utility container (a name starting `kWeapon` or `kUtility`: `"kWeaponBazooka"`, a clone's name), or `nil, "unknown weapon"`. `w:get(field)` reads a field by its schema name (the same names as `wum.sim.weapon`), for example `WormDamageMagnitude` or `IsLowGravity`; `nil, "unknown field"` (or `"unsupported"`) when it cannot. There is no `set`. |
+| `wum.game.utility()` | The Ninja Rope, Jetpack or Parachute the active worm has out, as its player sees it, or `nil`: `{kind, worm, active}`. `kind` is `"rope"`, `"jetpack"` or `"parachute"`; `active`: it carries the worm now. A rope: `hook` (`"idle"`, `"flying"`, `"land"`, `"object"`), `shots` (left; `-1` unlimited) and, attached, `anchor` (the point the worm hangs from), `length` (to it), `angle` (radians from straight down), `spin` (its change per tick) and `bends` (corners the rope goes round). A jetpack: `fuel`, the number over the worm (15 at the start). |
 
 The worm rows of `wum.game.worms()` gain:
 
@@ -1455,22 +1456,47 @@ the turn's end. Nothing moves the camera. Time is counted in sim ticks (20 ms), 
 | `select(weapon)` | Takes a weapon from the panel: its name (`"kWeaponBazooka"`, a clone's name; `"Bazooka"` does too), its id or a clone's vid. Also refused: `unknown-weapon`, `no-ammo`, `busy`. |
 | `aim{pitch=[, yaw=, tol=]}` | Aims an aimed weapon at `pitch` radians (-1.57 to 1.57, as `wum.game.worms()`'s `aim`), within `tol` (0.0015). |
 | `face{yaw=[, pitch=, tol=]}` | Turns the worm to `yaw` radians (as `wum.game.worms()`'s `yaw`). Walking sets the facing again. |
-| `hold(inputs, ticks)` | Holds an input, or a list of them, for `ticks` (1 to 3000). Returns the call's id and the ticks it gets: a hold ends 0.2 s before the turn's time does (`time` when none is left). Inputs: `MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `TurnLeft`, `TurnRight`, `AimUp`, `AimDown`, `FireUtil`. A backflip is two taps: `JumpBack` for 3 ticks and, when that has ended, again. Moves are relative to the camera. |
+| `hold(inputs, ticks)` | Holds an input, or a list of them, for `ticks` (1 to 3000). Returns the call's id and the ticks it gets: a hold ends 0.2 s before the turn's time does (`time` when none is left). Inputs: `MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `TurnLeft`, `TurnRight`, `AimUp`, `AimDown`, `FireUtil` and [those of the utilities and walkers](#utilities-walkers-and-flyers). A backflip is two taps: `JumpBack` for 3 ticks and, when that has ended, again. Moves are relative to the camera. |
 | `fire{holdTicks=}` or `fire{full=true}` | Holds fire for exactly that many ticks (1 to 1000), or to full power. Refused when the turn has no time for all of it (`time`) or a shot is being made (`busy`). |
 | `skip()` | Uses Skip Go, or the Prod without one. |
+| `fuse(n)` | Sets the fuse of the held weapon to 1 to 5 seconds. The worm keeps it for its other fuse weapons and later turns. Refused: `no-fuse` (the weapon has none), `busy`. |
+| `herd(n)` | The same for the number the held weapon launches, 1 to 5. No stock weapon has one (`no-herd`); never more than the ammo (`no-ammo`). |
+| `bounce("hi" or "lo")` | `true` for `"lo"`. `nil, "no-bounce"` for `"hi"`: the game has only the low bounce. |
+| `selectWorm(slot)` | In the worm-select mode (`status().choosing`): makes another living worm of the team the active one. Refused: `no-select`, `bad-worm`, `busy`. Ends with `not-taken` when the game does not switch. |
+| `detonate()` | The second press of a shot that walks or flies: sets off a Sheep, an Old Woman or a Starburst; a Super Sheep takes off at the first and drops at the next. Refused: `gone` (nothing is out), `no-effect` (a Scouser), `fuse` (a Starburst younger than 3.5 s), `water`, `busy`, `time`. |
+| `sequence(steps)` | Plays keys at exact ticks: up to 64 steps `{input, at = , ticks = }`, each pressed `at` ticks after the start and let go `ticks` later (all by tick 3000). `Fire` is an input here too. Refused: `busy` (another sequence, or a key that is held), `time` (the turn has no time for all of it). |
 | `cancel()` | Gives every call up and lets go of the keys. `true` when there was one. |
 | `signal(name[, text])` | Sends a control signal, in lockstep: `"Melange.PilotAlive"` with the team's index as text (see [developer-guide.md](developer-guide.md#ai-teams)). It goes out in any turn this machine owns, a person's too; else it waits for the next one. `true, "sent"` or `true, "queued"`, or `nil, why`. |
-| `status()` | `{busy, firing, held, queued}`: `held` lists the inputs that are down, `queued` counts the signals that wait. |
+| `status()` | `{busy, firing, held, queued, choosing, fuse, herd}`: `choosing` is true in the worm-select mode, `fuse` and `herd` are the active worm's (in an AI turn this machine plays); `held` lists the inputs that are down, `queued` counts the signals that wait. |
 
-`select`, `aim`, `face`, `hold`, `fire` and `skip` return an id, or `nil, why`; a bad argument raises. How a call ended
+`select`, `aim`, `face`, `hold`, `fire`, `skip`, `fuse`, `herd`, `selectWorm`, `detonate` and `sequence` return an id, or `nil, why`; a bad argument raises. How a call ended
 comes as the event `melange.pilot` `{type = "call", id, call, ok, why, ticks}`: `ticks` is the length a hold or shot had
 (`why` is absent when `ok`; else one of the reasons below, `replaced`, `cancelled`, `time`, `not-taken`, `no-effect`,
-`timeout`, `turn-ended`, `input-off`, ...). `{type = "signal", name, text, ok}`: a queued signal was sent.
+`timeout`, `gone`, `turn-ended`, `input-off`, ...). `{type = "signal", name, text, ok}`: a queued signal was sent.
 
 Why not, first match: `no-roster` (a match without AI teams), `replay`, `paused` (a
 [turn-start hold](developer-guide.md#the-turn-start-hold)), `not-owner` (not an AI team's turn, or another machine plays
 it), `paused` (the game or the network), `fallback` (the game's own AI plays the turn), `menu` (one is open here), `phase` (the countdown, the settle; in the
-retreat only `aim`, `face`, `hold` and `fire` are allowed).
+retreat, and in the settle while a walker or flyer lives, only `aim`, `face`, `hold`, `fire`, `detonate` and `sequence` are
+allowed).
+
+### Utilities, walkers and flyers
+
+Take the item with `select`. [docs/re](re/) has the models (`hands-rope.md`, `hands-flight.md`, `hands-walkers.md`).
+
+| Item | Inputs |
+|---|---|
+| Ninja Rope | `FireUtil` for 3 ticks fires the hook along the aim; hanging, the same lets go, and in the air fires again. While it hangs: `RopeShorten`, `RopeLengthen`, `RopeForward`, `RopeBackward` (swings the way the worm faces, and back). `wum.game.utility()` tells where it hangs. |
+| Jetpack | Hold `FireUtil` for thrust. `MoveForward` leans it forward and keeps the speed, `MoveLeft` and `MoveRight` turn, `JetForward` leans without keeping the speed. |
+| Parachute | `FireUtil` in the air opens it, and closes it again; it opens by itself in a long fall. The moves turn it. |
+| Sheep, Old Woman | `fire{holdTicks=3}`, then `detonate()`. An Old Woman (and a Scouser) is steered by `MoveLeft`, `MoveRight` and `Jump`. |
+| Super Sheep, Starburst | `fire{holdTicks=3}`, for the Super Sheep `detonate()` to take off; then `FlyLeft`, `FlyRight`, `FlyClimb`, `FlyDive`. A long turn also banks and dives: steer in short holds. |
+| Change Worm | `fire{holdTicks=6}`, then `selectWorm` once `status().choosing`. |
+| Icarus Potion (Redbull) | `fire{holdTicks=6}` to drink; 2.5 s later `Jump`, and `Jump` again in the air for each flap. |
+| Bubble Trouble, Skip Go, Surrender | `fire{holdTicks=6}`. |
+
+The `Rope` inputs need a rope that hangs and the `Fly` inputs something that flies: `hold` is refused (`gone`) without it, and
+ends when it goes.
 
 In an AI team's turn (a fallback one too) the machine that plays it takes none of its person's own game inputs: keys, mouse,
 pads and the weapon panel. The pause menu and chat still work.

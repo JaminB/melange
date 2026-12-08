@@ -1,7 +1,9 @@
 // wum.pilot (Melange 0.21): a client mod plays the AI teams this machine owns, through a player's own inputs. The work is
 // done by src/pilot. And wum.testing(): [Testing] Enabled.
 #include <cmath>
+#include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/config.h"
@@ -134,6 +136,81 @@ int Skip(lua_State* L) {
     return Id(L, id, why);
 }
 
+int Whole(lua_State* L, const char* fn, int lo, int hi) {
+    const lua_Integer n = luaL_checkinteger(L, 1);
+    if (n < lo || n > hi) return luaL_error(L, "wum.pilot.%s: %d to %d", fn, lo, hi);
+    return static_cast<int>(n);
+}
+int Fuse(lua_State* L) {
+    const int n = Whole(L, "fuse", 1, 5);
+    const char* why = "";
+    const int id = pl::SetFuse(n, &why);
+    return Id(L, id, why);
+}
+int Herd(lua_State* L) {
+    const int n = Whole(L, "herd", 1, 5);
+    const char* why = "";
+    const int id = pl::SetHerd(n, &why);
+    return Id(L, id, why);
+}
+// The game has no bounce setting (docs/re/hands-fuse.md 3.3): every throw is a low one.
+int Bounce(lua_State* L) {
+    const std::string_view s = luaL_checkstring(L, 1);
+    if (s != "hi" && s != "lo") return luaL_error(L, "wum.pilot.bounce: 'hi' or 'lo'");
+    const pl::Why w = pl::Available();
+    if (w != pl::Why::Ok) return Refused(L, pl::WhyName(w));
+    if (s == "hi") return Refused(L, "no-bounce");
+    lua_pushboolean(L, 1);
+    return 1;
+}
+int SelectWorm(lua_State* L) {
+    const int slot = Whole(L, "selectWorm", 0, 31);
+    const char* why = "";
+    const int id = pl::SelectWorm(slot, &why);
+    return Id(L, id, why);
+}
+int Detonate(lua_State* L) {
+    const char* why = "";
+    const int id = pl::Detonate(&why);
+    return Id(L, id, why);
+}
+
+int Sequence(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const lua_Integer n = luaL_len(L, 1);
+    if (n < 1 || n > pl::kMaxSteps) return luaL_error(L, "wum.pilot.sequence: a list of 1 to %d steps", pl::kMaxSteps);
+    // Read into plain memory first: luaL_error jumps over destructors.
+    pl::SeqStep buf[pl::kMaxSteps];
+    for (lua_Integer i = 1; i <= n; ++i) {
+        const int at = static_cast<int>(i);
+        lua_rawgeti(L, 1, i);
+        if (!lua_istable(L, -1)) return luaL_error(L, "wum.pilot.sequence: step %d is not a table", at);
+        lua_rawgeti(L, -1, 1);
+        const char* s = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+        const int in = std::strcmp(s, "Fire") == 0 || std::strcmp(s, "Input.Fire") == 0 ? pl::kFire : pl::InputOf(s);
+        if (in < 0) return luaL_error(L, "wum.pilot.sequence: step %d: %s is not an input", at, s);
+        lua_pop(L, 1);
+        int ok[2] = {};
+        lua_getfield(L, -1, "at");
+        const lua_Integer t = lua_tointegerx(L, -1, &ok[0]);
+        lua_getfield(L, -2, "ticks");
+        const lua_Integer len = lua_tointegerx(L, -1, &ok[1]);
+        if (!ok[0] || !ok[1] || t < 0 || t > pl::kMaxHoldTicks || len < 1 || len > pl::kMaxHoldTicks)
+            return luaL_error(L, "wum.pilot.sequence: step %d: at is 0 to %d and ticks 1 to %d", at, pl::kMaxHoldTicks, pl::kMaxHoldTicks);
+        lua_pop(L, 3);
+        buf[i - 1] = {in, static_cast<int>(t), static_cast<int>(len)};
+    }
+    const char *why = "", *bad = "";
+    int id = 0;
+    {
+        std::vector<pl::SeqStep> steps(buf, buf + n);
+        bad = pl::CheckSteps(steps);
+        if (!*bad) id = pl::Sequence(steps, &why);
+    }
+    if (*bad) return luaL_error(L, "wum.pilot.sequence: %s", bad);
+    return Id(L, id, why);
+}
+
 int Cancel(lua_State* L) {
     lua_pushboolean(L, pl::Cancel());
     return 1;
@@ -154,11 +231,21 @@ int Signal(lua_State* L) {
 
 int Status(lua_State* L) {
     const pl::Status s = pl::Now();
-    lua_createtable(L, 0, 4);
+    lua_createtable(L, 0, 7);
     lua_pushboolean(L, s.busy);
     lua_setfield(L, -2, "busy");
     lua_pushboolean(L, s.firing);
     lua_setfield(L, -2, "firing");
+    lua_pushboolean(L, s.choosing);
+    lua_setfield(L, -2, "choosing");
+    if (s.fuse >= 0) {
+        lua_pushinteger(L, s.fuse);
+        lua_setfield(L, -2, "fuse");
+    }
+    if (s.herd >= 0) {
+        lua_pushinteger(L, s.herd);
+        lua_setfield(L, -2, "herd");
+    }
     lua_pushinteger(L, s.queued);
     lua_setfield(L, -2, "queued");
     lua_createtable(L, static_cast<int>(s.held.size()), 0);
@@ -178,7 +265,9 @@ int Testing(lua_State* L) {
 void Shared(lua_State* L, int wum) {
     static const luaL_Reg kPilot[] = {{"available", Available}, {"ready", Ready}, {"select", Select}, {"aim", Aim},
                                       {"face", Face},           {"hold", Hold},   {"fire", Fire},     {"skip", Skip},
-                                      {"cancel", Cancel},       {"signal", Signal}, {"status", Status}, {nullptr, nullptr}};
+                                      {"cancel", Cancel},       {"signal", Signal}, {"status", Status},
+                                      {"fuse", Fuse},           {"herd", Herd},   {"bounce", Bounce}, {"selectWorm", SelectWorm},
+                                      {"detonate", Detonate},   {"sequence", Sequence}, {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kPilot);
     lua_setfield(L, wum, "pilot");

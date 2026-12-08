@@ -18,6 +18,8 @@
 #include <cstdlib>
 #include <iterator>
 #include <memory>
+#include <string>
+#include <string_view>
 
 #include "core/config.h"
 #include "core/events.h"
@@ -60,6 +62,10 @@ constexpr uintptr_t kWormData = 0x50bdf0;      // cdecl(slot) -> the worm's cont
 constexpr uintptr_t kActiveEntity = 0x95fb98;  // the active worm's entity; +0x30 slot, +0x31..+0x38 its held inputs
 constexpr uintptr_t kGetInt = 0x50b790;        // cdecl(const char** name, int*)
 constexpr uintptr_t kFrontendLayers = 0x97a614;
+constexpr uintptr_t kWormSelect = 0x95fa0c;    // WormSelectLogicEntity*: the worm-select mode (its constructor is 0x59a320)
+constexpr uintptr_t kRope = 0x95e114;          // NinjaRopeUtilityLogicEntity*; +0x38 mode (docs/re/hands-rope.md)
+constexpr uint32_t kWormFuse = 0xd4, kWormHerd = 0xdc;   // of the worm's container (docs/re/hands-fuse.md)
+constexpr uint32_t kStarburstLifeMs = 30000, kStarburstFuseMs = 3500;   // docs/re/hands-walkers.md
 constexpr size_t kMaxQueue = 16;
 
 // What a person may still do in an AI team's turn: chat, open the menu and use it. The engine replicates none of these.
@@ -134,6 +140,38 @@ int Ammo(int weapon) {
     return n;
 }
 
+// The walker or flyer of the shot (docs/re/hands-walkers.md), if one lives.
+struct Payload {
+    bool any = false, flyer = false, starburst = false, scouser = false, sea = false;
+    uint32_t expiry = 0;
+};
+Payload LivePayload() {
+    static std::vector<gamestate::Entity> buf(512);
+    Payload p;
+    const int n = gamestate::Entities(buf.data(), static_cast<int>(buf.size()));
+    for (int i = 0; i < n && i < static_cast<int>(buf.size()); ++i) {
+        const gamestate::Entity& e = buf[static_cast<size_t>(i)];
+        const std::string_view type = e.type;
+        const bool fly = type.starts_with("FlyingPayload"), star = type.starts_with("Starburst");
+        if (!fly && !star && !type.starts_with("WalkingPayload") && !type.starts_with("JumpingPayload")) continue;
+        gamestate::reads::VarValue water{};
+        if (!fly && !star && gamestate::reads::ReadVar("Water.Level", &water) && !water.isVec && e.livePos.y < static_cast<float>(water.num)) {
+            p.sea = true;   // sinking: it only waits to be taken away
+            continue;
+        }
+        p.any = true;
+        p.flyer |= fly || star;
+        p.starburst |= star;
+        p.scouser |= std::string_view(e.label).starts_with("Scouser");
+        p.expiry = Rd<uint32_t>(e.object + 0x58);
+    }
+    return p;
+}
+bool RopeAttached() {
+    const uint32_t rope = Rd<uint32_t>(kRope), mode = rope ? Rd<uint32_t>(rope + 0x38) : 0;
+    return mode == 3 || mode == 4;
+}
+
 // ---------------------------------------------------------------- the gate
 Phase PhaseNow() {
     gamestate::TurnInput in;
@@ -170,6 +208,7 @@ GateIn Look(bool inTick) {
     g.stock = teams::cpu::Stock() || teams::cpu::Fallback(team);
     g.menu = Rd<int32_t>(kFrontendLayers) != 0;
     g.phase = PhaseNow();
+    if (g.phase == Phase::Settle && g.computer && g.local && !g.inputOff) g.steer = LivePayload().any;
     return g;
 }
 
@@ -187,6 +226,8 @@ bool Locked() {
 int MsLeft() {
     if (g_noMargin) return -1;
     const Phase p = PhaseNow();
+    // The retreat's end does not end a walker or a flyer, nor its owner's hold on it.
+    if (p == Phase::Retreat && LivePayload().any) return -1;
     const int v = p == Phase::Play ? GetInt("TurnTimeRemaining") : p == Phase::Retreat ? GetInt("RetreatTimeRemaining") : -1;
     return v > 0 ? v : -1;   // 0: a clock that does not run
 }
@@ -235,7 +276,24 @@ bool FindClone(int vid, weapons::CloneInfo* out) {
 
 struct GameIo final : Io {
     bool Button(int input, bool down) override {
-        return PostButton(std::string("Input.") + InputName(input) + (down ? "Pressed" : "Released"));
+        return PostButton(InputMsg(input, down));
+    }
+    bool Gone(int input) override {
+        if (IsRope(input)) return !RopeAttached();
+        return IsFly(input) && !LivePayload().flyer;
+    }
+    int Value(Set what) override {
+        if (what == Set::Worm) return ActiveSlot();
+        const uint32_t w = ActiveWorm();
+        return w ? Rd<int32_t>(w + (what == Set::Fuse ? kWormFuse : kWormHerd), -1) : -1;
+    }
+    bool Press(Set what, int want, bool accept) override {
+        switch (what) {
+            case Set::Fuse: return PostButton("Input.Fuse" + std::to_string(want) + "Pressed");
+            case Set::Herd: return PostButton("Input.FusePressed") && PostButton("Input.FuseReleased");
+            case Set::Worm: return PostButton(accept ? "Input.WormSelectAcceptPressed" : "Input.WormSelectCyclePressed");
+        }
+        return false;
     }
     bool Mouse(int dx, int dy) override {
         const bus::MsgId id = bus::IdOf("Input.AimMouse");
@@ -639,6 +697,10 @@ int AimAt(const AimGoal& g, const char* call, const char** why) {
 
 int HoldInputs(const std::vector<int>& inputs, int ticks, int* granted, const char** why) {
     if (!Allowed(Need::PlayOrRetreat, why)) return 0;
+    for (const int in : inputs) {
+        if (g_run.SeqUses(in)) return Refuse(why, "busy");
+        if (g_io.Gone(in)) return Refuse(why, "gone");
+    }
     *granted = Runner::Grant(ticks, MsLeft());
     if (*granted < 1) return Refuse(why, "time");
     return g_run.StartHold(inputs, *granted);
@@ -663,6 +725,79 @@ int Skip(const char** why) {
     const int w = testtools::SkipWeapon(Ammo(testtools::kSkipGo), Ammo(testtools::kProd));
     if (w < 0) return Refuse(why, "no-ammo");
     return g_run.StartSkip(w);
+}
+
+namespace {
+// The container's name of the weapon the active worm holds (a clone's own), "" when none.
+std::string HeldWeapon(int* base) {
+    const uint32_t w = ActiveWorm();
+    const int held = w ? Rd<int32_t>(w + 0xf4) : 0, clone = weapons::Live() ? weapons::ActiveClone() : -1;
+    *base = held;
+    weapons::CloneInfo c[weapons::kMaxClones];
+    const int n = clone >= 0 ? weapons::Declared(c, weapons::kMaxClones) : 0;
+    for (int i = 0; i < n && i < weapons::kMaxClones; ++i)
+        if (c[i].live && c[i].k == clone && c[i].base == held) return c[i].name;
+    const char* e = held > 0 && held < eng::kEnumCount ? eng::EnumName(held) : nullptr;
+    return e ? e : "";
+}
+bool HeldHas(const char* field, int* base) {
+    const std::string name = HeldWeapon(base);
+    gamestate::reads::FieldValue v{};
+    return !name.empty() && !gamestate::reads::WeaponField(name.c_str(), field, &v) && v.type == gamestate::reads::FieldValue::Type::Bool && v.b;
+}
+}  // namespace
+
+int SetFuse(int seconds, const char** why) {
+    int base = 0;
+    if (!Allowed(Need::Play, why)) return 0;
+    if (!HeldHas("HasAdjustableFuse", &base)) return Refuse(why, "no-fuse");
+    if (g_run.Firing() || g_run.Skipping()) return Refuse(why, "busy");
+    return g_run.StartSet(Set::Fuse, seconds);
+}
+
+int SetHerd(int n, const char** why) {
+    int base = 0;
+    if (!Allowed(Need::Play, why)) return 0;
+    if (!HeldHas("HasAdjustableHerd", &base)) return Refuse(why, "no-herd");
+    const int ammo = Ammo(base);
+    if (ammo >= 0 && n > ammo) return Refuse(why, "no-ammo");
+    if (g_run.Firing() || g_run.Skipping()) return Refuse(why, "busy");
+    return g_run.StartSet(Set::Herd, n);
+}
+
+int SelectWorm(int slot, const char** why) {
+    if (!Allowed(Need::Play, why)) return 0;
+    if (!Rd<uint32_t>(kWormSelect)) return Refuse(why, "no-select");
+    gamestate::Snapshot s;
+    bool ok = false;
+    if (gamestate::Read(&s))
+        for (int i = 0; i < s.wormCount; ++i) ok |= s.worms[i].slot == slot && s.worms[i].alive && s.worms[i].team == Facts().Current();
+    if (!ok) return Refuse(why, "bad-worm");
+    if (g_run.Busy()) return Refuse(why, "busy");
+    return g_run.StartSet(Set::Worm, slot);
+}
+
+int Detonate(const char** why) {
+    if (!Allowed(Need::PlayOrRetreat, why)) return 0;
+    const Payload p = LivePayload();
+    if (!p.any) return Refuse(why, p.sea ? "water" : "gone");
+    if (p.scouser) return Refuse(why, "no-effect");
+    if (p.starburst && p.expiry > gamestate::SimTimeMs() + kStarburstLifeMs - kStarburstFuseMs) return Refuse(why, "fuse");
+    if (g_run.Firing() || g_run.Skipping()) return Refuse(why, "busy");
+    if (Runner::Grant(kDetonateTicks, MsLeft()) < kDetonateTicks) return Refuse(why, "time");
+    return g_run.StartHold({kFire}, kDetonateTicks, "detonate");
+}
+
+int Sequence(const std::vector<SeqStep>& steps, const char** why) {
+    if (!Allowed(Need::PlayOrRetreat, why)) return 0;
+    if (g_run.Sequence() || g_run.Skipping()) return Refuse(why, "busy");
+    int last = 0;
+    for (const SeqStep& s : steps) {
+        if (g_run.Holding(s.input)) return Refuse(why, "busy");
+        last = std::max(last, s.at + s.ticks);
+    }
+    if (Runner::Grant(last, MsLeft()) < last) return Refuse(why, "time");
+    return g_run.StartSequence(steps);
 }
 
 bool Cancel() {
@@ -697,6 +832,11 @@ Status Now() {
     Status s;
     s.firing = g_run.Firing();
     s.busy = g_run.Busy();
+    s.choosing = Rd<uint32_t>(kWormSelect) != 0;
+    if (const GateIn g = Look(false); g.computer && g.local) {
+        s.fuse = g_io.Value(Set::Fuse);
+        s.herd = g_io.Value(Set::Herd);
+    }
     g_run.EachHeld([&](int in, bool down) {
         if (down) s.held.push_back(InputName(in));
     });

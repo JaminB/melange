@@ -34,6 +34,7 @@ int Ammo(const Snapshot& s, int viewer, int team, AmmoEntry* out, int max, const
 void MarkLocalTeams(Snapshot*) {}
 int g_observed = 0;
 void ObserveWorms(const Snapshot&) { ++g_observed; }
+bool ReadUtility(const Snapshot&, UtilityState*) { return false; }
 WormExtra g_extra{Move::Backflipping, 2, true, 500, 1000};
 WormExtra ExtraOf(int) { return g_extra; }
 bool SentryPos(uintptr_t object, Vec3* out) {

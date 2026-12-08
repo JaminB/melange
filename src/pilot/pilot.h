@@ -22,6 +22,11 @@ int AimAt(const AimGoal& g, const char* call, const char** why);
 int HoldInputs(const std::vector<int>& inputs, int ticks, int* granted, const char** why);
 int Fire(int ticks, const char** why);             // ticks 0: until the weapon is at full power
 int Skip(const char** why);
+int SetFuse(int seconds, const char** why);        // 1..5; the held weapon has an adjustable fuse
+int SetHerd(int n, const char** why);              // 1..5, at most the ammo; the held weapon has an adjustable herd
+int SelectWorm(int slot, const char** why);        // in the worm-select mode: a living worm of the turn's team
+int Detonate(const char** why);                    // the second press: a Sheep, an Old Woman, a Super Sheep, a Starburst
+int Sequence(const std::vector<SeqStep>& steps, const char** why);   // steps that CheckSteps passed
 bool Cancel();
 
 // A weapon's id from its engine name (kWeaponBazooka, bazooka) or a clone's resource name; -1 unknown.
@@ -36,6 +41,8 @@ void AddSignal(const char* name);
 
 struct Status {
     bool firing = false, busy = false;
+    bool choosing = false;       // the worm-select mode is on
+    int fuse = -1, herd = -1;    // the active worm's, in an AI turn this machine plays; -1: none
     std::vector<std::string> held;
     int queued = 0;
 };
