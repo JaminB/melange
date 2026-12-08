@@ -388,11 +388,13 @@ the net part is three more one-byte rows of the bounds set; `Part::Net` is set w
 | 0x708025 (`WXNET.Player%dTalking`) | none | Voice icons, one per player. Players are always teams 0..3 (AI teams come after them). |
 
 LocalNet, 2 people + 4 AI teams (two per machine, 4 alliances): 24 full turns, `pt desync` PASS (36200 ticks, 0 diverged), every
-turn of teams 4 and 5 played by its owner's machine (lease L-20261208-025622-4750). Not run: a player leaving in a turn of
-team 4..7.
+turn of teams 4 and 5 played by its owner's machine (lease L-20261208-025622-4750).
 
 **Seat takeover** (task t8-takeover): the owner key of a team 4..7 is in two places, Team.Data +0x18 and Melange's slot
 (`t8::start`), where teams 0..3 have GameInitData's `Ti_Player`. `Rewrite` in `teams/takeover/takeover.cpp` changes both.
+LocalNet, 3 people + 3 AI teams, one player leaving with teams 0, 4 and 5: in another's turn (lease L-20261208-153518-a32f) and
+in its team 5's turn (L-20261208-163045-e71f). The host's machine played all three teams on for 21 turns of the match; `pt desync` PASS.
+Not run: a surrender (no takeover) in a turn of team 4..7.
 
 ## WormManager layer (task t8-wormmgr, built)
 
