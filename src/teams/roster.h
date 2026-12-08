@@ -72,6 +72,10 @@ struct RosterSpec {
     std::vector<RosterAi> ai;
     std::vector<std::vector<std::string>> sides;
     bool sidesNumeric = false;            // sides hold frontend team numbers "1".."4" (offline)
+    struct {
+        bool on = false;
+        int level = 3, afkTurns = 2;
+    } takeover;                           // see rules::TakeoverSpec
     int worms[kEngineTeams] = {};         // the document's counts for the human teams (0 = the lobby's)
 };
 struct RosterOptions {

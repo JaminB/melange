@@ -117,6 +117,7 @@ Names:
   - Events that C++ modules post with `melange::lua::PostEvent` (to every listener) or `melange::lua::PostEventTo`
     (to one mod's listeners, Melange 0.12).
   - `melange.pilot` `{type, ...}` (Melange 0.21): how a [`wum.pilot`](#wumpilot) call ended.
+  - `melange.seats` `{type, ...}` (Melange 0.21): a seat was taken over or given back, see [`wum.seats`](#wumseats).
 - **Mod events:** `mod.<id>.<name>` from `wum.events.emit`.
 
 ## `wum.timers`
@@ -1512,6 +1513,32 @@ end)
 ```
 
 `wum.testing()` is `true` when `Melange.ini` has `[Testing] Enabled=1`.
+
+## `wum.seats`
+
+Melange 0.21, client side. The seats of a match whose rules let the computer take them over (`teams.takeover.on`); how that
+works is in [developer-guide.md](developer-guide.md#seat-takeover). A team whose player leaves goes to the host's machine by
+itself. A mod decides about players who are there but do nothing, and gives them a way back.
+
+| Call | |
+|---|---|
+| `list()` | `{host, holding, level, afkTurns, seats}`, or `nil, "off"` in a match without takeover. `host`: this machine is the lobby's host. `holding`: the match waits while the machines agree on the end of a turn whose player left. `level` and `afkTurns` are the document's. `seats` lists the teams that play (below). |
+| `take(team)` | The host only: the computer plays a person's `team`, on that person's machine, from the end of the current turn. `true`, or `nil, why`: `off`, `no-team`, `not-host`, `not-human`. Core asks until it happened. |
+| `reclaim(team)` | This machine's person wants its seat back. `true, "sent"` (at the end of this turn), `true, "queued"` (another machine's turn: it is sent in this machine's next turn, at whose end it applies), or `nil, why`: `off`, `no-team`, `not-yours` (or a reason of `wum.pilot.signal`). |
+
+A seat is `{team, owner, player, level, idleTurns, computer, roster, taken, here, gone, taking, returning, reclaimable}`: the first
+five as [`wum.sim.cpu`](#ai-teams) has them; `computer`: an AI team or a taken seat; `here`: its player is this machine's; `gone`: its
+player left; `taking`, `returning`: an order for it waits; `reclaimable`: `reclaim` is for this machine to call.
+
+The event `melange.seats` `{type, team, player}` tells what happened: `gone` (a `player` left, not in its turn), `holding` (one left
+in its turn), then for each team `taken` (a person's seat), `moved` (the computer's team, to another machine) or `returned`.
+
+```lua
+local s = wum.seats.list()
+for _, x in ipairs(s and s.host and s.seats or {}) do
+  if not x.computer and x.idleTurns >= s.afkTurns then wum.seats.take(x.team) end
+end
+```
 
 ## `wum.wormsign`
 

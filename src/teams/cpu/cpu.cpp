@@ -25,6 +25,7 @@
 #include "melange/wormsign.h"
 #include "net/net.h"
 #include "teams/apply.h"
+#include "teams/takeover/takeover.h"
 #include "teams/w32/w32.h"
 #include "weapons/engine.h"
 #include "weapons/fields.h"
@@ -292,6 +293,8 @@ void OnTurnEnded(const bus::MessageView&, void*) {
 }
 bool g_saidInput = false;
 void OnInput(const bus::MessageView& m, void* axis) {
+    // A turn the takeover ended: what its player sent past that end reached some machines and not others.
+    if (takeover::DropsInputs()) return bus::DropCurrent();
     if (m.caller >= kScriptFrom && m.caller < kScriptTo) return;
     if (axis) {
         int32_t v[2] = {0, 0};
@@ -307,6 +310,7 @@ void OnInput(const bus::MessageView& m, void* axis) {
     g_s.OnInput();
 }
 void OnAlive(const bus::MessageView& m, void*) {
+    if (takeover::DropsInputs()) return;
     uintptr_t p = 0;
     char text[16] = {};
     if (!m.Get(8, p) || !p) return;
@@ -524,6 +528,11 @@ void Take(int team, int level, const std::string& persona, int64_t seed, const s
     if (!g_on) return;
     g_s.Take(team, level, persona, seed, player);
     LOG_INFO("[cpu] takeover: team %d level %d player %s turn %u", team, level, player.c_str(), g_s.Turn());
+}
+void Move(int team, const std::string& player) {
+    if (!g_on) return;
+    g_s.Move(team, player);
+    LOG_INFO("[cpu] takeover: team %d plays on at level %d for player %s turn %u", team, g_s.t[team].level, player.c_str(), g_s.Turn());
 }
 void GiveBack(int team) {
     if (!g_on) return;

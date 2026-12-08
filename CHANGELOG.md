@@ -2,6 +2,13 @@
 
 ## 0.21.0 (in progress)
 
+### Seat takeover (core-takeover)
+
+- With `teams.takeover.on`, a player who leaves an online match no longer surrenders: the host's machine plays that player's teams on,
+  in lockstep, also when the player left in its own turn or was the host.
+- `wum.seats`: the seats of the match, an idle player's seat for the computer (`take`) and back again (`reclaim`).
+  docs/developer-guide.md "Seat takeover".
+
 ### Teams 5 to 8 for mods and Wormsign (t8-state)
 
 - `wum.game.teams()`, `wum.game.turn()`, Oasis `state.get` and the SDK's `gamestate::Snapshot` know teams 5 to 8. The snapshot's

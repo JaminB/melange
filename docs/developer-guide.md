@@ -1326,6 +1326,66 @@ lines count what it dropped. The hooks are in only in a match with a roster. Ver
 `pilot.hitch <ms> [fire]` (a slow frame, or one across every shot's release), `pilot.raw <poster> <message> [a] [b]` (a post as
 a person's) and `pilot.test lock|margin 0|1`.
 
+## Seat takeover
+
+With `teams.takeover.on` in the rules document, a team whose player leaves an online match is played on by the computer. The
+code is `src/teams/takeover`: `logic.h` is game-free (`takeover_selftest`), `takeover.cpp` is the glue. Hooks, peer channel
+and subscriptions are there only in such a match; every other match keeps the game's own rule, a surrender. There are two
+kinds of takeover:
+
+| | Who decides | What changes, at a turn's end on every machine |
+|---|---|---|
+| **Drop** | Core, on the lobby's host, as soon as a team's player is gone | Every team that player played goes to the host: the player key in the start data and in the team (`+0x18`) becomes the host's, so the engine itself gives it the turns. A person's seat plays at `takeover.level`. An AI team, or a seat taken before, keeps its level, persona and seed. |
+| **AFK** | A client mod on the host, with [`wum.seats.take`](lua-api.md#wumseats) | No key changes: the person's own machine plays the seat at `takeover.level`, until its person takes it back (`wum.seats.reclaim`). |
+
+Mods play a taken seat as they play a roster AI team: `wum.game.turn().pilot` is `true` on the machine that has it and
+`wum.pilot` acts there. From the first takeover on, the match writes no stats and no save.
+
+**Orders.** A machine can only send into the match in its own turn. So the host sends its order over a peer channel of Melange's
+own (`melange-seats`), once a second, and the machine whose turn it is posts it as the replicated string `Melange.Takeover`
+(the host posts it itself in its own turn). Every machine applies it at the same tick and carries it out at that turn's
+`GameLogic.Turn.Ended`, before the next turn's `Turn.Started` picks its player. An order has an epoch; a machine ignores one
+it has seen. The host asks again until the match has the order, and a new host after a migration finds out by itself which
+teams' players are gone, so nothing is lost with a machine. `Melange.Reclaim` works the same way, posted by the machine that wants
+its seat back, in its next own turn at the latest. Wormsign records both messages.
+
+**A player who leaves in its own turn.** Each machine notices at its own time, so each would end the turn at another tick.
+Instead they all stop and agree:
+
+1. `SurrenderPlayer` (0x708a97) is not run for the turn's player. The machine keeps the throttle paused and reports every 0.3 s
+   over the channel: the turn, its clock and its *lead*, the last time sync from the player who left. It has that player's inputs up
+   to the lead, and the throttle never let it run further.
+2. When every player who is left reports the same turn and the same host, the host picks the earliest lead and sends the decision.
+   Up to that time all machines have the same inputs. After 45 s without a report it decides without that machine.
+3. Every machine runs to that time, posts `GameLogic.EndTurn.Immediate`, drops inputs of the player who left that come later, and
+   at the turn's end hands over its teams. So the next turn may already be one of them.
+
+When the player's machine had finished the turn (its last time sync said "run to the end"), nothing is stopped; a machine that
+missed that sync learns it from the others' reports. A turn that starts for a player who is gone already (the `Turn.Started` path,
+0x7088ef) is stopped and agreed on in the same way; that one turn is lost. During a host migration nobody decides. When
+the old host had the turn, the turn's messages are not thrown away (0x540ea0) and the throttle's mask, which only that player
+would have filled, is filled.
+
+If machines lagged so far apart that one had run past another's lead, the log says `may differ`: that match can desync, as it
+does in the game. A Wormsign replay of a match in which a player left in its own turn is not exact from there on: the agreed end
+is no input.
+
+**Two players.** When one of two leaves, the engine drops the net session and the match goes on locally; the machine that is left
+plays all the seats of the other, from that moment.
+
+**Teams 5 to 8.** `Rewrite` in `takeover.cpp` writes the key of a team past the fourth into the team only. The copy that
+`teams/t8/t8_init.cpp` serves in place of the start data is to be written there too.
+
+```
+[takeover] SurrenderPlayer: the player of turn 8, ST:dbba2, is gone; team 0, lead 151220, simT=149240, host ST:dbba0
+[takeover] decision (made here): turn 8 ends at simT=151220 (now 149240, lead 151220), ST:dbba2's teams go to ST:dbba0
+[takeover] team 0 (human) goes from ST:dbba2 to ST:dbba0, level 3, after turn 8 (decision), simT=153640
+[takeover] order '1;1;afk;0;3' at simT=90120 turn 5: applies at this turn's end
+[takeover] team 0 goes back to ST:dbba2 after turn 12, simT=201980
+```
+
+Verbs: `seats.status`, `seats.take <team>` (the host), `seats.reclaim <team>`.
+
 ## Roster test modes
 
 Two `[CpuTest]` keys change how a rules document's AI teams (docs/rules.md "AI teams") are written. They are for tests

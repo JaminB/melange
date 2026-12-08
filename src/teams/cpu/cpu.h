@@ -32,5 +32,6 @@ bool PostAlive(int team, const char** why);
 // For the takeover, at the same sim tick on every machine.
 void Take(int team, int level, const std::string& persona, int64_t seed, const std::string& player);
 void GiveBack(int team);
+void Move(int team, const std::string& player);
 
 }  // namespace melange::teams::cpu

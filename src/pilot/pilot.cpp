@@ -824,6 +824,12 @@ Sent Signal(const std::string& name, const std::string& text, const char** why) 
     return Sent::Queued;
 }
 
+bool SignalNow() { return SignalGate(Look(false)); }
+Sent CoreSignal(const char* name, const std::string& text, const char** why) {
+    if (SignalNow() && SendStr(name, text.c_str())) return Sent::Now;
+    return *why = "not-now", Sent::Refused;
+}
+
 void AddSignal(const char* name) {
     if (std::find(g_signals.begin(), g_signals.end(), name) == g_signals.end()) g_signals.push_back(name);
 }

@@ -44,4 +44,6 @@ struct Hooks {
     void (*lobby)(LobbyEvent e) = nullptr;
 };
 void SetHooks(const Hooks& h);
+// A channel of Melange's own: its messages go to `fn` and to no hook, until the channel is closed.
+void SetCoreHandler(ChannelId ch, void (*fn)(const Delivery& d));
 }  // namespace melange::peerbus

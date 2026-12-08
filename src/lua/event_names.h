@@ -47,4 +47,7 @@ inline constexpr const char kNote[] = "melange.note";
 // wum.pilot (every listener, Melange 0.21): {type = "call", id, call, ok, why?, ticks} when a call ended, {type = "signal",
 // name, text, ok} when a queued signal was sent.
 inline constexpr const char kPilot[] = "melange.pilot";
+
+// wum.seats (every listener, Melange 0.21): {type, team?, player?}; type "gone", "holding", "taken", "moved", "returned".
+inline constexpr const char kSeats[] = "melange.seats";
 }  // namespace melange::sandbox::ev

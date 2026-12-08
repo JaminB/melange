@@ -38,6 +38,9 @@ enum class Sent : uint8_t { Refused, Now, Queued };
 Sent Signal(const std::string& name, const std::string& text, const char** why);
 // For core modules: `name` becomes a signal. The caller registers the message itself before the first post.
 void AddSignal(const char* name);
+// For core modules: a message of their own, only now (never queued). SignalNow: this machine may send one now.
+bool SignalNow();
+Sent CoreSignal(const char* name, const std::string& text, const char** why);
 
 struct Status {
     bool firing = false, busy = false;

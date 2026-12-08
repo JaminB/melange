@@ -748,6 +748,11 @@ target_compile_definitions(controls_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMA
 target_compile_options(controls_selftest PRIVATE /W4 /utf-8 /permissive-)
 
 # wum.pilot without the game (src/pilot/logic.h): the gate, the signal gate, the input lock and the tick runner.
+# Seat takeover without the game (src/teams/takeover/logic.h): the orders and the agreement on a dead player's turn.
+add_executable(takeover_selftest EXCLUDE_FROM_ALL tests/takeover_selftest.cpp)
+target_include_directories(takeover_selftest PRIVATE src)
+target_compile_definitions(takeover_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(takeover_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 add_executable(pilot_selftest EXCLUDE_FROM_ALL tests/pilot_selftest.cpp)
 target_include_directories(pilot_selftest PRIVATE src)
 target_compile_definitions(pilot_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

@@ -117,6 +117,15 @@ public:
         x.idleTurns = 0;
         x.marked = false;
     }
+    // A computer's team goes to another player's machine, which plays it as it was.
+    void Move(int team, const std::string& player) {
+        if (!Valid(team) || !t[team].Computer()) return;
+        Team& x = t[team];
+        x.player = player;
+        if (x.roster) x.owner = player;
+        x.idleTurns = 0;
+        x.marked = false;
+    }
     void GiveBack(int team) {
         if (!Valid(team) || !t[team].taken) return;
         Team& x = t[team];
