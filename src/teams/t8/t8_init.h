@@ -11,5 +11,7 @@ w32::PatchSet Set();   // init_patches.inc, bound to t8_init.cpp's tables
 void Begin();          // the set was just written: no team 4..7, no sentry
 // Teams 4..4+n-1 of this match, for the GameInitData accessors (main thread).
 void SetTeams(const TeamBlock* blocks, int n);
+// Seat takeover: `team` (4..7) now belongs to the player with this key. False: this match has no such team.
+bool SetPlayer(int team, const char* key);
 
 }  // namespace melange::teams::t8::start

@@ -391,8 +391,8 @@ LocalNet, 2 people + 4 AI teams (two per machine, 4 alliances): 24 full turns, `
 turn of teams 4 and 5 played by its owner's machine (lease L-20261208-025622-4750). Not run: a player leaving in a turn of
 team 4..7.
 
-**For t8-takeover:** the owner key of a team 4..7 is in two places, Team.Data +0x18 and Melange's slot (`t8::start::SetTeams`),
-where teams 0..3 have GameInitData's `Ti_Player`. A takeover has to change both.
+**Seat takeover** (task t8-takeover): the owner key of a team 4..7 is in two places, Team.Data +0x18 and Melange's slot
+(`t8::start`), where teams 0..3 have GameInitData's `Ti_Player`. `Rewrite` in `teams/takeover/takeover.cpp` changes both.
 
 ## WormManager layer (task t8-wormmgr, built)
 

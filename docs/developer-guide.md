@@ -1373,8 +1373,8 @@ is no input.
 **Two players.** When one of two leaves, the engine drops the net session and the match goes on locally; the machine that is left
 plays all the seats of the other, from that moment.
 
-**Teams 5 to 8.** `Rewrite` in `takeover.cpp` writes the key of a team past the fourth into the team only. The copy that
-`teams/t8/t8_init.cpp` serves in place of the start data is to be written there too.
+**Teams 5 to 8** are taken over in the same way. The start data has no slot for them, so their key is changed in the copy that
+`teams/t8/t8_init.cpp` serves in its place (`t8::start::SetPlayer`), and in the team.
 
 ```
 [takeover] SurrenderPlayer: the player of turn 8, ST:dbba2, is gone; team 0, lead 151220, simT=149240, host ST:dbba0

@@ -28,6 +28,8 @@
 #include "pilot/pilot.h"
 #include "teams/cpu/cpu.h"
 #include "teams/nostats.h"
+#include "teams/t8/t8.h"
+#include "teams/t8/t8_init.h"
 #include "teams/takeover/logic.h"
 #include "weapons/engine.h"
 
@@ -387,11 +389,12 @@ void HostFrame(double now) {
 
 // ---------------------------------------------------------------- applying, at the turn's end on every machine
 // The slot's player key: CurrentPlayer (0x706432) compares the team's with the start data's and the players'.
-// Teams 4..7 have no start data of the engine's: theirs is t8::start's (task t8-takeover writes it here).
+// Teams 4..7 have no start data of the engine's: theirs is t8::start's.
 void Rewrite(int team, const std::string& key) {
     const uintptr_t in = InitData(), t = TeamAt(team);
     bool ok = t && weapons::engine::AssignXString(t + 0x18, key.c_str());
-    if (team < 4) ok = in && weapons::engine::AssignXString(in + kKeyOff[team], key.c_str()) && ok;
+    if (team < t8::kVanillaTeams) ok = in && weapons::engine::AssignXString(in + kKeyOff[team], key.c_str()) && ok;
+    else ok = t8::start::SetPlayer(team, key.c_str()) && ok;
     LOG_INFO("[takeover] team %d's player key is now %s%s", team, key.c_str(), ok ? "" : " (WRITE FAILED)");
 }
 void Drop(const std::string& key, const std::string& to, int level, const char* why) {

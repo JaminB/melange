@@ -8,6 +8,7 @@
   in lockstep, also when the player left in its own turn or was the host.
 - `wum.seats`: the seats of the match, an idle player's seat for the computer (`take`) and back again (`reclaim`).
   docs/developer-guide.md "Seat takeover".
+- Teams 5 to 8 are taken over too.
 
 ### Teams 5 to 8 for mods and Wormsign (t8-state)
 

@@ -82,4 +82,14 @@ void SetTeams(const TeamBlock* blocks, int n) {
     }
 }
 
+bool SetPlayer(int team, const char* key) {
+    if (!At(static_cast<uint32_t>(team)) || !key) return false;
+    Team& t = g_teams[team - kVanillaTeams];
+    if (!t.player) return false;
+    auto s = std::make_unique<weapons::engine::XStr>(key);
+    if (!s->p) return false;
+    t.player = std::move(s);   // the game's own references keep the old text alive
+    return true;
+}
+
 }  // namespace melange::teams::t8::start
