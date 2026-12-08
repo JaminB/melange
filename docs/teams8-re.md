@@ -549,6 +549,23 @@ entries, or in mode 8 Melange's with 8. `Part::State` is set with `Part::Storage
   A detail record holds 8 teams. The recording lists the core feature `teams-8`: 0.20 refuses it, and so does a machine
   without the 8-team tables. The setup fingerprint lists teams 5..8 with their names and worms.
 
+## HUD and results (task t8-hud, built)
+
+The vanilla HUD stays bounded to teams 1..4 (EnergyBarManager, HealthPreview, WormHealthName; the guards of the arrays part leave a
+worm of team 5..8 out of their sums). Module `T8Hud` (src/teams/t8/t8_hud.cpp, game-free logic in t8_hud_logic.h, selftest in
+tests/t8_selftest.cpp) draws the rest with `melange::draw` and reads `gamestate::Read`; it writes nothing into the game.
+
+- **Bars (Stage::Hud).** Only in a mode-8 match with more than 4 teams. One row per team 5..8 under the vanilla bars (top right,
+  scaled with the window height): the team's name, the worms alive (the counter), and a bar of the team's health against the most
+  it had this match, in the alliance's colour (alliances stay at 4, so the colours are the vanilla four). A team whose worms are
+  all dead shows an empty bar and a grey name. A match with 4 or fewer teams draws nothing.
+- **Results overlay (Stage::Screen).** The game's results screen lists teams 1..4 (its stat guards skip 5..8). When an 8-team
+  match's VM closes, `T8Hud` draws "All teams" from the last in-match numbers: every team ordered winners first (an alliance
+  with a worm alive), then health, worms alive, slot. It closes on Return, Escape or Space (after 1.5 s) or when a match loads.
+  [I] The game has no "results screen" flag Melange can read (`wum.game.scene` says "menu" there), so the end of the match VM
+  is the trigger and a key press the dismissal.
+- Sets `Part::Hud` ready when both draw callbacks were accepted.
+
 ## 8. What is still open
 
 - (Done in t8-arrays: 0x5f4ba0 and 0x56b2d0 select by alliance; 0x6183c0's 4 are award rows, not teams.)

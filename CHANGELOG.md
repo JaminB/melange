@@ -10,6 +10,12 @@
   docs/developer-guide.md "Seat takeover".
 - Teams 5 to 8 are taken over too.
 
+### HUD bars for teams 5 to 8 (t8-hud)
+
+- In a match of more than 4 teams Melange draws a bar for each of teams 5 to 8 under the game's own four (name, worms alive, a
+  health bar in the alliance's colour), and when the match ends a results list of every team next to the game's own results
+  screen (which lists teams 1 to 4). A match with 4 or fewer teams draws nothing. docs/teams8-re.md "HUD and results".
+
 ### Teams 5 to 8 for mods and Wormsign (t8-state)
 
 - `wum.game.teams()`, `wum.game.turn()`, Oasis `state.get` and the SDK's `gamestate::Snapshot` know teams 5 to 8. The snapshot's

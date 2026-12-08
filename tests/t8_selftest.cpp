@@ -21,6 +21,7 @@
 
 #include "rules/roster_caps.h"
 #include "teams/t8/t8.h"
+#include "teams/t8/t8_hud_logic.h"
 #include "teams/t8/t8_internal.h"
 #include "teams/t8/wormmgr.h"
 #include "teams/w32/patcher.h"
@@ -422,6 +423,42 @@ static void TestMove() {
     Expect(g_freed == 1 && std::memcmp(obj, want, sizeof obj) == 0, "back to 4: team 5's vector is freed, the object is as before");
 }
 
+static void TestHud() {
+    namespace h = melange::teams::t8::hud;
+    Expect(!h::MelangeDrawn(3) && h::MelangeDrawn(4) && h::MelangeDrawn(7) && !h::MelangeDrawn(8), "hud: Melange draws slots 4..7 only");
+    Expect(h::Fill(0, 400) == 0.f && h::Fill(200, 400) == 0.5f && h::Fill(500, 400) == 1.f && h::Fill(5, 0) == 0.f, "hud: the bar fill is clamped 0..1");
+    Expect(h::AllianceColour(0) != h::AllianceColour(1) && h::AllianceColour(1) != h::AllianceColour(2) && h::AllianceColour(2) != h::AllianceColour(3) &&
+               h::AllianceColour(4) == h::AllianceColour(0), "hud: four alliance colours");
+    const h::Layout a = h::MakeLayout(1280, 720, 252.f), b = h::MakeLayout(2560, 1440, 504.f);
+    bool ok = true;
+    for (int i = 0; i < 4; ++i) {
+        ok = ok && a.bar[i].x1 > a.bar[i].x0 && a.bar[i].y1 > a.bar[i].y0 && a.bar[i].x1 <= 1280.f && a.bar[i].y1 <= 720.f;
+        if (i) ok = ok && a.label[i].y0 >= a.bar[i - 1].y1;   // rows do not overlap
+    }
+    Expect(ok, "hud: four bars inside the window, no overlap");
+    Expect(b.scale == 2.f * a.scale && b.bar[3].y1 > a.bar[3].y1, "hud: the layout scales with the window height");
+    h::Energy e[8];
+    for (int i = 0; i < 8; ++i) { e[i].slot = i; e[i].alliance = i & 3; e[i].alive = 1; e[i].worms = 2; e[i].health = 100 + i; }
+    e[2].alive = 0; e[2].health = 0; e[6].alive = 0; e[6].health = 0;   // alliance 2 wiped out
+    int idx[8];
+    h::Standings(e, 8, idx);
+    bool seen[8] = {};
+    for (int i = 0; i < 8; ++i) seen[idx[i]] = true;
+    bool perm = true;
+    for (bool v : seen) perm = perm && v;
+    Expect(perm, "hud: standings list every team once");
+    Expect(idx[7] == 2 || idx[7] == 6 || idx[6] == 2 || idx[6] == 6, "hud: the wiped-out alliance is last");
+    Expect(h::AlliancesAlive(e, 8) == 3, "hud: three alliances alive");
+    for (int i = 0; i < 8; ++i) if ((e[i].alliance & 3) != 1) { e[i].alive = 0; e[i].health = 0; }
+    Expect(h::AlliancesAlive(e, 8) == 1, "hud: one alliance alive is a decided match");
+    for (int i = 0; i < 8; ++i) { e[i].alive = 0; e[i].health = 0; }
+    Expect(h::AlliancesAlive(e, 8) == 0, "hud: none alive (a draw) is decided too");
+    for (int i = 0; i < 8; ++i) { e[i].alive = 1; e[i].health = 100 + i; }
+    e[2].alive = 0; e[2].health = 0; e[6].alive = 0; e[6].health = 0;
+    h::Standings(e, 8, idx);
+    Expect(idx[0] == 7, "hud: the most health first among the alliances still alive");
+}
+
 int main() {
     TestParts();   // first: TestState forces the state (ForTestsForce) for good
     TestState();
@@ -431,6 +468,7 @@ int main() {
     TestInit();
     TestApply();
     TestMove();
+    TestHud();
     printf("t8_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
