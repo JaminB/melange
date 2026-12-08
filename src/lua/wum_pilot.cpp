@@ -229,6 +229,84 @@ int Signal(lua_State* L) {
     return 2;
 }
 
+// A point from the table at `idx`: x, y, z numbers. False when a field is missing (luaL_error for a wrong type).
+bool Point(lua_State* L, int idx, const char* fn, pl::V3* out) {
+    float v[3] = {};
+    const char* k[3] = {"x", "y", "z"};
+    for (int i = 0; i < 3; ++i) {
+        lua_getfield(L, idx, k[i]);
+        const bool num = lua_type(L, -1) == LUA_TNUMBER;
+        v[i] = num ? static_cast<float>(lua_tonumber(L, -1)) : 0.f;
+        const bool nil = lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (nil) return false;
+        if (!num || !std::isfinite(v[i])) return luaL_error(L, "wum.pilot.%s: %s must be a number", fn, k[i]);
+    }
+    *out = pl::V3{v[0], v[1], v[2]};
+    return true;
+}
+float OptNum(lua_State* L, const char* fn, const char* k, float def) {
+    lua_getfield(L, 1, k);
+    float v = def;
+    if (!lua_isnil(L, -1)) {
+        if (lua_type(L, -1) != LUA_TNUMBER || !std::isfinite(lua_tonumber(L, -1))) return luaL_error(L, "wum.pilot.%s: %s must be a number", fn, k), def;
+        v = static_cast<float>(lua_tonumber(L, -1));
+    }
+    lua_pop(L, 1);
+    return v;
+}
+
+// target{x, y, z [, dir = {x, z}] [, tol] [, ytol] [, commit] [, bombs] [, eye]}
+int Target(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    pl::TargetGoal g;
+    if (!Point(L, 1, "target", &g.p)) return luaL_error(L, "wum.pilot.target: x, y and z are needed");
+    lua_getfield(L, 1, "dir");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_istable(L, -1)) return luaL_error(L, "wum.pilot.target: dir is {x = , z = }");
+        float x = 0, z = 0;
+        lua_getfield(L, -1, "x");
+        lua_getfield(L, -2, "z");
+        if (lua_type(L, -2) != LUA_TNUMBER || lua_type(L, -1) != LUA_TNUMBER) return luaL_error(L, "wum.pilot.target: dir is {x = , z = }");
+        x = static_cast<float>(lua_tonumber(L, -2)), z = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 2);
+        if (!std::isfinite(x) || !std::isfinite(z) || std::fabs(x) + std::fabs(z) < 1e-6f) return luaL_error(L, "wum.pilot.target: dir needs a direction");
+        g.hasDir = true, g.dirX = x, g.dirZ = z;
+    }
+    lua_pop(L, 1);
+    g.tol = OptNum(L, "target", "tol", 0.f);
+    g.ytol = OptNum(L, "target", "ytol", g.ytol);
+    g.eye = OptNum(L, "target", "eye", g.eye);
+    g.bombs = static_cast<int>(OptNum(L, "target", "bombs", 1.f));
+    if (g.tol < 0 || g.tol > 100 || g.ytol < 0 || g.bombs < 1 || g.bombs > 3) return luaL_error(L, "wum.pilot.target: tol 0 to 100, ytol 0 up, bombs 1 to 3");
+    lua_getfield(L, 1, "commit");
+    g.commit = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    const char* why = "";
+    const int id = pl::Target(g, &why);
+    return Id(L, id, why);
+}
+
+// girder{pos = {x, y, z} (or x, y, z) [, angle = 0] [, tol]}: the id, then whether the angle was answered with the allowed one
+int Girder(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    pl::GirderGoal g;
+    lua_getfield(L, 1, "pos");
+    const bool nested = lua_istable(L, -1);
+    const bool ok = nested ? Point(L, lua_gettop(L), "girder", &g.p) : Point(L, 1, "girder", &g.p);
+    lua_pop(L, 1);
+    if (!ok) return luaL_error(L, "wum.pilot.girder: pos = {x, y, z} is needed");
+    const float angle = OptNum(L, "girder", "angle", 0.f);
+    g.tol = OptNum(L, "girder", "tol", 5.5f);
+    if (!(g.tol >= 1.f && g.tol <= 20.f)) return luaL_error(L, "wum.pilot.girder: tol is 1 to 20");
+    const char* why = "";
+    const int id = pl::Girder(g, angle, &why);
+    if (!id) return Refused(L, why);
+    lua_pushinteger(L, id);
+    lua_pushboolean(L, std::fabs(std::remainder(angle, 360.f)) > 0.01f);
+    return 2;
+}
+
 int Status(lua_State* L) {
     const pl::Status s = pl::Now();
     lua_createtable(L, 0, 7);
@@ -267,7 +345,7 @@ void Shared(lua_State* L, int wum) {
                                       {"face", Face},           {"hold", Hold},   {"fire", Fire},     {"skip", Skip},
                                       {"cancel", Cancel},       {"signal", Signal}, {"status", Status},
                                       {"fuse", Fuse},           {"herd", Herd},   {"bounce", Bounce}, {"selectWorm", SelectWorm},
-                                      {"detonate", Detonate},   {"sequence", Sequence}, {nullptr, nullptr}};
+                                      {"detonate", Detonate},   {"sequence", Sequence}, {"target", Target}, {"girder", Girder}, {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kPilot);
     lua_setfield(L, wum, "pilot");

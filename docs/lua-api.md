@@ -1469,6 +1469,8 @@ the turn's end. Nothing moves the camera. Time is counted in sim ticks (20 ms), 
 | `cancel()` | Gives every call up and lets go of the keys. `true` when there was one. |
 | `signal(name[, text])` | Sends a control signal, in lockstep: `"Melange.PilotAlive"` with the team's index as text (see [developer-guide.md](developer-guide.md#ai-teams)). It goes out in any turn this machine owns, a person's too; else it waits for the next one. `true, "sent"` or `true, "queued"`, or `nil, why`. |
 | `status()` | `{busy, firing, held, queued, choosing, fuse, herd}`: `choosing` is true in the worm-select mode, `fuse` and `herd` are the active worm's (in an AI turn this machine plays); `held` lists the inputs that are down, `queued` counts the signals that wait. |
+| `target{x=, y=, z=[, dir={x=, z=}][, tol=][, ytol=][, commit=][, bombs=][, eye=]}` | Turns the held item's target to the point (world units). The item is taken first with `select`. See [below](#target-and-girder). |
+| `girder{pos={x=, y=, z=}[, angle=][, tol=]}` | Steers the Girder's ghost to the point and sets it down. Returns the id, then `true` when `angle` was answered with the one allowed angle. See [below](#target-and-girder). |
 
 `select`, `aim`, `face`, `hold`, `fire`, `skip`, `fuse`, `herd`, `selectWorm`, `detonate` and `sequence` return an id, or `nil, why`; a bad argument raises. How a call ended
 comes as the event `melange.pilot` `{type = "call", id, call, ok, why, ticks}`: `ticks` is the length a hold or shot had
@@ -1511,6 +1513,42 @@ wum.events.on("melange.pilot", function(e)
   if e.id == id and e.ok then wum.pilot.aim{pitch = 0.6} end
 end)
 ```
+
+### `target` and `girder`
+
+Both are closed loops on what the game shows, run by the posted inputs a player uses; every machine gets them as it gets a person's.
+Nothing is sent that a person could not send. They return an id at once (`nil, why` when refused) and end as `melange.pilot`
+`{type = "call", id, call = "target" or "girder", ok, why, ticks, x, y, z, err}`: `x, y, z` is where the cursor or the ghost ended,
+`err` its distance from the point (x-z for a cursor, radians for a scope, 3D for a girder); `girder` adds `angleSnapped` and `steps`.
+
+`target` works on the item the active worm holds (`not-a-cursor-item` when it is none of the ones below). The first call after
+`select` goes into the blimp view and turns it top-down (about 3.5 s); a second point of the same item reuses that. The view is zoomed in
+only when its step is too coarse for `tol`.
+
+| Item | What `target` does | With `commit = true` |
+|---|---|---|
+| Airstrike, Concrete Donkey, Fatkins, Alien Abduction (and a Weapon Factory design that is one) | steers the view's centre to the point; `dir` turns the strike's heading (Airstrike only; the plane crosses from screen right to left) | one fire press; `x, y, z` is the committed `Payload.Target` |
+| Homing Missile | the same | fire (the lock), leave the view, hold fire (the launch) |
+| Super Airstrike | the same | fire, then the drops: `bombs` (1 to 3, default 1) of them, centred on the point, each when the plane is over it |
+| Sniper Rifle | turns the worm's yaw and aim to the point from its eye (`eye` units above its position, default 15), to `tol` radians (0.004); the gun's wobble, which the crosshair shows, is aimed out | one fire press |
+| Binoculars | holds first person, turns, as above | one fire press, then first person is let go |
+
+Without `commit` the call ends when the cursor (or the aim) is on the point, so the caller can look first. `tol` is the x-z miss
+in units (default 3); a camera whose step is coarser settles where it can, up to about 2.5 times `tol`, and `err` says how near. `ytol`
+(default 80, 0 for any) is how far above or below `y` the cursor may settle: a roof over the point is `hidden`. Refused at the call:
+`out-of-bounds` (more than 4500 from the origin), `busy`, and the gate's reasons. Ending: `no-target` (the cursor shows no point), `hidden`,
+`no-effect`, `no-converge`, `unreachable-angle` (a scope point over 1.5 radians up or down), `no-plane`, `time` (not enough turn left for the keys),
+`timeout` (50 s), `cancelled`.
+
+`girder` needs the Girder taken (`select("kUtilityGirder")`) and moves its ghost by the kit's own keys, one step of 6 units at a time,
+re-measuring the move axes as the camera follows. The ghost may be 300 units from the worm on each axis; the pose lands on the step
+grid, so a point is reached within half a step on each axis (up to 5.2 units in 3D, usually 1 to 4). Refused at the call: `not-a-girder`, `reach`,
+`water` (the box would touch the water), `ceiling`, `limit` (45 girders are down), `busy`. Ending: `blocked` (land or a wall stops
+the ghost), `overlap` (the game refused the place: the box touches land or an object), `off-grid` (the nearest grid point is farther than
+`tol`, default 5.5), `no-kit`, `time`, `timeout` (30 s). On a failure the kit stays up: call `girder`
+again, or `select` another item to put it away. WUM has no Bridge Kit and
+only the angle 0: any `angle` is answered with it. The game lets a team place one girder a turn; a second `select` is refused with
+`no-ammo`. See [re/hands-girder.md](re/hands-girder.md) and [re/hands-cursor.md](re/hands-cursor.md).
 
 `wum.testing()` is `true` when `Melange.ini` has `[Testing] Enabled=1`.
 

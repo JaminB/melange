@@ -25,6 +25,16 @@
   parachute and the other utilities, with `sequence` for keys at exact ticks. `wum.game.utility()` reads the one in use.
 - `wum.testing()`: whether `[Testing] Enabled=1`. docs/lua-api.md.
 
+### Aiming the cursor items and the Girder (core-pilot-cursor)
+
+- `wum.pilot.target{x, y, z[, dir]}` turns the held item's target to a point by the inputs a player uses on the view (the blimp
+  view, the camera keys, the aim mouse), as a closed loop on the live cursor: Airstrike, Super Airstrike (with its drops), Concrete
+  Donkey, Fatkins, Alien Abduction, the Homing Missile's lock and launch, the Sniper Rifle and Binoculars. A strike's heading is
+  turned to `dir`. Refused: `not-a-cursor-item`, `out-of-bounds`, and while it runs `hidden`, `no-target`, `time`.
+- `wum.pilot.girder{pos, angle}` steers the Girder's ghost to a point and sets one down. WUM has one angle (0), so any other
+  `angle` is answered with it and reported. Refused: `not-a-girder`, `reach`, `water`, `ceiling`, `limit`; `blocked`, `overlap`.
+  docs/lua-api.md, docs/re/hands-cursor.md, docs/re/hands-girder.md.
+
 ### Teams 5 to 8 (t8-init)
 
 - Online, the turns of teams 5 to 8 belong to the machine of their owner, and a leaving owner's team 5 to 8 is surrendered like

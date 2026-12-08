@@ -235,3 +235,13 @@ offset); offline 1.0-3.8 units off (and 1.4-4.0 in the earlier run), LocalNet 2.
 drift while the GirderCam follows a long move (round 0 of net1 and g5 missed by over 20 units; up to four rounds were
 needed), so re-measure the axes when a round's miss is large. The pilot should pick targets on
 the start pose's 6-unit grid (`worm + (0, 15, 0) + 40*facing + 6*k`) when it needs exact positions.
+
+## 9. What was built
+
+`wum.pilot.girder` ([lua-api.md](../lua-api.md#target-and-girder); `StepGirder` in `src/pilot/logic.h`) is section 8's loop with
+two differences, both measured by core-pilot-cursor:
+
+- The probe of the axes is one step forward and one right; up is always y.
+- A failed call leaves the kit up and never posts `Girder.Cancel`. After a `Cancel` the worm still held item 34, so a new
+  `select` was answered as already taken, no kit came up, and every later try in that turn ended as `blocked` (LocalNet lease
+  L-20261208-135809-96b1). With the kit left up, a second try after `overlap` placed the girder (L-20261208-143909-cb7e).

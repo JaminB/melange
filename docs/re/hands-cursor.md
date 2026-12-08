@@ -131,18 +131,23 @@ point is `atan2(x, z)`. Entering first person may **turn the worm to the camera'
   input, so the worm's heading change above is in sync.
 - Sniper scope: First Person is only a view. The shot follows the worm's yaw and aim, scope or not.
 
-## Proposed call
+## The call
 
-```
-pilot.target{x, y, z [, dir = {x, z}]}  -> true, or false, reason
-```
+`wum.pilot.target{x, y, z [, dir, tol, ytol, commit, bombs, eye]}` ([lua-api.md](../lua-api.md#target-and-girder)), in
+`src/pilot/logic.h` (`StepTarget`). It runs over ticks and ends as `melange.pilot`. Measured while it was built
+(core-pilot-cursor):
 
-A task run over frames: it enters the blimp view, goes top-down, turns for `dir` (strikes only; closed loop on `dirOf`),
-steers on `Airstrike.TargetPoint` until the x-z error is under `tolerance` (default 3) and reports done. `pilot.fire()`
-stays a separate call, so the caller can check `HasTarget` first. For Sniper and Binoculars it runs the `AimMouse` loop.
-
-Refusals: `not-a-cursor-item`, `out-of-bounds` (over 4500 from the land's centre), `hidden` (the point under the cursor
-settled at another height), `no-target` (`HasTarget` 0), `timeout`.
+- **Pan speed is the view's scale times a constant** (0x52a5e0: the move is multiplied by +0x5c). The blimp view opens at 10
+  units a tick, and 100 ticks of `Camera.ZoomIn` bring it to 1.5. So `target` pans unzoomed, both axes at once, and zooms in only
+  when 10 units a tick is too coarse: a point 2000 units away takes about 13 s in all, against over 50 s with the view zoomed first.
+- **A gun's shot** starts at the worm's position + `Worm.EyeLevelOffset` (15) and flies along aim + wobble: pitch `+0xd0` + `+0xd8`,
+  yaw `+0x90` + `+0xe0` of the worm's container (the shot code before 0x55f493). 0x55f9e0 writes the wobble (`GunWobblePitch`,
+  `GunWobbleYaw`) every tick: slow sines, the same on every machine, and the crosshair shows them. An uncorrected eye height
+  (10) and wobble put a shot at land 87 units past its point. `target` aims them out.
+- `Camera.RotateLeft` turns the view 0.0201 radians a tick.
+- **The six bombs of an Airstrike are centred 16 units short of `Payload.Target`**, along the heading, on flat land (16.0, 16.3 and
+  15.3 in three runs). `target` puts the cursor 16 units past the point (`kAirShift`), so the bombs are centred on it. Objects and
+  slopes under the run still move single bombs along the line.
 
 ## Runs
 
@@ -177,7 +182,5 @@ other peer posted nothing. `pt desync`: **PASS**, 26053 ticks compared, 0 diverg
 
 ## Not tested
 
-- A watching peer that moves its own camera while the owner aims. INFERENCE: harmless, because the ray uses the logical
-  camera. Check it in `core-pilot-cursor`'s pair run.
 - A homing or strike Weapon Factory design.
 - Binoculars on an enemy online (offline only); the 8 x `Land.Radius` and 4500 bounds (read from the code).

@@ -1,5 +1,6 @@
 // Offline self-test of wum.pilot's game-free part (pilot/logic.h): the gate, the signal gate, the input lock, and the Runner
 // over a fake worm: tick-exact holds, the turn's end, the aim loop and the weapon picks.
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -136,11 +137,97 @@ struct Fake final : pl::Io {
         }
         return true;
     }
+    // The cursor world: a top-down view whose look-at point moves with the camera inputs, the plane, the girder kit.
+    bool xdown[pl::kExtraCount] = {};
+    bool fireDown = false;
+    int blimps = 0, fires = 0, firstPerson = 0;
+    float cx = 0, cz = 0, cyaw = 0, cspeed = 3.f, czoom = 1e9f, crot = 0.02f;   // look-at point, view yaw, units and radians per tick
+    bool hasTarget = true;
+    float surfaceY = 20;              // the height the cursor sees
+    int weaponHeld = 0;
+    bool planeOn = false;
+    pl::PlaneInfo plane;
+    float tgtx = 0, tgtz = 0;
+    std::vector<float> drops;         // the plane's distance short of the point at each drop
+    // girder
+    bool kit = false;
+    pl::V3 gpos{0, 100, 0}, wormPos{0, 0, 0};
+    float gyaw = 0.4f;                // the kit's look direction
+    double placed = 0;
+    int gnext = 0;
+    float drift = 0;                  // the view turns by this for every step
+    float blockX = 1e9f;              // a wall: the ghost stops at this x
     bool Button(int in, bool down) override {
         if (fail) return false;
         ev.push_back({now, in, down});
+        if (in >= pl::kExtraBase && in < pl::kExtraBase + pl::kExtraCount) {
+            const int x = in - pl::kExtraBase;
+            xdown[x] = down;
+            if (down && x == pl::xBlimp) ++blimps;
+            if (down && x == pl::xGPlace) {
+                const bool ok = gpos.x < blockX - 20;
+                if (ok) placed += 1;
+            }
+            if (down) {
+                if (x == pl::xGFwd || x == pl::xGBack || x == pl::xGLeft || x == pl::xGRight || x == pl::xGRaise || x == pl::xGLower) gnext = 0;
+            }
+        }
+        if (in == pl::kFire) {
+            if (down && !fireDown) {
+                ++fires;
+                if (weaponHeld == 29 && !planeOn) {
+                    planeOn = true;
+                    planeStart = now;
+                    const float hx = -std::cos(cyaw), hz = std::sin(cyaw);
+                    plane.pos = {tgtx - hx * 310, 800, tgtz - hz * 310};
+                    plane.vel = {hx * 2.5f, 0, hz * 2.5f};
+                    plane.state = 0;
+                    plane.left = 3;
+                } else if (weaponHeld == 29 && planeOn && plane.state == 1 && plane.left > 0) {
+                    const float n = std::hypot(plane.vel.x, plane.vel.z);
+                    drops.push_back(((tgtx - plane.pos.x) * plane.vel.x + (tgtz - plane.pos.z) * plane.vel.z) / n);
+                    --plane.left;
+                }
+            }
+            fireDown = down;
+        }
         return true;
     }
+    void World() {
+        const float ux = std::sin(cyaw), uz = std::cos(cyaw);   // up the screen
+        if (xdown[pl::xFwd]) cx += ux * cspeed, cz += uz * cspeed;
+        if (xdown[pl::xBack]) cx -= ux * cspeed, cz -= uz * cspeed;
+        if (xdown[pl::xRight]) cx += uz * cspeed, cz -= ux * cspeed;
+        if (xdown[pl::xLeft]) cx -= uz * cspeed, cz += ux * cspeed;
+        if (xdown[pl::xZoomIn] && cspeed > czoom) cspeed = std::max(czoom, cspeed * 0.98f);
+        if (xdown[pl::xRotL]) cyaw += crot;
+        if (xdown[pl::xRotR]) cyaw -= crot;
+        if (planeOn) {
+            if (plane.state == 1) plane.pos.x += plane.vel.x, plane.pos.z += plane.vel.z;
+            if (plane.state == 0 && now > planeStart + 100) plane.state = 1;
+            const float n = std::hypot(plane.vel.x, plane.vel.z);
+            if (plane.state == 1 && ((tgtx - plane.pos.x) * plane.vel.x + (tgtz - plane.pos.z) * plane.vel.z) / n < -500) plane.state = 2;
+        }
+        // the girder kit: a step at once, then one every 4 ticks, along the view
+        static const int axes[6] = {pl::xGFwd, pl::xGBack, pl::xGRight, pl::xGLeft, pl::xGRaise, pl::xGLower};
+        bool any = false;
+        for (int a : axes) any = any || xdown[a];
+        if (any && gnext-- <= 0) {
+            gnext = 3;
+            const float lx = std::sin(gyaw), lz = std::cos(gyaw);
+            float dx = 0, dy = 0, dz = 0;
+            if (xdown[pl::xGFwd]) dx += lx, dz += lz;
+            if (xdown[pl::xGBack]) dx -= lx, dz -= lz;
+            if (xdown[pl::xGRight]) dx += lz, dz -= lx;
+            if (xdown[pl::xGLeft]) dx -= lz, dz += lx;
+            if (xdown[pl::xGRaise]) dy += 1;
+            if (xdown[pl::xGLower]) dy -= 1;
+            if (gpos.x + 6 * dx < blockX) gpos.x += 6 * dx, gpos.z += 6 * dz;
+            gpos.y += 6 * dy;
+            gyaw += drift;
+        }
+    }
+    uint32_t planeStart = 0;
     bool Mouse(int dx, int dy) override {
         ++mice;
         moves.push_back({now + 1, dx, dy});
@@ -153,6 +240,29 @@ struct Fake final : pl::Io {
         return true;
     }
     bool Has(int w) override { return weapon == w; }
+    bool Var(const char* n, pl::V3* v) override {
+        const std::string s(n);
+        const float ux = std::sin(cyaw), uz = std::cos(cyaw);
+        if (s == "Airstrike.TargetPoint") return *v = {cx, surfaceY, cz}, true;
+        if (s == "Airstrike.Direction") return *v = {0, -1, 0}, true;
+        if (s == "Airstrike.UpVector") return *v = {ux, 0, uz}, true;
+        if (s == "Payload.Target") return *v = {cx, surfaceY, cz}, true;
+        if (s == "Girder.Position") return kit ? (*v = gpos, true) : false;
+        return false;
+    }
+    bool Num(const char* n, double* v) override {
+        const std::string s(n);
+        if (s == "Airstrike.HasTarget") return *v = hasTarget ? 1 : 0, true;
+        if (s == "Girder.TotalNumberPlaced") return *v = placed, true;
+        return false;
+    }
+    bool WormPos(pl::V3* v) override { return *v = wormPos, true; }
+    bool Plane(pl::PlaneInfo* p) override { return planeOn ? (*p = plane, true) : false; }
+    float wob = 0;   // the gun's wobble
+    bool Wobble(float* p, float* y) override {
+        *p = wob * std::sin(static_cast<float>(now) * 0.03f), *y = wob * std::cos(static_cast<float>(now) * 0.02f);
+        return true;
+    }
     bool Attitude(float* p, float* y) override {
         *p = pitch;
         *y = yaw;
@@ -180,6 +290,7 @@ struct Rig {
         while (n-- > 0) {
             io.now = ++t;
             io.Apply();
+            io.World();
             r.Tick(t, why, send, left, io);
         }
     }
@@ -326,6 +437,12 @@ void TestSelect() {
         const int again = g.r.StartSelect(7);
         g.Step(2);
         Check(g.io.selects == 1 && g.Find(again) && g.Find(again)->ok, "select: a weapon held already is not posted");
+        g.r.NewTurn();
+        const int stale = g.r.StartSelect(7);
+        g.Step(5);
+        Check(g.io.selects == 2 && !g.Find(stale), "select: last turn's weapon is posted again");
+        g.Step(20);
+        Check(g.Find(stale) && g.Find(stale)->ok, "select: and is done a while later");
     }
     {
         Rig g;
@@ -447,6 +564,255 @@ void TestExt() {
         Check(g.io.ev.size() == 2 && g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "gone", "hold: ends with the rope");
     }
 }
+
+// ---------------------------------------------------------------- the cursor and girder jobs
+pl::TargetGoal Goal(float x, float z, int weapon, bool commit = true) {
+    pl::TargetGoal g;
+    g.p = {x, 20, z};
+    g.weapon = weapon;
+    g.commit = commit;
+    return g;
+}
+int Count(const Fake& f, int input, bool down) {
+    int n = 0;
+    for (const Fake::Ev& e : f.ev) n += e.input == input && e.down == down;
+    return n;
+}
+// Where the cursor should be: the Airstrike (4) is aimed past the point by pl::kAirShift along its heading.
+float Off(const Fake& f, int weapon, float x, float z) {
+    float sx = 0, sz = 0;
+    if (weapon == 4) sx = -pl::kAirShift * std::cos(f.cyaw), sz = pl::kAirShift * std::sin(f.cyaw);
+    return std::hypot(f.cx - (x + sx), f.cz - (z + sz));
+}
+bool AllReleased(const Fake& f) {
+    for (bool d : f.xdown)
+        if (d) return false;
+    return !f.fireDown;
+}
+
+void TestCursor() {
+    for (int w : {4, 18, 22, 23}) {   // Airstrike, Donkey, Alien Abduction, Fatkins: steer, then one tap of fire
+        Rig g;
+        g.io.weaponHeld = w;
+        const int id = g.r.StartTarget(Goal(123, -456, w));
+        g.Step(1500);
+        const pl::Result* r = g.Find(id);
+        Check(r && r->ok, "target: strike item done", r ? r->why : "no result");
+        Check(r && r->hasAt && r->err >= 0 && r->err <= 3.f, "target: strike point within 3", r ? std::to_string(r->err) : "");
+        Check(Off(g.io, w, 123, -456) <= 3.f, "target: the cursor is on the point");
+        Check(g.io.fires == 1 && Count(g.io, pl::kFire, true) == 1, "target: one fire press");
+        Check(g.io.blimps == 1 && AllReleased(g.io) && !g.r.Busy(), "target: one blimp tap, every key let go");
+    }
+    {   // the view is kept for the next target of the same item
+        Rig g;
+        g.io.weaponHeld = 4;
+        g.r.StartTarget(Goal(50, 50, 4, false));
+        g.Step(1500);
+        const int before = g.io.blimps;
+        const int id = g.r.StartTarget(Goal(-300, 200, 4, false));
+        g.Step(1500);
+        Check(g.io.blimps == before && g.Find(id) && g.Find(id)->ok && Off(g.io, 4, -300, 200) <= 3.f, "target: a second point reuses the view");
+        g.r.ViewReset();
+        const int again = g.r.StartTarget(Goal(0, 0, 4, false));
+        g.Step(1500);
+        Check(g.io.blimps == before + 1 && g.Find(again) && g.Find(again)->ok, "target: a reset view is entered again");
+    }
+    for (int deg : {0, 90, 180, -135}) {   // the strike's heading
+        Rig g;
+        g.io.weaponHeld = 4;
+        pl::TargetGoal t = Goal(10, 10, 4, false);
+        const float a = static_cast<float>(deg) * 3.14159265f / 180.f;
+        t.hasDir = true, t.dirX = std::sin(a), t.dirZ = std::cos(a);
+        const int id = g.r.StartTarget(t);
+        g.Step(1500);
+        const float want = std::atan2(t.dirX, t.dirZ), have = std::atan2(-std::cos(g.io.cyaw), std::sin(g.io.cyaw));
+        Check(g.Find(id) && g.Find(id)->ok && std::fabs(pl::Wrap(want - have)) <= pl::kDirTol + 0.01f, "target: heading turned", g.Find(id) ? g.Find(id)->why : "");
+        Check(Off(g.io, 4, 10, 10) <= 3.f, "target: and the point right after the turn");
+    }
+    {   // a far point: both axes at once, and a coarse view is zoomed in at the end
+        Rig g;
+        g.io.weaponHeld = 4;
+        g.io.cspeed = 23.f;
+        g.io.czoom = 1.5f;
+        const int id = g.r.StartTarget(Goal(2203, -1504, 4, false));
+        g.Step(1000);
+        Check(g.Find(id) && g.Find(id)->ok && g.Find(id)->err <= 3.f, "target: a far point in 20 s", g.Find(id) ? std::to_string(g.Find(id)->err) : "none");
+        Check(Count(g.io, pl::X(pl::xZoomIn), true) == 1 && AllReleased(g.io), "target: zoomed in once");
+    }
+    {   // a view that moves by a step bigger than the tolerance: settles where it can
+        Rig g;
+        g.io.weaponHeld = 4;
+        g.io.cspeed = 7.f;
+        const int id = g.r.StartTarget(Goal(111.1f, -222.2f, 4, false));
+        g.Step(2000);
+        Check(g.Find(id) && g.Find(id)->ok && g.Find(id)->err <= 6.f, "target: a coarse camera settles near", g.Find(id) ? std::to_string(g.Find(id)->err) : "");
+    }
+    {   // homing: lock, leave the view, hold fire
+        Rig g;
+        g.io.weaponHeld = 13;
+        const int id = g.r.StartTarget(Goal(40, 80, 13));
+        g.Step(2000);
+        const pl::Result* r = g.Find(id);
+        Check(r && r->ok, "homing: done", r ? r->why : "");
+        std::vector<int> order;
+        for (const Fake::Ev& e : g.io.ev)
+            if (e.down && (e.input == pl::kFire || e.input == pl::X(pl::xBlimp))) order.push_back(e.input);
+        Check(order.size() == 4 && order[1] == pl::kFire && order[2] == pl::X(pl::xBlimp) && order[3] == pl::kFire, "homing: lock, leave the view, then launch");
+    }
+    {   // refusals of the job: no cursor point
+        Rig g;
+        g.io.weaponHeld = 4;
+        g.io.hasTarget = false;
+        const int id = g.r.StartTarget(Goal(1, 1, 4));
+        g.Step(1500);
+        Check(g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "no-target", "target: no cursor point is no-target", g.Find(id) ? g.Find(id)->why : "");
+        Check(AllReleased(g.io), "target: and nothing stays pressed");
+    }
+    {   // a point hidden under a roof
+        Rig g;
+        g.io.weaponHeld = 4;
+        g.io.surfaceY = 400;
+        const int id = g.r.StartTarget(Goal(30, 30, 4));
+        g.Step(1500);
+        Check(g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "hidden" && g.io.fires == 0, "target: a roof over the point is hidden and nothing fires");
+    }
+    {   // no time
+        Rig g;
+        g.io.weaponHeld = 4;
+        const int id = g.r.StartTarget(Goal(30, 30, 4));
+        g.Step(150, Why::Ok, true, 300);
+        Check(g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "time", "target: too little turn time is refused", g.Find(id) ? g.Find(id)->why : "none");
+    }
+    {   // the gate closing in the middle: every key is let go
+        Rig g;
+        g.io.weaponHeld = 4;
+        const int id = g.r.StartTarget(Goal(30, 30, 4));
+        g.Step(60);
+        g.Step(1, Why::Paused);
+        g.Step(3);
+        Check(g.Find(id) && !g.Find(id)->ok && AllReleased(g.io) && !g.r.Busy(), "target: the gate closing cancels and lets go");
+    }
+    {   // Super Airstrike: the plane, three drops centred on the point
+        Rig g;
+        g.io.weaponHeld = 29;
+        pl::TargetGoal t = Goal(200, -100, 29);
+        t.bombs = 3;
+        t.hasDir = true, t.dirX = -1, t.dirZ = 0;
+        g.io.tgtx = 200, g.io.tgtz = -100;
+        const int id = g.r.StartTarget(t);
+        g.Step(40);   // the target is set when the plane starts: it is the point
+        g.Step(2400);
+        const pl::Result* r = g.Find(id);
+        Check(r && r->ok, "super: done", r ? r->why : "no result");
+        Check(g.io.drops.size() == 3, "super: three drops", std::to_string(g.io.drops.size()));
+        if (g.io.drops.size() == 3) {
+            const float mean = (g.io.drops[0] + g.io.drops[1] + g.io.drops[2]) / 3.f;
+            Check(std::fabs(mean) <= 15.f && g.io.drops[0] > g.io.drops[1] && g.io.drops[1] > g.io.drops[2], "super: the run is centred on the point", std::to_string(mean));
+        }
+        Check(AllReleased(g.io), "super: nothing stays pressed");
+    }
+    {   // Sniper Rifle: the worm's own aim to the point, then the shot
+        Rig g;
+        g.io.weaponHeld = 28;
+        g.io.wormPos = {0, 0, 0};
+        pl::TargetGoal t = Goal(300, 200, 28);
+        t.p.y = 60;
+        t.tol = 0.004f;
+        const int id = g.r.StartTarget(t);
+        g.Step(600);
+        const float yaw = std::atan2(300.f, 200.f), pitch = std::atan2(60.f - 15.f, std::hypot(300.f, 200.f));
+        Check(g.Find(id) && g.Find(id)->ok, "sniper: done", g.Find(id) ? g.Find(id)->why : "");
+        Check(std::fabs(pl::Wrap(g.io.yaw - yaw)) <= 0.005f && std::fabs(g.io.pitch - pitch) <= 0.005f, "sniper: yaw and pitch on the point");
+        Check(g.io.fires == 1, "sniper: one shot");
+    }
+    {   // the gun wobbles: the barrel, not the worm, is on the point when it fires
+        Rig g;
+        g.io.weaponHeld = 28;
+        g.io.wob = 0.06f;
+        pl::TargetGoal t = Goal(300, 200, 28);
+        t.p.y = 60;
+        t.tol = 0.004f;
+        const int id = g.r.StartTarget(t);
+        g.Step(600);
+        Check(g.Find(id) && g.Find(id)->ok && g.Find(id)->err <= 0.0065f && g.io.fires == 1, "sniper: the wobble is aimed out", g.Find(id) ? std::to_string(g.Find(id)->err) + g.Find(id)->why : "");
+    }
+    {   // Binoculars: first person held, aimed, one press, then let go
+        Rig g;
+        g.io.weaponHeld = 43;
+        pl::TargetGoal t = Goal(-100, 400, 43);
+        t.tol = 0.004f;
+        const int id = g.r.StartTarget(t);
+        g.Step(600);
+        Check(g.Find(id) && g.Find(id)->ok && g.io.fires == 1 && Count(g.io, pl::X(pl::xFirst), true) == 1 && AllReleased(g.io), "binoculars: first person, aim, fire, let go");
+    }
+    {   // a point straight above: no angle
+        Rig g;
+        g.io.weaponHeld = 28;
+        g.io.wormPos = {0, 0, 0};
+        pl::TargetGoal t = Goal(30, 0, 28);
+        t.p.y = 900;
+        const int id = g.r.StartTarget(t);
+        g.Step(50);
+        Check(g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "unreachable-angle", "sniper: a point straight overhead is refused", g.Find(id) ? g.Find(id)->why : "none");
+    }
+}
+
+void TestGirder() {
+    for (float drift : {0.f, 0.02f}) {
+        Rig g;
+        g.io.kit = true;
+        g.io.drift = drift;
+        g.io.gpos = {10, 115, -20};
+        pl::GirderGoal t;
+        t.p = {95, 160, 40};
+        const int id = g.r.StartGirder(t, false);
+        g.Step(1500);
+        const pl::Result* r = g.Find(id);
+        Check(r && r->ok, "girder: placed", r ? r->why : "no result");
+        Check(r && r->err >= 0 && r->err <= 5.f, "girder: within 5 of the pose", r ? std::to_string(r->err) : "");
+        Check(g.io.placed == 1 && AllReleased(g.io) && !g.r.Busy(), "girder: one place, every key let go");
+        Check(r && !r->snapped, "girder: an angle of 0 is not snapped");
+    }
+    {   // a place that the game refuses: the box touches land
+        Rig g;
+        g.io.kit = true;
+        g.io.blockX = 60;
+        pl::GirderGoal t;
+        t.p = {20, 115, 20};
+        t.p.x = 45;   // inside the wall's margin: the place is refused
+        g.io.gpos = {0, 115, 0};
+        const int id = g.r.StartGirder(t, true);
+        g.Step(1500);
+        const pl::Result* r = g.Find(id);
+        Check(r && !r->ok && std::string(r->why) == "overlap" && r->snapped, "girder: a refused place is overlap", r ? r->why : "");
+        g.io.blockX = 1e9f;   // the kit stays up: another try goes on from the ghost
+        const int id2 = g.r.StartGirder(t, true);
+        g.Step(1500);
+        Check(g.Find(id2) && g.Find(id2)->ok && g.io.placed == 1, "girder: a second try after a refused place", g.Find(id2) ? g.Find(id2)->why : "");
+    }
+    {   // a wall in the way
+        Rig g;
+        g.io.kit = true;
+        g.io.blockX = 5;
+        g.io.gpos = {0, 115, 0};
+        g.io.gyaw = 1.5708f;   // forward is +x
+        pl::GirderGoal t;
+        t.p = {200, 115, 0};
+        const int id = g.r.StartGirder(t, false);
+        g.Step(1500);
+        Check(g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "blocked", "girder: a wall is blocked", g.Find(id) ? std::string(g.Find(id)->why) + " ticks " + std::to_string(g.Find(id)->ticks) : "none");
+        Check(AllReleased(g.io) && g.io.placed == 0, "girder: nothing placed");
+    }
+    {   // no kit
+        Rig g;
+        g.io.kit = false;
+        pl::GirderGoal t;
+        t.p = {1, 1, 1};
+        const int id = g.r.StartGirder(t, false);
+        g.Step(200);
+        Check(g.Find(id) && !g.Find(id)->ok && std::string(g.Find(id)->why) == "no-kit", "girder: no kit up", g.Find(id) ? g.Find(id)->why : "");
+    }
+}
 }  // namespace
 
 int main() {
@@ -456,6 +822,8 @@ int main() {
     TestAim();
     TestSelect();
     TestExt();
+    TestCursor();
+    TestGirder();
     std::printf("pilot_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

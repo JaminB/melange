@@ -30,6 +30,7 @@
 #include "lua/event_names.h"
 #include "lua/sandbox_core.h"
 #include "melange/bus.h"
+#include "melange/gamestate.h"
 #include "melange/sim.h"
 #include "melange/testcmd.h"
 #include "melange/weapons.h"
@@ -276,7 +277,8 @@ bool FindClone(int vid, weapons::CloneInfo* out) {
 
 struct GameIo final : Io {
     bool Button(int input, bool down) override {
-        return PostButton(InputMsg(input, down));
+        const char* m = InputMsg(input, down);
+        return m ? PostButton(m) : true;
     }
     bool Gone(int input) override {
         if (IsRope(input)) return !RopeAttached();
@@ -292,6 +294,50 @@ struct GameIo final : Io {
             case Set::Fuse: return PostButton("Input.Fuse" + std::to_string(want) + "Pressed");
             case Set::Herd: return PostButton("Input.FusePressed") && PostButton("Input.FuseReleased");
             case Set::Worm: return PostButton(accept ? "Input.WormSelectAcceptPressed" : "Input.WormSelectCyclePressed");
+        }
+        return false;
+    }
+    void Note(const char* msg) override { LOG_INFO("[pilot] t=%u tick=%u %s", Clock(), sim::Tick(), msg); }
+    bool Var(const char* name, V3* out) override {
+        gamestate::reads::VarValue v{};
+        if (!gamestate::reads::ReadVar(name, &v) || !v.isVec) return false;
+        *out = V3{v.vec.x, v.vec.y, v.vec.z};
+        return true;
+    }
+    bool Num(const char* name, double* out) override {
+        gamestate::reads::VarValue v{};
+        if (!gamestate::reads::ReadVar(name, &v) || v.isVec) return false;
+        *out = v.num;
+        return true;
+    }
+    bool WormPos(V3* out) override {
+        const uint32_t w = ActiveWorm();
+        float f[3] = {};
+        if (!w || !mem::SafeRead(w + 0x38, f, sizeof f) || !std::isfinite(f[0]) || !std::isfinite(f[1]) || !std::isfinite(f[2])) return false;
+        *out = V3{f[0], f[1], f[2]};
+        return true;
+    }
+    // The Super Airstrike's plane: SuperBomberLogicEntity, position +0x24, velocity +0x30, state +0x6c, bombs left +0x94 (docs/re/hands-cursor.md).
+    bool Plane(PlaneInfo* out) override {
+        static std::vector<gamestate::Entity> ents(1024);
+        int n = gamestate::Entities(ents.data(), static_cast<int>(ents.size()));
+        if (n > static_cast<int>(ents.size())) {
+            ents.resize(static_cast<size_t>(std::min(n, 8192)));
+            n = gamestate::Entities(ents.data(), static_cast<int>(ents.size()));
+        }
+        for (int i = 0; i < n && i < static_cast<int>(ents.size()); ++i) {
+            if (!std::strstr(ents[i].type, "SuperBomberLogicEntity")) continue;
+            float f[6] = {};
+            uint32_t state = 0, left = 0;
+            const uintptr_t o = ents[i].object;
+            if (!mem::SafeRead(o + 0x24, f, 12) || !mem::SafeRead(o + 0x30, f + 3, 12) || !mem::SafeRead(o + 0x6c, &state, 4) ||
+                !mem::SafeRead(o + 0x94, &left, 4))
+                return false;
+            out->pos = V3{f[0], f[1], f[2]};
+            out->vel = V3{f[3], f[4], f[5]};
+            out->state = static_cast<int>(state);
+            out->left = static_cast<int>(left);
+            return true;
         }
         return false;
     }
@@ -317,6 +363,11 @@ struct GameIo final : Io {
         const uint32_t w = ActiveWorm();
         if (!w || !mem::SafeRead(w + 0xd0, pitch, 4) || !mem::SafeRead(w + 0x90, yaw, 4)) return false;
         return std::isfinite(*pitch) && std::isfinite(*yaw);
+    }
+    // GunWobblePitch, GunWobbleYaw: written every tick while a gun is out (0x55f9e0), added to the aim by the shot (0x55f493's function).
+    bool Wobble(float* pitch, float* yaw) override {
+        const uint32_t w = ActiveWorm();
+        return w && mem::SafeRead(w + 0xd8, pitch, 4) && mem::SafeRead(w + 0xe0, yaw, 4) && std::isfinite(*pitch) && std::isfinite(*yaw);
     }
 };
 GameIo g_io;
@@ -353,6 +404,16 @@ void Drain() {
         p.members.emplace_back("ok", Bool(r.ok));
         if (*r.why) p.members.emplace_back("why", Str(r.why));
         p.members.emplace_back("ticks", Num(r.ticks));
+        if (r.hasAt) {
+            p.members.emplace_back("x", Num(r.at.x));
+            p.members.emplace_back("y", Num(r.at.y));
+            p.members.emplace_back("z", Num(r.at.z));
+        }
+        if (r.err >= 0) p.members.emplace_back("err", Num(r.err));
+        if (std::strcmp(r.call, "girder") == 0) {
+            p.members.emplace_back("angleSnapped", Bool(r.snapped));
+            p.members.emplace_back("steps", Num(r.steps));
+        }
         sandbox::QueueEvent(sandbox::ev::kPilot, std::move(p));
     }
 }
@@ -407,6 +468,7 @@ void OnTurnMsg(const bus::MessageView&, void* user) {
     if (m == gamestate::TurnMsg::TurnStarted) {
         g_inputOff = false;
         g_inTurn = true;
+        g_run.NewTurn();
         g_heldCheck = 3;
         g_dropLines = 0;
         for (uint32_t& d : g_drops) d = 0;
@@ -687,6 +749,7 @@ int Select(int weapon, const char** why) {
     }
     if (Ammo(base) == 0) return Refuse(why, "no-ammo");
     if (g_run.Firing() || g_run.Skipping()) return Refuse(why, "busy");
+    g_run.ViewReset();
     return g_run.StartSelect(weapon);
 }
 
@@ -798,6 +861,43 @@ int Sequence(const std::vector<SeqStep>& steps, const char** why) {
     }
     if (Runner::Grant(last, MsLeft()) < last) return Refuse(why, "time");
     return g_run.StartSequence(steps);
+}
+
+// The panel id of the item the active worm holds (a clone's base), 0 none.
+int HeldItem() {
+    const uint32_t w = ActiveWorm();
+    return w ? Rd<int32_t>(w + 0xf4) : 0;
+}
+
+int Target(TargetGoal g, const char** why) {
+    if (!Allowed(Need::Play, why)) return 0;
+    g.weapon = HeldItem();
+    const Item it = ItemOf(g.weapon);
+    if (it == Item::None) return Refuse(why, "not-a-cursor-item");
+    if (g_run.Busy()) return Refuse(why, "busy");
+    const bool scope = it == Item::Sniper || it == Item::Bino;
+    if (!scope && std::hypot(g.p.x, g.p.z) > kBoundsRadius) return Refuse(why, "out-of-bounds");
+    if (g.tol <= 0) g.tol = scope ? 0.004f : 3.f;
+    return g_run.StartTarget(g);
+}
+
+int Girder(const GirderGoal& g, float angle, const char** why) {
+    if (!Allowed(Need::Play, why)) return 0;
+    if (HeldItem() != kGirderItem) return Refuse(why, "not-a-girder");
+    if (g_run.Busy()) return Refuse(why, "busy");
+    V3 w;
+    if (!g_io.WormPos(&w)) return Refuse(why, "no-worm");
+    // the kit's reach is a cube of 300 around the worm (docs/re/hands-girder.md); a step of margin keeps the ghost off the clamp
+    if (std::fabs(g.p.x - w.x) > kGirderReach - kGirderStep || std::fabs(g.p.y - w.y) > kGirderReach - kGirderStep ||
+        std::fabs(g.p.z - w.z) > kGirderReach - kGirderStep)
+        return Refuse(why, "reach");
+    double v = 0;
+    if (g_io.Num("Water.Level", &v) && g.p.y - 20.f <= static_cast<float>(v)) return Refuse(why, "water");
+    if (g_io.Num("Land.InitialMaxHeight", &v) && g.p.y + 20.f >= static_cast<float>(v) + 750.f) return Refuse(why, "ceiling");
+    if (g_io.Num("Girder.TotalNumberPlaced", &v) && v >= kGirderLimit) return Refuse(why, "limit");
+    // the one angle PC allows is 0 (no input rotates the slab); any other is answered with it
+    const bool snapped = std::fabs(std::remainder(angle, 360.f)) > 0.01f;
+    return g_run.StartGirder(g, snapped);
 }
 
 bool Cancel() {

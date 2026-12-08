@@ -27,6 +27,11 @@ int SetHerd(int n, const char** why);              // 1..5, at most the ammo; th
 int SelectWorm(int slot, const char** why);        // in the worm-select mode: a living worm of the turn's team
 int Detonate(const char** why);                    // the second press: a Sheep, an Old Woman, a Super Sheep, a Starburst
 int Sequence(const std::vector<SeqStep>& steps, const char** why);   // steps that CheckSteps passed
+// The cursor items (Airstrike, Homing Missile, Donkey, Alien Abduction, Fatkins, Super Airstrike) and the scopes (Sniper Rifle,
+// Binoculars): the held item's target by the view's own inputs, closed loop. Girder: the ghost to a point and one place.
+// Refusals: not-a-cursor-item, out-of-bounds, busy, plus the gate's. The call's end comes as melange.pilot, with x, y, z and err.
+int Target(TargetGoal g, const char** why);
+int Girder(const GirderGoal& g, float angle, const char** why);   // not-a-girder, reach, water, ceiling, limit
 bool Cancel();
 
 // A weapon's id from its engine name (kWeaponBazooka, bazooka) or a clone's resource name; -1 unknown.
