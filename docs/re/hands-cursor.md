@@ -189,7 +189,7 @@ ticks compared, 0 diverged.
 | Airstrike, mean of the 6 impacts from the point | 7.5 | 9.1 (n4, one bomb on a slope), 2.3 and 1.2 (n2) |
 | Homing Missile, lock from the chosen worm in x-z | 0.8, 2.5 | 0.1, 0.6. The missiles still hit land on the way |
 | Super Airstrike, Donkey, Fatkins, Alien Abduction: target in x-z | 0.4 to 2.5 | 0.5 to 0.8 |
-| Sniper Rifle, hit from the point | 0.5 to 5.4; one hit land in between | 0.8 to 3.1, 7 shots |
+| Sniper Rifle, hit from the point | 0.5 to 5.4; one hit land in between | 0.2 to 3.1, 7 shots |
 | Girder, ghost from the point when placed | 2.4 to 3.6 | 2.8 to 3.9 |
 
 ## Not tested
