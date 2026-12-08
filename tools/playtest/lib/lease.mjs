@@ -175,35 +175,38 @@ function preflight(cfg, cand, sys) {
 }
 
 // ---------------------------------------------------------------- waiting list
-// A request for 2 or more instances needs them free at the same moment, so a stream of one-instance leases starves it
-// (2026-12-08: a pair waited over 4 h). While it waits, it keeps a ticket in <state>/waiting; tryAcquire respects it:
-// one-instance requests stay off the pools the ticket names (a pair: only the last pair pool, so the others stay open to
-// them), and other multi-instance requests take turns, oldest first. A ticket not refreshed for TICKET_MS is ignored.
+// First come, first served: without it a request for 2 or more instances, which needs them free at the same moment,
+// starves (2026-12-08: a pair waited over 4 h), and the fastest poller wins every one-instance hand-over. A request that
+// finds its instances busy leaves a ticket in <state>/waiting and keeps its age while it polls; tryAcquire stays off
+// the pools an older ticket of another agent asks for. A ticket not refreshed for TICKET_MS is ignored.
 export const TICKET_MS = 60000;
-const needOf = (req) => (req.mode === "pair" ? 2 : req.mode === "solo" ? 1 : req.insts.length);
-const ticketFile = (cfg, req) => `${cfg.state}/waiting/${crypto.createHash("sha1").update(`${req.agent}|${req.purpose}|${req.mode}|${req.insts || ""}`).digest("hex").slice(0, 16)}.json`;
+const ticketKey = (req) => crypto.createHash("sha1").update(`${req.agent}|${req.purpose}`).digest("hex").slice(0, 16); // one request; its alternatives differ below
+const ticketFile = (cfg, req) => `${cfg.state}/waiting/${ticketKey(req)}-${req.mode}${(req.insts || []).join("")}.json`;
 const usable = (t, now) => t && t !== "bad" && now - t.seen < TICKET_MS;
 
 export function refreshTicket(cfg, req, now = Date.now()) {
-  if (needOf(req) < 2 || !req.agent) return;
+  if (!req.agent) return;
   const f = ticketFile(cfg, req);
   const old = readJson(f);
   const pools = [...new Set(candidates(cfg, req.mode, req.insts || []).flatMap((c) => c.pools))];
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  try { writeJson(f, { agent: req.agent, mode: req.mode, pools, reserve: req.mode === "pair" ? pools.slice(-1) : pools, since: usable(old, now) ? old.since : now, seen: now }); } catch { /* best effort */ }
+  try { writeJson(f, { agent: req.agent, mode: req.mode, pools, since: usable(old, now) ? old.since : now, seen: now }); } catch { /* best effort */ }
 }
-export function dropTicket(cfg, req) { if (needOf(req) >= 2) unlink(ticketFile(cfg, req)); }
+/** Forget the request and its alternatives (the same agent and purpose on other instances). */
+export function dropTicket(cfg, req) {
+  if (!req.agent) return;
+  let names; try { names = fs.readdirSync(`${cfg.state}/waiting`); } catch { return; }
+  for (const n of names) if (n.startsWith(`${ticketKey(req)}-`) && n.endsWith(".json")) unlink(`${cfg.state}/waiting/${n}`);
+}
 
-/** The agent whose waiting multi-instance request goes before `req` on one of cand's pools, or null. */
+/** The agent whose older request goes before `req` on one of cand's pools, or null. */
 export function waitingAhead(cfg, req, cand, now = Date.now()) {
   let names; try { names = fs.readdirSync(`${cfg.state}/waiting`).filter((n) => n.endsWith(".json")); } catch { return null; }
-  const multi = needOf(req) >= 2;
-  const mine = multi ? readJson(ticketFile(cfg, req)) : null;
+  const mine = req.agent ? readJson(ticketFile(cfg, req)) : null;
   const since = usable(mine, now) ? mine.since : now;
   for (const n of names) {
     const t = readJson(`${cfg.state}/waiting/${n}`);
-    if (!usable(t, now) || t.agent === req.agent) continue;
-    if (multi ? t.since < since && t.pools.some((p) => cand.pools.includes(p)) : t.reserve.some((p) => cand.pools.includes(p))) return t.agent;
+    if (usable(t, now) && t.agent !== req.agent && t.since < since && t.pools.some((p) => cand.pools.includes(p))) return t.agent;
   }
   return null;
 }
@@ -221,7 +224,7 @@ export function tryAcquire(cfg, req, sys = realSys) {
   for (const cand of cands) {
     if (cand.insts.length !== need && req.mode !== "inst") continue;
     const ahead = waitingAhead(cfg, req, cand);
-    if (ahead) { busy = true; reasons.push(`${cand.insts.join("+")}: kept for ${ahead}, which waits for several instances`); continue; }
+    if (ahead) { busy = true; reasons.push(`${cand.insts.join("+")}: kept for ${ahead}, which asked first`); continue; }
     const id = newId();
     const content = (kind) => ({ leaseId: id, kind, pid: me.pid, start: me.start, at: new Date().toISOString() });
     const taken = [];
@@ -264,8 +267,10 @@ export function tryAcquire(cfg, req, sys = realSys) {
       restore: snapshot(cfg, id, cand.insts), hooks: req.hooks || [], guards: req.guards || {}, state: "leased", endReason: null,
     };
     claimFile(leaseFile(cfg, id), lease);
+    dropTicket(cfg, req);
     return { ok: true, lease };
   }
+  if (busy) refreshTicket(cfg, req); // a caller that gives up and retries within TICKET_MS keeps its place
   return { ok: false, error: busy ? "busy" : "refused", reasons };
 }
 
@@ -299,9 +304,7 @@ function snapshot(cfg, id, insts) {
 export async function acquire(cfg, req, { waitSec = 0, sys = realSys, onPoll } = {}) {
   const t0 = Date.now();
   for (;;) {
-    if (waitSec > 0) refreshTicket(cfg, req);
     const r = tryAcquire(cfg, req, sys);
-    if (r.ok) dropTicket(cfg, req); // a timeout keeps the ticket for TICKET_MS, so a caller that retries keeps its place
     if (r.ok || Date.now() - t0 >= waitSec * 1000) return r;
     onPoll?.(r);
     await sleep(1500 + Math.random() * 500);
