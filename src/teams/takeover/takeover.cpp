@@ -40,7 +40,7 @@ using cpu::Facts;
 constexpr uintptr_t kSurrenderPlayer = wum::addr::SurrenderPlayer;  // thiscall(ns, index): a player's machine is gone
 constexpr uintptr_t kSurrenderInTurn = 0x7088ef;   // thiscall(ns, NetPlayer*): Turn.Started of a player who is gone (or 0)
 constexpr uintptr_t kTurnEnded = 0x707bc5;         // thiscall(ns, event): GameLogic.Turn.Ended
-constexpr uintptr_t kDisableInput = 0x709a3e;      // thiscall(ns, event): Net.DisableAllInput, the turn-end validation
+constexpr uintptr_t kDisableInput = 0x709a3e;      // thiscall(ns): Net.DisableAllInput, the turn-end validation
 constexpr uintptr_t kDiscardLatest = 0x540ea0;     // thiscall(store): a host migration throws the turn's messages away
 constexpr uintptr_t kSetLead = 0x7065d7;           // thiscall(ns, ms)
 constexpr uintptr_t kFifoErase = 0x63ac76;         // thiscall(vector, first, last): releases and removes
@@ -526,12 +526,12 @@ void __fastcall HkInTurn(uintptr_t ns, void*, uintptr_t player) {
         return Begin(Facts().t[cur].player, "Turn.Started");
     g_hInTurn.thiscall<void>(ns, player);
 }
-void __fastcall HkDisable(uintptr_t ns, void*, uintptr_t ev) {
+void __fastcall HkDisable(uintptr_t ns, void*) {
     if (g_on && g_dead.mode == Dead::Runs && InGame()) {
         PurgeChecks("turn end");
         wum::WriteByte(ns + wum::off::CurrentSurrendered, 1);   // no validation is expected; this call clears it again
     }
-    g_hDisable.thiscall<void>(ns, ev);
+    g_hDisable.thiscall<void>(ns);
 }
 void __fastcall HkEnded(uintptr_t ns, void*, uintptr_t ev) {
     g_hEnded.thiscall<void>(ns, ev);   // first: it looks at the player of the turn that ended
