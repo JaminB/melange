@@ -116,6 +116,7 @@ Names:
     `registerClaude`, `requestKey`). (Melange 0.18)
   - Events that C++ modules post with `melange::lua::PostEvent` (to every listener) or `melange::lua::PostEventTo`
     (to one mod's listeners, Melange 0.12).
+  - `melange.pilot` `{type, ...}` (Melange 0.21): how a [`wum.pilot`](#wumpilot) call ended.
 - **Mod events:** `mod.<id>.<name>` from `wum.events.emit`.
 
 ## `wum.timers`
@@ -1440,6 +1441,51 @@ What counts as an input and when the fallback starts and ends: [developer-guide.
 local c = wum.sim.cpu and wum.sim.cpu(2)
 if c and c:isRoster() and c:idleTurns() > 0 then ... end
 ```
+
+## `wum.pilot`
+
+Melange 0.21, client side. Plays the turns of the [AI teams](#ai-teams) this machine owns, by a player's own inputs: every
+machine gets them as it gets a person's. A call is refused unless this machine may act now, and posting stops by itself at
+the turn's end. Nothing moves the camera. Time is counted in sim ticks (20 ms), so a slow frame does not change a shot.
+
+| Call | |
+|---|---|
+| `available()` | `true`, or `false, why` (below). |
+| `ready()` | Ends the hot-seat countdown at the turn's start. `true`, or `nil, why`. |
+| `select(weapon)` | Takes a weapon from the panel: its name (`"kWeaponBazooka"`, a clone's name; `"Bazooka"` does too), its id or a clone's vid. Also refused: `unknown-weapon`, `no-ammo`, `busy`. |
+| `aim{pitch=[, yaw=, tol=]}` | Aims an aimed weapon at `pitch` radians (-1.57 to 1.57, as `wum.game.worms()`'s `aim`), within `tol` (0.0015). |
+| `face{yaw=[, pitch=, tol=]}` | Turns the worm to `yaw` radians (as `wum.game.worms()`'s `yaw`). Walking sets the facing again. |
+| `hold(inputs, ticks)` | Holds an input, or a list of them, for `ticks` (1 to 3000). Returns the call's id and the ticks it gets: a hold ends 0.2 s before the turn's time does (`time` when none is left). Inputs: `MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `TurnLeft`, `TurnRight`, `AimUp`, `AimDown`, `FireUtil`. A backflip is two taps: `JumpBack` for 3 ticks and, when that has ended, again. Moves are relative to the camera. |
+| `fire{holdTicks=}` or `fire{full=true}` | Holds fire for exactly that many ticks (1 to 1000), or to full power. Refused when the turn has no time for all of it (`time`) or a shot is being made (`busy`). |
+| `skip()` | Uses Skip Go, or the Prod without one. |
+| `cancel()` | Gives every call up and lets go of the keys. `true` when there was one. |
+| `signal(name[, text])` | Sends a control signal, in lockstep: `"Melange.PilotAlive"` with the team's index as text (see [developer-guide.md](developer-guide.md#ai-teams)). It goes out in any turn this machine owns, a person's too; else it waits for the next one. `true, "sent"` or `true, "queued"`, or `nil, why`. |
+| `status()` | `{busy, firing, held, queued}`: `held` lists the inputs that are down, `queued` counts the signals that wait. |
+
+`select`, `aim`, `face`, `hold`, `fire` and `skip` return an id, or `nil, why`; a bad argument raises. How a call ended
+comes as the event `melange.pilot` `{type = "call", id, call, ok, why, ticks}`: `ticks` is the length a hold or shot had
+(`why` is absent when `ok`; else one of the reasons below, `replaced`, `cancelled`, `time`, `not-taken`, `no-effect`,
+`timeout`, `turn-ended`, `input-off`, ...). `{type = "signal", name, text, ok}`: a queued signal was sent.
+
+Why not, first match: `no-roster` (a match without AI teams), `replay`, `paused` (a
+[turn-start hold](developer-guide.md#the-turn-start-hold)), `not-owner` (not an AI team's turn, or another machine plays
+it), `paused` (the game or the network), `fallback` (the game's own AI plays the turn), `menu` (one is open here), `phase` (the countdown, the settle; in the
+retreat only `aim`, `face`, `hold` and `fire` are allowed).
+
+In an AI team's turn (a fallback one too) the machine that plays it takes none of its person's own game inputs: keys, mouse,
+pads and the weapon panel. The pause menu and chat still work.
+
+```lua
+wum.events.on("melange.turn", function(t)
+  if t.pilot then wum.timers.after(2, wum.pilot.ready) end
+end)
+local id, why = wum.pilot.select("kWeaponBazooka")
+wum.events.on("melange.pilot", function(e)
+  if e.id == id and e.ok then wum.pilot.aim{pitch = 0.6} end
+end)
+```
+
+`wum.testing()` is `true` when `Melange.ini` has `[Testing] Enabled=1`.
 
 ## `wum.wormsign`
 

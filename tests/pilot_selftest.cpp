@@ -42,7 +42,7 @@ void TestGate() {
         (k == 0 ? g.paused : k == 1 ? g.held : g.clock) = k != 2;
         Check(play(g) == Why::Paused, "gate: paused, turn-held, clock 0");
         g.local = g.computer = false;
-        Check(play(g) == Why::Paused, "gate: a held turn start says paused whoever's turn it was");
+        Check(play(g) == (k == 0 ? Why::NotOwner : Why::Paused), "gate: a held turn start says paused whoever's turn it was");
     }
     g = Good(), g.computer = false;
     Check(play(g) == Why::NotOwner, "gate: a human's turn");

@@ -1319,6 +1319,13 @@ close, so a fallback leaves nothing for the next match. The log has a digest of 
 Verbs: `cpu.status`; `cpu.alive <team>` (posts PilotAlive); `cpu.hurt <team> <ticks>` (tests only, `[Testing] Enabled=1`,
 on every machine before that turn: the team's active worm takes damage that many ticks into its next turn).
 
+`wum.pilot` ([lua-api.md](lua-api.md#wumpilot), `src/pilot`) posts the inputs, from the sim tick, stamped for the next tick;
+each post logs one `[pilot]` line with the sim time, tick, team, worm, message and value. Its input lock is in the check
+every input poster asks first (0x505270) and in the weapon panel's pick (0x600c30) and opening (0x602ea0); `[pilot] lock:`
+lines count what it dropped. The hooks are in only in a match with a roster. Verbs: `pilot.status`; with `[Testing] Enabled=1`
+`pilot.hitch <ms> [fire]` (a slow frame, or one across every shot's release), `pilot.raw <poster> <message> [a] [b]` (a post as
+a person's) and `pilot.test lock|margin 0|1`.
+
 ## Roster test modes
 
 Two `[CpuTest]` keys change how a rules document's AI teams (docs/rules.md "AI teams") are written. They are for tests

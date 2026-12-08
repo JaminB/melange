@@ -55,8 +55,9 @@ enum class Need : uint8_t { Play, PlayOrRetreat, Intro };
 inline Why Gate(const GateIn& g, Need need) {
     if (!g.roster) return Why::NoRoster;
     if (g.replay) return Why::Replay;
-    if (!g.clock || g.paused || g.held) return Why::Paused;
+    if (!g.clock || g.held) return Why::Paused;
     if (!g.computer || (g.online && !g.local)) return Why::NotOwner;
+    if (g.paused) return Why::Paused;   // after the owner: a spectator is paused now and then to stay behind
     if (g.stock) return Why::Fallback;
     if (g.menu) return Why::Menu;
     if (!CanSend(g)) return Why::Phase;

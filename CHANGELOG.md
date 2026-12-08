@@ -9,6 +9,13 @@
 - Wormsign hashes every team of a match with more than 4 (hash version 2); its recordings carry `teams-8`, which an older
   Melange refuses. With 4 or fewer teams the hash is 0.20's. docs/teams8-re.md "State layer".
 
+### Playing AI teams (core-pilot)
+
+- `wum.pilot`: a client mod plays the AI teams its machine owns through a player's own inputs: pick a weapon, aim, walk, jump
+  and fire, timed in sim ticks. Refused outside such a turn and in a match without AI teams.
+- In an AI team's turn the machine that plays it ignores its person's keys, mouse, pads and weapon panel; menus and chat work.
+- `wum.testing()`: whether `[Testing] Enabled=1`. docs/lua-api.md.
+
 ### Teams 5 to 8 (t8-init)
 
 - Online, the turns of teams 5 to 8 belong to the machine of their owner, and a leaving owner's team 5 to 8 is surrendered like
