@@ -180,6 +180,18 @@ other peer posted nothing. `pt desync`: **PASS**, 26053 ticks compared, 0 diverg
 | net-donkey | Concrete Donkey (C) | (697.808716, 896.989929, -201.479187) on both; 2.64 off |
 | net-bino, net-sn | Binoculars, Sniper Rifle (D) | fired in a posted First Person; no enemy was in sight, so the shot hit land |
 
+`wum.pilot.target` and `girder`, offline on W (L-20261208-172425-97cf) and on LocalNet pairs (n2 L-20261208-135809-96b1 on an
+earlier build, n4 L-20261208-155501-4cdc, n5 L-20261208-164901-4da3): `pt desync` **PASS** in all three, 41405, 43583 and 24495
+ticks compared, 0 diverged.
+
+| Item | Offline | Pairs |
+|---|---|---|
+| Airstrike, mean of the 6 impacts from the point | 7.5 | 9.1 (n4, one bomb on a slope), 2.3 and 1.2 (n2) |
+| Homing Missile, lock from the chosen worm in x-z | 0.8, 2.5 | 0.1, 0.6. The missiles still hit land on the way |
+| Super Airstrike, Donkey, Fatkins, Alien Abduction: target in x-z | 0.4 to 2.5 | 0.5 to 0.8 |
+| Sniper Rifle, hit from the point | 0.5 to 5.4; one hit land in between | 0.8 to 3.1, 7 shots |
+| Girder, ghost from the point when placed | 2.4 to 3.6 | 2.8 to 3.9 |
+
 ## Not tested
 
 - A homing or strike Weapon Factory design.
