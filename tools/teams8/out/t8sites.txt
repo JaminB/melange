@@ -170,18 +170,18 @@ addr	fn	src	class	act	must	set	insn	note
 67c836	67c836	N	SWITCH	H	Y	init	push ebp	GameInitData per-slot accessor +0x34/+0x9c/+0xfc/+0x154: the default case asserts and returns the index itself as the value
 67c882	67c882	N	SWITCH	H	Y	init	push ebp	GameInitData per-slot accessor setter +0x34..: the default case asserts and returns the index itself as the value
 67c92d	67c92d	N	SWITCH	H	Y	init	push ebp	GameInitData per-slot accessor setter +0x68..: the default case asserts and returns the index itself as the value
-70651e	706432	L	GID	KEEP	n	net	cmp edi, 4	NetService 706432: looks the current team's owner key (team +0x18) up in the 4 GameInitData slots
-706523	706432	C	GID	KEEP	n	net	cmp edi, 4	NetService 706432: exit test of the slot loop 70651e
+70651e	706432	L	NET	B	n	net	cmp edi, 4	NetService 706432 CurrentPlayer: looks the current team's owner key (team +0x18) up in the slots; slots 4..7 are Melange's (67c6c8)
+706523	706432	C	NET	B	n	net	cmp edi, 4	NetService 706432 CurrentPlayer: exit test of the slot loop 70651e (no owner: no player)
 706afe	706954	N	GID	KEEP	n	net	cmp ebx, 4	NetService 706954: "WXNET.Team%d.Ready" for 4 lobby slots
 7080e8	708025	N	GID	KEEP	n	net	cmp esi, 4	NetService 708025: "WXNET.Player%dTalking" for 4 lobby players (acc 50bf60 with slot index at 708056)
-708fb6	708a97	L	NET	H	Y	net	cmp dword ptr [ebp + 8], 4	NetService 708a97 SurrenderPlayer: slot i of 4 is treated as team i (cmp [ebp-4],i at 708c63)
+708fb6	708a97	L	NET	B	Y	net	cmp dword ptr [ebp + 8], 4	NetService 708a97 SurrenderPlayer: slot i is treated as team i (cmp [ebp-4],i at 708c63), so it must reach team 7
 7b8be1	7b88fc	L	BOUND	B	n	bounds	cmp edi, 4	7b88fc: rounds-won log loop (acc 50c0d0)
 7b8c2c	7b88fc	C	BOUND	B	Y	bounds	cmp edi, 4	7b88fc: team bound in the rounds-won apply
 7b8c49	7b88fc	L	BOUND	B	Y	bounds	cmp edi, 4	7b88fc: rounds-won apply loop (acc 50c160, 50c0d0)
 7b8cc8	7b88fc	L	BOUND	B	n	bounds	cmp edi, 4	7b88fc: rounds-won log loop (acc 50c0d0)
 
 # by src: C 53, L 30, N 94
-# by class: ALLIANCE 7, ARRAY 43, ASSERT 18, BOUND 35, GID 7, HUD 9, NET 1, OTHER 24, STORAGE 14, SWITCH 19
-# by act: B 23, G 19, H 24, KEEP 38, NONE 28, R 34, S 11
+# by class: ALLIANCE 7, ARRAY 43, ASSERT 18, BOUND 35, GID 5, HUD 9, NET 3, OTHER 24, STORAGE 14, SWITCH 19
+# by act: B 26, G 19, H 23, KEEP 36, NONE 28, R 34, S 11
 # by set: - 32, arrays 5, bounds 20, containers 13, hud 22, init 12, net 5, results 15, storage 23, wormmgr 30
-# MUST sites: 110 (B 15, G 18, H 24, KEEP 8, R 34, S 11)
+# MUST sites: 110 (B 16, G 18, H 23, KEEP 8, R 34, S 11)

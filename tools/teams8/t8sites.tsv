@@ -32,8 +32,8 @@
 5eae93	L	HUD	KEEP	n	hud	HealthPreview 5ead70: member +0xdc u8[4]
 61e7f3	L	BOUND	KEEP	n	hud	PCPostProcess 61e0e0: per-team outline colour, mask 1<<i in a u8; colours repeat per alliance, keep 4
 62ff0e	L	BOUND	KEEP	n	results	Leaderboards 62fc30: stats upload per team; AI matches write no stats (owner decision), gate the call
-70651e	L	GID	KEEP	n	net	NetService 706432: looks the current team's owner key (team +0x18) up in the 4 GameInitData slots
-708fb6	L	NET	H	Y	net	NetService 708a97 SurrenderPlayer: slot i of 4 is treated as team i (cmp [ebp-4],i at 708c63)
+70651e	L	NET	B	n	net	NetService 706432 CurrentPlayer: looks the current team's owner key (team +0x18) up in the slots; slots 4..7 are Melange's (67c6c8)
+708fb6	L	NET	B	Y	net	NetService 708a97 SurrenderPlayer: slot i is treated as team i (cmp [ebp-4],i at 708c63), so it must reach team 7
 7b8be1	L	BOUND	B	n	bounds	7b88fc: rounds-won log loop (acc 50c0d0)
 7b8c49	L	BOUND	B	Y	bounds	7b88fc: rounds-won apply loop (acc 50c160, 50c0d0)
 7b8cc8	L	BOUND	B	n	bounds	7b88fc: rounds-won log loop (acc 50c0d0)
@@ -88,7 +88,7 @@
 61e10e	C	OTHER	NONE	n	-	resource type check
 62fe3d	C	SWITCH	KEEP	n	results	Leaderboards 62fc30: GameInitData name offsets +0x30/+0x98/+0xf8/+0x150 by team; not called in AI matches
 635181	C	GID	KEEP	n	results	RankedMatchStat 633b20: uNumTeams 2..4 assert on GameInitData.NumberOfTeams
-706523	C	GID	KEEP	n	net	NetService 706432: exit test of the slot loop 70651e
+706523	C	NET	B	n	net	NetService 706432 CurrentPlayer: exit test of the slot loop 70651e (no owner: no player)
 7b8c2c	C	BOUND	B	Y	bounds	7b88fc: team bound in the rounds-won apply
 50d4c1	N	STORAGE	R	Y	storage	Rm init 50d350: lea of Team.Data table 0x95b528
 50d503	N	STORAGE	R	Y	storage	Rm init: Inventory.Team table 0x95b588

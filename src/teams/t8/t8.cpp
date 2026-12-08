@@ -5,7 +5,7 @@
 //   accessors' bound `cmp esi,4` -> 8; the Rm init's team loop and the Rm release's team walk follow. The alliance
 //   table 0x95b598 stays at 4.
 // - The bounds set (tools/teams8/gen_bounds.py, bounds_patches.inc): the game's per-team loops and team-index asserts,
-//   4 -> 8, in the same Patcher: both sets are written and put back together, all or nothing. One of the loops
+//   4 -> 8 (NetService's player-key loops too), in the same Patcher: both sets are written and put back together, all or nothing. One of the loops
 //   (0x4f5fca) renews "Inventory%d.WeaponDelays" per team without a null check, so the boot pass also clones
 //   Inventory4..7.WeaponDelays and mode 8 is refused while one is missing.
 // - The WormManager set (tools/teams8/gen_wormmgr.py, wormmgr_patches.inc), the third of the Patcher: the WormManager's
@@ -277,6 +277,7 @@ void OnFrame() {
         SetPartReady(Part::WormManager, true);   // the same
         SetPartReady(Part::Containers, true);   // the same; the containers were made above
         SetPartReady(Part::Arrays, true);   // the same: every array row of t8sites.tsv is in one of the sets
+        SetPartReady(Part::Net, true);   // the same: the player-key loops of CurrentPlayer and SurrenderPlayer are bounds rows
         SetPartReady(Part::State, true);   // gamestate, Wormsign and wum.game.teams read TeamTable()
         SetPartReady(Part::Init, g_blanks);   // the same; the set-up resets teams 4..7 from the blanks
         LOG_INFO("[t8] ready: the team tables can hold 8 teams (mode 4 until a match asks for 8); blanks %s; layer %s %s",

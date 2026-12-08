@@ -172,6 +172,8 @@ value check 0x5b54fb). The next local sits 8 bytes above it, so this is a cave o
 
 ## 5. Net (item 3) [V structure, I behaviour]
 
+(re-t8's reading, before the change. What was built is in "Net layer".)
+
 The lobby and GameInitData know **4 player slots**. The game's own net code works on slots, and assumes slot i is team
 i in one place only.
 
@@ -235,13 +237,13 @@ writes no B row.
 | | | H | 7 | caves for 0x5b3f05, 0x5b3fd8, 0x5b5823; iterator counts 0x5b2b39, 0x5b3170 (+ funclets 0x7d6ef3, 0x7d6f09); `uTeamPending` 0x5b54d1 / 0x5b55da |
 | | | S | 1 | size 0x5b4a69 (through the w32 engine generator) |
 | | | B | 2 | 0x5b5c66, 0x5b54fb |
-| `t8_bounds` | `tools/teams8/gen_bounds.py` | B | 21 | **built (t8-bounds), per match, see "Bounds layer"**: loops 0x4ebfd2, 0x4f524d, 0x4f52a9, 0x4f5fca, 0x4f6115, 0x5b40d7, 0x5d63d6, 0x5d66a9, 0x7b8be1, 0x7b8c49, 0x7b8cc8, 0x4fa15d, 0x4fa1c0; guards 0x5b3e75, 0x7b8c2c; asserts 0x58efa5, 0x5aa3e1, 0x5aa4b2, 0x5c8871, 0x5ca7fb, 0x5f808c |
+| `t8_bounds` | `tools/teams8/gen_bounds.py` | B | 24 | **built (t8-bounds), per match, see "Bounds layer"**: loops 0x4ebfd2, 0x4f524d, 0x4f52a9, 0x4f5fca, 0x4f6115, 0x5b40d7, 0x5d63d6, 0x5d66a9, 0x7b8be1, 0x7b8c49, 0x7b8cc8, 0x4fa15d, 0x4fa1c0; guards 0x5b3e75, 0x7b8c2c; asserts 0x58efa5, 0x5aa3e1, 0x5aa4b2, 0x5c8871, 0x5ca7fb, 0x5f808c; net 0x70651e, 0x706523, 0x708fb6 |
 | `t8_arrays` | `gen_arrays.py` | H | 1 | 0x4f66c0 stack u8[4] |
 | | | R | 4 | sentry u8[4] 0x95dfa8: 0x56c364, 0x56d290, 0x600bae, assert 0x600b95 |
 | `t8_containers` | `tools/teams8/gen_containers.py` | H | 6 | **built (t8-containers), per match, see "Containers layer"**: 0x55a450, 0x5c8581, 0x600f08, 0x54ff40, 0x6027db, 0x602f62, and a check of the 5 format sites |
 | | | G | 12 | HUD and scanner guards (section 6), stats guards 0x61358d, 0x618aed |
 | `t8_init` | `gen_init.py` | H | 10 | GameInitData accessors x8, 0x597fd9, 0x4f7bff |
-| `t8_net` | (C++ hook) | H | 1 | 0x708a97 |
+| `t8_net` | (in `t8_bounds`) | B | 3 | **built (t8-net), see "Net layer"**: no hook needed |
 
 `gen_bounds.py` reads `t8sites.tsv` (act = B), so the list and the patch cannot drift apart. Every generator asserts the
 instruction text recorded in `out/t8sites.txt` before it emits a row.
@@ -343,11 +345,11 @@ Generator `tools/teams8/gen_bounds.py` -> `src/teams/t8/bounds_patches.inc`; ins
 second set of the storage layer's Patcher, so both sets are verified, written (mode 8) and put back (mode 4) together,
 all or nothing. `Part::Bounds` is set with `Part::Storage`.
 
-- **21 rows, each one byte, 4 -> 8**: 13 loops, 2 guards, 6 asserts. The generator takes them from `t8sites.tsv` (act B)
+- **24 rows, each one byte, 4 -> 8**: 13 loops, 2 guards, 6 asserts, and the 3 rows of the "Net layer". The generator takes them from `t8sites.tsv` (act B)
   and stops when the list, the expected instruction, the jump after it or a byte differs.
 - **The value is 8, not the match's team count.** The loops therefore also visit the unused teams of a 5 to 7 team match,
   as #1077's visit the unused teams of a 2 or 3 team match. See "For t8-init" below.
-- **2 of the 23 B rows are left out on purpose**: 0x5b5c66 and 0x5b54fb (set `wormmgr`). There the 4 is the size of an
+- **2 of the 26 B rows are left out on purpose**: 0x5b5c66 and 0x5b54fb (set `wormmgr`). There the 4 is the size of an
   array that is still 4: 0x5b5c66 would clear the alliance vectors as team vectors, 0x5b54fb would let an index of 4..7
   write past `uTeamPending[4]`. They are in the WormManager set (below), which grows those arrays.
 - **0x4f5fca needs `Inventory4..7.WeaponDelays`** [V]: the loop resolves the name and calls through the handle without a
@@ -370,6 +372,27 @@ than #1077 (not traced: whether 0x68c015 is the synchronised random source).
 python tools/teams8/gen_bounds.py           # writes src/teams/t8/bounds_patches.inc
 python tools/teams8/gen_bounds.py --check   # every row against the exe, the .inc current, no byte shared with another set
 ```
+
+## Net layer (task t8-net, built)
+
+NetService finds a player by key, and init's GameInitData accessor 0x67c6c8 already answers for teams 4..7 in mode 8. So
+the net part is three more one-byte rows of the bounds set; `Part::Net` is set with `Part::Bounds`.
+
+| Site | Change | Effect in mode 8 |
+|---|---|---|
+| CurrentPlayer 0x706432 (0x70651e, 0x706523) | 4 -> 8 slots | The owner of any team is found by key. Teams 4..7 already resolved through their owner's slot 0..3; now the owner needs none. |
+| TimeSync / turn start 0x709827, turn end 0x707bc5, validation 0x709a3e, throttle 0x7082ca, 0x708fdc | none | They call CurrentPlayer only. |
+| SurrenderPlayer 0x708a97 (0x708fb6) | 4 -> 8 slots | A leaving player's team 4..7 on turn is surrendered and its turn ended (0x708c63..), as 0..3. Its name for the "left" comment comes from 0x67c67f. An unused slot's key is empty and matches nobody. |
+| SurrenderPlayerInTurn 0x7088ef | none | Uses the current team only. |
+| 0x706954 (`WXNET.Team%d.Ready`, `WXNET.Lobby.Player%d.*`) | none | Lobby slots, one per player: at most 4. |
+| 0x708025 (`WXNET.Player%dTalking`) | none | Voice icons, one per player. Players are always teams 0..3 (AI teams come after them). |
+
+LocalNet, 2 people + 4 AI teams (two per machine, 4 alliances): 24 full turns, `pt desync` PASS (36200 ticks, 0 diverged), every
+turn of teams 4 and 5 played by its owner's machine (lease L-20261208-025622-4750). Not run: a player leaving in a turn of
+team 4..7.
+
+**For t8-takeover:** the owner key of a team 4..7 is in two places, Team.Data +0x18 and Melange's slot (`t8::start::SetTeams`),
+where teams 0..3 have GameInitData's `Ti_Player`. A takeover has to change both.
 
 ## WormManager layer (task t8-wormmgr, built)
 

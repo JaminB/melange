@@ -41,12 +41,14 @@ SHAPE = {
     # guards
     0x5b3e75: ('cmp edi, 4', 'ja'),    # ja, not jae: #1077 lets index 4 through (no worm has that team); kept as is
     0x7b8c2c: ('cmp edi, 4', 'jae'),
+    # net: the slots searched for a player key, count up: cmp <i>,4 / jl <top>, and the not-found test behind the first
+    0x70651e: ('cmp edi, 4', 'jl'), 0x706523: ('cmp edi, 4', 'jne'), 0x708fb6: ('cmp dword ptr [ebp + 8], 4', 'jl'),
     # asserts (0x638889 logs and returns): cmp <team>,4 / jb <past the assert>
     0x58efa5: ('cmp byte ptr [ecx + 0x127], 4', 'jb'), 0x5aa3e1: ('cmp bl, 4', 'jb'), 0x5aa4b2: ('cmp bl, 4', 'jb'),
     0x5c8871: ('cmp edi, 4', 'jb'), 0x5ca7fb: ('cmp esi, 4', 'jb'), 0x5f808c: ('cmp byte ptr [esi + 0x127], 4', 'jb'),
 }
 DEFERRED = {0x5b54fb: ('cmp ebx, 4', 'jge'), 0x5b5c66: ('mov ebp, 4', None)}   # set wormmgr (see above)
-OWN_SETS, DEFERRED_SETS = {'bounds', 'containers'}, {'wormmgr'}
+OWN_SETS, DEFERRED_SETS = {'bounds', 'containers', 'net'}, {'wormmgr'}
 
 
 def rows():

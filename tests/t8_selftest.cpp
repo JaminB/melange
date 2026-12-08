@@ -219,9 +219,9 @@ static void TestTable() {
 
 static void TestBounds() {
     using namespace w;
-    Expect(kT8BoundsNumPuts == 21 && std::size(kT8BoundsChecks) == 21 && kT8BoundsNumCaves == 0 && kT8BoundsNumBounds == 0 &&
+    Expect(kT8BoundsNumPuts == 24 && std::size(kT8BoundsChecks) == 24 && kT8BoundsNumCaves == 0 && kT8BoundsNumBounds == 0 &&
                kT8BoundsNumRelocs == 0,
-           "the bounds set: 21 rows written in place, nothing else");
+           "the bounds set: 24 rows written in place, nothing else");
     bool oneByte = true, wormMgr = false;
     for (size_t i = 0; i < kT8BoundsNumPuts; ++i) {
         const auto& p = kT8BoundsPuts[i];
@@ -240,6 +240,11 @@ static void TestBounds() {
     }
     Expect(oneByte, "every bounds row changes exactly one byte, 4 -> 8");
     Expect(!wormMgr, "no row of the WormManager arrays");
+    for (uint32_t a : {0x70651eu, 0x706523u, 0x708fb6u}) {   // CurrentPlayer and SurrenderPlayer (task t8-net)
+        bool put = false;
+        for (size_t i = 0; i < kT8BoundsNumPuts; ++i) put = put || kT8BoundsPuts[i].addr == a;
+        Expect(put, "net row " + std::to_string(a) + " -> 8 slots");
+    }
 }
 
 static void TestContainers() {
