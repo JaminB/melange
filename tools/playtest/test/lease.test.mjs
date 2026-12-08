@@ -245,3 +245,34 @@ test("a slow teardown of a stale lease is never taken over while its process liv
   L.endLease(c, r3.lease.id, "released");
   assert.equal(resourceFiles(c).length, 0);
 });
+
+test("the waiting list: one-instance leases leave a pool to a waiting pair, and multi-instance requests go oldest first", async () => {
+  const L = await import("../lib/lease.mjs");
+  const { env } = mkenv();
+  const { loadConfig } = await import("../lib/config.mjs");
+  const c = loadConfig(env);
+  assert.ok(c.state.includes("/pt-test-"), "never the real lease folder: " + c.state);
+  const now = Date.now();
+  const pair = { mode: "pair", insts: [], agent: "p", purpose: "" };
+  const trio = { mode: "inst", insts: ["A", "B", "C"], agent: "t", purpose: "" };
+  const one = (i) => ({ mode: "inst", insts: [i], agent: "s", purpose: "" });
+  const ahead = (req, i = 0, at = now) => L.waitingAhead(c, req, L.candidates(c, req.mode, req.insts)[i], at);
+  assert.equal(ahead(one("C")), null, "nobody waits");
+  L.refreshTicket(c, one("C"), now);
+  assert.equal(ahead({ ...one("C"), agent: "x" }), null, "a one-instance request leaves no ticket");
+  L.refreshTicket(c, pair, now - 50000);
+  assert.deepEqual(["A", "C", "D", "W"].map((i) => ahead(one(i))), [null, "p", "p", null]);
+  L.refreshTicket(c, trio, now - 40000);
+  assert.deepEqual(["A", "C", "W"].map((i) => ahead(one(i)) !== null), [true, true, false]);
+  assert.equal(ahead(pair), null, "the oldest goes first");
+  assert.equal(ahead(trio), "p");
+  L.refreshTicket(c, pair, now); // refreshed: keeps its place
+  assert.equal(ahead(trio, 0, now + 1), "p");
+  const r = L.tryAcquire(c, one("C"));
+  assert.equal(r.ok, false); assert.equal(r.error, "busy");
+  const got = await L.acquire(c, pair, { waitSec: 5 });
+  assert.ok(got.ok, JSON.stringify(got));
+  assert.equal(ahead({ ...one("C"), agent: "t" }), null, "the pair's ticket is gone once it has its lease");
+  assert.equal(ahead(one("A"), 0, now + L.TICKET_MS + 1000), null, "an abandoned ticket expires");
+  L.endLease(c, got.lease.id, "released");
+});

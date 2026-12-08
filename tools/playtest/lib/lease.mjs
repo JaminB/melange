@@ -174,6 +174,40 @@ function preflight(cfg, cand, sys) {
   return null;
 }
 
+// ---------------------------------------------------------------- waiting list
+// A request for 2 or more instances needs them free at the same moment, so a stream of one-instance leases starves it
+// (2026-12-08: a pair waited over 4 h). While it waits, it keeps a ticket in <state>/waiting; tryAcquire respects it:
+// one-instance requests stay off the pools the ticket names (a pair: only the last pair pool, so the others stay open to
+// them), and other multi-instance requests take turns, oldest first. A ticket not refreshed for TICKET_MS is ignored.
+export const TICKET_MS = 60000;
+const needOf = (req) => (req.mode === "pair" ? 2 : req.mode === "solo" ? 1 : req.insts.length);
+const ticketFile = (cfg, req) => `${cfg.state}/waiting/${crypto.createHash("sha1").update(`${req.agent}|${req.purpose}|${req.mode}|${req.insts || ""}`).digest("hex").slice(0, 16)}.json`;
+const usable = (t, now) => t && t !== "bad" && now - t.seen < TICKET_MS;
+
+export function refreshTicket(cfg, req, now = Date.now()) {
+  if (needOf(req) < 2 || !req.agent) return;
+  const f = ticketFile(cfg, req);
+  const old = readJson(f);
+  const pools = [...new Set(candidates(cfg, req.mode, req.insts || []).flatMap((c) => c.pools))];
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  try { writeJson(f, { agent: req.agent, mode: req.mode, pools, reserve: req.mode === "pair" ? pools.slice(-1) : pools, since: usable(old, now) ? old.since : now, seen: now }); } catch { /* best effort */ }
+}
+export function dropTicket(cfg, req) { if (needOf(req) >= 2) unlink(ticketFile(cfg, req)); }
+
+/** The agent whose waiting multi-instance request goes before `req` on one of cand's pools, or null. */
+export function waitingAhead(cfg, req, cand, now = Date.now()) {
+  let names; try { names = fs.readdirSync(`${cfg.state}/waiting`).filter((n) => n.endsWith(".json")); } catch { return null; }
+  const multi = needOf(req) >= 2;
+  const mine = multi ? readJson(ticketFile(cfg, req)) : null;
+  const since = usable(mine, now) ? mine.since : now;
+  for (const n of names) {
+    const t = readJson(`${cfg.state}/waiting/${n}`);
+    if (!usable(t, now) || t.agent === req.agent) continue;
+    if (multi ? t.since < since && t.pools.some((p) => cand.pools.includes(p)) : t.reserve.some((p) => cand.pools.includes(p))) return t.agent;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- acquire
 /** One all-or-nothing attempt. req: {mode, insts, agent, purpose, maxMinutes|maxSeconds, hooks, guards, allowSix, crashAfter(test only)} */
 export function tryAcquire(cfg, req, sys = realSys) {
@@ -186,6 +220,8 @@ export function tryAcquire(cfg, req, sys = realSys) {
   let busy = false;
   for (const cand of cands) {
     if (cand.insts.length !== need && req.mode !== "inst") continue;
+    const ahead = waitingAhead(cfg, req, cand);
+    if (ahead) { busy = true; reasons.push(`${cand.insts.join("+")}: kept for ${ahead}, which waits for several instances`); continue; }
     const id = newId();
     const content = (kind) => ({ leaseId: id, kind, pid: me.pid, start: me.start, at: new Date().toISOString() });
     const taken = [];
@@ -263,7 +299,9 @@ function snapshot(cfg, id, insts) {
 export async function acquire(cfg, req, { waitSec = 0, sys = realSys, onPoll } = {}) {
   const t0 = Date.now();
   for (;;) {
+    if (waitSec > 0) refreshTicket(cfg, req);
     const r = tryAcquire(cfg, req, sys);
+    if (r.ok) dropTicket(cfg, req); // a timeout keeps the ticket for TICKET_MS, so a caller that retries keeps its place
     if (r.ok || Date.now() - t0 >= waitSec * 1000) return r;
     onPoll?.(r);
     await sleep(1500 + Math.random() * 500);
