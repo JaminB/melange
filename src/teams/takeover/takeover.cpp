@@ -74,6 +74,7 @@ struct Dead {
     bool posted = false;
     Decision d;
 } g_dead;
+int g_testLag = 0;  // seats.testlag: this machine missed the last time sync of a player who left (ms its lead is behind)
 Decision g_last;                  // the last decision of this match (turn 0: none), for a machine that missed it
 std::map<std::string, Heard> g_heard;
 bool g_inTurn = false, g_settle = false, g_online = false, g_alone = false;
@@ -255,7 +256,8 @@ void RunOn(const char* why) {
 void Begin(const std::string& key, const char* from) {
     if (g_dead.mode != Dead::None && g_dead.turn == Facts().Turn()) return;
     const uintptr_t th = Throttle();
-    const int32_t lead = th ? Rd<int32_t>(th + wum::off::ThrottleLead) : -1;
+    int32_t lead = th ? Rd<int32_t>(th + wum::off::ThrottleLead) : -1;
+    if (g_testLag > 0 && lead > static_cast<int32_t>(Clock())) lead = (std::max)(lead - g_testLag, static_cast<int32_t>(Clock()));
     g_dead = Dead{};
     g_dead.turn = Facts().Turn();
     g_dead.key = key;
@@ -602,6 +604,11 @@ void Remove() {
     g_posted = 0;
 }
 
+bool VerbLag(std::string_view args, void*) {
+    g_testLag = atoi(std::string(args).c_str());
+    LOG_INFO("[takeover] verb seats.testlag: %d ms", g_testLag);
+    return true;
+}
 bool VerbStatus(std::string_view, void*) {
     const uint8_t* e = reinterpret_cast<const uint8_t*>(kSurrenderInTurn);
     Info in;
@@ -634,6 +641,7 @@ void Install() {
     testcmd::Register("seats.status", &VerbStatus);
     testcmd::Register("seats.take", &VerbTake);
     testcmd::Register("seats.reclaim", &VerbReclaim);
+    testcmd::Register("seats.testlag", &VerbLag);
     pilot::AddSignal(kReclaimMessage);
     events::Subscribe(events::Event::Frame, [] { OnFrame(); });
 }

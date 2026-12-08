@@ -1384,7 +1384,8 @@ plays all the seats of the other, from that moment.
 [takeover] team 0 goes back to ST:dbba2 after turn 12, simT=201980
 ```
 
-Verbs: `seats.status`, `seats.take <team>` (the host), `seats.reclaim <team>`.
+Verbs: `seats.status`, `seats.take <team>` (the host), `seats.reclaim <team>`, and for tests `seats.testlag <ms>`: this machine behaves as if it had missed the last
+time sync of a player who leaves in its turn.
 
 ## Roster test modes
 
