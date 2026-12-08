@@ -11,6 +11,7 @@
 #include "core/module.h"
 #include "melange/render.h"
 #include "render/mirage/draw_gl.h"
+#include "render/mirage/engine.h"
 #include "render/mirage/stages.h"
 
 namespace melange::mirage::nohud {
@@ -37,8 +38,15 @@ GLuint g_fbo = 0, g_tex = 0;
 int g_w = 0, g_h = 0;
 uint64_t g_saved = ~0ull;  // the frame whose scene was copied aside at PostWorld
 uint64_t g_hidden = 0;     // frames drawn without the HUD (log)
-bool g_warned = false;
 bool g_installed = false;
+unsigned g_failLogged = 0;  // one log line per failure kind, then silence (bit = kind)
+
+// A hidden frame that cannot be copied draws the engine's normal picture; say why once per kind.
+void Fail(unsigned kind, const char* why) {
+    if (g_failLogged & (1u << kind)) return;
+    g_failLogged |= 1u << kind;
+    LOG_WARN("[nohud] %s: the engine HUD stays on those frames", why);
+}
 
 // wum.render.hideHud: the frame up to which each owner (a mod) hides the engine HUD. Main thread.
 struct HideReq {
@@ -96,22 +104,49 @@ bool Ensure(int w, int h) {
     g_p.Bind(kDrawFb, g_fbo);
     g_p.Tex(kDrawFb, kColor0, GL_TEXTURE_2D, g_tex, 0);
     const bool ok = g_p.Check(kDrawFb) == kComplete;
-    g_w = w;
-    g_h = h;
-    if (!ok && !g_warned) {
-        g_warned = true;
-        LOG_WARN("[nohud] the copy target is not complete: clean shots keep the engine HUD");
+    const bool err = glGetError() != GL_NO_ERROR;
+    if (ok && !err) {
+        g_w = w;
+        g_h = h;
+        return true;
     }
-    return ok;
+    // Do not keep a half-made target: the next frame would take it for a good one.
+    if (g_fbo) g_p.Del(1, &g_fbo);
+    if (g_tex) glDeleteTextures(1, &g_tex);
+    g_fbo = g_tex = 0;
+    g_w = g_h = 0;
+    Fail(err ? 1 : 2, err ? "the copy target could not be created" : "the copy target is not complete");
+    return false;
 }
 
 void OnStage(render::Stage stage, void*) {
     const uint64_t f = events::FrameCount();
     if (!draw::HiddenAt(f) && !ModHidden(f)) return;
     if (stage == render::Stage::Hud && g_saved != f) return;
-    const render::SceneTargets t = render::GetSceneTargets();
-    if (!t.valid || !t.fbo || t.w <= 0 || t.h <= 0 || !Load()) return;
+    render::SceneTargets t = render::GetSceneTargets();
+    // The launcher's anti-aliasing (/SSAA 2 or more) renders into multisampled renderbuffers: no colour texture, the size
+    // comes from the engine. The blit to our texture resolves them; the blit back replicates the resolved colour.
+    if (!t.valid && t.fbo && !t.colorTex && mirage::engine::MsaaOn()) {
+        int w = 0, h = 0;
+        if (mirage::engine::SceneSize(&w, &h) && w > 0 && h > 0) {
+            t.w = w;
+            t.h = h;
+            t.valid = true;
+        }
+    }
+    if (!t.valid || !t.fbo || t.w <= 0 || t.h <= 0) {
+        if (stage == render::Stage::PostWorld) Fail(3, "no scene framebuffer to copy");
+        return;
+    }
+    if (!Load()) {
+        Fail(4, "the framebuffer blit is not available");
+        return;
+    }
     const uint32_t token = render::PushState();
+    if (!token) {
+        Fail(7, "GL state could not be saved");
+        return;
+    }
     GLint read = 0, draw = 0;
     glGetIntegerv(kReadFbBinding, &read);
     glGetIntegerv(kDrawFbBinding, &draw);
@@ -123,12 +158,16 @@ void OnStage(render::Stage stage, void*) {
             g_p.Bind(kDrawFb, g_fbo);
             g_p.Blit(0, 0, t.w, t.h, 0, 0, t.w, t.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
             g_saved = glGetError() == GL_NO_ERROR ? f : ~0ull;
+            if (g_saved == ~0ull) Fail(5, "the scene copy failed");
+        } else {
+            g_saved = ~0ull;
         }
     } else if (g_w == t.w && g_h == t.h) {
         g_p.Bind(kReadFb, g_fbo);
         g_p.Bind(kDrawFb, t.fbo);
         g_p.Blit(0, 0, t.w, t.h, 0, 0, t.w, t.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        if (glGetError() == GL_NO_ERROR && (++g_hidden == 1 || g_hidden % 100 == 0))
+        if (glGetError() != GL_NO_ERROR) Fail(6, "copying the picture back failed");
+        else if (++g_hidden == 1 || g_hidden % 100 == 0)
             LOG_INFO("[nohud] frame %llu drawn without the engine HUD (%llu so far; a clean shot or wum.render.hideHud)", static_cast<unsigned long long>(f),
                      static_cast<unsigned long long>(g_hidden));
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Rendering
+
+- Fixed: `wum.render.hideHud` (and clean shots) did nothing with the launcher's anti-aliasing on (`/SSAA` 2 or more, a
+  multisampled scene): the engine HUD stayed in cinematics. The scene is now copied aside and back through a resolve,
+  so the HUD hides there too. Every failure (target, copy, GL error) now keeps the normal picture and logs one `[nohud]`
+  line per kind.
+
 ## 0.20.0
 
 32 worms (4 teams x 8)
