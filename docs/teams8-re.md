@@ -566,6 +566,25 @@ tests/t8_selftest.cpp) draws the rest with `melange::draw` and reads `gamestate:
   is the trigger and a key press the dismissal.
 - Sets `Part::Hud` ready when both draw callbacks were accepted.
 
+## Offline game test (task t8-offline-gt, run)
+
+`tools/playtest/scenarios/t8-offline.mjs <guard|counts|space|ctl|base> --build <dist>` (O9). Stock CPU teams through
+`[CpuTest] StockRoster` plus two idle human teams (`teams.max 8` counts the humans, so 8 stock teams alone are refused: "8 AI
+team(s) and 1 human team(s) are more than teams.max"), 30 s turns, 400 health, alliances 0 1 0 1 2 2 3 3 for 8 teams.
+Turn teams are read from the game's own `[testtools] turn N started (team T)` line (a Lua sample taken late was wrong once).
+
+- 8x4 (32 slots), 8x2, 5x3, 6x3, 7x3: 26 turns each, 0 ASSERT from the team layers, turn order per alliance (alliances in a
+  fixed cycle, no alliance twice in a row, the teams of an alliance alternating, dead teams skipped). Probe on (8x4, 8x2):
+  guard 0 / watch 0 / index 0, 27 of 75 index sites reached. Bars: the vanilla four plus Melange's (`[t8hud] drawing the bars`,
+  logged once per process; shots show 4 + 4 and 4 + 3).
+- Address space: the Melange `address space:` line is logged once, about 5 s after start (before any match), so the match
+  numbers come from `vmq.exe` (VirtualQueryEx on the game pid, `w32-local.mjs`). With Kindjal 1.5.0, Sandtide 1.1.1, Foldspace
+  1.1.0 (the Store copies) and the Mentat data mod: 0.20 4x8 largest free block 138 MB after the load and at turn 26; 0.21
+  8x4 the same 138 MB at both points (free 598 / 603 MB against 642 / 645 MB). 4x8 on the 0.21 build: 138 MB.
+- The mods' payload/particle `ASSERT((HRESULT)(hRes)) >= 0` (PayloadGraphicEntity 897, ParticleEmitterEffectEntity 1187) show
+  with those mods at 4 teams too (control `ctl`), and not at all without them (`guard`, `counts`). "Store Shots Fired - Worm
+  Index" is logged at 8x4, 8x2 and 4x8 alike.
+
 ## 8. What is still open
 
 - (Done in t8-arrays: 0x5f4ba0 and 0x56b2d0 select by alliance; 0x6183c0's 4 are award rows, not teams.)
