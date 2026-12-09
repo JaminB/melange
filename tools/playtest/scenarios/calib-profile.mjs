@@ -1,7 +1,7 @@
 // calib-profile.mjs: the calibration runs' per-turn data, the secondary metrics of DESIGN 3.6.3 and the stock reference's
 // profile. gt-calib-equiv and mentat-calibrate use the same functions, so both arms are measured alike.
 //
-//   node calib-profile.mjs --run <bench out dir> --data <data/mentat-calibration> [--runs 300] [--seed 20261207]
+//   node calib-profile.mjs --run <bench out dir> --data <data/mentat-calibration> [--runs 300] [--seed 20261207] [--target 400]
 //
 // Reads catalogue.json of --data and the bench's done.jsonl, rows.jsonl and matches/; writes into --data turns.jsonl.gz (one
 // line per AI turn: the aiwatch row, its set-up and its joined [aitrace] intent), split.json, recordings.json and
@@ -91,14 +91,14 @@ function drawMatches(groups, n, r) {
   while (k < n) { const g = groups[r.int(groups.length)]; for (const x of g) { out.push(x); if (x.attack && ++k >= n) break; } }
   return out;
 }
-/** The whole level procedure for a Mentat equal to stock, `runs` times at n attack turns per arm. */
-export function simulateLevel(rows, n, { runs, seed, nBoot = 200, byMatch = true }) {
+/** The whole level procedure for a Mentat equal to stock, `runs` times at n attack turns per arm (nStock in the stock arm). */
+export function simulateLevel(rows, n, { runs, seed, nBoot = 200, byMatch = true, nStock = n }) {
   const r = T.rng(seed), groups = Object.values(T.stratify(rows, "match"));
   const draw = (k) => (byMatch ? drawMatches(groups, k, r) : T.drawByAttackTurns(rows, k, r));
   const opt = { families: missFamilies(rows), utilities: utilitiesUsed(rows) };
   const prim = Object.fromEntries(PRIMARY.map((m) => [m, 0])), secPass = {}, secs = [];
   for (let i = 0; i < runs; i++) {
-    const A = draw(n), B = draw(n);
+    const A = draw(nStock), B = draw(n);
     let top = null;
     const res = T.o2TwoStage(A, B, () => (top = draw(Math.ceil(n / 2))), { B: nBoot, seed: r.int(1 << 30) });
     for (const m of PRIMARY) if (res.pass[m]) prim[m]++;
@@ -108,7 +108,7 @@ export function simulateLevel(rows, n, { runs, seed, nBoot = 200, byMatch = true
   }
   const sp = Object.fromEntries(Object.entries(secPass).map(([k, v]) => [k, v / runs]));
   const gating = Object.keys(sp).filter((k) => sp[k] >= 0.95);
-  return { n, runs, primary: Object.fromEntries(PRIMARY.map((m) => [m, prim[m] / runs])), primaryBundle: secs.filter((x) => x.ok).length / runs, secondary: sp, gating,
+  return { n, nStock, runs, primary: Object.fromEntries(PRIMARY.map((m) => [m, prim[m] / runs])), primaryBundle: secs.filter((x) => x.ok).length / runs, secondary: sp, gating,
     bundle: secs.filter((x) => x.ok && secondaryRule(x.sec, gating).pass).length / runs };
 }
 export const meetsTarget = (s) => PRIMARY.every((m) => s.primary[m] >= 0.95) && s.bundle >= 0.9;
@@ -168,18 +168,25 @@ export function orderings(byLevel) {
   return out;
 }
 
+/** The one-stage pass probability of P1 and P2 for a Mentat off by a true difference (turns taken as independent). */
+function passAt(L, n) {
+  const pA = L.all.P1.hitRate.est, nA = L.heldOut.attackTurns, hit = L.heldOut.hittingTurns, cvA = L.all.P2.cv;
+  return { P1: Object.fromEntries([0, 0.03, 0.05, 0.08, 0.1].map((d) => [`+${d}`, T.tostPowerProportions({ pA, pB: pA + d, nA, nB: n })])),
+    P2: Object.fromEntries([0.8, 0.9, 0.95, 1, 1.05, 1.1, 1.2].map((ratio) => [`x${ratio}`, T.tostPowerRatio({ cvA, nA: hit, nB: n * pA, ratio })])) };
+}
+
 /** A match's minutes from its lease (the id holds the UTC time it was taken; startedAt is before the wait) to its end. */
 const gameMinutes = (d) => { const m = /^L-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-/.exec(d.lease); return (Date.parse(d.endedAt) - Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6])) / 60000; };
 
 async function main() {
   const a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf(`--${n}`); return i >= 0 ? a[i + 1] : d; };
-  const run = opt("run"), data = opt("data"), runs = Number(opt("runs", 300)), seed = Number(opt("seed", 20261207));
+  const run = opt("run"), data = opt("data"), runs = Number(opt("runs", 300)), seed = Number(opt("seed", 20261207)), target = Number(opt("target", 400));
   const cat = readCatalogue(`${data}/catalogue.json`), { matches, turns, problems } = load(run, cat);
   const rows = toStatRows(turns), levels = cat.levels.filter((l) => rows.some((r) => r.level === l));
   const of = (l, h = null) => rows.filter((r) => r.level === l && (!h || r.half === h));
   const ns = String(opt("ns", "400,500,600,800,1000,1200,1600")).split(",").map(Number);
   const mins = matches.map(gameMinutes);
-  const prof = { format: "mentat-stock-profile-1", catalogue: cat.sha256, seed, runs, generatedAt: new Date().toISOString(),
+  const prof = { format: "mentat-stock-profile-1", catalogue: cat.sha256, seed, runs, target, generatedAt: new Date().toISOString(),
     matches: matches.length, turns: turns.length, joined: turns.filter((t) => t.intent).length / turns.length, aiParamsOk: matches.filter((d) => d.aiParamsOk).length, recordings: matches.filter((d) => d.recording).length,
     builds: [...new Set(matches.map((d) => d.build?.sha256))], problems, levels: {} };
   for (const l of levels) {
@@ -187,7 +194,10 @@ async function main() {
     L.h1 = { jumps: T.sum(of(l).map((r) => r.jumps)), backflips: T.sum(of(l).map((r) => r.backflips)) };
     L.simulation = []; L.n = null;
     for (const n of ns) { const s = simulateLevel(of(l), n, { runs, seed: seed + l * 1000 + n }); L.simulation.push(s); if (meetsTarget(s)) { L.n = n; break; } }
-    L.gatingSecondaries = (L.simulation.find((s) => s.n === L.n) || L.simulation.at(-1)).gating;
+    // the size played (OWNER-DECISIONS Round 8: about `target` attack turns per side): what it passes, and what gates there
+    L.planned = simulateLevel(of(l), target, { runs, seed: seed + l * 1000 + 1, nStock: L.heldOut.attackTurns });
+    L.gatingSecondaries = L.planned.gating;
+    L.planned.passAt = passAt(L, target);
     L.perMetricN = Object.fromEntries(PRIMARY.map((m) => [m, L.simulation.find((s) => s.primary[m] >= 0.95)?.n ?? null]));
     L.iid = L.n ? (({ primary, bundle }) => ({ n: L.n, primary, bundle }))(simulateLevel(of(l), L.n, { runs, seed: seed + l, byMatch: false })) : null;
     L.aa = aaByMatch(of(l), { splits: runs, seed: seed + l, gating: L.gatingSecondaries });
@@ -196,8 +206,8 @@ async function main() {
   prof.orderings = { all: orderings(Object.fromEntries(levels.map((l) => [l, of(l)]))), heldOut: orderings(Object.fromEntries(levels.map((l) => [l, of(l, "held-out")]))) };
   // G7: game-hours at the measured rate (lease to release)
   const per = Object.fromEntries(levels.map((l) => { const d = matches.filter((x) => x.setup.startsWith(`L${l}-`)), min = T.sum(d.map(gameMinutes)); return [l, min / 60 / Math.max(1, prof.levels[l].all.attackTurns)]; }));
-  const more = T.sum(levels.map((l) => Math.max(0, (prof.levels[l].n ?? ns.at(-1)) - prof.levels[l].heldOut.attackTurns) * per[l]));
-  const equiv = T.sum(levels.map((l) => (prof.levels[l].n ?? ns.at(-1)) * per[l]));
+  const more = T.sum(levels.map((l) => Math.max(0, target - prof.levels[l].heldOut.attackTurns) * per[l]));
+  const equiv = T.sum(levels.map((l) => target * per[l]));
   prof.g7 = { hoursSoFar: T.sum(mins) / 60, phase2Hours: more, equivHours: equiv, equivHoursAllToppedUp: equiv * 1.5, projected: T.sum(mins) / 60 + more + equiv * 1.5, limit: 300, hoursPerAttackTurn: per, note: "from the lease to its release" };
   fs.writeFileSync(`${data}/stock-profile.json`, JSON.stringify(prof, null, 1) + "\n");
   fs.writeFileSync(`${data}/turns.jsonl.gz`, zlib.gzipSync(turns.map((t) => JSON.stringify(t)).join("\n") + "\n", { level: 9 }));
