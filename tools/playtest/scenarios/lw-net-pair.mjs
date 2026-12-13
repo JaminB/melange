@@ -485,7 +485,11 @@ async function main() {
   }
   if (R.mixed) {
     const sh = await melange(H, m0[H], "starthold");
-    c.add("start-not-held", sh.length === 0, sh.slice(0, 4));
+    // The host's own "the latest rules edit is being published" hold lasts a few hundred ms after its last edit and
+    // ends with "rules released"; it is on 0.20 too (the ctl run). A hold that names a peer or never releases is a failure.
+    const holds = sh.filter((l) => /holds the start/.test(l)), rels = sh.filter((l) => /released/.test(l));
+    const held = holds.filter((l) => !/latest rules edit is being published/.test(l));
+    c.add("start-not-held", held.length === 0 && rels.length >= holds.length, sh.slice(0, 4));
     const ap = {};
     for (const i of [H, J]) ap[i] = (await melange(i, m0[i], "applied|Melange 0\.\d+\.\d+ starting")).slice(-6);
     c.fact("applied-lines", ap);
