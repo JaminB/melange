@@ -39,6 +39,8 @@ const RUN = String(a._[0] || "diner").toLowerCase();
 const DESK = "C:/Users/Jamin/Desktop";
 const WT = path.resolve(HERE, "..", "..", "..").replace(/\\/g, "/");
 const BUILD = a.build || `${WT}/dist-va-lw-019`;
+const B20 = a.b20 || "C:/Users/Jamin/Desktop/melange-wt-020/dist-va-w32-final";
+const LS12 = a.ls12 || `${DESK}/melange-plugins-landsraad-12`;
 const OLD = a.old || `${DESK}/melange-wt-018/dist-va-gate3`;
 const LSWT = a.landsraad || `${DESK}/melange-plugins-landsraad-11`;
 const SPAWNS_MOD = a.spawns || `${DESK}/melange-private-wt-lw/testmods/va-spawns`; // --spawns: the 32-slot checker on 0.20
@@ -59,6 +61,10 @@ const RUNS = {
   safe4: { map: "Multi.DinerMight", expect: [4, 4], edit: { all: 4 }, lobby: "flow" },
   ls10: { map: "Multi.DinerMight", expect: [4, 4], edit: { all: 8 }, lobby: "manual", joinLandsraad: "1.0.0", removeTeams: true },
   old: { map: "Multi.DinerMight", expect: [4, 4], edit: { all: 8 }, lobby: "manual", joinLandsraad: "1.0.0", joinBuild: "old", removeTeams: true },
+  // gt-regression N9: host Melange 0.21 + Landsraad 1.3 (--build, --landsraad), joiner Melange 0.20 (--b20) + Landsraad 1.2 (--ls12)
+  mixed: { map: "Multi.CrateEscape", expect: [8, 5], edit: { team: [8, 5] }, lobby: "manual", rename: "Aardvark", joinBuild: "b20", joinLS12: true, mixed: true },
+  // the control: both peers 0.20 + Landsraad 1.2 (--build <0.20 dist> --landsraad <1.2 worktree>), the same settings
+  ctl: { map: "Multi.CrateEscape", expect: [8, 5], edit: { team: [8, 5] }, lobby: "manual", rename: "Aardvark", mixed: true },
 };
 const R = RUNS[RUN];
 if (!R) { console.error(`usage: node lw-net-pair.mjs ${Object.keys(RUNS).join("|")} [--out D]`); process.exit(1); }
@@ -104,7 +110,7 @@ async function begin() {
   const mods = [`landsraad=${copy}`, `va-spawns=${SPAWNS_MOD}`, `va-probe=${PROBE_MOD}`, `va-kit=${KIT_MOD}`, ...(R.foldspace ? [`foldspace=${FOLDSPACE}`] : [])];
   const only = ["landsraad", "va-spawns", "va-probe", "va-kit", ...(R.foldspace ? ["foldspace"] : [])];
   const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--mods", mods.join(","), "--only", only.join(","), "--exempt", "va-spawns,va-probe,landsraad",
-    "--ini", `Rules.Dir=Melange/rules-lw-${a.rules || "gtC"}-${RUN}`, "--ini", "M6Test.Enabled=1", "--ini", "LuaConsole.MatchConsoleOnline=1"]);
+    "--ini", `Rules.Dir=Melange/rules-lw-${a.rules || "gtC"}-${RUN}`, "--ini", "M6Test.Enabled=1", "--ini", "LuaConsole.MatchConsoleOnline=1", ...(a.peerTimeout ? ["--ini", `LocalNet.PeerTimeoutMs=${a.peerTimeout}`] : [])]);
   if (!c.add("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}` : d.error)) throw new Error("deploy");
   c.fact("build", d.build);
   const jdir = instDir(cfg, J);
@@ -115,6 +121,15 @@ async function begin() {
     fs.rmSync(`${jdir}/Mods/landsraad`, { recursive: true, force: true });
     fs.cpSync(src, `${jdir}/Mods/landsraad`, { recursive: true });
     c.fact("joinerLandsraad", JSON.parse(fs.readFileSync(`${jdir}/Mods/landsraad/spice.json`, "utf8")).version);
+  }
+  if (R.joinLS12) {
+    fs.rmSync(`${jdir}/Mods/landsraad`, { recursive: true, force: true });
+    fs.cpSync(makeTestCopy(LS12, `${OUT}/landsraad12-copy-${RUN}`), `${jdir}/Mods/landsraad`, { recursive: true });
+    c.fact("joinerLandsraad", JSON.parse(fs.readFileSync(`${jdir}/Mods/landsraad/spice.json`, "utf8")).version);
+  }
+  if (R.joinBuild === "b20") {
+    for (const n of ["melange.asi", "Melange.pdb", "Melange.exe"]) if (fs.existsSync(`${B20}/${n}`)) fs.copyFileSync(`${B20}/${n}`, `${jdir}/${n}`);
+    c.fact("joinerBuild", B20);
   }
   if (R.joinBuild === "old") {
     for (const n of ["melange.asi", "Melange.pdb", "Melange.exe"]) if (fs.existsSync(`${OLD}/${n}`)) fs.copyFileSync(`${OLD}/${n}`, `${jdir}/${n}`);
@@ -467,6 +482,13 @@ async function main() {
   if (RUN === "diner" || RUN === "caldera") {
     const v = await pt(["video", "--lease", L, "--inst", H, "--label", lbl("video"), "--seconds", "10"], { timeoutSec: 90, quiet: true });
     c.fact("video", v.file || v.error || null);
+  }
+  if (R.mixed) {
+    const sh = await melange(H, m0[H], "starthold");
+    c.add("start-not-held", sh.length === 0, sh.slice(0, 4));
+    const ap = {};
+    for (const i of [H, J]) ap[i] = (await melange(i, m0[i], "applied|Melange 0\.\d+\.\d+ starting")).slice(-6);
+    c.fact("applied-lines", ap);
   }
   await matchChecks(m0);
   await playTurns();
