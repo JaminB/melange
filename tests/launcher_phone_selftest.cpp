@@ -29,6 +29,7 @@
 #include "launcher/phone/pc_game.h"
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
+#include "launcher/phone/social.h"
 #include "launcher/phone/store.h"
 #include "launcher/util.h"
 #include "melange/oasis.h"
@@ -808,6 +809,7 @@ void TestPower() {
                "an old rev and a restart of nothing do nothing");
         Expect(r.Do(false) == "ok" && r.pc.launches == 1, "start");
         Expect(r.power.Command(false, N(m, "rev")) != "ok" && r.Do(false) == "busy" && r.pc.launches == 1, "a second start while one is under way");
+        Expect(r.power.Start() == "busy" && r.pc.launches == 1, "a start asked for by a lobby is held to the same rules");
         m = r.Tick();
         Expect(S(m, "state") == "starting" && !B(m, "canStart") && !B(m, "canRestart"), "starting");
         r.pc.Set(true, false);
@@ -815,7 +817,7 @@ void TestPower() {
         r.pc.Set(true);
         r.seen.connected = true;
         m = r.Tick();
-        Expect(S(m, "state") == "running" && B(m, "canRestart") && Has(S(m, "note"), "Start a match on your PC"), "up, at the menu");
+        Expect(S(m, "state") == "running" && B(m, "canRestart") && Has(S(m, "note"), "set up on your PC"), "up, at the menu");
         r.seen.demo = true;
         Expect(Has(S(r.Tick(), "note"), "demo"), "the idle demo is named");
         r.seen = {true, true, true, false};
@@ -1060,6 +1062,426 @@ void TestIni(const std::wstring& dir) {
     L::ReadAll(dir + L"\\phone.log", &log);
     Expect(Has(log, "x  2026") && std::count(log.begin(), log.end(), '\n') == 1, "one call writes one line");
     ph::SetLogDir(L"");
+}
+
+// ---------------------------------------------------------------- friends and lobbies (protocol section 11)
+// The relay's mailbox, as far as the helper can tell (relay/src/mail.mjs has its own tests).
+struct FakeMail {
+    struct Item {
+        std::string id, from, data;
+        bool ring = false;
+        uint64_t exp = 0;
+    };
+    struct Box {
+        std::string owner;
+        std::map<std::string, bool> grants;   // hash -> muted
+        std::vector<Item> items;
+    };
+    std::map<std::string, Box> boxes;
+    uint64_t* now = nullptr;
+    int next = 0;
+    bool down = false;
+    std::string seen;   // everything that reached the relay
+
+    int Request(const char* method, const std::string& box, const std::string& bearer, const std::string& body, std::string* reply) {
+        if (down) return 0;
+        seen += box + " " + body + "\n";
+        const std::string m = method, hash = cr::B64(cr::Sha256(bearer));
+        auto it = boxes.find(box);
+        const json::Value j = P(body.empty() ? "{}" : body);
+        if (m == "PUT") {
+            if (it != boxes.end() && it->second.owner != hash) return 403;
+            Box& b = boxes[box];
+            b.owner = hash;
+            if (const json::Value* g = j.Get("grants")) {
+                b.grants.clear();
+                for (const json::Value& x : g->items) b.grants[S(x, "h")] = B(x, "mute");
+                b.items.erase(std::remove_if(b.items.begin(), b.items.end(), [&](const Item& i) { return !b.grants.count(i.from); }), b.items.end());
+            }
+            return 200;
+        }
+        if (it == boxes.end()) return m == "POST" ? 403 : 404;
+        Box& b = it->second;
+        if (m == "POST") {
+            if (!b.grants.count(hash)) return 403;
+            b.items.push_back({"item" + std::to_string(++next), hash, S(j, "data"), B(j, "ring") && !b.grants[hash],
+                               *now + static_cast<uint64_t>(N(j, "ttl")) * 1000});
+            return 200;
+        }
+        if (b.owner != hash) return 403;
+        if (m == "DELETE") {
+            boxes.erase(it);
+            return 200;
+        }
+        jm::Arr items;
+        for (const Item& i : b.items)
+            if (i.exp > *now) items.Raw(jm::Obj().Str("id", i.id).Str("from", i.from).UInt("exp", i.exp).Str("data", i.data).End());
+        *reply = jm::Obj().UInt("now", *now).Raw("items", items.End()).End();
+        return 200;
+    }
+};
+
+// Steam, as far as two games see it: who is whose friend, and the lobbies.
+struct FakeSteam {
+    struct Lobby {
+        std::string host;
+        int max = 4;
+        std::map<std::string, bool> members;   // id -> ready
+        bool started = false;
+    };
+    std::map<std::string, std::string> names;
+    std::vector<std::pair<std::string, std::string>> friends;
+    std::map<std::string, Lobby> lobbies;
+    int next = 0;
+    int phoneAsked = 0;   // lobby.host and lobby.join with "phone": true
+    bool AreFriends(const std::string& a, const std::string& b) const {
+        for (auto& [x, y] : friends)
+            if ((x == a && y == b) || (x == b && y == a)) return true;
+        return false;
+    }
+};
+
+struct SocialPc {
+    std::string sid;
+    FakeSteam& steam;
+    uint64_t& now;
+    bool up = true, inMatch = false, lobbies = true;
+    int startRequests = 0, busyReady = 0;              // lobby.ready answers "busy" this many more times
+    std::vector<std::string> out;                      // to the phone
+    std::deque<std::pair<std::string, std::string>>* wire;   // friends.send: to, message
+    std::wstring dir;
+    std::unique_ptr<ph::Social> social;
+    FakeMail& mail;
+
+    SocialPc(std::string id, FakeSteam& s, FakeMail& m, uint64_t& clock, std::deque<std::pair<std::string, std::string>>* w, const std::wstring& d)
+        : sid(std::move(id)), steam(s), now(clock), wire(w), dir(d), mail(m) {
+        Start();
+    }
+    void Start() {
+        ph::SocialIo io;
+        io.game = [this](const char* method, const std::string& params, json::Value* o) { return Game(method, params, o); };
+        io.gameUp = [this] { return up; };
+        io.mail = [this](const char* m, const std::string& b, const std::string& t, const std::string& body, std::string* r) { return mail.Request(m, b, t, body, r); };
+        io.phone = [this](const std::string& m) { out.push_back(m); };
+        io.startGame = [this] { ++startRequests; };
+        io.clock = [this] { return now; };
+        io.log = [](const std::string&) {};
+        ph::SocialTimes times;
+        times.emptyMs = 5000;
+        social = std::make_unique<ph::Social>(io, dir, times);
+        social->SetPhoneHere(true);
+    }
+    std::string LobbyOf() const {
+        for (auto& [id, l] : steam.lobbies)
+            if (l.members.count(sid)) return id;
+        return {};
+    }
+    int opSeq = 0;
+    std::string opError;
+    ph::GameApi::Status Lobby(json::Value* o) {
+        jm::Arr members;
+        std::string state = inMatch ? "ingame" : "menu";
+        const std::string id = LobbyOf();
+        bool host = false;
+        if (!id.empty()) {
+            const auto& l = steam.lobbies[id];
+            host = l.host == sid;
+            state = l.started ? "ingame" : host ? "hosting" : "joined";
+            for (auto& [m, ready] : l.members)
+                members.Raw(jm::Obj().Str("id", m).Str("name", steam.names[m]).Bool("ready", ready).Bool("self", m == sid).Bool("host", m == l.host).End());
+        }
+        jm::Obj r;
+        r.Str("state", state).Str("lobbyId", id).Bool("isHost", host).Raw("members", members.End());
+        if (opSeq) {
+            jm::Obj op;
+            op.Int("seq", opSeq).Bool("pending", false);
+            if (!opError.empty()) op.Str("error", opError);
+            r.Raw("op", op.End());
+        }
+        *o = P(r.End());
+        return ph::GameApi::Status::Ok;
+    }
+    ph::GameApi::Status Game(const std::string& method, const std::string& params, json::Value* o) {
+        if (!up) return ph::GameApi::Status::Unreachable;
+        if (!lobbies) return ph::GameApi::Status::NoMentat;
+        const json::Value p = P(params);
+        const std::string at = LobbyOf();
+        std::string r = R"({"ok":true})";
+        bool changes = false;   // lobby.* that changes something answers with the status and its operation
+        if (method == "friends.list") {
+            jm::Arr list;
+            for (auto& [id, name] : steam.names)
+                if (steam.AreFriends(sid, id)) list.Raw(jm::Obj().Str("id", id).Str("name", name).Bool("online", true).Bool("inGame", true).End());
+            r = jm::Obj().Raw("friends", list.End()).End();
+        } else if (method == "friends.send") {
+            // Steam delivers between friends; the game publishes nothing from anyone else.
+            if (steam.AreFriends(sid, S(p, "id")) && S(p, "data").size() <= 1000)
+                wire->push_back({S(p, "id"), jm::Obj().Str("from", sid).Str("data", S(p, "data")).End()});
+        } else if (method == "lobby.status") {
+            return Lobby(o);
+        } else if (method == "lobby.host") {
+            const std::string id = "L" + std::to_string(++steam.next);
+            steam.lobbies[id] = {sid, static_cast<int>(N(p, "maxPlayers")), {{sid, false}}, false};
+            steam.phoneAsked += B(p, "phone");   // the game gives this player's team to the phone only when asked so
+            changes = true, opError.clear();
+        } else if (method == "lobby.join") {
+            const auto it = steam.lobbies.find(S(p, "lobbyId"));
+            steam.phoneAsked += B(p, "phone");
+            changes = true, opError.clear();
+            if (it == steam.lobbies.end() || static_cast<int>(it->second.members.size()) >= it->second.max) opError = "join_failed";
+            else it->second.members[sid] = false;
+        } else if (method == "lobby.leave") {
+            changes = true, opError.clear();
+            if (!at.empty()) {
+                if (steam.lobbies[at].host == sid) steam.lobbies.erase(at);
+                else steam.lobbies[at].members.erase(sid);
+            }
+        } else if (method == "lobby.ready" && busyReady > 0) {
+            --busyReady;
+            r = R"({"ok":false,"code":"busy"})";
+        } else if (method == "lobby.ready") {
+            changes = true, opError.clear();
+            if (!at.empty()) {
+                steam.lobbies[at].members[sid] = B(p, "ready");
+                if (steam.lobbies[at].host == sid && B(p, "ready")) steam.lobbies[at].started = true;
+            }
+        } else if (method == "lobby.start") {
+            changes = true, opError.clear();
+            if (!at.empty()) steam.lobbies[at].started = true;
+        }
+        if (changes) {
+            ++opSeq;
+            return Lobby(o);
+        }
+        *o = P(r);
+        return ph::GameApi::Status::Ok;
+    }
+    json::Value Last(const std::string& type) const {
+        for (auto it = out.rbegin(); it != out.rend(); ++it)
+            if (S(P(*it), "type") == type) return P(*it);
+        return {};
+    }
+    // The code of the ack.
+    std::string Send(const std::string& type, const std::string& fields = "", std::string id = "") {
+        static int n = 0;
+        if (id.empty()) id = "c" + std::to_string(++n);
+        out.clear();
+        social->OnPhone("{\"type\":\"" + type + "\",\"id\":\"" + id + "\"" + (fields.empty() ? "" : "," + fields) + "}");
+        return S(Last("ack"), "code");
+    }
+    std::vector<json::Value> Friends() {
+        social->OnPhone(R"({"type":"sync"})");
+        const json::Value s = Last("social");
+        const json::Value* f = s.Get("friends");
+        return f && f->IsArray() ? f->items : std::vector<json::Value>{};
+    }
+    json::Value Lobby() {
+        social->OnPhone(R"({"type":"sync"})");
+        return Last("lobby");
+    }
+    std::string InviteState() {
+        const json::Value l = Lobby();
+        const json::Value* i = l.Get("invites");
+        return i && i->IsArray() && !i->items.empty() ? S(i->items.back(), "state") : std::string();
+    }
+    std::string Box() {
+        social->OnPhone(R"({"type":"sync"})");
+        const json::Value s = Last("social");
+        const json::Value* m = s.Get("mail");
+        return m ? S(*m, "box") : std::string();
+    }
+    // The newest mailbox item: what the phone would name on "Join".
+    std::string Item() {
+        const std::string box = Box();
+        const auto& items = mail.boxes[box].items;
+        return items.empty() ? std::string() : items.back().id;
+    }
+    std::string Join(const std::string& item) { return Send("invite.accept", "\"item\":\"" + item + "\""); }
+};
+
+void TestSocial(const std::wstring& dir) {
+    uint64_t now = 1000000;
+    FakeSteam steam;
+    steam.names = {{"76561190000000001", "Anna"}, {"76561190000000002", "Ben"}, {"76561190000000003", "Cleo"}, {"76561190000000004", "Mallory"}};
+    const std::string A = "76561190000000001", Bn = "76561190000000002", C = "76561190000000003", M = "76561190000000004";
+    steam.friends = {{A, Bn}, {A, C}};
+    FakeMail mail;
+    mail.now = &now;
+    std::deque<std::pair<std::string, std::string>> wire;
+    SocialPc anna(A, steam, mail, now, &wire, dir + L"\\anna"), ben(Bn, steam, mail, now, &wire, dir + L"\\ben"),
+        cleo(C, steam, mail, now, &wire, dir + L"\\cleo"), mallory(M, steam, mail, now, &wire, dir + L"\\mallory");
+    std::vector<SocialPc*> pcs{&anna, &ben, &cleo, &mallory};
+    std::string cards;
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 500) {
+            now += 500;
+            for (SocialPc* p : pcs) p->social->Tick();
+            while (!wire.empty()) {
+                const auto [to, msg] = wire.front();
+                wire.pop_front();
+                cards += msg;
+                for (SocialPc* p : pcs)
+                    if (p->sid == to && p->up) p->social->OnFriendMessage(P(msg));
+            }
+        }
+    };
+
+    // Opting in: nothing is sent or answered before.
+    run(2000);
+    Expect(cards.empty() && mail.boxes.empty(), "social: nothing happens until the player says so");
+    Expect(anna.Send("invites.set", "\"on\":true") == "ok", "social: invites on");
+    run(31000);
+    Expect(anna.Friends().empty(), "social: a friend who has not opted in does not link");
+    for (SocialPc* p : {&ben, &cleo, &mallory}) p->Send("invites.set", "\"on\":true");
+    run(40000);
+    Expect(anna.Friends().size() == 2 && ben.Friends().size() == 1 && cleo.Friends().size() == 1, "social: friends who both opted in are linked");
+    Expect(mallory.Friends().empty(), "social: no link without a Steam friendship");
+    const json::Value annaBen = anna.Friends()[0], benAnna = ben.Friends()[0];
+    Expect(S(annaBen, "name") == "Ben" && S(benAnna, "name") == "Anna" && S(annaBen, "key") == S(benAnna, "key") && S(annaBen, "key").size() == 43,
+           "social: the same key at both ends, the names from each one's own Steam");
+    Expect(S(benAnna, "box") == anna.Box() && S(annaBen, "hash") == cr::B64(cr::Sha256(S(benAnna, "send"))), "social: each holds the other's mailbox and token");
+    anna.out.clear();
+    anna.social->OnPhone(R"({"type":"sync"})");
+    std::string toPhone;
+    for (const std::string& m : anna.out) toPhone += m;
+    Expect(anna.Last("social").Get("friends")->items.size() == 2 && !Has(toPhone, "7656119"), "social: no Steam id reaches the phone");
+    const std::string benId = std::to_string(static_cast<int>(N(annaBen, "id"))), cleoId = std::to_string(static_cast<int>(N(anna.Friends()[1], "id")));
+
+    // Somebody who is no friend cannot get in, whatever their packets claim.
+    mallory.social->OnFriendMessage(P("{}"));
+    ben.social->OnFriendMessage(P(jm::Obj().Str("from", M).Str("data", cards.substr(0, 0)).End()));
+    Expect(ben.Friends().size() == 1, "social: junk links nobody");
+
+    // Host, invite, join, ready, start.
+    Expect(anna.Send("lobby.invite", "\"friend\":" + benId) == "not_hosting", "social: no invite without a lobby");
+    Expect(anna.Send("lobby.host", "\"max\":2") == "ok", "social: host");
+    run(3000);
+    Expect(steam.phoneAsked == 1, "social: the game is told the player is on the phone");
+    Expect(S(anna.Lobby(), "state") == "hosting", "social: the lobby is up");
+    mail.seen.clear();
+    Expect(anna.Send("lobby.invite", "\"friend\":" + benId) == "ok", "social: invite");
+    Expect(!Has(mail.seen, "Anna") && !Has(mail.seen, "7656119") && !Has(mail.seen, "lobby") && !Has(mail.seen, "invite"),
+           "social: the relay reads nothing of an invite: " + mail.seen);
+    Expect(mail.boxes[ben.Box()].items.back().ring, "social: the invite rings");
+    Expect(anna.Send("lobby.invite", "\"friend\":" + benId) == "rate", "social: not twice at once");
+    const std::string item = ben.Item();
+    Expect(ben.Join(item) == "ok", "social: join");
+    Expect(ben.Join(item) == "duplicate", "social: a second Join does nothing");
+    run(4000);
+    Expect(S(ben.Lobby(), "state") == "joined" && steam.lobbies["L1"].members.size() == 2, "social: the friend is in the lobby");
+    Expect(anna.InviteState() == "joined", "social: the host hears of it: " + anna.InviteState());
+    Expect(anna.Send("lobby.invite", "\"friend\":" + cleoId) == "full", "social: a full lobby takes no invite");
+    Expect(anna.Send("lobby.start") == "not_ready", "social: not before everyone is ready");
+    Expect(anna.Send("lobby.ready", "\"ready\":true") == "ok" && !steam.lobbies["L1"].started, "social: the host readying does not start the match");
+    ben.busyReady = 2;   // the game is still finishing the join
+    Expect(ben.Send("lobby.ready", "\"ready\":true") == "ok", "social: ready");
+    run(2000);
+    Expect(B(ben.Lobby(), "ready") && anna.Lobby().Get("members")->items.size() == 2, "social: both see the lobby");
+    Expect(ben.Send("lobby.leave") == "ok", "social: the friend leaves");
+    run(3000);
+    Expect(anna.InviteState().empty(), "social: a friend who left can be invited again: " + anna.InviteState());
+    steam.lobbies["L1"].members[Bn] = true;   // and is back, ready, for the start
+    run(3000);
+    Expect(ben.Send("lobby.start") == "not_hosting", "social: only the host starts");
+    Expect(anna.Send("lobby.start") == "ok" && steam.lobbies["L1"].started, "social: the host starts the match");
+    run(2000);
+    Expect(S(ben.Lobby(), "state") == "ingame", "social: in the match");
+
+    // Already in a match.
+    steam.lobbies.clear();
+    now += 30000;
+    run(2000);
+    anna.Send("lobby.host", "\"max\":3");
+    run(3000);
+    ben.inMatch = true;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    Expect(ben.Join(ben.Item()) == "in_match", "social: not while in a match");
+    run(3000);
+    Expect(anna.InviteState() == "in_match", "social: and the host is told");
+    ben.inMatch = false;
+
+    // Host cancel.
+    now += 30000;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    const std::string invite = ben.Item();
+    Expect(anna.Send("lobby.leave") == "ok" && steam.lobbies.empty(), "social: the host closes the lobby");
+    Expect(ben.Join(invite) == "cancelled", "social: a cancelled invite cannot be joined");
+
+    // Expiry.
+    run(2000);
+    anna.Send("lobby.host");
+    run(3000);
+    now += 30000;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    const std::string late = ben.Item();
+    run(301000);
+    Expect(ben.Join(late) == "expired", "social: an old invite is refused");
+    Expect(anna.InviteState() == "expired", "social: and the host sees no answer: " + anna.InviteState());
+
+    // The friend's game is closed: it is started, and the join follows.
+    ben.up = false;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    Expect(ben.Join(ben.Item()) == "ok" && ben.startRequests == 1 && S(ben.Lobby(), "state") == "starting", "social: join starts the game");
+    run(5000);
+    Expect(anna.InviteState() == "starting", "social: the host sees it starting: " + anna.InviteState());
+    ben.up = true;
+    run(5000);
+    Expect(S(ben.Lobby(), "state") == "joined" && anna.InviteState() == "joined", "social: joined once the game is up");
+
+    // Lobby full by the time the game is up.
+    ben.Send("lobby.leave");
+    anna.Send("lobby.leave");
+    run(2000);
+    anna.Send("lobby.host", "\"max\":2");
+    run(3000);
+    now += 30000;
+    ben.up = false;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    ben.Join(ben.Item());
+    for (auto& [id, l] : steam.lobbies) l.members["somebody"] = true;
+    steam.names["somebody"] = "Somebody";
+    ben.up = true;
+    run(5000);
+    Expect(anna.InviteState() == "full" && Has(S(ben.Lobby(), "note"), "full"), "social: a full lobby is said at both ends");
+
+    // Kept across a restart, mute, block, unfriend, off, forget.
+    for (auto& [id, l] : steam.lobbies) l.members.erase("somebody");
+    steam.names.erase("somebody");
+    run(2000);
+    ben.Start();
+    Expect(ben.Friends().size() == 1, "social: links survive a restart");
+    std::string file;
+    L::ReadAll(dir + L"\\ben\\friends.bin", &file);
+    Expect(!file.empty() && !Has(file, "Anna") && !Has(file, "7656119"), "social: kept encrypted");
+    const std::string annaId = std::to_string(static_cast<int>(N(ben.Friends()[0], "id")));
+    Expect(ben.Send("friend.set", "\"friend\":" + annaId + ",\"mute\":true") == "ok", "social: mute");
+    now += 30000;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    Expect(!mail.boxes[ben.Box()].items.back().ring, "social: a muted friend does not ring");
+    Expect(ben.Send("friend.set", "\"friend\":" + annaId + ",\"block\":true") == "ok" && ben.Friends().empty(), "social: block");
+    now += 30000;
+    Expect(anna.Send("lobby.invite", "\"friend\":" + benId) == "no_friend", "social: a blocked friend's token is revoked");
+    run(70000);
+    Expect(ben.Friends().empty() && anna.Friends().size() == 1, "social: and their cards are ignored");
+    ben.Send("friend.set", "\"friend\":" + annaId + ",\"block\":false");
+    run(70000);
+    Expect(ben.Friends().size() == 1 && anna.Friends().size() == 2, "social: unblocking lets the two link again");
+    steam.friends = {{A, Bn}};
+    run(21000);
+    Expect(anna.Friends().size() == 1 && cleo.Friends().empty(), "social: unfriending on Steam ends the link");
+    Expect(mail.boxes[anna.Box()].grants.size() == 1, "social: and revokes the token");
+    const std::string bens = ben.Box();
+    Expect(ben.Send("invites.set", "\"on\":false") == "ok" && !mail.boxes.count(bens) && ben.Friends().empty(), "social: off deletes the mailbox and links");
+    anna.social->Forget();
+    Expect(mail.boxes.size() == 2 && GetFileAttributesW((dir + L"\\anna\\friends.bin").c_str()) == INVALID_FILE_ATTRIBUTES, "social: forget leaves nothing");
+
+    // An older game has no lobbies.
+    cleo.lobbies = false;
+    cleo.up = false;
+    run(1000);
+    cleo.up = true;
+    run(3000);
+    Expect(!B(cleo.Lobby(), "available") && cleo.Send("lobby.host") == "no_lobby", "social: an older game offers no lobby");
 }
 
 // ---------------------------------------------------------------- the whole helper
@@ -1954,6 +2376,7 @@ int main() {
     TestPower();
     TestWinGame(dir);
     TestIni(dir);
+    TestSocial(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

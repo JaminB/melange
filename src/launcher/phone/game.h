@@ -1,8 +1,9 @@
 #pragma once
 // The helper's Oasis client and its allow-list (docs/phone-protocol.md section 5). This file is the only place the
-// helper speaks to the game, and it can say exactly this: hello, `sub state | entities | explosions | mod.mentat.remote`,
-// the calls mod.mentat.state | options | order | answer | terrain, built here from checked values. Nothing else has a way
-// through: Oasis also serves lua.eval.
+// helper speaks to the game, and it can say exactly this: hello, `sub state | entities | explosions | mod.mentat.remote |
+// friends.msg`, the calls mod.mentat.state | options | order | answer | terrain, built here from checked values, and
+// lobby.status | host | join | leave | ready | start and friends.list | send (section 11). Nothing else has a way through: Oasis
+// also serves lua.eval.
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,9 @@ public:
     Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
                   const std::string& stopsJson, bool fire) override;
     Command Answer(const std::string& turn, int level) override;
+
+    // Section 11: one of the eight lobby and friend methods, and no other. NoMentat: the game has no such method.
+    Status Social(const std::string& method, const std::string& params, json::Value* out);
 
 private:
     std::shared_ptr<oasislink::Session> Current() const {

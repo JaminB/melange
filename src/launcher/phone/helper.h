@@ -11,6 +11,7 @@
 #include "launcher/phone/control.h"
 #include "launcher/phone/direct.h"
 #include "launcher/phone/power.h"
+#include "launcher/phone/social.h"
 #include "launcher/phone/video.h"
 
 namespace melange::launcher::phone {
@@ -23,6 +24,10 @@ struct HelperConfig {
     Names names;
     std::function<void(bool on)> autostart;   // start-with-Windows on or off
     std::function<bool()> gameRunning;
+    // For tests: stands in for the start of section 10 when a lobby is asked for or an invite accepted while the game is
+    // closed (section 11). Empty: `pc` starts it; with neither the player is told to start it.
+    std::function<void()> startGame;
+    SocialTimes social;
     int tickMs = 200;
     int pairingMs = 5 * 60 * 1000;
     int restartHintMs = 20000;   // how long a running game may be silent before "restart the game"

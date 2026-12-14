@@ -40,6 +40,7 @@ bool OasisGame::Connect(const std::wstring& gameDir, const Sink& sink, std::stri
         s->Subscribe("mod.mentat.remote");
         s->Subscribe("entities", R"({"hz":5,"kinds":["Projectile","Crate"]})");   // what flies and lies about on the map
         s->Subscribe("explosions");
+        s->Subscribe("friends.msg");   // the cards friends swap (section 11)
         std::lock_guard lk(mx_);
         session_ = std::move(s);
         return true;
@@ -81,6 +82,25 @@ GameApi::Status OasisGame::Options(const std::string& turn, json::Value* out) {
 
 GameApi::Status OasisGame::Terrain(const std::string& map, long long have, json::Value* out) {
     return Call("mod.mentat.terrain", jm::Obj().Str("map", map).Int("have", have).End(), out);
+}
+
+GameApi::Status OasisGame::Social(const std::string& method, const std::string& params, json::Value* out) {
+    for (const char* allowed : {"lobby.status", "lobby.host", "lobby.join", "lobby.leave", "lobby.ready", "lobby.start", "friends.list", "friends.send"}) {
+        if (method != allowed) continue;
+        const auto s = Current();
+        if (!s) return Status::Unreachable;
+        oasislink::Reply r;
+        if (s->Call(allowed, params, kCallTimeoutMs, nullptr, &r) != oasislink::CallStatus::Answered) return Status::Unreachable;
+        json::Error e;
+        if (!r.ok) {
+            if (r.code == -32601) return Status::NoMentat;
+            // The game refused: -32002 while another lobby operation is running, -32003 when Oasis is read-only.
+            const char* why = r.code == -32002 ? R"({"ok":false,"code":"busy"})" : R"({"ok":false,"code":"refused"})";
+            return json::Parse(why, out, &e) ? Status::Ok : Status::Unreachable;
+        }
+        return json::Parse(r.raw, out, &e, 1u << 20) ? Status::Ok : Status::Unreachable;
+    }
+    return Status::Unreachable;
 }
 
 GameApi::Command OasisGame::Run(const char* method, const std::string& params) {
