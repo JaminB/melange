@@ -1,6 +1,6 @@
 // Offline self-test for Melange.exe --phone: the fixed vectors of docs/phone-protocol.md (tests/fixtures/phone), the
-// Melange.ini switch, and the whole helper against a stand-in relay and a stand-in phone on this PC. No game, no
-// internet. Exit code 0 = all passed.
+// levels, puzzles and turn logic against a fake game, the Melange.ini switch, and the whole helper against a throwaway
+// Oasis server, a stand-in relay and a stand-in phone on this PC. No game, no internet. Exit code 0 = all passed.
 #include <winsock2.h>
 #include <windows.h>
 
@@ -20,14 +20,20 @@
 
 #include "civetweb.h"
 #include "launcher/oasislink/ws_client.h"
+#include "launcher/phone/brain.h"
 #include "launcher/phone/channel.h"
 #include "launcher/phone/control.h"
 #include "launcher/phone/crypto.h"
 #include "launcher/phone/helper.h"
 #include "launcher/phone/log.h"
+#include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
 #include "launcher/phone/store.h"
 #include "launcher/util.h"
+#include "melange/oasis.h"
+#include "oasis/core/router.h"
+#include "oasis/core/server.h"
+#include "oasis/providers.h"
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
 
@@ -37,6 +43,8 @@ namespace ol = melange::launcher::oasislink;
 namespace L = melange::launcher;
 namespace json = melange::json;
 namespace jm = melange::jsonmini;
+namespace oa = melange::oasis;
+namespace oc = melange::oasis::core;
 
 namespace {
 int g_pass = 0, g_fail = 0;
@@ -187,6 +195,483 @@ void TestVectors() {
     Expect(cr::Protect("secret", &blob) && !Has(blob, "secret") && cr::Unprotect(blob, &plain) && plain == "secret", "DPAPI round trip");
 }
 
+// ---------------------------------------------------------------- levels, puzzles, turns
+const char* kPack =
+    "{\"id\":\"p1\",\"fen\":\"8/8/8/8/8/8/4P3/4K2k w - - 0 1\",\"rating\":900,\"loss\":{\"e2e4\":0,\"e2e3\":2.5,\"e1d1\":6,\"e1f1\":11,"
+    "\"e1d2\":19,\"e1f2\":55}}\n"
+    "not json\n";
+
+void TestLevels() {
+    const std::pair<double, int> cases[] = {{0, 6}, {0.1, 5}, {3, 5}, {3.1, 4}, {7, 4}, {7.1, 3}, {12, 3}, {12.1, 2}, {20, 2}, {20.1, 1}, {100, 1}};
+    for (const auto& [loss, level] : cases) Expect(ph::LevelFor(loss) == level, "level of loss " + std::to_string(loss));
+    ph::Puzzle p;
+    ph::Puzzles pack;
+    pack.Load(kPack);
+    Expect(pack.Size() == 1 && pack.Pick(&p) && p.id == "p1" && pack.Pick(&p), "a pack with one puzzle keeps giving it");
+    Expect(p.loss.front().first == "e1d1" && p.loss.back().first == "e2e4", "moves are sorted, not best first");
+    Expect(!ph::Puzzles::Parse(R"({"id":"x","fen":"f","loss":{}})", &p) && !ph::Puzzles::Parse(R"({"id":"x","fen":"f","loss":{"zz":1}})", &p),
+           "bad puzzles are refused");
+}
+
+struct FakeGame : ph::GameApi {
+    std::string state;
+    std::string options =
+        R"({"turn":"3:7","worm":2,"ready":true,"weapons":[{"id":"Bazooka","name":"Bazooka","ammo":-1,"targets":[5,6],"extra":"x"},{"id":7,"name":"Skip","ammo":1,"targets":[]},{"id":"Uzi","name":"Uzi","ammo":1,"targets":[5,6],"here":[6,9,"x"]},{"id":"Axe","name":"Axe","ammo":1,"targets":[5],"here":{}}]})";
+    std::vector<std::string> calls;
+    Command next{Status::Ok, true, "ok"};
+    Status status = Status::Ok;
+    Status State(json::Value* out) override {
+        *out = P(state);
+        return status;
+    }
+    Status Options(const std::string&, json::Value* out) override {
+        *out = P(options);
+        return Status::Ok;
+    }
+    std::string terrain = R"({"ready":false})";
+    std::vector<std::string> asked;
+    Status terrainStatus = Status::Ok;
+    Status Terrain(const std::string& map, long long have, json::Value* out) override {
+        asked.push_back(map + " " + std::to_string(have));
+        *out = P(terrain);
+        return terrainStatus;
+    }
+    Command Order(const std::string& t, const std::string& d, const std::string& w, const std::string& g, const std::string& stops,
+                  bool fire) override {
+        calls.push_back("order " + t + " " + d + " " + w + " " + g + (stops.empty() ? "" : " stops " + stops) + (fire ? "" : " move"));
+        return next;
+    }
+    Command Answer(const std::string& t, int level) override {
+        calls.push_back("answer " + t + " " + std::to_string(level));
+        return next;
+    }
+};
+
+std::string Grid(const char* map, int rev, int from, const std::string& data, int cols = 6);
+std::string Mentat(const std::string& turn, const char* phase, bool yours, int ms) {
+    return jm::Obj().Int("v", 1).Str("turn", turn).Str("phase", phase).Bool("yours", yours).Int("msLeft", ms).Int("team", 1).Int("worm", 2)
+        .Raw("order", "null").Raw("level", "null").Raw("result", "null").End();
+}
+const char* kSnapshot =
+    R"({"available":true,"matchSerial":3,"match":{"inMatch":true,"attract":false,"waterLevel":12.5,"windSpeed":0.5,"windDir":1},"teams":[{"slot":0,"name":"A","colour":2,"active":true}],"worms":[{"slot":5,"team":0,"name":"Bob","active":false,"alive":true,"health":80,"pos":{"x":1.04,"y":2,"z":-3}}]})";
+
+struct Rig {
+    FakeGame game;
+    ph::Puzzles pack;
+    std::vector<std::string> out;
+    uint64_t now = 100000;
+    ph::Brain brain{game, pack, [this](const std::string& m) { out.push_back(m); }, [this] { return now; }};
+    Rig() {
+        pack.Load(kPack);
+        game.state = Mentat("3:7", "ordering", true, 90000);
+    }
+    void Start() {
+        brain.SetConnected(true);
+        brain.OnGameState(P(kSnapshot));
+        brain.Poll();
+    }
+    std::string Last(const std::string& type) {   // the last message of a type, "" when none
+        for (auto it = out.rbegin(); it != out.rend(); ++it)
+            if (S(P(*it), "type") == type) return *it;
+        return {};
+    }
+    json::Value Send(const std::string& m) {
+        out.clear();
+        brain.OnPhone(m);
+        return P(Last("ack"));
+    }
+};
+
+void TestTurns() {
+    {
+        // Worms that move are told about some five times a second, and only then.
+        Rig r;
+        r.Start();
+        auto moved = [&](const char* x, uint64_t after) {
+            std::string s = kSnapshot;
+            s.replace(s.find("1.04"), 4, x);
+            r.now += after;
+            r.out.clear();
+            r.brain.OnGameState(P(s));
+            return r.Last("state");
+        };
+        Expect(!Has(moved("2.04", 200), "\"pos\":[1,"), "a moved worm is sent");
+        Expect(moved("3.04", 100).empty(), "not sooner than the gap");
+        Expect(Has(moved("3.04", 100), "\"pos\":[3,2,-3]"), "the held position follows");
+        Expect(moved("3.04", 200).empty(), "a worm standing still is not news");
+    }
+    {
+        Rig r;
+        r.Start();
+        const json::Value status = P(r.Last("status"));
+        Expect(S(status, "game") == "match" && B(status, "controller"), "status: a match with a phone team");
+        const std::string state = r.Last("state");
+        Expect(Has(state, R"("pos":[1,2,-3],"hp":80)") && Has(state, R"("water":12.5)") && Has(state, R"("id":5,"team":0,"name":"Bob")") && Has(state, R"("yours":false)"), "state: " + state);
+        Expect(N(P(r.Last("turn")), "msLeft") == 90000 && B(P(r.Last("turn")), "yours"), "turn");
+        const std::string options = r.Last("options");
+        Expect(Has(options, R"({"id":"Bazooka","name":"Bazooka","ammo":-1,"targets":[5,6]})") && !Has(options, "extra"), "options rebuilt: " + options);
+        // The shots from where the worm stands: only listed targets, an empty Lua list as empty, and left out as it was.
+        Expect(Has(options, R"({"id":"Uzi","name":"Uzi","ammo":1,"targets":[5,6],"here":[6]})") && Has(options, R"("targets":[5],"here":[]})"), "shots from here: " + options);
+        const std::string puzzle = r.Last("puzzle");
+        Expect(N(P(puzzle), "msLeft") == 60000 && S(P(puzzle), "puzzle") == "p1", "puzzle with the answer time: " + puzzle);
+        bool leak = false;
+        for (const auto& m : r.out) leak |= Has(m, "loss") || Has(m, "\"level\"");
+        Expect(!leak, "no grade before an answer");
+        r.out.clear();
+        r.brain.Poll();
+        Expect(r.Last("puzzle").empty(), "one puzzle per turn");
+
+        json::Value a = r.Send(R"({"type":"order","id":"o1","turn":"3:7","dest":[12.5,4,-30],"weapon":"Bazooka","target":5})");
+        Expect(B(a, "ok") && r.game.calls.back() == R"(order 3:7 [12.5,4,-30] "Bazooka" 5)", "order: " + r.game.calls.back());
+        const size_t calls = r.game.calls.size();
+        a = r.Send(R"({"type":"order","id":"o1","turn":"3:7","dest":null,"weapon":"Bazooka","target":6})");
+        Expect(B(a, "ok") && r.game.calls.size() == calls, "a repeated id: the same ack and no second effect");
+        const std::pair<const char*, const char*> bad[] = {
+            {R"({"type":"order","id":"o2","turn":"3:6","dest":null,"weapon":"Bazooka","target":5})", "stale_turn"},
+            {R"J({"type":"order","id":"o3","turn":"3:7","dest":null,"weapon":"os.execute('x')","target":5})J", "bad_weapon"},
+            {R"({"type":"order","id":"o4","turn":"3:7","dest":null,"weapon":"Bazooka","target":9})", "bad_target"},
+            {R"({"type":"order","id":"o5","turn":"3:7","dest":[1,2],"weapon":"Bazooka","target":5})", "bad_request"},
+            {R"({"type":"order","id":"o6","turn":"3:7","dest":["1",2,3],"weapon":"Bazooka","target":5})", "bad_request"},
+            {R"({"type":"order","id":"o7","turn":"3:7","dest":null,"weapon":7,"target":5})", "bad_target"},
+            {R"({"type":"answer","id":"o8","turn":"3:7","uci":"a1a8"})", "bad_move"},
+        };
+        for (const auto& [msg, code] : bad) {
+            a = r.Send(msg);
+            Expect(!B(a, "ok") && S(a, "code") == code && !S(a, "message").empty(), std::string("refused as ") + code + ": " + r.Last("ack"));
+        }
+        Expect(r.game.calls.size() == calls, "refused commands never reach the game");
+        a = r.Send(R"({"type":"order","id":"o9","turn":"next","dest":null,"weapon":7,"target":null})");
+        Expect(B(a, "ok") && r.game.calls.back() == "order next null 7 null", "an early order: " + r.game.calls.back());
+        const size_t before = r.game.calls.size();
+        r.Send(R"J({"type":"lua.eval","id":"x","code":"os.exit()"})J");
+        Expect(r.out.empty() && r.game.calls.size() == before, "an unknown command does nothing");
+
+        a = r.Send(R"({"type":"answer","id":"a1","turn":"3:7","uci":"e2e3"})");
+        Expect(B(a, "ok") && r.game.calls.back() == "answer 3:7 5", "answer graded to a level");
+        Expect(N(P(r.Last("graded")), "level") == 5, "graded after the answer");
+        a = r.Send(R"({"type":"answer","id":"a2","turn":"3:7","uci":"e2e4"})");
+        Expect(S(a, "code") == "duplicate" && r.Last("graded").empty(), "one answer per turn");
+        r.out.clear();
+        r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+        Expect(!r.Last("status").empty() && !r.Last("state").empty() && !r.Last("turn").empty() && !r.Last("options").empty() &&
+                   !r.Last("graded").empty() && r.Last("puzzle").empty(),
+               "sync after an answer: everything but the puzzle");
+        r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","level":5,"arrived":true,"fired":false,"weapon":"Bazooka","reason":"no line of fire"})"));
+        Expect(S(P(r.Last("result")), "reason") == "no line of fire" && B(P(r.Last("result")), "arrived"), "result forwarded");
+    }
+    {
+        Rig r;
+        r.Start();
+        r.brain.SetConnected(false);
+        r.brain.SetConnected(true);
+        r.brain.OnGameState(P(kSnapshot));
+        r.out.clear();
+        r.brain.Poll();
+        Expect(r.Last("puzzle").empty(), "a lost connection buys no second puzzle");
+        r.now += 66600;
+        const json::Value a = r.Send(R"({"type":"answer","id":"late","turn":"3:7","uci":"e2e4"})");
+        Expect(S(a, "code") == "too_late" && r.game.calls.empty(), "too late");
+    }
+    {
+        Rig r;
+        r.game.state = Mentat("3:7", "ordering", true, 28000);
+        r.Start();
+        Expect(r.Last("puzzle").empty(), "no puzzle without time to think");
+        r.game.state = Mentat("3:8", "waiting", false, 120000);
+        r.out.clear();
+        r.brain.Poll();
+        Expect(!r.Last("turn").empty() && r.Last("puzzle").empty(), "no puzzle on another team's turn");
+        json::Value a = r.Send(R"({"type":"answer","id":"n","turn":"3:8","uci":"e2e4"})");
+        Expect(S(a, "code") == "not_your_turn", "not your turn");
+        r.game.state = Mentat("3:9", "ordering", true, 90000);
+        r.game.next = {ph::GameApi::Status::Ok, false, "too_late"};
+        r.brain.Poll();
+        a = r.Send(R"({"type":"answer","id":"g","turn":"3:9","uci":"e2e4"})");
+        Expect(S(a, "code") == "too_late" && r.Last("graded").empty(), "no grade when the game refuses");
+        r.game.status = ph::GameApi::Status::NoMentat;
+        r.out.clear();
+        r.brain.Poll();
+        Expect(r.brain.MentatMissing() && !B(P(r.Last("status")), "controller"), "no Mentat: no controller");
+        r.brain.OnGameState(P(R"({"matchSerial":3,"match":{"inMatch":false}})"));
+        Expect(S(P(r.Last("status")), "game") == "menu", "back in the menu");
+    }
+    {
+        // Another team's turn: the game gives no options then, so the last ones are kept for an order for "next".
+        Rig r;
+        r.Start();
+        const std::string mine = r.Last("options");
+        r.game.state = Mentat("3:8", "waiting", false, 120000);
+        r.game.options = R"({"turn":"3:8","ready":false,"weapons":{},"code":"not_your_turn"})";
+        r.out.clear();
+        r.brain.Poll();
+        Expect(r.Last("options").empty(), "no options message on another team's turn");
+        r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+        Expect(r.Last("options") == mine, "sync sends the kept options");
+        const json::Value a = r.Send(R"({"type":"order","id":"n1","turn":"next","dest":null,"weapon":"Bazooka","target":6})");
+        Expect(B(a, "ok") && r.game.calls.back() == R"(order next null "Bazooka" 6)", "an order for the next turn from the kept weapons");
+    }
+    {
+        // Stops and a move only, only for a game whose options name them; what the walk brought in goes on rebuilt.
+        const std::string stops = R"({"type":"order","id":"s1","turn":"3:7","dest":null,"weapon":"Bazooka","target":5,"stops":[[1,2,3],[4,5,6]]})";
+        const std::string move = R"({"type":"order","id":"s2","turn":"3:7","dest":null,"weapon":null,"target":null,"fire":false,"stops":[[7,8,9]]})";
+        Rig old;
+        old.Start();
+        Expect(!Has(old.Last("options"), "stops"), "an older game offers no stops");
+        for (const std::string& m : {stops, move}) Expect(S(old.Send(m), "code") == "bad_request", "and takes neither: " + old.Last("ack"));
+        Expect(old.game.calls.empty(), "nothing reaches it");
+
+        Rig r;
+        r.game.options.insert(1, R"("stops":3,)");
+        r.Start();
+        Expect(N(P(r.Last("options")), "stops") == 3, "the options say how many stops: " + r.Last("options"));
+        const json::Value first = r.Send(stops);   // on its own: the message below reads what it sent
+        Expect(B(first, "ok") && r.game.calls.back() == R"(order 3:7 null "Bazooka" 5 stops [[1,2,3],[4,5,6]])", "stops: " + r.game.calls.back());
+        const json::Value second = r.Send(move);
+        Expect(B(second, "ok") && r.game.calls.back() == "order 3:7 null null null stops [[7,8,9]] move", "move only: " + r.game.calls.back());
+        const size_t calls = r.game.calls.size();
+        for (const char* bad : {R"({"type":"order","id":"b1","turn":"3:7","dest":null,"fire":false})",
+                                R"({"type":"order","id":"b2","turn":"3:7","dest":null,"fire":false,"stops":[]})",
+                                R"({"type":"order","id":"b3","turn":"3:7","dest":null,"fire":false,"stops":[[1,2]]})",
+                                R"({"type":"order","id":"b4","turn":"3:7","dest":null,"fire":false,"stops":[[1,2,3],[1,2,3],[1,2,3],[1,2,3]]})",
+                                R"({"type":"order","id":"b5","turn":"3:7","dest":null,"fire":false,"stops":"here"})"})
+            Expect(S(r.Send(bad), "code") == "bad_request", std::string("refused: ") + bad);
+        Expect(r.game.calls.size() == calls, "bad stops never reach the game");
+        r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","level":5,"arrived":false,"fired":false,"reason":"unreachable","move":true,"stops":[true,false],"crates":1,"health":25,"gained":[{"id":"kWeaponDynamite","name":"Dynamite","count":1,"secret":"x"}],"contents":"x"})"));
+        const std::string got = r.Last("result");
+        Expect(Has(got, R"("move":true)") && Has(got, R"("stops":[true,false])") && Has(got, R"("crates":1)") && Has(got, R"("health":25)") &&
+                   Has(got, R"("gained":[{"id":"kWeaponDynamite","name":"Dynamite","count":1}])") && !Has(got, "secret") && !Has(got, "contents"),
+               "result rebuilt: " + got);
+    }
+    {
+        // A short turn: the worm's share is half of it, as Mentat has it. The team colour shown is the alliance's.
+        Rig r;
+        r.game.state = Mentat("3:7", "ordering", true, 30000);
+        r.brain.SetConnected(true);
+        r.brain.OnGameState(P(R"({"matchSerial":3,"match":{"inMatch":true,"turnMs":30000},"teams":[{"slot":0,"name":"A","colour":7,"alliance":2,"active":true}],"worms":[]})"));
+        r.brain.Poll();
+        Expect(N(P(r.Last("puzzle")), "msLeft") == 10000, "a short turn still has a puzzle: " + r.Last("puzzle"));
+        Expect(Has(r.Last("state"), R"("colour":2)"), "colour from the alliance: " + r.Last("state"));
+    }
+}
+
+// Game calls held back, as a busy game holds them: run when the test says.
+struct Held {
+    std::deque<std::pair<ph::Brain::Work, bool>> work;
+    void Install(ph::Brain& b) {
+        b.SetExecutor([this](ph::Brain::Work w, bool command) { work.emplace_back(std::move(w), command); });
+    }
+    void Run() {
+        while (!work.empty()) {
+            auto w = std::move(work.front().first);
+            work.pop_front();
+            if (auto done = w()) done();
+        }
+    }
+};
+
+// Deadline and delivery (protocol section 4).
+void TestDeadline() {
+    auto answer = [](Rig& r, const std::string& id, long long ago) {   // ago < 0: no tap time
+        return R"({"type":"answer","id":")" + id + R"(","turn":"3:7","uci":"e2e4")" +
+               (ago < 0 ? std::string() : ",\"at\":" + std::to_string(static_cast<long long>(r.now) - ago)) + "}";
+    };
+    {
+        Rig r;
+        r.Start();
+        r.out.clear();
+        r.brain.OnPhone(R"({"type":"ping","t":1700000000123})");
+        Expect(N(P(r.Last("pong")), "t") == 1700000000123.0 && N(P(r.Last("pong")), "pc") == static_cast<double>(r.now), "pong: " + r.Last("pong"));
+    }
+    // Mentat stops with 25 s left: 90 s were left at the start, so the stop is 65 s on. `past`: how long after it the
+    // answer arrives; `ago`: how long before arriving the phone says it was tapped.
+    const struct { int past; long long ago; bool ok; const char* what; } cases[] = {
+        {1400, -1, true, "no tap time: 1.4 s past the stop is let through"},
+        {1600, -1, false, "no tap time: 1.6 s past is late"},
+        {2500, 2500, true, "tapped at the stop, arrived 2.5 s later"},
+        {2500, 1500, false, "tapped 1 s after the stop: late, though soon to arrive"},
+        {2900, 60000, true, "a phone that claims long ago is believed for 3 s"},
+        {3100, 3100, false, "arrived more than 3 s after the stop: the game has gone, whatever the phone says"},
+        {2000, -5000000, false, "a tap in the future counts as now"},
+    };
+    for (const auto& c : cases) {
+        Rig r;
+        r.Start();
+        r.now += 65000 + c.past;
+        std::string msg = answer(r, "t", c.ago);
+        if (c.ago == -5000000) msg.insert(msg.size() - 1, ",\"at\":" + std::to_string(static_cast<long long>(r.now) + 5000000));
+        const json::Value a = r.Send(msg);
+        Expect(B(a, "ok") == c.ok && S(a, "code") == (c.ok ? "ok" : "too_late") && r.game.calls.size() == (c.ok ? 1u : 0u), c.what);
+    }
+    {
+        // A busy game: the ack does not wait for it, a repeat makes no second call, and the grade follows.
+        Rig r;
+        r.Start();
+        Held held;
+        held.Install(r.brain);
+        const json::Value a = r.Send(answer(r, "a", 0));
+        Expect(B(a, "ok") && r.game.calls.empty() && r.Last("graded").empty() && held.work.size() == 1 && held.work[0].second,
+               "acked before the game has heard");
+        r.brain.OnPhone(answer(r, "a", 0));
+        r.brain.Poll();
+        Expect(std::count_if(held.work.begin(), held.work.end(), [](const auto& w) { return w.second; }) == 1, "one call, however often asked");
+        r.out.clear();
+        held.Run();
+        Expect(r.game.calls.size() == 1 && r.game.calls[0] == "answer 3:7 6" && N(P(r.Last("graded")), "level") == 6, "then graded");
+    }
+    {
+        // A call without a reply is made again; Mentat takes the same level twice as one.
+        Rig r;
+        r.Start();
+        r.game.next = {ph::GameApi::Status::Unreachable, false, ""};
+        Expect(B(r.Send(answer(r, "a", 0)), "ok") && r.game.calls.size() == 1 && r.Last("graded").empty(), "no reply: nothing is graded");
+        r.now += 1000;
+        r.brain.Poll();
+        Expect(r.game.calls.size() == 2 && r.game.calls[1] == r.game.calls[0], "the same call again");
+        r.game.next = {ph::GameApi::Status::Ok, true, "duplicate"};
+        r.out.clear();
+        r.now += 1000;
+        r.brain.Poll();
+        Expect(N(P(r.Last("graded")), "level") == 6 && r.Last("ack").empty(), "a duplicate of our own is a yes");
+        r.brain.Poll();
+        Expect(r.game.calls.size() == 3, "and it is not sent again");
+    }
+    {
+        // The game stops waiting before it can be reached: the ack is taken back.
+        Rig r;
+        r.Start();
+        r.game.next = {ph::GameApi::Status::Unreachable, false, ""};
+        r.Send(answer(r, "a", 0));
+        r.now += 71000;   // 19 s left: Mentat's extra 4 s are over too
+        r.game.state = Mentat("3:7", "ordering", true, 19000);
+        r.out.clear();
+        r.brain.Poll();
+        const json::Value back = P(r.Last("ack"));
+        Expect(S(back, "re") == "a" && !B(back, "ok") && S(back, "code") == "too_late", "the ack is taken back: " + r.Last("ack"));
+        r.brain.OnPhone(answer(r, "a", 0));
+        Expect(S(P(r.Last("ack")), "code") == "too_late", "and stays taken back");
+    }
+    {
+        // An order that the game is slow with is acked with its reply, and goes before a later answer.
+        Rig r;
+        r.Start();
+        Held held;
+        held.Install(r.brain);
+        r.out.clear();
+        r.brain.OnPhone(R"({"type":"order","id":"o","turn":"3:7","dest":null,"weapon":"Bazooka","target":5})");
+        r.brain.OnPhone(R"({"type":"order","id":"o","turn":"3:7","dest":null,"weapon":"Bazooka","target":5})");
+        r.brain.OnPhone(answer(r, "a", 0));
+        Expect(r.Last("ack").find(R"("re":"a")") != std::string::npos && held.work.size() == 2, "the answer is acked; the order waits for the game");
+        held.Run();
+        Expect(r.game.calls.size() == 2 && r.game.calls[0].rfind("order ", 0) == 0 && r.game.calls[1].rfind("answer ", 0) == 0, "order first");
+    }
+}
+
+// A 6 x 2 grid (8 characters of base64 a row) as mod.mentat.terrain gives it.
+std::string Grid(const char* map, int rev, int from, const std::string& data, int cols) {
+    jm::Obj o;
+    o.Bool("ready", true).Str("map", map).Int("rev", rev).Int("cols", cols).Int("rows", 2).Raw("cell", "10.5").Int("x0", -5).Int("z0", 0).Int("base", -61).Raw("step", "1.5");
+    if (!data.empty()) o.Int("from", from).Str("data", data);
+    return o.End();
+}
+
+// Shells, mines, crates and explosions on the phone's map.
+void TestThings() {
+    Rig r;
+    r.Start();
+    auto entities = [&](const std::string& json) {
+        r.now += 200;
+        r.out.clear();
+        r.brain.OnEntities(P(json));
+        return r.Last("things");
+    };
+    Expect(entities("[]").empty(), "nothing there is not news");
+    const std::string list =
+        R"([{"handle":9,"kind":"Crate","type":"CrateLogicEntity","label":"","pos":{"x":1.4,"y":50,"z":-2},"contents":"kWeaponSheep"},)"
+        R"({"handle":10,"kind":"Projectile","label":"Bazooka","pos":{"x":0,"y":50,"z":0},"vel":{"x":9,"y":9,"z":9},"at":{"x":100,"y":80,"z":7},"fuse":3000},)"
+        R"({"handle":11,"kind":"Projectile","label":"Landmine","pos":{"x":5,"y":40,"z":5},"at":{"x":5,"y":40,"z":5}},)"
+        R"({"handle":12,"kind":"Projectile","label":"Grenade","pos":{"x":5,"y":40,"z":5}},)"
+        R"({"handle":13,"kind":"Projectile","label":"Grenade","pos":{"x":5,"y":40,"z":5},"at":{"x":5,"y":-30,"z":5}},)"
+        R"({"handle":14,"kind":"Barrel","pos":{"x":1,"y":50,"z":1}},{"handle":15,"kind":"Other","pos":{"x":1,"y":50,"z":1}}])";
+    const std::string got = entities(list);
+    Expect(got == R"({"type":"things","items":[{"id":9,"kind":"crate","pos":[1,50,-2]},{"id":10,"kind":"shot","pos":[100,80,7]},{"id":11,"kind":"mine","pos":[5,40,5]}]})",
+           "kind, id and place only; where a shell is now; nothing sunk or unseen: " + got);
+    Expect(entities(list).empty(), "unchanged, not sent again");
+    r.out.clear();
+    r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+    Expect(r.Last("things") == got, "sync sends what is there");
+    Expect(entities("[]") == R"({"type":"things","items":[]})", "gone");
+
+    auto booms = [&](const std::string& json) {
+        r.out.clear();
+        r.brain.OnExplosions(P(json));
+        return r.out;
+    };
+    const auto one = booms(R"([{"n":1,"pos":{"x":10.4,"y":20,"z":30},"radius":75.6}])");
+    Expect(one.size() == 1 && one[0] == R"({"type":"boom","pos":[10,20,30],"radius":76})", "an explosion");
+    Expect(booms(R"([{"n":1,"pos":{"x":10,"y":20,"z":30},"radius":75},{"n":2,"pos":{"x":1,"y":2,"z":3},"radius":10}])").size() == 1,
+           "a push that repeats one sends only the new");
+    std::string many = "[";
+    for (int i = 3; i < 30; ++i) many += std::string(i > 3 ? "," : "") + "{\"n\":" + std::to_string(i) + ",\"pos\":{\"x\":1,\"y\":2,\"z\":3},\"radius\":5}";
+    Expect(booms(many + "]").size() == 6, "no more than eight a second");
+    r.brain.OnGameState(P(R"({"matchSerial":3,"match":{"inMatch":false}})"));
+    Expect(booms(R"([{"n":99,"pos":{"x":1,"y":2,"z":3},"radius":5}])").empty(), "none outside a match");
+}
+
+// "Your turn": the relay is told once for each turn of the phone's own.
+void TestNotify() {
+    Rig r;
+    int told = 0;
+    r.brain.SetNotify([&] { ++told; });
+    r.Start();
+    auto state = [&](const char* turn, const char* phase, bool yours) {
+        r.game.state = Mentat(turn, phase, yours, 60000);
+        r.now += 500;
+        r.brain.Poll();
+    };
+    told = 0;
+    state("7:1", "waiting", true);
+    Expect(told == 0, "not before the turn can be played");
+    state("7:1", "ordering", true);
+    state("7:1", "ordering", true);
+    Expect(told == 1, "once: " + std::to_string(told));
+    state("7:1", "acting", true);
+    state("7:2", "ordering", false);
+    Expect(told == 1, "not for another team's turn");
+    state("7:3", "ordering", true);
+    Expect(told == 2, "again for the next");
+}
+
+void TestTerrain() {
+    Rig r;
+    r.Start();
+    Expect(r.Last("terrain").empty() && r.game.asked.back() == " 0", "no terrain until the game has mapped it");
+    auto poll = [&](const std::string& reply) {
+        r.game.terrain = reply;
+        r.out.clear();
+        r.brain.Poll();
+        return r.Last("terrain");
+    };
+    const std::string bad[] = {Grid("3:1", 1, 0, "AAAAAAAA"), Grid("3:1", 1, 0, "AAAAAAAAAAAAAAA\""), Grid("3:1", 1, 0, "AAAAAAAAAAAAAAA"),
+                               Grid("3:1", 1, 0, "AAAAAAAAAAAAAAAA", 7), Grid("3:1", 1, 1, "AAAAAAAAAAAAAAAA")};
+    for (const std::string& b : bad) Expect(poll(b).empty(), "a grid that does not add up is not passed on: " + b);
+    const std::string full = poll(Grid("3:1", 1, 0, "AAAAAAAAbbbbbbbb"));
+    Expect(Has(full, R"("map":"3:1","cols":6,"rows":2,"cell":10.5,"x0":-5,"z0":0,"base":-61,"step":1.5,"rev":1,"from":0,"data":"AAAAAAAAbbbbbbbb"})"), "the grid: " + full);
+    Expect(P(full).IsObject(), "terrain is JSON");
+    Expect(poll(Grid("3:1", 1, 0, "")).empty() && r.game.asked.back() == "3:1 1", "nothing newer, nothing sent");
+    const std::string part = poll(Grid("3:1", 2, 1, "cccccccc"));
+    Expect(Has(part, R"("rev":2,"from":1,"data":"cccccccc"})"), "a crater's rows: " + part);
+    r.out.clear();
+    r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+    Expect(Has(r.Last("terrain"), R"("rev":2,"from":0,"data":"AAAAAAAAcccccccc"})"), "sync sends the whole grid: " + r.Last("terrain"));
+    r.game.terrainStatus = ph::GameApi::Status::NoMentat;
+    poll(Grid("3:1", 3, 0, "dddddddd"));
+    Expect(!r.brain.MentatMissing() && r.brain.Controller(), "a Mentat without terrain still plays");
+    r.brain.OnGameState(P(R"({"matchSerial":3,"match":{"inMatch":false}})"));
+    r.out.clear();
+    r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+    Expect(r.Last("terrain").empty(), "the land goes with the match");
+}
+
 // ---------------------------------------------------------------- Melange.ini
 std::wstring TempDir() {
     wchar_t base[MAX_PATH];
@@ -316,6 +801,53 @@ struct FakeRelay {
     }
 };
 
+// The throwaway Oasis server: the game as the helper sees it.
+struct FakeOasis {
+    std::mutex mx;
+    std::vector<std::string> calls;
+    std::string state = Mentat("3:7", "ordering", true, 90000);
+    std::atomic<int> forbidden{0}, orderDelayMs{0};
+    oa::ChannelId stateCh = 0, remoteCh = 0;
+
+    static void Method(const oa::Call& c, oa::Result& r, void* self) {
+        auto& g = *static_cast<FakeOasis*>(self);
+        if (std::string(c.method) == "mod.mentat.order" && g.orderDelayMs) Sleep(static_cast<DWORD>(g.orderDelayMs.load()));
+        std::lock_guard lk(g.mx);
+        const std::string m(c.method);
+        if (m == "lua.eval" || m == "ini.set" || m == "mods.setEnabled") {
+            ++g.forbidden;
+            return;
+        }
+        if (m == "mod.mentat.state") {
+            r.json = g.state;
+            return;
+        }
+        g.calls.push_back(m + " " + std::string(c.paramsJson));
+        if (m == "mod.mentat.terrain")
+            r.json = Grid("3:1", 1, 0, std::string(c.paramsJson).find("3:1") == std::string::npos ? "AAAAAAAAbbbbbbbb" : "");
+        else if (m == "mod.mentat.options")
+            r.json = R"({"turn":"3:7","worm":2,"ready":true,"weapons":[{"id":"Bazooka","name":"Bazooka","ammo":-1,"targets":[5]}]})";
+        else
+            r.json = R"({"ok":true,"code":"ok"})";
+    }
+    bool Start() {
+        oc::Host host;
+        host.server = "game";
+        oc::SetHost(host);
+        oc::SetBuild("test");
+        oa::ChannelOptions co;
+        co.overflow = oa::Overflow::Coalesce;
+        stateCh = oa::AddChannel("state", co);
+        remoteCh = oa::AddChannel("mod.mentat.remote");
+        for (const char* m : {"mod.mentat.state", "mod.mentat.options", "mod.mentat.order", "mod.mentat.answer", "mod.mentat.terrain", "lua.eval", "ini.set", "mods.setEnabled"})
+            oa::AddMethod(m, &Method, this, oa::kRpcServerThread);
+        oc::Config cfg;
+        cfg.port = 38765;
+        cfg.readOnly = true;   // the phone's calls must work with it: they are not mutating methods
+        return oc::Start(cfg, oa::providers::MakeAuth(), nullptr);
+    }
+};
+
 struct FakePhone {
     ol::WsClient ws;
 
@@ -391,21 +923,27 @@ bool WaitFor(const std::function<bool()>& what, int ms = 8000) {
 
 void TestHelper(const std::wstring& dir) {
     FakeRelay relay;
+    FakeOasis oasis;
     Expect(relay.Start(), "the stand-in relay listens");
+    Expect(oasis.Start(), "the throwaway Oasis server listens");
     const std::wstring game = dir + L"\\game", data = dir + L"\\data";
-    L::MakeDirs(game);
+    L::MakeDirs(game + L"\\Melange");
     L::WriteAtomic(game + L"\\Melange.ini", "[Oasis]\r\nAutoStart=0\r\nReadOnly=1\r\n");
+    const std::string launch = oc::LaunchUrl();
+    L::WriteAtomic(game + L"\\Melange\\oasis_url.txt", launch);
 
     ph::HelperConfig cfg;
     cfg.dataDir = data;
     cfg.gameDir = game;
     cfg.appUrl = "https://app.example/";
     cfg.relayUrl = "ws://127.0.0.1:" + std::to_string(relay.port);
+    cfg.puzzles = kPack;
     cfg.names.mutex = L"Local\\Melange-Phone-Test-" + std::to_wstring(GetCurrentProcessId());
     cfg.names.quit = cfg.names.mutex + L"-Quit";
     std::atomic<int> autostart{-1};
     cfg.autostart = [&](bool on) { autostart = on; };
-    std::atomic<bool> stop{false};
+    std::atomic<bool> running{true}, stop{false};
+    cfg.gameRunning = [&] { return running.load(); };
     cfg.tickMs = 30;
 
     auto status = [&] { return P(ph::ReadStatus(data)); };
@@ -414,9 +952,9 @@ void TestHelper(const std::wstring& dir) {
     std::thread helper([&] { rc = ph::RunHelper(cfg, stop); });
     Expect(WaitFor([&] {
                const json::Value s = status();
-               return B(s, "online") && !S(s, "link").empty();
+               return B(s, "online") && !S(s, "link").empty() && S(s, "game") == "menu";
            }),
-           "a pairing link, on the relay: " + ph::ReadStatus(data));
+           "a pairing link, on the relay, connected to the game: " + ph::ReadStatus(data));
     Expect(ph::HelperRunning(cfg.names), "the helper is seen running");
     Expect(ph::RunHelper(cfg, stop) == 0, "a second helper leaves at once");
     std::string ini;
@@ -451,8 +989,7 @@ void TestHelper(const std::wstring& dir) {
     Expect(L::ReadAll(data + L"\\keys.bin", &keys) && !Has(keys, cr::B64(room)) && !Has(keys, "device"), "keys are stored protected");
 
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
-    const json::Value st = P(phone.Next("status"));
-    Expect(S(st, "type") == "status" && !st.Get("message"), "sync answers with status");
+    Expect(!phone.Next("status").empty(), "sync answers with status");
 
     // The phone has shown it is paired: the link's J is shut out of the room, and the phone uses one of its own.
     const std::string jOwn = ph::PairedJoin(phone.key, helperPub);
@@ -469,26 +1006,68 @@ void TestHelper(const std::wstring& dir) {
     }
     phone.ws.Close();
     Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "the phone comes back with its own J");
-    phone.Send(R"J({"type":"order","id":"o1","turn":"3:7","lua":"os.exit()"})J");
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
-    Expect(!phone.Next("status").empty(), "a message this version does not know is dropped, and the next is answered");
-    bool onlyStatus = true;
-    for (const auto& m : phone.seen) onlyStatus &= S(P(m), "type") == "status";
-    Expect(onlyStatus, "only status comes back");
+    Expect(!phone.Next("status").empty(), "and syncs again");
+    std::atomic<bool> publish{true};
+    std::thread state([&] {
+        while (publish) {
+            oa::Publish(oasis.stateCh, kSnapshot);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    });
+    const std::string puzzle = phone.Next("puzzle");
+    Expect(S(P(puzzle), "turn") == "3:7" && N(P(puzzle), "msLeft") > 50000 && N(P(puzzle), "msLeft") <= 60000, "the turn's puzzle arrives: " + puzzle);
+    bool sawState = false, sawOptions = false, leak = false;
+    for (const auto& m : phone.seen) {
+        sawState |= S(P(m), "type") == "state";
+        sawOptions |= S(P(m), "type") == "options";
+        leak |= Has(m, "loss") || Has(m, "\"level\"");
+    }
+    sawOptions |= !phone.Next("options").empty();   // read from the game while the puzzle goes out
+    Expect(sawState && sawOptions && !leak, "state and options, and no grade");
+    bool sawTerrain = false;
+    for (const auto& m : phone.seen) sawTerrain |= S(P(m), "type") == "terrain";
+    Expect(sawTerrain || !phone.Next("terrain").empty(), "the land comes through mod.mentat.terrain");
 
-    // The phone goes away and comes back: no code needed.
+    phone.Send(R"J({"type":"order","id":"o1","turn":"3:7","dest":[1,2,3],"weapon":"Bazooka","target":5,"lua":"os.exit()"})J");
+    Expect(B(P(phone.Next("ack")), "ok"), "order acked");
+    phone.Send(R"({"type":"answer","id":"a1","turn":"3:7","uci":"e1d2"})");
+    Expect(B(P(phone.Next("ack")), "ok"), "answer acked");
+    Expect(N(P(phone.Next("graded")), "level") == 2, "graded");
+    {
+        std::lock_guard lk(oasis.mx);
+        bool order = false, answer = false, verbatim = false;
+        for (const auto& c : oasis.calls) {
+            order |= c == R"(mod.mentat.order {"turn":"3:7","dest":[1,2,3],"weapon":"Bazooka","target":5})";
+            answer |= c == R"(mod.mentat.answer {"turn":"3:7","level":2})";
+            verbatim |= Has(c, "lua") || Has(c, "uci");
+        }
+        Expect(order && answer && !verbatim, "the game got rebuilt calls only: " + (oasis.calls.empty() ? std::string() : oasis.calls.back()));
+    }
+    oa::Publish(oasis.remoteCh, R"({"kind":"result","turn":"3:7","level":2,"arrived":true,"fired":true,"weapon":"Bazooka","reason":""})");
+    Expect(B(P(phone.Next("result")), "fired"), "the result comes through the mod's channel");
+
+    // The phone goes away and comes back: no code needed, everything again.
     phone.ws.Close();
     Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "reconnect without a code");
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
-    Expect(!phone.Next("status").empty(), "resynchronised");
+    Expect(!phone.Next("result").empty(), "resynchronised");
 
-    // A burst: more than one pass of the helper's loop takes, and none is lost.
+    // A burst while the helper is busy with a slow game: more than one pass of its loop takes, and none is lost.
     Expect(phone.Hello(helperPub, "").empty(), "a fresh session for the burst");
+    oasis.orderDelayMs = 1500;
+    phone.Send(R"({"type":"order","id":"slow","turn":"3:7","dest":null,"weapon":"Bazooka","target":5})");
     constexpr int kBurst = 600;
-    for (int i = 0; i < kBurst; ++i) phone.Send(R"({"type":"sync","app":"0.1.0"})");
-    int answered = 0;
-    while (answered < kBurst && !phone.Next("status").empty()) ++answered;
-    Expect(answered == kBurst, "every message of a burst is handled: " + std::to_string(answered));
+    for (int i = 0; i < kBurst; ++i) phone.Send(R"({"type":"answer","id":"b)" + std::to_string(i) + R"(","turn":"0:0","uci":"e1d2"})");
+    int acked = 0;
+    for (const std::string last = "b" + std::to_string(kBurst - 1);;) {
+        const std::string a = phone.Next("ack");
+        if (a.empty()) break;
+        if (S(P(a), "re") != "slow") ++acked;
+        if (S(P(a), "re") == last) break;
+    }
+    oasis.orderDelayMs = 0;
+    Expect(acked == kBurst, "every message of a burst is handled: " + std::to_string(acked));
     phone.ws.Close();
     {
         FakePhone stranger;
@@ -498,7 +1077,12 @@ void TestHelper(const std::wstring& dir) {
         Expect(stranger.Hello(helperPub, "") == "unpaired", "a stranger is turned away");
     }
 
-    // The helper is asked to quit (as before an update) and starts again by itself.
+    // The game closes, then the helper is asked to quit (as before an update) and starts again by itself.
+    publish = false;
+    state.join();
+    running = false;
+    oc::Stop();
+    Expect(WaitFor([&] { return S(status(), "game") == "closed"; }), "the game closed");
     Expect(ph::StopHelper(cfg.names), "asked to quit");
     helper.join();
     Expect(rc == 0 && !B(status(), "running"), "it quit cleanly");
@@ -569,10 +1153,11 @@ void TestHelper(const std::wstring& dir) {
     Expect(!ph::LoadKeys(data, &k) && autostart == 0 && !B(status(), "paired"), "forget removes the pairing and the autostart");
     L::ReadAll(game + L"\\Melange.ini", &ini);
     Expect(Has(ini, "AutoStart=0") && Has(ini, "ReadOnly=1"), "forget puts Oasis back: " + ini);
+    Expect(oasis.forbidden == 0, "lua.eval and friends are never called");
     Expect(relay.leaked == 0, "nothing readable crossed the relay");
     std::string log;
     L::ReadAll(data + L"\\phone.log", &log);
-    Expect(!log.empty() && !Has(log, cr::B64(secret)) && !Has(log, cr::B64(j)) && !Has(log, cr::B64(jOwn)), "no secrets in the log");
+    Expect(!log.empty() && !Has(log, cr::B64(secret)) && !Has(log, cr::B64(j)) && !Has(log, cr::B64(jOwn)) && !Has(log, launch), "no secrets in the log");
 
     // Quit while a code is on the screen: the link must not stay behind in status.json.
     ph::WriteRequest(data, "pair");
@@ -619,6 +1204,12 @@ int main() {
     WSAStartup(MAKEWORD(2, 2), &wd);
     const std::wstring dir = TempDir();
     TestVectors();
+    TestLevels();
+    TestTurns();
+    TestDeadline();
+    TestTerrain();
+    TestThings();
+    TestNotify();
     TestIni(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);

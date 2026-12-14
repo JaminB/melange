@@ -1,0 +1,159 @@
+#pragma once
+// The phone companion's turn logic (docs/phone-protocol.md sections 4 to 6): what the phone is told, what its commands
+// do, one puzzle per turn and its grade. No sockets: the game is behind GameApi and the phone behind a send function, so
+// the same logic serves whatever transport carries the messages. One thread.
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "launcher/phone/puzzles.h"
+#include "tools/json_read.h"
+
+namespace melange::launcher::phone {
+
+// The only things the helper asks of the game. Every argument is built by the helper from checked values.
+class GameApi {
+public:
+    enum class Status { Ok, Unreachable, NoMentat };
+    struct Command {
+        Status status = Status::Unreachable;
+        bool ok = false;
+        std::string code;
+    };
+    virtual ~GameApi() = default;
+    virtual Status State(json::Value* out) = 0;
+    virtual Status Options(const std::string& turn, json::Value* out) = 0;
+    // What of the mapped land is newer than revision `have` of the grid `map`. A Mentat without terrain answers NoMentat.
+    virtual Status Terrain(const std::string& map, long long have, json::Value* out) = 0;
+    // destJson: "null" or "[x,y,z]"; weaponJson and targetJson: the values the game itself offered, "null" for a move only.
+    // stopsJson: "" or "[[x,y,z],...]". fire false: a move only, which the game never ends with a shot.
+    virtual Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
+                          const std::string& stopsJson, bool fire) = 0;
+    virtual Command Answer(const std::string& turn, int level) = 0;
+};
+
+// Mentat stops waiting for an answer with this much of the turn left (half of a turn shorter than twice this).
+constexpr long long kAnswerReserveMs = 25000;
+// The player is shown this much less than that: a move played as the phone's clock runs out still has to get to the game.
+// (Seen with a busy game: the answer took over 2 s, the game had stopped waiting, and the best move earned level 1.)
+constexpr long long kAnswerTravelMs = 5000;
+constexpr long long kMinPuzzleMs = 5000;    // less than this is no time to think: no puzzle
+// An answer is judged by when the player tapped (section 4, "Deadline and delivery"). The phone's word for that moment
+// is believed this far back from the arrival and no further, and an answer arriving longer after the stop than this is
+// late whatever it says: Mentat waits one second more, to take it.
+constexpr long long kForgiveMs = 3000;
+constexpr long long kClockErrorMs = 500;    // a tap this far past the stop still counts: the clocks are estimates
+constexpr long long kUntimedMs = 1500;      // an answer with no tap time may arrive this long after the stop
+
+class Brain {
+public:
+    using Send = std::function<void(const std::string&)>;
+    using Clock = std::function<uint64_t()>;
+    // A call to the game: runs anywhere, and returns what is to be done with the answer on the Brain's own thread.
+    using Work = std::function<std::function<void()>()>;
+    // `command`: an order or an answer, which goes before the reads. Never two at once, and commands in their order.
+    using Executor = std::function<void(Work, bool command)>;
+    Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock);
+    void SetExecutor(Executor run) { run_ = std::move(run); }   // left out: at once, on the caller
+    void SetNotify(std::function<void()> turnBegan) { notify_ = std::move(turnBegan); }   // once a turn of the phone's own
+
+    void SetConnected(bool connected);                 // the Oasis link
+    void SetProblem(const std::string& words);         // something the player should do, or ""
+    void OnGameState(const json::Value& snapshot);     // the `state` channel
+    void OnRemoteEvent(const json::Value& event);      // the `mod.mentat.remote` channel
+    void Poll();                                       // reads mod.mentat.state (and options) while in a match
+    bool PollWanted() const { return wantPoll_; }      // something changed: poll now rather than at the next tick
+    void OnPhone(const std::string& message);          // one app message from the phone
+    void OnEntities(const json::Value& list);          // the `entities` channel: shells, mines and crates
+    void OnExplosions(const json::Value& list);        // the `explosions` channel
+
+    bool InMatch() const { return connected_ && inMatch_; }
+    bool Controller() const;
+    bool MentatMissing() const { return mentatMissing_; }
+    std::string Game() const;                          // "closed" | "menu" | "match"
+
+private:
+    struct Round {
+        std::string puzzle;   // the puzzle message, without msLeft
+        Puzzle data;
+        bool has = false;     // a puzzle was given
+        bool closed = false;  // answered (by anyone)
+        int level = 0;        // as the game has it
+        int pending = 0;      // the level accepted from the phone and not yet in the game
+        bool sending = false; // a call with it is on its way
+        std::string ackId;    // the phone's command, to take the ack back if the game will not have it
+    };
+    struct Terrain {                       // the whole grid as the game last gave it
+        std::string map, head;             // head: the fields that describe the grid, as JSON members
+        long long rev = 0;
+        size_t width = 0;                  // characters of base64 in a row
+        std::vector<std::string> rows;     // empty: none yet
+    };
+    struct Weapon {
+        std::string id;                      // as JSON
+        std::vector<std::string> targets;    // as JSON
+    };
+
+    void ClearMatch();
+    void SendStatus(bool force);
+    void FlushThings();
+    void SendTurn();
+    void SendPuzzle(const Round& r);
+    void SendGraded(const std::string& turn, int level);
+    void Resync();
+    void OnMentat(const json::Value& s);
+    void ReadOptions();
+    void ReadTerrain();
+    void OnState(GameApi::Status status, const json::Value& s);
+    void OnOptions(const json::Value& o);
+    void OnTerrain(const json::Value& t);
+    void Submit(Work work, bool command);
+    void Ack(const std::string& id, const std::string& code);
+    void Deliver(const std::string& turn);
+    void GiveUp();
+    std::string TerrainMsg(size_t from, size_t rows) const;
+    void OfferPuzzle();
+    void OnResult(const json::Value& r, const std::string& fallbackTurn);
+    long long TurnMsLeft() const;
+    long long Reserve() const;
+    bool Order(const json::Value& m, const std::string& id, std::string* code);   // true: the ack comes with the game's reply
+    bool Answer(const json::Value& m, const std::string& id, std::string* code);  // true: acked and being delivered
+
+    GameApi& game_;
+    Puzzles& puzzles_;
+    Send send_;
+    Clock clock_;
+    Executor run_;
+
+    // Calls on their way. `epoch_` moves when what they were about is gone, and their answers are dropped.
+    uint64_t epoch_ = 0;
+    bool polling_ = false, readingOptions_ = false, readingTerrain_ = false;
+    std::set<std::string> inFlight_;   // ids of commands whose ack waits for the game
+    bool connected_ = false, inMatch_ = false, mentatMissing_ = false, wantPoll_ = false;
+    long long matchSerial_ = -1;
+    std::string problem_, statusMsg_, stateMsg_, turnMsg_, optionsMsg_, resultMsg_;
+    std::string turn_, phase_, team_;
+    bool yours_ = false, optionsReady_ = false, hasLevel_ = false;
+    int stops_ = 0;   // how many stops an order may hold; 0: the game's Mentat knows neither stops nor a move only
+    long long msLeft_ = 0, turnMs_ = 0;   // turnMs_: the match's turn length, from the `state` channel
+    uint64_t msLeftAt_ = 0, stateSentAt_ = 0, optionsAt_ = 0;
+    std::string pendingState_, optionsTurn_, resultTurn_;
+    std::vector<Weapon> weapons_;
+    Terrain terrain_;
+    std::function<void()> notify_;
+    std::string notified_;   // the turn it was last called for
+    std::string thingsMsg_, pendingThings_;   // "" until there has been one
+    double water_ = -1e30;
+    uint64_t thingsSentAt_ = 0;
+    double lastBlast_ = 0;                    // the newest explosion passed on
+    std::deque<uint64_t> blasts_;             // when the last ones went, to pass on no more than a few a second
+    std::map<std::string, Round> rounds_;
+    std::map<std::string, std::string> acks_;
+    std::deque<std::string> ackOrder_;
+};
+}  // namespace melange::launcher::phone

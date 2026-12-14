@@ -1,0 +1,776 @@
+#include "launcher/phone/brain.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <memory>
+
+#include "oasis/standalone/json_write.h"
+#include "tools/json_mini.h"
+
+namespace melange::launcher::phone {
+namespace jm = melange::jsonmini;
+namespace {
+std::string Str(const json::Value& o, const char* k, size_t cap = 120) {
+    const json::Value* v = o.Get(k);
+    return v && v->IsString() ? v->string.substr(0, cap) : std::string();
+}
+bool Flag(const json::Value& o, const char* k) {
+    const json::Value* v = o.Get(k);
+    return v && v->IsBool() && v->boolean;
+}
+double Num(const json::Value& o, const char* k, double def = 0) {
+    const json::Value* v = o.Get(k);
+    return v && v->IsNumber() && std::isfinite(v->number) ? v->number : def;
+}
+std::string NumJson(double d) {
+    if (!std::isfinite(d)) return "0";
+    char b[32];
+    if (d == std::floor(d) && std::fabs(d) < 9e15) snprintf(b, sizeof b, "%lld", static_cast<long long>(d));
+    else snprintf(b, sizeof b, "%.9g", d);
+    return b;
+}
+// An id from the game (a weapon, a worm): a short string or a number, re-written; "" for anything else.
+std::string Scalar(const json::Value* v) {
+    if (v && v->IsNumber() && std::isfinite(v->number)) return NumJson(v->number);
+    if (v && v->IsString() && v->string.size() <= 80) return "\"" + jm::Escape(v->string) + "\"";
+    return {};
+}
+// Between two `state` messages: a little under the game channel's 200 ms, so an early sample is not dropped.
+constexpr uint64_t kStateGapMs = 150;
+constexpr int kMaxSide = 168;   // cells of the terrain grid each way: a full one still fits a frame
+constexpr size_t kMaxThings = 96, kBlastsASecond = 8;
+constexpr double kDeep = 20;    // this far under the water, a thing is not on the screen
+constexpr int kMaxStops = 3;
+// "[x,y,z]" from the phone's array of three numbers, or "".
+std::string Point(const json::Value& d) {
+    if (!d.IsArray() || d.items.size() != 3) return {};
+    for (const json::Value& x : d.items)
+        if (!x.IsNumber() || !std::isfinite(x.number) || std::fabs(x.number) > 1e7) return {};
+    return "[" + NumJson(d.items[0].number) + "," + NumJson(d.items[1].number) + "," + NumJson(d.items[2].number) + "]";
+}
+// "[x,y,z]" in whole units from {x,y,z}, or "".
+std::string Place(const json::Value* p, double* y = nullptr) {
+    if (!p || !p->IsObject()) return {};
+    double v[3];
+    const char* const keys[] = {"x", "y", "z"};
+    for (int i = 0; i < 3; ++i) {
+        const json::Value* n = p->Get(keys[i]);
+        if (!n || !n->IsNumber() || !std::isfinite(n->number) || std::fabs(n->number) > 1e7) return {};
+        v[i] = std::round(n->number);
+    }
+    if (y) *y = v[1];
+    return "[" + NumJson(v[0]) + "," + NumJson(v[1]) + "," + NumJson(v[2]) + "]";
+}
+bool Base64Url(const std::string& s) {
+    return std::all_of(s.begin(), s.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    });
+}
+bool TurnKey(const std::string& s) {
+    const size_t c = s.find(':');
+    if (c == std::string::npos || c == 0 || c + 1 == s.size() || s.size() > 40) return false;
+    for (size_t i = 0; i < s.size(); ++i)
+        if (i != c && (s[i] < '0' || s[i] > '9')) return false;
+    return true;
+}
+
+const char* Words(const std::string& code) {
+    if (code == "ok") return "Got it.";
+    if (code == "stale_turn") return "That turn is over.";
+    if (code == "not_your_turn") return "It isn't your turn.";
+    if (code == "bad_weapon") return "That weapon can't be used right now. Pick another.";
+    if (code == "bad_target") return "That worm can't be targeted with this weapon. Pick another.";
+    if (code == "bad_level") return "The game didn't accept that answer.";
+    if (code == "duplicate") return "You've already answered this turn.";
+    if (code == "too_late") return "Too late for this turn.";
+    if (code == "bad_move") return "That move isn't possible in this position.";
+    if (code == "not_ready") return "Your weapons aren't ready yet. Try again in a moment.";
+    if (code == "no_game") return "Your PC can't reach the game right now. Try again in a moment.";
+    if (code == "no_mentat") return "Turn on the Mentat plugin in Melange on your PC, then restart the game.";
+    return "That didn't work. Try again.";
+}
+std::string CommandCode(const GameApi::Command& c) {
+    if (c.status == GameApi::Status::Unreachable) return "no_game";
+    if (c.status == GameApi::Status::NoMentat) return "no_mentat";
+    if (c.ok) return "ok";
+    for (const char* k : {"stale_turn", "not_your_turn", "bad_weapon", "bad_target", "bad_level", "duplicate", "too_late"})
+        if (c.code == k) return k;
+    return "refused";
+}
+}  // namespace
+
+Brain::Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock) : game_(game), puzzles_(puzzles), send_(std::move(send)), clock_(std::move(clock)) {}
+
+std::string Brain::Game() const { return !connected_ ? "closed" : inMatch_ ? "match" : "menu"; }
+bool Brain::Controller() const { return InMatch() && !team_.empty() && !mentatMissing_; }
+
+void Brain::SendStatus(bool force) {
+    jm::Obj o;
+    o.Str("type", "status").Str("game", Game()).Bool("controller", Controller());
+    if (!problem_.empty()) o.Str("message", problem_);
+    std::string msg = o.End();
+    if (!force && msg == statusMsg_) return;
+    statusMsg_ = std::move(msg);
+    send_(statusMsg_);
+}
+
+void Brain::Submit(Work work, bool command) {
+    if (run_) run_(std::move(work), command);
+    else if (auto done = work()) done();
+}
+
+void Brain::SetConnected(bool connected) {
+    if (connected == connected_) return SendStatus(false);
+    connected_ = connected;
+    if (!connected) {
+        ++epoch_;
+        polling_ = readingOptions_ = readingTerrain_ = false;
+        for (auto& [turn, r] : rounds_) r.sending = false;
+        // The rounds are kept: a lost connection must not buy a second puzzle for the same turn.
+        inMatch_ = mentatMissing_ = false;
+        team_.clear();
+        turn_.clear();
+        turnMsg_.clear();
+        optionsMsg_.clear();
+        optionsTurn_.clear();
+        stateMsg_.clear();
+        pendingState_.clear();
+        weapons_.clear();
+        stops_ = 0;
+        terrain_ = {};
+        thingsMsg_.clear();
+        pendingThings_.clear();
+        lastBlast_ = 0;   // the next game counts from 1
+    }
+    wantPoll_ = connected;
+    SendStatus(false);
+}
+
+void Brain::SetProblem(const std::string& words) {
+    problem_ = words;
+    SendStatus(false);
+}
+
+void Brain::ClearMatch() {
+    ++epoch_;
+    polling_ = readingOptions_ = readingTerrain_ = false;
+    rounds_.clear();
+    weapons_.clear();
+    stops_ = 0;
+    turn_.clear();
+    phase_.clear();
+    team_.clear();
+    turnMsg_.clear();
+    optionsMsg_.clear();
+    optionsTurn_.clear();
+    resultMsg_.clear();
+    resultTurn_.clear();
+    stateMsg_.clear();
+    pendingState_.clear();
+    terrain_ = {};
+    thingsMsg_.clear();
+    pendingThings_.clear();
+    optionsReady_ = hasLevel_ = yours_ = mentatMissing_ = false;
+}
+
+void Brain::OnGameState(const json::Value& s) {
+    if (!s.IsObject()) return;
+    const json::Value* m = s.Get("match");
+    const bool inMatch = m && m->IsObject() && Flag(*m, "inMatch") && !Flag(*m, "attract");
+    const long long serial = static_cast<long long>(Num(s, "matchSerial", -1));
+    if (!inMatch) {
+        if (inMatch_ || !rounds_.empty()) ClearMatch();
+        inMatch_ = false;
+        return SendStatus(false);
+    }
+    if (!inMatch_ || serial != matchSerial_) {
+        if (matchSerial_ != serial) ClearMatch();
+        matchSerial_ = serial;
+        inMatch_ = true;
+        wantPoll_ = true;
+        SendStatus(false);
+    }
+    turnMs_ = static_cast<long long>(Num(*m, "turnMs"));
+    jm::Arr teams, worms;
+    if (const json::Value* ts = s.Get("teams"); ts && ts->IsArray())
+        for (const json::Value& t : ts->items)
+            if (t.IsObject())
+                teams.Raw(jm::Obj()
+                              .Raw("id", NumJson(Num(t, "slot")))
+                              .Str("name", Str(t, "name"))
+                              // The colour the player sees on the PC follows the alliance: 0 red, 1 blue, 2 green, 3 yellow.
+                              .Raw("colour", NumJson(static_cast<int>(Num(t, "alliance", Num(t, "slot"))) & 3))
+                              .Bool("active", Flag(t, "active"))
+                              .Bool("yours", !team_.empty() && NumJson(Num(t, "slot")) == team_)
+                              .End());
+    if (const json::Value* ws = s.Get("worms"); ws && ws->IsArray())
+        for (const json::Value& w : ws->items) {
+            if (!w.IsObject()) continue;
+            const json::Value* p = w.Get("pos");
+            // Positions rounded to a tenth of a unit: a worm standing still is not news.
+            auto at = [&](const char* k) { return NumJson(p && p->IsObject() ? std::round(Num(*p, k) * 10) / 10 : 0); };
+            worms.Raw(jm::Obj()
+                          .Raw("id", NumJson(Num(w, "slot")))
+                          .Raw("team", NumJson(Num(w, "team")))
+                          .Str("name", Str(w, "name"))
+                          .Raw("pos", "[" + at("x") + "," + at("y") + "," + at("z") + "]")
+                          .Raw("hp", NumJson(Flag(w, "alive") ? Num(w, "health") : 0))
+                          .Bool("active", Flag(w, "active"))
+                          .End());
+        }
+    water_ = Num(*m, "waterLevel", -1e30);
+    pendingState_ = jm::Obj()
+                        .Str("type", "state")
+                        .Raw("teams", teams.End())
+                        .Raw("worms", worms.End())
+                        .Raw("water", NumJson(Num(*m, "waterLevel")))
+                        .Raw("wind", jm::Obj().Raw("speed", NumJson(Num(*m, "windSpeed"))).Raw("dir", NumJson(Num(*m, "windDir"))).End())
+                        .End();
+    // At most about five times a second; Poll sends what was held back.
+    if (pendingState_ != stateMsg_ && clock_() - stateSentAt_ >= kStateGapMs) {
+        stateMsg_ = pendingState_;
+        stateSentAt_ = clock_();
+        send_(stateMsg_);
+    }
+}
+
+// Only what is on the screen goes on: a kind and a place. Nothing of a crate's contents, a mine's fuse or a weapon's name.
+void Brain::OnEntities(const json::Value& list) {
+    if (!list.IsArray() || !inMatch_ || !Controller()) return;
+    jm::Arr items;
+    size_t n = 0;
+    for (const json::Value& e : list.items) {
+        if (!e.IsObject() || n >= kMaxThings) continue;
+        const std::string kind = Str(e, "kind", 16);
+        const char* what = nullptr;
+        if (kind == "Crate") what = "crate";
+        else if (kind == "Projectile") {
+            const std::string label = Str(e, "label", 16);
+            what = label.rfind("Landmine", 0) == 0 || label.rfind("LandMine", 0) == 0 ? "mine" : "shot";
+        } else continue;
+        // A shell's `pos` is where it was fired from: without `at` there is nothing true to show.
+        double y = 0;
+        const std::string at = Place(e.Get(kind == "Projectile" ? "at" : "pos"), &y);
+        const double id = Num(e, "handle", -1);
+        if (at.empty() || id < 0 || y < water_ - kDeep) continue;
+        items.Raw(jm::Obj().Raw("id", NumJson(id)).Str("kind", what).Raw("pos", at).End());
+        ++n;
+    }
+    pendingThings_ = jm::Obj().Str("type", "things").Raw("items", items.End()).End();
+    if (thingsMsg_.empty() && !n) thingsMsg_ = pendingThings_;   // nothing yet is not news
+    FlushThings();
+}
+
+void Brain::FlushThings() {
+    if (pendingThings_ == thingsMsg_ || clock_() - thingsSentAt_ < kStateGapMs) return;
+    thingsMsg_ = pendingThings_;
+    thingsSentAt_ = clock_();
+    send_(thingsMsg_);
+}
+
+void Brain::OnExplosions(const json::Value& list) {
+    if (!list.IsArray() || !inMatch_ || !Controller()) return;
+    for (const json::Value& e : list.items) {
+        if (!e.IsObject()) continue;
+        const double n = Num(e, "n");
+        if (n <= lastBlast_) continue;
+        lastBlast_ = n;
+        const std::string at = Place(e.Get("pos"));
+        while (!blasts_.empty() && clock_() - blasts_.front() >= 1000) blasts_.pop_front();
+        if (at.empty() || blasts_.size() >= kBlastsASecond) continue;
+        blasts_.push_back(clock_());
+        send_(jm::Obj().Str("type", "boom").Raw("pos", at).Raw("radius", NumJson(std::round(std::clamp(Num(e, "radius"), 0.0, 2000.0)))).End());
+    }
+}
+
+long long Brain::TurnMsLeft() const {
+    const bool running = phase_ == "ordering" || phase_ == "acting";
+    return std::max<long long>(0, msLeft_ - (running ? static_cast<long long>(clock_() - msLeftAt_) : 0));
+}
+
+long long Brain::Reserve() const { return turnMs_ > 0 && turnMs_ < 2 * kAnswerReserveMs ? turnMs_ / 2 : kAnswerReserveMs; }
+
+void Brain::SendTurn() {
+    turnMsg_ = jm::Obj().Str("type", "turn").Str("turn", turn_).Str("phase", phase_).Bool("yours", yours_).Int("msLeft", TurnMsLeft()).End();
+    send_(turnMsg_);
+}
+
+void Brain::SendPuzzle(const Round& r) {
+    const long long left = std::max<long long>(0, TurnMsLeft() - Reserve() - kAnswerTravelMs);
+    send_(r.puzzle + ",\"msLeft\":" + std::to_string(left) + "}");
+}
+
+void Brain::SendGraded(const std::string& turn, int level) {
+    send_(jm::Obj().Str("type", "graded").Str("turn", turn).Int("level", level).End());
+}
+
+void Brain::OnMentat(const json::Value& s) {
+    if (!s.IsObject()) return;
+    const std::string team = Scalar(s.Get("team"));
+    const std::string teamNow = team == "-1" ? std::string() : team;
+    if (teamNow != team_) {
+        team_ = teamNow;
+        SendStatus(false);
+    }
+    const std::string turn = Str(s, "turn", 40);
+    if (!TurnKey(turn)) {
+        turn_.clear();
+        turnMsg_.clear();
+    } else {
+        const std::string phase = Str(s, "phase", 16);
+        if (phase != "waiting" && phase != "ordering" && phase != "acting" && phase != "done") return;
+        const bool yours = Flag(s, "yours");
+        const long long ms = std::max<long long>(0, static_cast<long long>(Num(s, "msLeft")));
+        // A new turn, phase or owner, or a clock that moved by itself (a pause, a crate): the phone hears it.
+        const bool news = turn != turn_ || phase != phase_ || yours != yours_ || turnMsg_.empty() || std::llabs(ms - TurnMsLeft()) > 1500;
+        if (turn != turn_) optionsReady_ = false;
+        turn_ = turn;
+        phase_ = phase;
+        yours_ = yours;
+        msLeft_ = ms;
+        msLeftAt_ = clock_();
+        if (news) SendTurn();
+        if (yours_ && phase_ == "ordering" && notified_ != turn_) {
+            notified_ = turn_;
+            if (notify_) notify_();
+        }
+
+        const json::Value* level = s.Get("level");
+        hasLevel_ = level && level->IsNumber() && level->number >= 1 && level->number <= 6;
+        if (hasLevel_) {
+            // Answered already (before a restart of this helper, or by the game's own default): no new puzzle.
+            Round& r = rounds_[turn_];
+            if (r.level == 0) {
+                r.level = static_cast<int>(level->number);
+                r.closed = true;
+                // The game settled on another level before ours reached it.
+                if (r.pending && r.pending != r.level) Ack(r.ackId, "too_late");
+                r.pending = 0;
+                SendGraded(turn_, r.level);
+            }
+        }
+    }
+    if (const json::Value* r = s.Get("result"); r && r->IsObject()) OnResult(*r, turn_);
+}
+
+void Brain::OnResult(const json::Value& r, const std::string& fallbackTurn) {
+    std::string turn = Str(r, "turn", 40);
+    if (turn.empty()) turn = fallbackTurn;
+    if (!TurnKey(turn)) return;
+    jm::Obj o;
+    o.Str("type", "result").Str("turn", turn).Raw("level", NumJson(Num(r, "level"))).Bool("arrived", Flag(r, "arrived")).Bool("fired", Flag(r, "fired"));
+    const std::string weapon = Scalar(r.Get("weapon"));
+    o.Raw("weapon", weapon.empty() ? std::string("null") : weapon).Str("reason", Str(r, "reason", 200));
+    // What the walk did and brought in, when the game says.
+    if (Flag(r, "move")) o.Bool("move", true);
+    if (const json::Value* ss = r.Get("stops"); ss && ss->IsArray() && !ss->items.empty()) {
+        jm::Arr reached;
+        for (size_t i = 0; i < ss->items.size() && i < kMaxStops; ++i) reached.Raw(ss->items[i].IsBool() && ss->items[i].boolean ? "true" : "false");
+        o.Raw("stops", reached.End());
+    }
+    for (const char* k : {"crates", "health"})
+        if (const double n = std::floor(Num(r, k)); n > 0 && n < 1e6) o.Raw(k, NumJson(n));
+    if (const json::Value* gs = r.Get("gained"); gs && gs->IsArray() && !gs->items.empty()) {
+        jm::Arr gained;
+        for (size_t i = 0; i < gs->items.size() && i < 8; ++i) {
+            const json::Value& g = gs->items[i];
+            const std::string id = g.IsObject() ? Scalar(g.Get("id")) : std::string();
+            const double n = g.IsObject() ? std::floor(Num(g, "count")) : 0;
+            if (!id.empty() && n > 0 && n < 1e6) gained.Raw(jm::Obj().Raw("id", id).Str("name", Str(g, "name", 60)).Raw("count", NumJson(n)).End());
+        }
+        o.Raw("gained", gained.End());
+    }
+    std::string msg = o.End();
+    if (turn == resultTurn_ && msg == resultMsg_) return;
+    resultTurn_ = turn;
+    resultMsg_ = std::move(msg);
+    send_(resultMsg_);
+}
+
+void Brain::ReadOptions() {
+    // The game has options for the phone's own turn only. The last ones are kept: an order for "next" is made from them.
+    if (!Controller() || turn_.empty() || !yours_) return;
+    if (optionsTurn_ == turn_ && optionsReady_) return;
+    if (optionsTurn_ == turn_ && clock_() - optionsAt_ < 1000) return;
+    if (readingOptions_) return;
+    optionsAt_ = clock_();
+    optionsTurn_ = turn_;
+    readingOptions_ = true;
+    Submit([this, game = &game_, turn = turn_, epoch = epoch_]() -> std::function<void()> {
+        auto o = std::make_shared<json::Value>();
+        const GameApi::Status st = game->Options(turn, o.get());
+        return [this, turn, epoch, st, o] {
+            if (epoch != epoch_) return;
+            readingOptions_ = false;
+            if (st == GameApi::Status::Ok && turn == turn_) OnOptions(*o);
+        };
+    }, false);
+}
+
+void Brain::OnOptions(const json::Value& o) {
+    if (!o.IsObject()) return;
+    std::vector<Weapon> weapons;
+    jm::Arr list;
+    if (const json::Value* ws = o.Get("weapons"); ws && ws->IsArray())
+        for (const json::Value& w : ws->items) {
+            if (!w.IsObject() || weapons.size() >= 128) continue;
+            Weapon wp;
+            wp.id = Scalar(w.Get("id"));
+            if (wp.id.empty()) continue;
+            jm::Arr targets;
+            if (const json::Value* ts = w.Get("targets"); ts && ts->IsArray())
+                for (const json::Value& t : ts->items)
+                    if (const std::string s = Scalar(&t); !s.empty() && wp.targets.size() < 64) {
+                        wp.targets.push_back(s);
+                        targets.Raw(s);
+                    }
+            jm::Obj entry;
+            entry.Raw("id", wp.id).Str("name", Str(w, "name")).Raw("ammo", NumJson(Num(w, "ammo"))).Raw("targets", targets.End());
+            // Which of them have a shot from where the worm stands. An empty list from Lua is `{}`; left out, it is all of them.
+            if (const json::Value* hs = w.Get("here")) {
+                jm::Arr here;
+                size_t n = 0;
+                if (hs->IsArray())
+                    for (const json::Value& t : hs->items)
+                        if (const std::string s = Scalar(&t); n < 64 && std::find(wp.targets.begin(), wp.targets.end(), s) != wp.targets.end()) {
+                            here.Raw(s);
+                            ++n;
+                        }
+                entry.Raw("here", here.End());
+            }
+            list.Raw(entry.End());
+            weapons.push_back(std::move(wp));
+        }
+    weapons_ = std::move(weapons);
+    optionsReady_ = Flag(o, "ready");
+    stops_ = static_cast<int>(std::clamp(Num(o, "stops"), 0.0, static_cast<double>(kMaxStops)));
+    const std::string worm = Scalar(o.Get("worm"));
+    jm::Obj out;
+    out.Str("type", "options")
+        .Str("turn", turn_)
+        .Raw("worm", worm.empty() ? std::string("null") : worm)
+        .Bool("ready", optionsReady_)
+        .Raw("weapons", list.End());
+    if (stops_) out.Int("stops", stops_);
+    std::string msg = out.End();
+    if (msg == optionsMsg_) return;
+    optionsMsg_ = std::move(msg);
+    send_(optionsMsg_);
+}
+
+std::string Brain::TerrainMsg(size_t from, size_t rows) const {
+    std::string data;
+    data.reserve(rows * terrain_.width);
+    for (size_t j = from; j < from + rows; ++j) data += terrain_.rows[j];
+    // head is a JSON object left open; data is checked to be base64, so it needs no escaping.
+    return terrain_.head + ",\"rev\":" + std::to_string(terrain_.rev) + ",\"from\":" + std::to_string(from) + ",\"data\":\"" + data + "\"}";
+}
+
+void Brain::ReadTerrain() {
+    if (!Controller() || readingTerrain_) return;
+    readingTerrain_ = true;
+    Submit([this, game = &game_, map = terrain_.map, rev = terrain_.rev, epoch = epoch_]() -> std::function<void()> {
+        auto t = std::make_shared<json::Value>();
+        const GameApi::Status st = game->Terrain(map, rev, t.get());
+        return [this, epoch, st, t] {
+            if (epoch != epoch_) return;
+            readingTerrain_ = false;
+            if (st == GameApi::Status::Ok && Controller()) OnTerrain(*t);
+        };
+    }, false);
+}
+
+void Brain::OnTerrain(const json::Value& t) {
+    if (!t.IsObject() || !Flag(t, "ready")) return;
+    // Everything is checked before any of it is kept: sizes, and that the rows are whole and plain base64.
+    const std::string map = Str(t, "map", 41), data = Str(t, "data", kMaxSide * kMaxSide * 4 / 3 + 1);
+    const double cols = Num(t, "cols"), rows = Num(t, "rows"), from = Num(t, "from", -1), rev = Num(t, "rev");
+    const double cell = Num(t, "cell"), step = Num(t, "step");
+    if (data.empty() || map.empty() || map.size() > 40 || !(cols >= 3 && cols <= kMaxSide) || cols != std::floor(cols) ||
+        static_cast<int>(cols) % 3 || !(rows >= 1 && rows <= kMaxSide) || rows != std::floor(rows) || !(cell > 0 && step > 0) ||
+        !(rev >= 1 && rev < 1e15) || !Base64Url(data))
+        return;
+    const size_t width = static_cast<size_t>(cols) / 3 * 4, height = static_cast<size_t>(rows), count = data.size() / width;
+    if (data.size() % width || !(from >= 0 && from == std::floor(from)) || static_cast<size_t>(from) + count > height) return;
+    const bool fresh = terrain_.rows.empty() || map != terrain_.map || width != terrain_.width || height != terrain_.rows.size();
+    if (fresh) {
+        if (from != 0 || count != height) {
+            terrain_ = {};   // not what was asked for: ask for everything next time
+            return;
+        }
+        std::string head = jm::Obj()
+                               .Str("type", "terrain")
+                               .Str("map", map)
+                               .Int("cols", static_cast<long long>(cols))
+                               .Int("rows", static_cast<long long>(rows))
+                               .Raw("cell", NumJson(cell))
+                               .Raw("x0", NumJson(Num(t, "x0")))
+                               .Raw("z0", NumJson(Num(t, "z0")))
+                               .Raw("base", NumJson(Num(t, "base")))
+                               .Raw("step", NumJson(step))
+                               .End();
+        head.pop_back();
+        terrain_ = Terrain{map, std::move(head), 0, width, std::vector<std::string>(height)};
+    }
+    terrain_.rev = static_cast<long long>(rev);
+    bool changed = fresh;
+    for (size_t k = 0; k < count; ++k) {
+        std::string row = data.substr(k * width, width);
+        std::string& kept = terrain_.rows[static_cast<size_t>(from) + k];
+        changed |= row != kept;
+        kept = std::move(row);
+    }
+    if (changed) send_(TerrainMsg(static_cast<size_t>(from), count));
+}
+
+void Brain::OfferPuzzle() {
+    if (!Controller() || turn_.empty() || !yours_ || phase_ != "ordering" || hasLevel_ || rounds_.count(turn_)) return;
+    if (TurnMsLeft() - Reserve() - kAnswerTravelMs < kMinPuzzleMs) return;
+    Round r;
+    if (!puzzles_.Pick(&r.data)) return;
+    r.has = true;
+    jm::Arr moves;
+    for (const auto& [move, l] : r.data.loss) moves.Str(move);
+    // Left open: SendPuzzle adds msLeft.
+    r.puzzle = jm::Obj().Str("type", "puzzle").Str("turn", turn_).Str("puzzle", r.data.id).Str("fen", r.data.fen).Raw("moves", moves.End()).End();
+    r.puzzle.pop_back();
+    SendPuzzle(rounds_.emplace(turn_, std::move(r)).first->second);
+}
+
+void Brain::Poll() {
+    if (!connected_ || !inMatch_) {
+        wantPoll_ = false;
+        return;
+    }
+    if (pendingState_ != stateMsg_ && clock_() - stateSentAt_ >= kStateGapMs) {
+        stateMsg_ = pendingState_;
+        stateSentAt_ = clock_();
+        send_(stateMsg_);
+    }
+    if (polling_) return;   // the last one is still out: what asked for this one is asked again
+    wantPoll_ = false;
+    polling_ = true;
+    Submit([this, game = &game_, epoch = epoch_]() -> std::function<void()> {
+        auto s = std::make_shared<json::Value>();
+        const GameApi::Status st = game->State(s.get());
+        return [this, epoch, st, s] {
+            if (epoch != epoch_) return;
+            polling_ = false;
+            OnState(st, *s);
+        };
+    }, false);
+}
+
+void Brain::OnState(GameApi::Status st, const json::Value& s) {
+    if (st == GameApi::Status::NoMentat) {
+        mentatMissing_ = true;
+        return SendStatus(false);
+    }
+    if (st != GameApi::Status::Ok) return;
+    mentatMissing_ = false;
+    OnMentat(s);
+    SendStatus(false);
+    GiveUp();
+    Deliver(turn_);
+    FlushThings();
+    ReadOptions();
+    OfferPuzzle();
+    ReadTerrain();
+}
+
+void Brain::Ack(const std::string& id, const std::string& code) {
+    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", Words(code)).End();
+    const auto [it, added] = acks_.insert_or_assign(id, ack);
+    if (added) {
+        ackOrder_.push_back(id);
+        if (ackOrder_.size() > 512) {
+            acks_.erase(ackOrder_.front());
+            ackOrder_.pop_front();
+        }
+    }
+    send_(ack);
+}
+
+// Hands an accepted answer to the game: again after a call that got no reply, until the game has said yes or no.
+// Mentat takes the same level twice as one.
+void Brain::Deliver(const std::string& turn) {
+    const auto it = rounds_.find(turn);
+    if (it == rounds_.end() || !it->second.pending || it->second.sending || !connected_) return;
+    it->second.sending = true;
+    Submit([this, game = &game_, turn, level = it->second.pending, epoch = epoch_]() -> std::function<void()> {
+        const GameApi::Command c = game->Answer(turn, level);
+        return [this, turn, level, epoch, c] {
+            if (epoch != epoch_) return;
+            const auto at = rounds_.find(turn);
+            if (at == rounds_.end()) return;
+            Round& r = at->second;
+            r.sending = false;
+            wantPoll_ = true;
+            if (!r.pending) return;                             // settled by the game's state meanwhile
+            const std::string code = CommandCode(c);
+            if (code == "no_game") {                            // no reply: asked again at the next poll
+                wantPoll_ = false;
+                return;
+            }
+            r.pending = 0;
+            if (code == "ok") {
+                r.level = level;
+                SendGraded(turn, level);
+            } else {
+                r.closed = code == "duplicate";
+                Ack(r.ackId, code);
+            }
+        };
+    }, true);
+}
+
+// An answer the game can no longer take.
+void Brain::GiveUp() {
+    for (auto& [turn, r] : rounds_) {
+        if (!r.pending || r.sending) continue;
+        if (turn == turn_ && phase_ == "ordering" && TurnMsLeft() + kForgiveMs + 1000 > Reserve()) continue;
+        r.pending = 0;
+        r.closed = false;
+        Ack(r.ackId, "too_late");
+    }
+}
+
+void Brain::OnRemoteEvent(const json::Value& e) {
+    if (!e.IsObject() || !inMatch_) return;
+    const std::string kind = Str(e, "kind", 16);
+    if (kind == "options") {
+        optionsReady_ = false;
+        optionsAt_ = 0;
+    } else if (kind == "result") {
+        OnResult(e, turn_);
+    }
+    wantPoll_ = true;
+}
+
+void Brain::Resync() {
+    SendStatus(true);
+    if (!stateMsg_.empty()) send_(stateMsg_);
+    if (!thingsMsg_.empty()) send_(thingsMsg_);
+    if (!terrain_.rows.empty()) send_(TerrainMsg(0, terrain_.rows.size()));
+    if (!turnMsg_.empty() && !turn_.empty()) SendTurn();
+    if (!optionsMsg_.empty() && (optionsTurn_ == turn_ || !yours_)) send_(optionsMsg_);
+    if (auto it = rounds_.find(turn_); it != rounds_.end()) {
+        if (it->second.level) SendGraded(turn_, it->second.level);
+        else if (it->second.has && !it->second.closed && TurnMsLeft() > Reserve() && phase_ == "ordering") SendPuzzle(it->second);
+    }
+    // An earlier turn's result must not cover the turn that is being ordered now.
+    if (!resultMsg_.empty() && (resultTurn_ == turn_ || !yours_)) send_(resultMsg_);
+}
+
+bool Brain::Order(const json::Value& m, const std::string& id, std::string* code) {
+    const std::string turn = Str(m, "turn", 40);
+    *code = "stale_turn";
+    if (!connected_) return *code = "no_game", false;
+    if (turn != "next" && (turn_.empty() || turn != turn_)) return false;
+    if (turn != "next" && !yours_) return *code = "not_your_turn", false;
+
+    const json::Value* d = m.Get("dest");
+    std::string dest = "null";
+    if (d && !d->IsNull()) {
+        dest = Point(*d);
+        if (dest.empty()) return *code = "bad_request", false;
+    }
+    // Stops and a move only, for a game that knows them (`options` said so).
+    std::string stops;
+    if (const json::Value* ss = m.Get("stops"); ss && !ss->IsNull()) {
+        if (!ss->IsArray() || ss->items.size() > static_cast<size_t>(stops_)) return *code = "bad_request", false;
+        jm::Arr list;
+        for (const json::Value& x : ss->items) {
+            const std::string p = Point(x);
+            if (p.empty()) return *code = "bad_request", false;
+            list.Raw(p);
+        }
+        if (!ss->items.empty()) stops = list.End();
+    }
+    const json::Value* f = m.Get("fire");
+    const bool fire = !(f && f->IsBool() && !f->boolean);
+    std::string weaponId = "null", target = "null";
+    if (!fire) {   // nothing to fire: whatever weapon or target came with it stays behind
+        if (!stops_ || (stops.empty() && dest == "null")) return *code = "bad_request", false;
+    } else {
+        if (weapons_.empty()) return *code = "not_ready", false;
+        const std::string weapon = Scalar(m.Get("weapon"));
+        const Weapon* w = nullptr;
+        for (const Weapon& x : weapons_)
+            if (x.id == weapon) w = &x;
+        if (!w) return *code = "bad_weapon", false;
+        const json::Value* t = m.Get("target");
+        if (w->targets.empty()) {
+            if (t && !t->IsNull()) return *code = "bad_target", false;
+        } else {
+            const std::string want = Scalar(t);
+            const auto it = std::find(w->targets.begin(), w->targets.end(), want);
+            if (it == w->targets.end()) return *code = "bad_target", false;
+            target = *it;
+        }
+        weaponId = w->id;
+    }
+    // The helper's own copies of the game's values go back, never the phone's text.
+    inFlight_.insert(id);
+    Submit([this, game = &game_, id, to = turn == "next" ? std::string("next") : turn_, dest, weaponId, target, stops, fire]() -> std::function<void()> {
+        const GameApi::Command c = game->Order(to, dest, weaponId, target, stops, fire);
+        return [this, id, c] {
+            inFlight_.erase(id);
+            wantPoll_ = true;
+            Ack(id, CommandCode(c));
+        };
+    }, true);
+    return true;
+}
+
+bool Brain::Answer(const json::Value& m, const std::string& id, std::string* code) {
+    const std::string turn = Str(m, "turn", 40);
+    *code = "stale_turn";
+    if (!connected_) return *code = "no_game", false;
+    if (turn_.empty() || turn != turn_) return false;
+    if (!yours_) return *code = "not_your_turn", false;
+    const auto it = rounds_.find(turn_);
+    if (it == rounds_.end()) return false;
+    Round& r = it->second;
+    if (r.closed) return *code = "duplicate", false;
+    // Judged by when the player tapped, as far as that can be believed; and the game must still be there to take it.
+    const json::Value* at = m.Get("at");
+    const bool timed = at && at->IsNumber() && std::isfinite(at->number);
+    const long long ago = timed ? static_cast<long long>(std::clamp(static_cast<double>(clock_()) - at->number, 0.0, static_cast<double>(kForgiveMs))) : 0;
+    const long long over = Reserve() - TurnMsLeft();   // how long ago the game stopped waiting for a tap
+    *code = "too_late";
+    if (phase_ != "ordering" || over >= kForgiveMs || over - ago >= (timed ? kClockErrorMs : kUntimedMs)) return false;
+    const double* loss = r.data.Loss(Str(m, "uci", 8));
+    if (!loss) return *code = "bad_move", false;
+    *code = "ok";
+    r.closed = true;
+    r.pending = LevelFor(*loss);
+    r.ackId = id;
+    Ack(id, *code);   // at once: the game may be busy
+    Deliver(turn_);
+    return true;
+}
+
+void Brain::OnPhone(const std::string& text) {
+    json::Value m;
+    json::Error e;
+    if (text.size() > 8192 || !json::Parse(text, &m, &e) || !m.IsObject()) return;
+    const std::string type = Str(m, "type", 16);
+    if (type == "sync") return Resync();
+    if (type == "ping") return send_(jm::Obj().Str("type", "pong").Raw("t", NumJson(Num(m, "t"))).UInt("pc", clock_()).End());
+    const json::Value* idv = m.Get("id");
+    if (!idv || !idv->IsString() || idv->string.empty() || idv->string.size() > 64) return;
+    const std::string id = idv->string;
+    if (const auto it = acks_.find(id); it != acks_.end()) return send_(it->second);
+    if (inFlight_.count(id)) return;
+
+    std::string code = "bad_request";
+    if (type == "order") {
+        if (!Order(m, id, &code)) Ack(id, code);
+    } else if (type == "answer") {
+        if (!Answer(m, id, &code)) Ack(id, code);
+    }
+    // Else not a command this version knows.
+}
+}  // namespace melange::launcher::phone
