@@ -443,7 +443,8 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
 | Channel | Payload | Filter | Overflow |
 |---|---|---|---|
 | `state` | a snapshot: `{available, frame, matchSerial, match, teams, worms}` | `hz` 1-10 (default 5) | Coalesce |
-| `entities` | `[{handle, object, vtable, kind, type, label, pos, vel}]`; `[]` outside a match | `hz` 1-5 (default 2), `kinds` | Coalesce |
+| `entities` | `[{handle, object, vtable, kind, type, label, pos, vel, at?}]`; `[]` outside a match | `hz` 1-5 (default 2), `kinds` | Coalesce |
+| `explosions` | `[{n, pos, radius}]`: the explosions of the last second, pushed as each goes off | none | Coalesce |
 
 - `match`: `{inMatch, attract, online, currentTeam, activeWorm, turnMs, turnMsLeft, roundMs, roundMsLeft, windSpeed,
   windDir, waterLevel, turnsStarted, suddenDeath, theme}` (times in ms, `-1` for no team or worm, wind direction in
@@ -455,7 +456,10 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
   world units with +Y up, `vel` is the engine's raw value in world units per millisecond of game time (Lua's
   `wum.game.worms()` gives it per second), `weapon` is `-1` for none.
 - Outside a match `teams` and `worms` are empty. `kind` is one of `Worm`, `Projectile`, `Crate`, `Barrel`, `Other`;
-  `pos` and `vel` are `{x, y, z}` or `null` when the class's position is not known.
+  `pos` and `vel` are `{x, y, z}` or `null` when the class's position is not known. For a `Projectile`, `pos` is the
+  stored position (where the flight started, for a shell on a parabola) and `at` is where the engine has it now.
+- `explosions`: `n` counts up for as long as the game runs, so a client takes the entries it has not seen; `radius` is
+  the larger of the worm and land damage radii, world units.
 
 | Method | Params → result | Notes |
 |---|---|---|

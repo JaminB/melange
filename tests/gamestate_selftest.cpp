@@ -670,7 +670,8 @@ void TestEntities() {
     const std::string few = gs::wire::EntitiesJson(out, 6, gs::wire::KindBit(gs::EntityKind::Crate) | gs::wire::KindBit(gs::EntityKind::Worm));
     Expect(ValidJson(few, &v) && v.items.size() == 2, "entities JSON filtered by kind");
     Expect(v.items.size() == 2 && v.items[0].Get("kind")->string == "Worm" && v.items[0].Get("pos")->IsObject(), "entity JSON members");
-    Expect(ValidJson(gs::wire::EntityJson(out[3]), &v) && v.Get("pos")->IsNull(), "entity without a position");
+    Expect(ValidJson(gs::wire::EntityJson(out[3]), &v) && v.Get("pos")->IsNull() && !v.Get("at"), "entity without a position");
+    Expect(ValidJson(gs::wire::EntityJson(out[1]), &v) && v.Get("at") && v.Get("at")->IsObject(), "a shell says where it is now");
 }
 
 void TestParams() {
