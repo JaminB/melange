@@ -1,0 +1,196 @@
+// The redesign's logic without the DOM: the plan's defaults and target list, map labels, the celebration queue, the
+// match log between turns, level names and moves in words.
+import assert from "node:assert/strict";
+import * as M from "../../src/app/messages";
+import { test } from "node:test";
+import { moveWords } from "../../src/app/chess";
+import { MatchLog } from "../../src/app/match";
+import type { Options, World } from "../../src/app/messages";
+import { declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, shotWords, targetGroups, usable } from "../../src/app/plan";
+import { cpuName, levelMeaning, levelName, LEVELS } from "../../src/app/text";
+import { Director, LINE_MAX_MS } from "../../src/juice/director";
+import { burstPath } from "../../src/juice/Art";
+import { LINES } from "../../src/juice/lines";
+import { reach, teamShape } from "../../src/ui/MapToken";
+
+const world = (): World => ({
+  teams: [{ id: 0, name: "Fremen", colour: 0, yours: true }, { id: 1, name: "Harkonnen", colour: 1, yours: false }, { id: 2, name: "Sardaukar", colour: 2, yours: false }],
+  worms: [
+    { id: 0, team: 0, name: "Paul", x: 0, y: 0, z: 0, hp: 100, active: true },
+    { id: 1, team: 0, name: "Chani", x: 5, y: 0, z: 0, hp: 80, active: false },
+    { id: 4, team: 1, name: "Rabban", x: 40, y: 0, z: 0, hp: 100, active: false },
+    { id: 5, team: 1, name: "Feyd", x: 20, y: 0, z: 0, hp: 45, active: false },
+    { id: 6, team: 2, name: "Bashar", x: 100, y: 0, z: 0, hp: 60, active: false },
+  ],
+  water: null, wind: null,
+});
+const weapon = (id: string, targets: number[], ammo = -1, here: number[] | null = targets) => ({ id, name: id, ammo, targets, here });
+const options = (weapons: ReturnType<typeof weapon>[]): Options => ({ turn: "1:1", worm: 0, ready: true, stops: 3, weapons } as unknown as Options);
+
+test("the plan starts from a usable weapon and the nearest enemy, deterministically", () => {
+  const w = world();
+  const opts = options([weapon("holy", [4], 0), weapon("bazooka", [1, 4, 5, 6]), weapon("shotgun", [4], 2)]);
+  assert.equal(usable(opts.weapons[0]!, w), false, "no ammo");
+  assert.equal(usable(weapon("x", [9]), w), false, "nobody alive in reach");
+  assert.equal(defaultWeapon(opts, null, w), "bazooka");
+  assert.equal(defaultWeapon(opts, "shotgun", w), "shotgun", "the last one used, while it has ammo");
+  assert.equal(defaultWeapon(opts, "holy", w), "bazooka");
+  assert.equal(defaultTarget(opts.weapons[1]!, w, 0), 5, "Feyd is nearer than Rabban; Chani is ours");
+  assert.equal(defaultTarget(weapon("b", [1]), w, 0), 1, "a worm of ours only when there is nobody else");
+  assert.equal(defaultTarget(weapon("b", [4, 5]), w, null), 4, "no worm known: the id decides");
+});
+
+test("a shot from here is preferred, and the words say when the worm has to walk", () => {
+  const w = world();
+  const far = weapon("bazooka", [4, 5], -1, []), near = weapon("shotgun", [4, 5], 2, [4]);
+  const opts = options([far, near]);
+  assert.equal(defaultWeapon(opts, "bazooka", w), "shotgun", "the last one used, but not before one that can fire from here");
+  assert.equal(defaultTarget(near, w, 0), 4, "Feyd is nearer, Rabban can be hit from here");
+  assert.equal(defaultTarget(far, w, 0), 5, "no shot from here: the nearest");
+  assert.equal(defaultWeapon(options([weapon("kWeaponBaseballBat", [4], 1, []), weapon("kWeaponBazooka", [4], -1, [])]), null, w), "kWeaponBazooka", "no shot from here: not the first of the list");
+  assert.equal(clearShot(near, w, 5), false);
+  assert.equal(clearShot(near, w, 4), true);
+  assert.equal(clearShot(weapon("x", [4], -1, null), w, 4), null, "not searched yet");
+  assert.match(shotWords(false, 0, true).text, /walk closer/);
+  assert.match(shotWords(false, 0, false).text, /Nothing has a clear shot/);
+  assert.equal(shotWords(false, 0, true).walk, true);
+  assert.match(shotWords(false, 2, true).text, /after the walk/);
+  assert.match(shotWords(null, 0, false).text, /Checking/);
+  assert.match(shotWords(true, 0, true).text, /Clear shot/);
+});
+
+test("options: an older PC's ready list is all confirmed; a list still being searched marks nothing", () => {
+  const msg = (ready: boolean, here?: unknown) => M.options({ turn: "1:1", worm: 0, ready, weapons: [{ id: "b", name: "B", ammo: -1, targets: [4, 5], ...(here === undefined ? {} : { here }) }] })!.weapons[0]!.here;
+  assert.deepEqual(msg(true), [4, 5]);
+  assert.equal(msg(false), null);
+  assert.deepEqual(msg(true, []), []);
+  assert.deepEqual(msg(true, [5]), [5]);
+});
+
+test("the target list: enemies by nearest team, rows by distance, our worms last", () => {
+  const groups = targetGroups([6, 4, 5, 1], world(), 0);
+  assert.deepEqual(groups.map((g) => [g.name, g.ours, g.rows.map((r) => r.name)]),
+    [["Harkonnen", false, ["Feyd", "Rabban"]], ["Sardaukar", false, ["Bashar"]], ["Fremen", true, ["Chani"]]]);
+  assert.equal(groups[0]!.rows[0]!.near, true);
+  assert.equal(groups[1]!.rows[0]!.near, false);
+});
+
+test("map labels never overlap; the more important one stays", () => {
+  const kept = declutter([
+    { id: "other", x: 0, y: 0, w: 10, h: 4, priority: 1 },
+    { id: "me", x: 5, y: 2, w: 10, h: 4, priority: 3 },
+    { id: "target", x: 30, y: 0, w: 10, h: 4, priority: 2 },
+  ]);
+  assert.deepEqual([...kept].sort(), ["me", "target"]);
+});
+
+test("the map's box fits the land at the element's shape", () => {
+  const [, , w, h] = fitBox([0, 0, 100, 50], 1);
+  assert.equal(w, h);
+  assert.ok(w >= 108 - 1e-9);
+  const tall = fitBox([0, 0, 100, 100], 0.5);
+  assert.ok(Math.abs(tall[2] / tall[3] - 0.5) < 1e-9);
+  assert.ok(Math.abs(tall[0] + tall[2] / 2 - 50) < 1e-9, "centred");
+});
+
+test("a level is shown only for its own turn", () => {
+  assert.equal(gradedFor({ turn: "1:3", level: 5 }, "1:3"), 5);
+  assert.equal(gradedFor({ turn: "1:1", level: 5 }, "1:3"), null);
+  assert.equal(gradedFor(null, "1:3"), null);
+});
+
+test("levels have friendly names and say what they mean", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(levelName), [...LEVELS]);
+  assert.equal(levelName(9), "Legend");
+  assert.equal(levelName(0), "Sleepy");
+  assert.equal(cpuName(4), "CPU 4");
+  assert.equal(cpuName(6), "God");
+  assert.deepEqual(levelMeaning(4, { stops: 2, weapon: "Bazooka", target: "Feyd" }), ["Walks to both stops, quick feet", "Bazooka at Feyd, good aim (4 of 6)"]);
+  assert.deepEqual(levelMeaning(1, { stops: 0, weapon: null, target: null }), ["Stays put"]);
+});
+
+test("a move is said in words", () => {
+  const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  assert.equal(moveWords(start, "e2e4"), "Pawn e2 to e4.");
+  assert.match(moveWords("4k3/8/8/8/8/8/8/R3K3 w Q - 0 1", "e1c1"), /castles/i);
+  assert.match(moveWords("4k3/1P6/8/8/8/8/8/4K3 w - - 0 1", "b7b8q"), /queen/i);
+});
+
+test("the celebration queue: one stage item at a time, never while busy, stale ones dropped, cleared when the PC goes", () => {
+  let now = 0;
+  const d = new Director<string>(() => now);
+  const line = (payload: string, priority = 1) => d.push({ where: "line", priority, holdMs: 2500, staleMs: 4000, payload });
+  const stage = (payload: string) => d.push({ where: "stage", priority: 5, holdMs: 3000, staleMs: 20_000, payload });
+  line("a");
+  stage("reveal");
+  d.step({ busy: true, connected: true });
+  assert.equal(d.stage, null, "nothing takes the screen while the player is busy");
+  assert.equal(d.line?.cue.payload, "a");
+  now += 100;
+  d.step({ busy: false, connected: true });
+  assert.equal(d.stage?.cue.payload, "reveal");
+  assert.equal(d.line, null, "the stage hides the line");
+  stage("win");
+  now += 1000;
+  d.step({ busy: false, connected: true });
+  assert.equal(d.stage?.cue.payload, "reveal", "one at a time");
+  now += 2500;
+  d.step({ busy: false, connected: true });
+  assert.equal(d.stage?.cue.payload, "win");
+  d.endStage();
+  line("old");
+  now += 5000;
+  d.step({ busy: false, connected: true });
+  assert.equal(d.line, null, "a line not started in time is dropped");
+  line("x");
+  line("important", 3);
+  d.step({ busy: false, connected: true });
+  assert.equal(d.line?.cue.payload, "important");
+  now += LINE_MAX_MS + 2500;
+  d.step({ busy: false, connected: true });
+  assert.equal(d.line, null, "x went stale");
+  line("y");
+  stage("z");
+  d.step({ busy: false, connected: false });
+  assert.equal(d.line, null);
+  assert.equal(d.stage, null);
+  assert.equal(d.pending("stage"), false);
+});
+
+test("the match log learns the turn order, each team's health and the player's own turn", () => {
+  const log = new MatchLog();
+  const w = world();
+  const view = (turn: string, yours: boolean, active: number, worms = w.worms, phase = yours ? "ordering" : "waiting") => ({
+    link: "ready", status: { game: "match", controller: true }, world: { ...w, worms: worms.map((x) => ({ ...x, active: x.id === active })) },
+    turn: { turn, phase, yours, msLeft: 60_000, at: 0 }, options: { turn, worm: 0, ready: true, stops: 3, weapons: [] }, things: [], booms: [], result: null,
+  } as never);
+  let now = 0;
+  let s = log.update(view("1:1", true, 0), now += 100);
+  assert.equal(s.current, "0");
+  assert.equal(s.played, true);
+  assert.equal(s.last?.turn, "1:1");
+  s = log.update(view("1:2", false, 4), now += 100);
+  assert.equal(s.current, "1");
+  s = log.update(view("1:3", false, 6), now += 100);
+  s = log.update(view("1:4", true, 0), now += 100);
+  assert.deepEqual(s.order, ["0", "1", "2"]);
+  const hurt = w.worms.map((x) => (x.id === 5 ? { ...x, hp: 20 } : x));
+  s = log.update(view("1:4", true, 0, hurt, "acting"), now += 100);
+  const them = s.teams.find((t) => t.id === "1")!;
+  assert.equal(them.hp, 120);
+  assert.equal(them.max, 145);
+  assert.ok(s.feed.length <= 3);
+});
+
+test("the art is props, not characters: map tokens and bursts", () => {
+  // Four teams, four shapes: colour is never the only clue.
+  assert.equal(new Set([0, 1, 2, 3].map((t) => teamShape(t, 10))).size, 4);
+  assert.equal(teamShape(4, 10), teamShape(0, 10), "the shapes repeat after four teams, as the colours do");
+  // The label of the worm whose turn it is sits above its bouncing arrow.
+  for (const t of [0, 1, 2, 3]) assert.ok(reach(t, true) >= reach(t, false) + 1.5, `team ${t}`);
+  // An explosion's outline is the same every time (icons are drawn from it) and has its spikes.
+  assert.equal(burstPath(32, 32, 26, 17, 11), burstPath(32, 32, 26, 17, 11));
+  assert.equal(burstPath(0, 0, 10, 6, 12).split("L").length, 24);
+  // The announcer is a sign, not a mascot: no line names one.
+  for (const lines of Object.values(LINES)) for (const l of lines) assert.doesNotMatch(l, /\bPip\b/i);
+});

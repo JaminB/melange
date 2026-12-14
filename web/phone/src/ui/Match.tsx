@@ -1,0 +1,119 @@
+// The match: the player's turn as a rail of three steps (Walk, Shoot, Brain) under one clock, and between turns a
+// screen to watch with the turn's postcard on top.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { MatchLog } from "../app/match";
+import { gradedFor } from "../app/plan";
+import type { Session, View } from "../app/session";
+import { ANSWER_RESERVE_MS, ANSWER_TRAVEL_MS, levelName } from "../app/text";
+import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
+import { Countdown } from "./Countdown";
+import { teamShape } from "./MapToken";
+import { NotifyOffer } from "./Notify";
+import { WorldMap } from "./Orders";
+import { planWords, PlanView, usePlanner } from "./Plan";
+import { Postcard } from "./Postcard";
+import { PuzzleBoard } from "./Puzzle";
+import { rememberTeam } from "./Home";
+
+type Step = "walk" | "shoot" | "brain";
+const FIRST = "melange.first-match";
+const firstMatch = () => { try { return localStorage.getItem(FIRST) !== "done"; } catch { return false; } };
+/** How long "Play it!" waits for the plan to reach the PC before the move goes anyway. */
+const PLAN_WAIT_MS = 3000;
+
+export function Match({ session, view }: { session: Session; view: View }) {
+  const { status, turn, puzzle } = view;
+  const [step, setStep] = useState<Step>("walk");
+  const [ahead, setAhead] = useState(false);
+  const [hints, setHints] = useState(firstMatch);
+  const planner = usePlanner(session, view, ahead);
+  const logger = useRef(new MatchLog());
+  const log = useMemo(() => logger.current.update(view, Date.now()), [view]);
+  const ordering = !!turn?.yours && turn.phase === "ordering";
+  const level = gradedFor(view.graded, turn?.turn);
+  useEffect(() => rememberTeam(view), [view.world]);
+
+  // A new turn starts at the first step; the plan for "next" closes when the player's own turn comes.
+  useEffect(() => { setStep("walk"); }, [turn?.turn]);
+  useEffect(() => { if (turn?.yours) setAhead(false); }, [turn?.yours, turn?.turn]);
+  useEffect(() => {
+    if (!ordering) return;
+    setHints(false);
+    try { localStorage.setItem(FIRST, "done"); } catch { /* shown again, then */ }
+  }, [ordering]);
+
+  // "Play it!" sends the move only after the latest plan was sent: the PC takes them in that order.
+  const [pending, setPending] = useState<string | null>(null);
+  const play = (uci: string) => {
+    planner.flush();
+    if (session.view.order?.ok === null) setPending(uci);
+    else session.sendAnswer(uci);
+  };
+  useEffect(() => {
+    if (!pending) return;
+    const go = () => { session.sendAnswer(pending); setPending(null); };
+    if (view.order?.ok !== null) return go();
+    const t = setTimeout(go, PLAN_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [pending, view.order?.ok]);
+  useEffect(() => { setPending(null); }, [turn?.turn]);
+
+  const team = (id: string | null) => log.teams.find((t) => t.id === id);
+  const now = team(log.current);
+  const other = !!turn && !turn.yours;
+  const planAhead = ahead && !ordering && session.orderTurn() === "next";
+  const banner = planAhead ? "Plan your next turn" : !turn ? "Waiting for the first turn…"
+    : ordering ? (step === "brain" ? "Brain bit" : "Your turn")
+    : turn.yours ? (turn.phase === "acting" ? "Your worm is on the move!" : turn.phase === "done" ? "Turn over" : "Your turn is coming")
+    : now && !now.yours ? `${now.name}'s turn` : "Another team's turn";
+  const orderTurn = session.orderTurn();
+  const planning = ordering || (ahead && orderTurn === "next");
+  const offer = view.pushKey && !(turn?.yours && turn.phase !== "done") && <NotifyOffer changed={() => dispatchEvent(new Event("melange-notify"))} />;
+  const brain = puzzle && step === "brain" && ordering;
+
+  return (
+    <div data-screen="match" data-busy={planning || undefined}>
+      <div class={`banner${turn?.yours ? " yours" : ""}`} data-phase={turn?.phase} data-banner={other ? "other" : "mine"}>
+        {other && now && !now.yours && <svg class={`shape team${now.colour}`} viewBox="-12 -12 24 24" width="26" height="26" aria-hidden="true"><path d={teamShape(now.colour, 8)} /></svg>}
+        <span class="grow">{banner}</span>
+        {turn?.yours && level !== null && !planAhead && <span class="level-chip" data-graded={level}>{levelName(level)}</span>}
+        {ordering && turn && <Countdown ms={turn.msLeft - ANSWER_RESERVE_MS - ANSWER_TRAVEL_MS} at={turn.at} nudge />}
+      </div>
+      {status?.message && <p class="card big-note" role="alert">{status.message}</p>}
+      {ordering && (
+        <nav class="rail" aria-label="Your turn, step by step">
+          <button data-step="walk" aria-current={!brain && step !== "shoot" ? "step" : undefined} onClick={() => setStep("walk")}>
+            <small><i>1</i> Walk</small><b>{planner.stops.length ? `${planner.stops.length} ${planner.stops.length === 1 ? "stop" : "stops"}` : "Stay put"}</b>
+          </button>
+          <button data-step="shoot" aria-current={!brain && step === "shoot" ? "step" : undefined} onClick={() => setStep("shoot")}>
+            <small><i>2</i> Shoot</small><b>{planner.moveOnly ? "Just walk" : planner.weapon?.name ?? "…"}</b>
+          </button>
+          <button data-step="brain" aria-current={brain ? "step" : undefined} disabled={!ordering || !puzzle} onClick={() => { planner.flush(); setStep("brain"); }}>
+            <small><i>3</i> Brain</small><b>{!ordering ? "On your turn" : level !== null ? levelName(level) : view.answer?.message.turn === turn?.turn ? "Played ✓" : "Your move!"}</b>
+            {ordering && puzzle && level === null && <span class="badge" aria-label="waiting for you" />}
+          </button>
+        </nav>
+      )}
+      {brain ? (
+        <PuzzleBoard view={view} onPlay={play} waiting={!!pending}
+          stakes={`${planner.saved ? "✓ Plan saved" : planner.missing ? "No plan saved: your worm picks the nearest enemy" : "Saving your plan"}${planner.missing ? "." : `: ${planWords(planner, view)}.`}`} />
+      ) : planning ? (
+        <PlanView session={session} view={view} planner={planner} ahead={!ordering} onBrain={() => setStep("brain")} onDone={() => setAhead(false)} />
+      ) : (
+        <>
+          {view.result && <Postcard view={view} log={log} />}
+          {hints && other && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
+          <TurnStrip log={log} />
+          <div class="stage watch">
+            <div class="stage-map">
+              {view.world && view.world.worms.length > 0 ? <WorldMap view={view} interactive={false} /> : <p class="card">Waiting for the map…</p>}
+            </div>
+          </div>
+          <Feed log={log} />
+          {orderTurn === "next" && <PlanAheadCard open={() => setAhead(true)} />}
+          {offer}
+        </>
+      )}
+    </div>
+  );
+}

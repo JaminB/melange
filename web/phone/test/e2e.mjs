@@ -1,4 +1,4 @@
-// Pairing in headless Edge at phone size: the real build, the real relay code in wrangler's local runtime and the
+// A full turn in headless Edge at phone size: the real build, the real relay code in wrangler's local runtime and the
 // fake helper. Pairing by the in-app scanner uses Edge's fake camera fed with a picture of the QR code.
 //   node web/phone/test/e2e.mjs <built app folder> <relay port> [<screenshot folder>]   (via test.ps1 -E2E)
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,6 +8,9 @@ import { chromium } from "playwright-core";
 import qrcode from "qrcode-generator";
 import { startRelay } from "../../../relay/test/start.mjs";
 import { serve, startFakeHelper } from "./fake-helper.mjs";
+import { startPushService, vapidValid } from "../../../relay/test/push-service.mjs";
+import { newKeys } from "../../../relay/scripts/vapid.mjs";
+import { pushStub, setVisible } from "./push-stub.mjs";
 
 const [dist, port, shots = "web/phone/test/out/shots"] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -34,10 +37,11 @@ function qrVideo(text, file) {
 
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ["camera"] };
 const scratch = mkdtempSync(join(tmpdir(), "melange-e2e-"));
-const relay = await startRelay({ port: Number(port) });
+const keys = await newKeys(), pushes = await startPushService();
+const relay = await startRelay({ port: Number(port), vars: { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, PUSH_TEST_ORIGIN: pushes.origin } });
 const app = await serve(dist);
 const logs = [];
-const helper = await startFakeHelper({ relay: relay.url, appUrl: app.url, log: (m) => logs.push(m) });
+const helper = await startFakeHelper({ relay: relay.url, appUrl: app.url, log: (m) => logs.push(m), actMs: 1500 });
 const video = join(scratch, "qr.y4m");
 qrVideo(helper.link, video);
 const browser = await chromium.launch({
@@ -53,45 +57,300 @@ const watch = (page) => {
 let page;
 const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const see = (selector, timeout = 15000) => page.locator(selector).first().waitFor({ state: "visible", timeout });
-const fits = () => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth);
+// Nothing to scroll to while ordering: at 390x844, and with what a real phone's own bars leave of it.
+const heights = () => page.evaluate(() => `${document.documentElement.scrollHeight} of ${innerHeight}`);
+const fits = () => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight);
+const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 try {
-  const context = await browser.newContext(PHONE);
+  const context = await browser.newContext({ ...PHONE, permissions: ["camera", "notifications"] });
+  await context.addInitScript(pushStub, pushes.origin);
   page = watch(await context.newPage());
   await page.goto(app.url);
   await see('[data-screen="connect"]');
   await shot("01-connect");
-  check("connect: the screen fits the phone", await fits());
   await page.click('[data-action="scan"]');
-  await see('[data-screen="status"]', 25000);
-  check("scan: the camera reads the code and the PC answers", helper.hellos.length >= 1 && !!helper.hellos[0].pair);
-  check("sync: the app asks the PC how it is", helper.received.some((m) => m.type === "sync"));
-  await shot("02-connected");
-  helper.say("Melange isn't installed in your game folder. Open Melange and press Install.");
-  await see("text=press Install");
-  check("status: the PC's words reach the phone", true);
-  helper.say("");
+  await see('[data-screen="match"]', 25000);
+  check("scan: the camera reads the code and the match appears", helper.hellos.length >= 1 && !!helper.hellos[0].pair);
+  // The plan: a weapon and the nearest enemy are already picked and saved; the map, chips and target card fit the screen.
+  await see('[data-action="to-brain"]');
+  await see(".map image.land");
+  const map = page.locator(".map-frame > svg");
+  check("orders: map shows all five worms", (await page.locator("[data-worm]").count()) === 5);
+  check("notify: nothing is asked while the player is ordering", (await page.locator("[data-offer]").count()) === 0);
+  check("orders: one clock on the screen", (await page.locator(".clock").count()) === 1);
+  check("orders: a weapon with no targets cannot be picked", await page.locator('[data-weapon="holy"]').isDisabled());
+  await see('[data-action="to-brain"][data-order="ok"]');
+  const targeted = () => page.locator('[data-action="pick-target"]').getAttribute("data-picked");
+  check("orders: a weapon and the nearest enemy are picked and saved with no tap", helper.orders.length === 1
+    && helper.orders[0].weapon === "bazooka" && helper.orders[0].target === Number(await targeted()), JSON.stringify(helper.orders[0]));
+  check("orders: 'Stay put' is not shown as chosen until it is", (await page.locator('[data-action="stay"]').getAttribute("aria-pressed")) !== "true");
+  check("juice: nothing of the celebration is in the way while ordering",
+    (await page.locator('[data-juice="reveal"], [data-juice="win"], [data-screen="trophies"]').count()) === 0);
+  check("art: no character drawings anywhere, the map's worms are tokens",
+    (await page.locator(".pip, [data-mood], .fig, .worm .eye, .worm .tail").count()) === 0 && (await page.locator(".worm .token").count()) === 5);
+  check("map: every token points the way it faces, and only the worm whose turn it is is marked",
+    (await page.locator(".worm .pointer").count()) === 5 && (await page.locator(".worm .active-mark").count()) === 1
+    && (await page.locator(".worm.active .active-arrow").count()) === 1);
+  check("juice: the header's announcer is a sign with a megaphone, and nothing of ours covers the order's controls",
+    await page.evaluate(() => {
+      const on = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return !!b && !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest(s); };
+      return on('[data-action="to-brain"]') && on('[data-action="pick-target"]') && on('[data-step="shoot"]') && on(".map-frame > svg")
+        && !document.querySelector(".dock .pip") && !!document.querySelector('.dock [data-action="trophies"] .icon');
+    }));
+  await shot("02a-plan");
+  await page.locator('[data-weapon="shotgun"]').tap();
+  check("orders: a chip picks the weapon", (await page.locator('[data-weapon="shotgun"]').getAttribute("aria-pressed")) === "true");
+  const shotIs = () => page.locator("[data-shot]").getAttribute("data-shot");
+  check("orders: the shot picked for you is one from here", (await targeted()) === "4" && (await shotIs()) === "clear", await targeted());
+  await page.locator('[data-worm="5"] circle.body').tap();
+  check("orders: an enemy with no shot from here can be ordered, and it says to walk",
+    (await shotIs()) === "walk" && /walk closer/.test(await page.locator("[data-shot]").innerText()));
+  check("layout: the walking note fits", await fits(), await heights());
+  await shot("02a-walk-needed");
+  await page.locator('[data-weapon="bazooka"]').tap();
+  const before5 = await targeted();
+  const dot = await page.locator('[data-worm="5"] circle.body').boundingBox();
+  await page.touchscreen.tap(dot.x + dot.width / 2, dot.y - dot.height * 1.5);
+  check("orders: a tap above a worm is a tap on the map, not a target", (await targeted()) === before5);
+  await page.locator('[data-worm="5"] circle.body').tap();
+  check("orders: tapping an enemy on the map targets it", (await targeted()) === "5");
+  check("orders: at most three names on the map, the rest show their health",
+    (await page.locator(".map .worm text").count()) <= 3 && (await page.locator(".map .worm .hp").count()) >= 2);
+  check("orders: and the target is named", (await page.locator('[data-worm="5"] text').count()) === 1);
+  check("layout: no sideways scrolling", await noSideScroll());
+  check("layout: the whole order fits the screen", await fits(), await heights());
+  const land = await page.evaluate(() => {
+    const f = document.querySelector(".map-frame").getBoundingClientRect(), i = document.querySelector(".map image.land").getBoundingClientRect();
+    return Math.min(i.width, f.width) / f.width;
+  });
+  check("map: the land fills most of the map's width", land >= 0.6, land.toFixed(2));
+  // Three stops, one of them a crate, is the most: the order screen still fits, with and without a shot.
+  helper.things([{ id: 7, kind: "crate", pos: [10, 6, 10] }, { id: 8, kind: "mine", pos: [-20, 6, 0] }]);
+  await see('[data-thing="crate"]');
+  const mine = await page.evaluate(() => {
+    const body = document.querySelector('[data-thing="mine"] .mine-body'), fuse = document.querySelector('[data-thing="mine"] .fuse');
+    return body && fuse ? [getComputedStyle(body).fill, getComputedStyle(fuse).stroke] : null;
+  });
+  check("map: a mine is a grey disc with an orange fuse", !!mine && mine[0] === "rgb(107, 107, 120)" && mine[1] === "rgb(255, 122, 26)", JSON.stringify(mine));
+  await page.locator('[data-thing="crate"]').tap({ force: true });
+  await map.tap({ position: { x: 110, y: 90 } });
+  const marks = () => page.locator(".map [data-stop]").count();
+  await map.tap({ position: { x: 150, y: 200 } });
+  check("stops: a crate and two places make three", (await marks()) === 3, String(await marks()));
+  await map.tap({ position: { x: 90, y: 160 } });
+  check("stops: there is no fourth, and that is said", (await marks()) === 3 && /3 stops at most/.test(await page.locator('[data-hint="stops"]').innerText()));
+  await page.setViewportSize({ width: 390, height: 763 });
+  check("layout: three stops fit too", await fits(), await heights());
+  await shot("02b-stops");
+  await page.locator('[data-mode="move"]').tap();
+  check("move only: chosen explicitly, no weapon is chosen and it says it will not shoot",
+    (await page.locator('[data-weapon][aria-pressed="true"]').count()) === 0 && /will not shoot/.test(await page.locator('[data-hint="stops"]').innerText())
+    && (await fits()), await heights());
+  await shot("02c-move-only");
+  await page.locator('[data-weapon="bazooka"]').tap();
+  await page.setViewportSize(PHONE.viewport);
+  await page.locator('[data-action="stay"]').tap();
+  check("stops: cleared", (await marks()) === 0);
+  check("stops: 'Stay put' now shows as chosen", (await page.locator('[data-action="stay"]').getAttribute("aria-pressed")) === "true");
+  helper.things([]);
+  await map.tap({ position: { x: 150, y: 140 } });
+  await page.setViewportSize({ width: 390, height: 763 });   // what a phone's own bars leave of 844
+  check("layout: and with the phone's own bars taken off", await fits(), await heights());
+  await page.setViewportSize(PHONE.viewport);
+  await shot("02-orders");
+  await page.locator(".map").screenshot({ path: join(shots, "map-before-crater.png") });
+  await see('[data-action="to-brain"][data-order="ok"]');
+  const o = helper.orders.at(-1);
+  const to = o?.stops?.[0];
+  check("orders: the PC gets the chosen stops, weapon and target as they change",
+    o && o.turn === "1:1" && o.weapon === "bazooka" && o.target === 5 && o.stops?.length === 1 && to.every(Number.isFinite), JSON.stringify(o));
+  check("orders: the stop is on the ground", Math.abs(helper.land.heightAt(to[0], to[2]) - to[1]) < 0.01 && to[1] >= 1.5, JSON.stringify(to));
+  const picture = () => page.locator(".map image.land").getAttribute("href");
+  const whole = await picture();
+  helper.crater(12, 4, 14);
+  await page.waitForFunction((old) => document.querySelector(".map image.land")?.getAttribute("href") !== old, whole);
+  check("map: a crater redraws the land", true);
+  await page.locator(".map").screenshot({ path: join(shots, "map-after-crater.png") });
+  const stopAt = () => page.locator(".map .dest").getAttribute("cx");
+  const before = await stopAt();
+  await map.tap({ position: { x: 4, y: 4 } });
+  await see("text=That is water");
+  check("map: a tap on open water moves nothing", (await stopAt()) === before);
+  await page.waitForTimeout(3300);
+  check("map: the water note goes by itself", (await page.locator("text=That is water").count()) === 0);
+  // A walking worm glides: seen part of the way there, and it ends at the newest position, not past it.
+  const chani = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.map [data-worm="1"]')).transform).m41);
+  const start = await chani();
+  helper.moveWorm(1, start + 20, 30);
+  const seen = await page.evaluate(() => new Promise((done) => {
+    const xs = [], g = document.querySelector('.map [data-worm="1"]'), t0 = performance.now();
+    const step = () => {
+      xs.push(new DOMMatrix(getComputedStyle(g).transform).m41);
+      if (performance.now() - t0 < 1000) requestAnimationFrame(step);
+      else done(xs);
+    };
+    step();
+  }));
+  check("map: a worm glides to where it now is", seen.some((x) => x > start + 1 && x < start + 19) && seen.every((x) => x <= start + 20.01)
+    && Math.abs(seen.at(-1) - (start + 20)) < 0.01, `${start} -> ${seen.at(-1)}`);
+  helper.moveWorm(1, start, 30);
+  await page.locator('[data-action="to-brain"]').tap();
+
+  // The brain bit.
+  await see('[data-screen="puzzle"]');
+  check("puzzle: the stakes say what was saved", /Plan saved: 1 stop, Bazooka at Feyd/.test(await page.locator('[data-hint="stakes"]').innerText()),
+    await page.locator('[data-hint="stakes"]').innerText());
+  check("puzzle: one clock, in the banner", (await page.locator(".clock").count()) === 1);
+  await page.locator('[data-square="e2"]').tap();
+  check("puzzle: only legal moves are offered", (await page.locator(".board .dot").count()) === 2);
+  await page.locator('[data-square="e4"]').tap();
+  check("puzzle: the move is said in words", (await page.locator(".move-words").innerText()).includes("Pawn e2 to e4"));
+  check("layout: the brain bit fits the screen", await fits(), await heights());
+  await shot("03-puzzle");
+  check("juice: no level is shown before the answer", (await page.locator('[data-juice="reveal"], [data-graded]').count()) === 0);
+  await page.locator('[data-action="play"]').tap();
+  await see('[data-juice="reveal"]');
+  check("juice: nothing of the celebration takes a touch", await page.evaluate(() =>
+    [0.2, 0.5, 0.8].every((y) => !document.elementFromPoint(innerWidth / 2, innerHeight * y)?.closest(".reveal, .pops, canvas.fx"))));
+  await see('[data-juice="reveal"][data-level="6"]');
+  await page.waitForTimeout(900);
+  await shot("juice-god-reveal");
+  check("reveal: the level by its name, and what it means for this plan",
+    /Legend/.test(await page.locator('[data-juice="reveal"] .said').innerText()) && /Bazooka at Feyd/.test(await page.locator('[data-juice="reveal"] .said').innerText()));
+  check("puzzle: the move went to the PC", helper.answers[0]?.uci === "e2e4");
+  await see('[data-screen="result"]', 20000);
+  await page.locator('[data-juice="reveal"]').waitFor({ state: "detached", timeout: 15000 });
+  check("postcard: whose turn, the level in words and the weapon",
+    /Paul's turn/.test(await page.locator('[data-screen="result"] h2').innerText())
+    && /Level 6 · Legend/.test(await page.locator('[data-screen="result"] .sub').innerText()), await page.locator('[data-screen="result"]').innerText());
+  check("postcard: the stop is ticked", (await page.locator('[data-result="stops"]').count()) === 1);
+  check("between: no clock when there is nothing to order", (await page.locator(".clock").count()) === 0);
+  await shot("04-result");
+
+  helper.nextTurn();
+  await see('[data-banner="other"]');
+  await see('[data-card="turn-order"]');
+  await see('[data-offer="notify"]');
+  await see('[data-action="plan-ahead"]');
+  await shot("10-notify-offer");
+  check("notify: nothing is subscribed before the player says yes", pushes.got.length === 0);
+  await page.locator('[data-action="notify-yes"]').tap();
+  await page.locator("[data-offer]").waitFor({ state: "detached" });
+  await page.waitForTimeout(500);
+  helper.notify();
+  await page.waitForTimeout(700);
+  check("notify: nothing is pushed to an app that is on the screen", pushes.got.length === 0);
+  await setVisible(page, false);
+  await page.waitForTimeout(300);
+  helper.notify();
+  for (let i = 0; i < 50 && !pushes.got.length; i++) await page.waitForTimeout(100);
+  const [sent] = pushes.got;
+  check("notify: a phone that is not looking gets an empty, signed push",
+    !!sent && sent.path === "/send/phone" && sent.size === 0 && vapidValid(sent.headers.authorization, keys.publicKey, pushes.origin));
+  await setVisible(page, true);
+  await page.waitForTimeout(1700);   // just after a turn moves on, lost hp still counts for the turn before
+  helper.hurt(1, 40);
+  await see('[data-juice="line"][data-kind="ouch"]');
+  check("juice: bad news is said on the announcer's sign, with its megaphone",
+    (await page.locator('.sign.bad [data-juice="line"]').count()) === 1 && (await page.locator(".sign .sign-icon .horn").count()) === 1);
+  await see('[data-feed="hit"]');
+  check("feed: three lines at most", (await page.locator("[data-feed]").count()) <= 3);
+  await page.waitForTimeout(250);
+  await shot("juice-ouch");
+  // Planning the next turn while another team plays: sent for "next" only once opened.
+  const sentBefore = helper.orders.length;
+  await page.locator('[data-action="plan-ahead"]').tap();
+  await see('[data-action="plan-done"][data-order="ok"]');
+  check("plan ahead: saved for the next turn", helper.orders.length === sentBefore + 1 && helper.orders.at(-1).turn === "next", JSON.stringify(helper.orders.at(-1)));
+  await page.locator('[data-action="plan-done"]').tap();
+  helper.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]');
+  await see('[data-juice="line"][data-kind="turn"]');
+  await page.waitForTimeout(500);
+  await shot("juice-your-turn");
+  await see('[data-step="brain"] .badge');
+  await page.locator('[data-step="brain"]').tap();
+  await page.locator('[data-square="e7"]').tap();
+  await page.locator('[data-square="e8"]').tap();
+  check("promotion: four choices, nothing sent until one is picked",
+    (await page.locator("[data-promote]").count()) === 4 && (await page.locator('[data-action="play"]').isDisabled()));
+  await page.locator('[data-promote="n"]').tap();
+  await shot("05-promotion");
+  helper.level = 1;
+  await page.locator('[data-action="play"]').tap();
+  await see('[data-juice="reveal"][data-level="1"]');
+  check("promotion: the PC gets the chosen piece", helper.answers[1]?.uci === "e7e8n", helper.answers[1]?.uci);
+  await page.waitForTimeout(900);
+  await shot("juice-trombone");
+  await see('[data-screen="result"]', 20000);
+  // A fresh turn of our own: 12 s after a result with no next turn the app closes it (the last turn of a match), and
+  // on a busy machine the screenshots below can take that long.
+  helper.nextTurn();
+  await see('[data-banner="other"]');
+  await page.waitForTimeout(2600);   // the last turn's own award is due by now: 1.5 s, on a 500 ms tick
+
+  helper.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]');
+  await page.locator('[data-juice="reveal"]').waitFor({ state: "detached" });
+  await page.waitForTimeout(500);
+  helper.hurt(4, 45);
+  await see('[data-juice="line"][data-kind="hit"]');
+  await page.waitForTimeout(150);
+  await shot("juice-hit");
+  helper.hurt(5, 0);
+  await see('[data-juice="line"][data-kind="combo"]');
+  await page.waitForTimeout(350);
+  await shot("juice-kill-combo");
+  helper.hurt(0, 80);
+  await see('[data-juice="line"][data-kind="self"]');
+  await shot("juice-own-goal");
+  helper.nextTurn();
+  await see('[data-juice="line"][data-kind="award"]');
+  await page.waitForTimeout(600);
+  await shot("juice-award");
+  check("juice: the award fits the turn", /Crowd Pleaser/.test(await page.locator('[data-juice="line"][data-kind="award"]').innerText()));
+  await page.locator('[data-action="trophies"]').tap();
+  await see('[data-screen="trophies"]');
+  await shot("juice-trophies");
+  check("trophies: earned ones are on the shelf", (await page.locator('[data-trophy="first-kill"], [data-trophy="double"], [data-trophy="god"]').count()) === 3);
+  await page.locator('[data-action="close-trophies"]').tap();
+  await page.locator('[data-action="mute"]').tap();
 
   helper.disconnect();
   await see("text=Waiting for your PC");
-  await shot("03-pc-gone");
+  await shot("06-pc-gone");
+  check("juice: nothing is said while the PC is away", (await page.locator('[data-juice="line"]').count()) === 0);
   await helper.reconnect();
-  await see('[data-screen="status"]');
+  await see('[data-screen="match"]');
   check("reconnect: the PC leaving and returning needs no action", true);
 
   await page.reload();
-  await see('[data-screen="status"]');
+  await see('[data-screen="match"]');
+  check("juice: mute and the shelf are remembered", (await page.locator('[data-action="mute"]').getAttribute("aria-pressed")) === "true"
+    && (await page.evaluate(() => JSON.parse(localStorage.getItem("melange.trophies")).kills)) === 1);
+  check("juice: a reload replays no celebration", (await page.locator('[data-juice="reveal"], [data-juice="win"]').count()) === 0);
   check("reload: reconnects with no code", helper.hellos.at(-1).pair === undefined);
   check("reload: the address holds no secrets", !(await page.url()).includes("#"));
 
+  helper.setGame("menu");
+  await see('[data-screen="status"]');
+  await see("text=The game is at its menu");
+  check("clubhouse: hello by team name", /Hi, Fremen!/.test(await page.locator('[data-screen="status"] h1').innerText()));
+  await shot("07-clubhouse");
+  helper.setGame("match", false);
+  await see("text=No phone team in this match");
+  await shot("07-no-phone-team");
+  helper.setGame("match", true);
+  helper.sync();
   const second = watch(await context.newPage());
   await second.goto(app.url);
   await see("text=open in another window");
-  await shot("04-replaced");
+  await shot("08-replaced");
   check("second window: the first one steps aside", true);
   await second.close();
   await page.locator('[data-action="use-here"]').tap();
-  await see('[data-screen="status"]');
+  await see('[data-screen="match"]');
   check("second window: 'Use it here' takes it back", true);
 
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -102,8 +361,31 @@ try {
   check("installable", installabilityErrors.filter((e) => e.errorId !== "in-incognito").length === 0, JSON.stringify(installabilityErrors));
   app.close();
   await page.reload();
-  await see('[data-screen="status"]');
+  await see('[data-screen="match"]');
   check("service worker: the app opens with its web server gone", true);
+
+  // The service worker's side: the browser delivers the push with the app closed.
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const blank = await context.newPage();
+  const push = await context.newCDPSession(blank);
+  let registrationId;
+  push.on("ServiceWorker.workerRegistrationUpdated", (e) => { registrationId = e.registrations.find((r) => !r.isDeleted)?.registrationId ?? registrationId; });
+  await push.send("ServiceWorker.enable");
+  const shown = () => worker.evaluate(() => self.registration.getNotifications().then((l) => l.map((n) => ({ title: n.title, body: n.body, tag: n.tag }))));
+  const deliver = () => push.send("ServiceWorker.deliverPushMessage", { origin: new URL(app.url).origin, registrationId, data: "" });
+  for (let i = 0; i < 50 && !registrationId; i++) await blank.waitForTimeout(100);
+  await page.bringToFront();
+  await deliver();
+  await blank.waitForTimeout(700);
+  check("notify: none while the app is open in front", (await shown()).length === 0);
+  await page.close();
+  await deliver();
+  await deliver();
+  await blank.waitForTimeout(700);
+  const notes = await shown();
+  check("notify: with the app closed, one notification saying only that it is your turn",
+    notes.length === 1 && notes[0].title === "It's your turn" && notes[0].body === "" && notes[0].tag === "turn", JSON.stringify(notes));
+  await blank.close();
 
   // A second phone: opened straight from the link (the camera app), and one with a used code.
   const app2 = await serve(dist);
@@ -111,7 +393,7 @@ try {
   const other = await browser.newContext(PHONE);
   page = watch(await other.newPage());
   await page.goto(helper2.link);
-  await see('[data-screen="status"]');
+  await see('[data-screen="match"]');
   check("link: opening the link connects at once", !(await page.url()).includes("#"));
   const third = await browser.newContext(PHONE);
   page = watch(await third.newPage());
@@ -123,8 +405,23 @@ try {
   await page.fill("#link", helper2.link);
   await page.locator('button[type="submit"]').tap();
   await see("text=That code has run out");
-  await shot("05-used-code");
+  await shot("09-used-code");
   check("used code: a plain message and a way to scan again", (await page.locator('[data-screen="connect"] [data-action="scan"]').count()) === 1);
+  // A phone that asks for less motion: the same news, nothing flying about.
+  const helper3 = await startFakeHelper({ relay: relay.url, appUrl: app2.url, actMs: 500 });
+  const quiet = await browser.newContext({ ...PHONE, reducedMotion: "reduce" });
+  page = watch(await quiet.newPage());
+  await page.goto(helper3.link);
+  await see('[data-screen="match"]');
+  await page.locator('[data-action="to-brain"]').tap();
+  await page.locator('[data-square="e2"]').tap();
+  await page.locator('[data-square="e4"]').tap();
+  await page.locator('[data-action="play"]').tap();
+  await see('[data-juice="reveal"][data-level="6"]', 1000);
+  check("reduced motion: the level is said at once, with no particles or wobble", await page.evaluate(() =>
+    !document.querySelector("canvas.fx") && document.getAnimations().length === 0));
+  await shot("juice-reduced-motion");
+  helper3.stop();
   helper2.stop();
   app2.close();
 } catch (e) {
@@ -137,6 +434,7 @@ check("no script or console errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 helper.stop();
 relay.stop();
+pushes.close();
 rmSync(scratch, { recursive: true, force: true });
 console.log(failed ? `e2e: ${failed} FAILED` : "e2e: passed");
 process.exit(failed ? 1 : 0);

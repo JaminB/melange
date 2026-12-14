@@ -1,0 +1,387 @@
+// A stand-in for the game on this PC: an Oasis server that answers as Melange and Mentat's remote mode do.
+//   - the `state` channel in the shape of src/game/state/gamestate_json.cpp;
+//   - mod.mentat.state | options | order | answer and the channel mod.mentat.remote, transcribed from melange-plugins
+//     plugins/mentat/src/73_remote.lua, encoded as wum.web encodes Lua tables (an empty list is {}, a nil field is left
+//     out);
+//   - the turn as 75_exec.lua's phone() plays it: begin, search, playing, wait for the answer, act, result.
+//   - mod.mentat.terrain from 74_terrain.lua, over a made-up island (fake-land.mjs);
+// Change it when those change.
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { fakeLand } from "./fake-land.mjs";
+
+// ---------------------------------------------------------------- a small WebSocket server
+function frame(text) {
+  const body = Buffer.from(text);
+  const n = body.length;
+  const head = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : null;
+  if (!head) throw new Error("message too long for the fake");
+  return Buffer.concat([head, body]);
+}
+
+function reader(socket, onText) {
+  let buf = Buffer.alloc(0);
+  return (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    for (;;) {
+      if (buf.length < 2) return;
+      const op = buf[0] & 15;
+      let len = buf[1] & 127, at = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); at = 10; }
+      if (buf.length < at + 4 + len) return;
+      const mask = buf.subarray(at, at + 4);
+      const data = Buffer.from(buf.subarray(at + 4, at + 4 + len));
+      for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3];
+      buf = buf.subarray(at + 4 + len);
+      if (op === 1) onText(data.toString("utf8"));
+      else if (op === 8) socket.end();
+    }
+  };
+}
+
+/** A Lua value as wum.web sends it. */
+export function lua(v) {
+  if (Array.isArray(v)) return v.length ? v.map(lua) : {};
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null).map(([k, x]) => [k, lua(x)]));
+  return v;
+}
+/** JSON as the sandbox reads it: a null field is a nil, so it is not there. */
+const nils = (p) => Object.fromEntries(Object.entries(p ?? {}).filter(([, v]) => v !== null));
+
+// ---------------------------------------------------------------- the match
+const PHONE_TEAM = 0;
+const WAIT = 25_000;
+const GRACE = 4_000;   // waited past WAIT for a move tapped in time (73_remote.lua)
+const DEFAULT = "kWeaponBazooka";
+const AIMABLE = new Set([DEFAULT, "kWeaponShotgun", "kWeaponHolyHandGrenade", "kWeaponGrenade"]);
+const AMMO = { kWeaponBazooka: -1, kWeaponShotgun: 2, kWeaponHolyHandGrenade: 1, kWeaponGrenade: -1 };
+const title = (key) => key.replace(/^k[A-Z][a-z]+/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+
+const WORMS = [
+  [0, 0, "Paul", -420, 80, -180, 100], [1, 0, "Chani", -250, 52.5, 300, 75], [2, 0, "Stilgar", -80, 120, -340, 60],
+  [4, 1, "Rabban", 280, 60, -80, 100], [5, 1, "Feyd", 440, 90, 260, 45], [6, 1, "Piter", 0, 0, 0, 0],
+];
+const TEAMS = [
+  // `colour` is a byte of the game's own that is not the colour shown: the alliance is.
+  { slot: 0, name: "Fremen", colour: 3, alliance: 1 },
+  { slot: 1, name: "Harkonnen", colour: 2, alliance: 0 },
+];
+
+export async function startFakeOasis({ log = () => {} } = {}) {
+  const clients = new Set();
+  const game = {
+    orders: [],        // every accepted order, as the mod stored it
+    answers: [],       // every accepted level
+    results: [],
+    calls: [],         // "method params" of every call
+    subs: new Set(),
+    mentat: true,      // false: the plugin is off (unknown method)
+    terrain: true,     // false: a Mentat that does not map the land (unknown method)
+    answerDelayMs: 0,
+    land: null,
+  };
+  let serial = 7, inMatch = false;
+  let cur = null, last = null, pending = {}, turnsStarted = 0, turnMs = 120_000, playStarted = 0, timers = [];
+
+  const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+  const send = (c, o) => { if (!c.destroyed) c.write(frame(JSON.stringify(o))); };
+  const publish = (ch, d) => { for (const c of clients) if (c.subs.has(ch)) send(c, { t: "ev", ch, d }); };
+
+  const turnMsLeft = () => (playStarted ? Math.max(0, Math.round(turnMs - (Date.now() - playStarted))) : 0);
+  const msLeft = () => (!cur || !inMatch ? 0 : playStarted ? turnMsLeft() : turnMs);
+  const publishTurn = () => cur && publish("mod.mentat.remote", lua({ kind: "turn", turn: cur.key, phase: cur.phase, yours: cur.yours, msLeft: msLeft() }));
+
+  const snapshot = () => ({
+    available: true, frame: Date.now() % 100000, matchSerial: serial,
+    match: {
+      inMatch, attract: false, online: false, currentTeam: inMatch ? cur?.team ?? -1 : -1, activeWorm: inMatch ? cur?.worm ?? -1 : -1,
+      turnMs, turnMsLeft: turnMsLeft(), roundMs: 1_200_000, roundMsLeft: 1_100_000, windSpeed: 0.000012, windDir: 0.8, waterLevel: 1.5,
+      turnsStarted, suddenDeath: false, theme: "ARABIAN",
+    },
+    teams: TEAMS.map((t) => ({ ...t, active: true, ai: t.slot === PHONE_TEAM, local: true, roundsWon: 0, score: 0 })),
+    worms: inMatch ? WORMS.map(([slot, team, name, x, y, z, health]) => ({
+      slot, team, posInTeam: slot % 4, name, active: true, alive: health > 0, health, physicsState: 0, weapon: -1, pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 },
+    })) : [],
+  });
+
+  // ------------------------------------------------------------ 73_remote.lua
+  const no = (code) => ({ ok: false, code });
+  const enemies = () => new Set(WORMS.filter((w) => w[6] > 0 && w[1] !== PHONE_TEAM).map((w) => w[0]));
+  const refusal = (o, mine) => {
+    const options = mine && cur.options;
+    let entry;
+    if (o.weapon !== undefined) {
+      if (!AIMABLE.has(o.weapon)) return "bad_weapon";
+      if (mine && !AMMO[o.weapon]) return "bad_weapon";
+      if (options) {
+        entry = options.find((w) => w.id === o.weapon);
+        if (!entry) return "bad_weapon";
+      }
+    }
+    if (o.target !== undefined) {
+      if (!enemies().has(o.target)) return "bad_target";
+      if (entry && !entry.targets.includes(o.target)) return "bad_target";
+    }
+  };
+  const recheck = (o) => {
+    if (!o) return undefined;
+    const why = refusal(o, true);
+    if (why === "bad_target") delete o.target;
+    else if (why === "bad_weapon") delete o.weapon;
+    return why ? recheck(o) : o;
+  };
+  const parse = (p) => {
+    const o = { turn: p.turn };
+    if (p.dest !== undefined) {
+      if (!Array.isArray(p.dest) || p.dest.length !== 3 || !p.dest.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6)) return [null, "bad_target"];
+      o.dest = [...p.dest];
+    }
+    if (p.stops !== undefined) {
+      const point = (d) => Array.isArray(d) && d.length === 3 && d.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6);
+      if (!Array.isArray(p.stops) || p.stops.length > 3 || !p.stops.every(point)) return [null, "bad_target"];
+      if (p.stops.length) o.stops = p.stops.map((d) => [...d]);
+    }
+    if (p.fire === false) {   // a move only
+      if (!o.stops && !o.dest) return [null, "bad_target"];
+      o.fire = false;
+      return [o];
+    }
+    if (p.weapon !== undefined) {
+      if (typeof p.weapon !== "string" || p.weapon.length > 64) return [null, "bad_weapon"];
+      o.weapon = p.weapon;
+    }
+    if (p.target !== undefined) {
+      if (!Number.isInteger(p.target) || p.target < 0 || p.target > 63) return [null, "bad_target"];
+      o.target = p.target;
+    }
+    return [o];
+  };
+  const same = (a, b) => a.weapon === b.weapon && a.target === b.target && String(a.dest) === String(b.dest)
+    && String(a.stops) === String(b.stops) && a.fire === b.fire;
+
+  const newLand = () => fakeLand({ half: 600, relief: 90, covered: ["Stilgar"], worms: WORMS.filter((w) => w[6] > 0).map(([, , name, x, y, z]) => ({ name, x, y, z })) });
+
+  const methods = {
+    terrain(p) {
+      if (!inMatch || !game.land) return { ready: false };
+      const map = `${serial}:1`;
+      return { ready: true, map, ...game.land.since(p.map === map ? p.have : 0) };
+    },
+    state() {
+      const out = {
+        v: 1, phase: cur?.phase ?? "waiting", yours: cur?.yours ?? false, msLeft: msLeft(),
+        team: inMatch ? PHONE_TEAM : undefined, result: last,
+      };
+      if (cur) {
+        out.turn = cur.key;
+        if (cur.yours) Object.assign(out, { worm: cur.worm, order: cur.order, level: cur.level });
+      }
+      return out;
+    },
+    options(p) {
+      const turn = typeof p.turn === "string" ? p.turn : undefined;
+      const code = !cur || turn !== cur.key ? "stale_turn" : !cur.yours ? "not_your_turn" : null;
+      if (code) return { turn, ready: false, weapons: [], code };
+      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3 };
+    },
+    order(p) {
+      const turn = p.turn;
+      if (typeof turn !== "string" || turn.length > 32) return no("stale_turn");
+      const now = cur?.key === turn;
+      if (!now && turn !== "next") {
+        const m = /^(\d+):(\d+)$/.exec(turn);
+        if (!m || +m[1] !== serial || +m[2] <= (cur?.index ?? 0)) return no("stale_turn");
+      }
+      const [o, why] = parse(p);
+      if (!o) return no(why);
+      if (now) {
+        if (!cur.yours) return no("not_your_turn");
+        if (cur.phase !== "ordering") return no("too_late");
+      }
+      const old = now ? cur.order : pending[turn];
+      if (old && same(old, o)) return { ok: true, code: "duplicate" };
+      const refused = refusal(o, now);
+      if (refused) return no(refused);
+      if (now) cur.order = o;
+      else pending[turn] = o;
+      game.orders.push({ ...o });
+      log(`order ${JSON.stringify(o)}`);
+      return { ok: true, code: "ok" };
+    },
+    answer(p) {
+      if (!cur || p.turn !== cur.key) return no("stale_turn");
+      if (!cur.yours) return no("not_your_turn");
+      if (!Number.isInteger(p.level) || p.level < 1 || p.level > 6) return no("bad_level");
+      if (cur.answer) return { ok: cur.answer === p.level, code: "duplicate" };
+      if (cur.phase !== "ordering") return no("too_late");
+      cur.answer = p.level;
+      game.answers.push({ turn: p.turn, level: p.level });
+      log(`answer ${p.level}`);
+      return { ok: true, code: "ok" };
+    },
+  };
+
+  // ------------------------------------------------------------ 75_exec.lua, a phone's turn
+  function playPhoneTurn(T, actMs) {
+    later(30, () => {                                   // REMOTE.begin
+      cur.order = cur.order ?? pending[T.key] ?? pending.next;
+      delete pending[T.key];
+      delete pending.next;
+      cur.order = recheck(cur.order);
+      publishTurn();
+    });
+    later(900, () => {                                  // REMOTE.setOptions, when the search is done
+      if (cur?.key !== T.key) return;
+      const all = [...enemies()];
+      cur.options = [
+        { id: DEFAULT, name: title(DEFAULT), ammo: -1, targets: all, here: all },
+        { id: "kWeaponShotgun", name: title("kWeaponShotgun"), ammo: 2, targets: all, here: [4] },
+        { id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), ammo: 1, targets: all, here: {} },
+      ];
+      cur.ready = true;
+      publish("mod.mentat.remote", lua({ kind: "options", ...methods.options({ turn: T.key }) }));
+    });
+    later(600, () => {                                  // REMOTE.playing
+      playStarted = Date.now();
+      publishTurn();
+      const stopAt = turnMs > 0 && turnMs < 2 * WAIT ? Math.floor(turnMs / 2) : WAIT;
+      const waiting = setInterval(() => {
+        if (cur?.key !== T.key) return clearInterval(waiting);
+        const answered = cur.answer !== undefined;
+        if (!answered && turnMsLeft() > stopAt - GRACE) return;
+        clearInterval(waiting);
+        const level = cur.answer ?? 1;
+        cur.phase = "acting";
+        cur.level = level;
+        cur.order = recheck(cur.order);
+        publishTurn();
+        const order = cur.order;
+        later(actMs, () => {
+          const move = order?.fire === false;
+          const fired = move ? undefined : order?.weapon ?? DEFAULT;
+          const gone = !move && order?.target !== undefined && !enemies().has(order.target);
+          const reason = gone ? "target_gone" : !answered ? "no_answer" : !order ? "no_order" : "ok";
+          last = { turn: T.key, level, arrived: true, fired: !move && !gone, weapon: fired, reason };
+          if (move) last.move = true;
+          if (order?.stops) {
+            last.stops = order.stops.map(() => true);
+            // The crate of lying(): walked onto, it is taken, and only now is it said what was in it.
+            if (order.stops.some(([x, , z]) => Math.hypot(x + 180, z - 40) <= 30)) {
+              Object.assign(last, { crates: 1, gained: [{ id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), count: 1 }] });
+            }
+          }
+          game.results.push(last);
+          cur.phase = "done";
+          publishTurn();
+          publish("mod.mentat.remote", lua({ kind: "result", ...last }));
+        });
+      }, 100);
+      timers.push(waiting);
+    });
+  }
+
+  game.startMatch = () => {
+    clearTimers();
+    inMatch = true;
+    serial++;
+    game.land = newLand();
+    cur = last = null;
+    pending = {};
+    turnsStarted = 0;
+    playStarted = 0;
+  };
+  /** The next turn of the match: odd turns are the phone team's. */
+  game.nextTurn = ({ length = 120_000, actMs = 2500 } = {}) => {
+    clearTimers();
+    turnMs = length;
+    playStarted = 0;
+    const index = ++turnsStarted;
+    const yours = index % 2 === 1;
+    cur = { key: `${serial}:${index}`, index, team: yours ? 0 : 1, worm: yours ? 0 : 4, yours, phase: yours ? "ordering" : "waiting" };
+    if (yours) playPhoneTurn(cur, actMs);
+    else {
+      publishTurn();
+      later(500, () => { playStarted = Date.now(); });
+    }
+  };
+  // ------------------------------------------------------------ the `entities` and `explosions` channels
+  const vec = (x, y, z) => ({ x, y, z });
+  const entity = (handle, kind, label, pos, at) => ({ handle, object: 1, vtable: 1, kind, type: `${kind}LogicEntity`, label, pos, vel: vec(0, 0, 0), ...(at ? { at } : {}) });
+  let shell = null, blasts = 0;
+  /** A crate and a mine lie about for the whole match, as the game lists them. */
+  const lying = () => [
+    { ...entity(101, "Crate", "", vec(-180, 130, 40)), contents: "kWeaponHolyHandGrenade" },
+    entity(102, "Projectile", "Landmine", vec(120, 90, 190), vec(120, 90, 190)),
+    entity(103, "Projectile", "Grenade", vec(0, -200, 0), vec(0, -200, 0)),   // sunk: not on anyone's screen
+  ];
+  const publishThings = () => inMatch && publish("entities", shell ? [...lying(), shell] : lying());
+  /** A shell flies from one point to another over `ms`, high in the middle, and blows up. */
+  game.fire = ({ from = [-420, 80, -180], to = [280, 60, -80], ms = 2000, radius = 90 } = {}) => {
+    const t0 = Date.now();
+    const fly = setInterval(() => {
+      const f = Math.min(1, (Date.now() - t0) / ms), at = from.map((a, i) => a + (to[i] - a) * f);
+      shell = entity(200, "Projectile", "Bazooka", vec(...from), vec(at[0], at[1] + 300 * f * (1 - f), at[2]));
+      if (f < 1) return;
+      clearInterval(fly);
+      shell = null;
+      publish("explosions", [{ n: ++blasts, pos: vec(...to), radius }]);
+    }, 100);
+    timers.push(fly);
+  };
+
+  game.endMatch = () => {
+    shell = null;
+    clearTimers();
+    inMatch = false;
+    cur = last = null;
+    pending = {};
+  };
+
+  // ------------------------------------------------------------ the Oasis protocol
+  const server = createServer((req, res) => res.writeHead(404).end());
+  server.on("upgrade", (req, socket) => {
+    if (!req.url.startsWith("/ws?") || !req.url.includes("k=test-token")) return socket.destroy();
+    const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    socket.subs = new Set();
+    clients.add(socket);
+    socket.on("error", () => {});
+    socket.on("close", () => clients.delete(socket));
+    socket.on("data", reader(socket, (text) => {
+      const m = JSON.parse(text);
+      if (m.t === "hello") return send(socket, { t: "welcome", proto: 1, build: "fake", server: "game" });
+      if (m.t === "sub") {
+        socket.subs.add(m.ch);
+        return game.subs.add(m.ch);
+      }
+      if (m.t !== "call") return;
+      game.calls.push(`${m.m} ${JSON.stringify(m.p)}`);
+      const name = m.m.replace(/^mod\.mentat\./, "");
+      if (!game.mentat || (name === "terrain" && !game.terrain) || !Object.hasOwn(methods, name) || !m.m.startsWith("mod.mentat.")) {
+        return send(socket, { t: "err", id: m.id, code: -32601, msg: "unknown method" });
+      }
+      const reply = () => send(socket, { t: "res", id: m.id, r: lua(methods[name](nils(m.p))) });
+      // A busy game: it gets to the call, and answers it, this much later.
+      if (name === "answer" && game.answerDelayMs) later(game.answerDelayMs, reply);
+      else reply();
+    }));
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = server.address().port;
+  const ticking = setInterval(() => { publish("state", snapshot()); publishThings(); }, 200);   // the helper asks for 5 Hz
+  game.url = `http://127.0.0.1:${port}/?k=test-token`;
+  /** The game closes; `reopen` starts it again on the same address. */
+  game.close = () => {
+    for (const c of clients) c.destroy();
+    server.close();
+  };
+  game.reopen = () => new Promise((ok) => server.listen(port, "127.0.0.1", ok));
+  game.stop = () => {
+    clearTimers();
+    clearInterval(ticking);
+    game.close();
+  };
+  return game;
+}

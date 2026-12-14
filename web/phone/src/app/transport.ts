@@ -12,11 +12,15 @@ export interface TransportEvents {
   down(connected: boolean): void;
   frame(frame: Bytes): void;
   problem(code: TransportProblem): void;
+  /** Joined: the key to subscribe to "your turn" notifications with, or null where there are none. */
+  joined?(pushKey: string | null): void;
 }
 
 export interface Transport {
   start(events: TransportEvents): void;
   send(frame: Bytes): void;
+  /** A message for the path itself, not for the other end. */
+  control?(message: object): void;
   /** Check the path now (the app came to the foreground, the network returned). */
   wake(): void;
   stop(): void;

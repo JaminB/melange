@@ -1,0 +1,117 @@
+// Section 4 messages. Everything from the PC is normalised here, so the screens never see a malformed value.
+export type Game = "closed" | "menu" | "lobby" | "match";
+export type Phase = "waiting" | "ordering" | "acting" | "done";
+export type Id = string | number;
+
+export interface Worm { id: Id; team: Id; name: string; x: number; y: number; z: number; hp: number; active: boolean }
+/** `colour`: 0 red, 1 blue, 2 green, 3 yellow, as the PC shows the team. */
+export interface Team { id: Id; name: string; colour: number; yours: boolean }
+export interface World { teams: Team[]; worms: Worm[]; water: number | null; wind: { speed: number; dir: number } | null }
+/** What lies or flies on the map besides the worms: only its kind and place. */
+export interface Thing { id: Id; kind: "shot" | "mine" | "crate"; x: number; y: number; z: number }
+/** An explosion, at the moment `at` it was heard of. */
+export interface Boom { n: number; x: number; z: number; r: number; at: number }
+export interface Turn { turn: string; phase: Phase; yours: boolean; msLeft: number; at: number }
+/** `targets`: every enemy that can be ordered. `here`: those with a shot from where the worm stands; null while unknown. */
+export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null }
+/** `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. */
+export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number }
+export interface Puzzle { turn: string; puzzle: string; fen: string; moves: string[]; msLeft: number; at: number }
+/** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
+export interface Result {
+  turn: string; level: number; arrived: boolean; fired: boolean; weapon: string; reason: string;
+  move: boolean; stops: boolean[]; crates: number; health: number; gained: { name: string; count: number }[];
+}
+
+type Raw = Record<string, unknown>;
+const obj = (v: unknown): Raw => (v && typeof v === "object" ? (v as Raw) : {});
+const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.map(obj) : []);
+const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
+const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+const id = (v: unknown): Id | null => (typeof v === "string" || typeof v === "number" ? v : null);
+
+export const same = (a: Id | null | undefined, b: Id | null | undefined) => a != null && b != null && String(a) === String(b);
+
+/** The `state` message (protocol section 4); anything unusable is left out rather than drawn wrong. */
+export function world(m: Raw): World {
+  const s = m.state && typeof m.state === "object" ? obj(m.state) : m;
+  const teams = list(s.teams).map((t, i) => ({
+    id: id(t.id) ?? id(t.slot) ?? i,
+    name: str(t.name, `Team ${i + 1}`),
+    colour: num(t.colour, i) & 3,
+    yours: t.yours === true,
+  }));
+  const worms: Worm[] = [];
+  for (const w of list(s.worms)) {
+    const wid = id(w.id) ?? id(w.slot);
+    const p = Array.isArray(w.pos) ? w.pos : [obj(w.pos).x, obj(w.pos).y, obj(w.pos).z];
+    const hp = num(w.hp, num(w.health));
+    if (wid === null || w.alive === false || hp <= 0 || !p.every((c) => typeof c === "number" && Number.isFinite(c))) continue;
+    const [x, y, z] = p as number[];
+    worms.push({ id: wid, team: id(w.team) ?? 0, name: str(w.name, "Worm"), x, y, z, hp, active: w.active === true });
+  }
+  const wind = obj(s.wind);
+  return {
+    teams,
+    worms,
+    water: typeof s.water === "number" ? s.water : null,
+    wind: "speed" in wind ? { speed: num(wind.speed), dir: num(wind.dir) } : null,
+  };
+}
+
+const place = (v: unknown): [number, number] | null =>
+  Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === "number" && Number.isFinite(c)) ? [v[0] as number, v[2] as number] : null;
+
+export function things(m: Raw): Thing[] {
+  const out: Thing[] = [];
+  for (const t of list(m.items).slice(0, 96)) {
+    const tid = id(t.id), p = place(t.pos), kind = str(t.kind);
+    if (tid !== null && p && (kind === "shot" || kind === "mine" || kind === "crate")) out.push({ id: tid, kind, x: p[0], y: (t.pos as number[])[1]!, z: p[1] });
+  }
+  return out;
+}
+
+export function boom(m: Raw, n: number, now: number): Boom | null {
+  const p = place(m.pos);
+  return p && { n, x: p[0], z: p[1], r: Math.max(0, num(m.radius)), at: now };
+}
+
+export function turn(m: Raw, now: number): Turn | null {
+  const phase = str(m.phase) as Phase;
+  if (typeof m.turn !== "string" || !["waiting", "ordering", "acting", "done"].includes(phase)) return null;
+  return { turn: m.turn, phase, yours: m.yours === true, msLeft: num(m.msLeft), at: now };
+}
+
+export function options(m: Raw): Options | null {
+  const worm = id(m.worm);
+  if (typeof m.turn !== "string" || worm === null) return null;
+  const weapons: Weapon[] = [];
+  for (const w of list(m.weapons)) {
+    const wid = id(w.id);
+    if (wid === null) continue;
+    const ids = (v: unknown) => (Array.isArray(v) ? v : []).map(id).filter((t): t is Id => t !== null);
+    const targets = ids(w.targets);
+    // A PC that does not say offers only shots it has confirmed, once it is ready.
+    const here = m.ready !== true ? null : w.here === undefined ? targets : ids(w.here);
+    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here });
+  }
+  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))) };
+}
+
+export function puzzle(m: Raw, now: number): Puzzle | null {
+  const moves = (Array.isArray(m.moves) ? m.moves : []).filter((u): u is string => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u));
+  if (typeof m.turn !== "string" || typeof m.fen !== "string" || !moves.length) return null;
+  return { turn: m.turn, puzzle: String(m.puzzle ?? ""), fen: m.fen, moves, msLeft: num(m.msLeft), at: now };
+}
+
+export function result(m: Raw): Result | null {
+  if (typeof m.turn !== "string") return null;
+  return {
+    turn: m.turn, level: num(m.level, 1), arrived: m.arrived === true, fired: m.fired === true, weapon: String(id(m.weapon) ?? ""), reason: str(m.reason),
+    move: m.move === true,
+    stops: (Array.isArray(m.stops) ? m.stops : []).slice(0, 3).map((s) => s === true),
+    crates: Math.max(0, num(m.crates)),
+    health: Math.max(0, num(m.health)),
+    gained: list(m.gained).slice(0, 8).map((g) => ({ name: str(g.name, "Something"), count: num(g.count, 1) })),
+  };
+}

@@ -1,5 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Session, View } from "../app/session";
+import { Picture } from "../juice/Art";
+import { Home } from "./Home";
+import { Match } from "./Match";
 import { Connect } from "./Scan";
 
 function useView(session: Session): View {
@@ -34,6 +37,7 @@ export function App({ session }: { session: Session }) {
 
   return (
     <main>
+      {/* The trophy button and the announcer's sign sit on the left of this bar (the celebration layer draws them); the light is ours. */}
       <header>
         <span class={`pill ${tone}`} data-link={view.link} role="img" aria-label={view.link === "ready" ? "Connected to your PC" : "Not connected"}
           title={view.link === "ready" ? "Connected" : "Not connected"} />
@@ -49,8 +53,9 @@ export function App({ session }: { session: Session }) {
           {problem.action === "use-here" && <button class="primary" data-action="use-here" onClick={() => session.useHere()}>Use it here</button>}
           {problem.action === "reload" && <button class="primary" onClick={() => location.reload()}>Update now</button>}
         </section>
-      ) : connected ? <Connected view={view} /> : (
+      ) : connected ? <Connected session={session} view={view} /> : (
         <section class="card center" data-screen="waiting">
+          <Picture kind="dud" size={120} />
           <div class="spinner" aria-hidden="true" />
           <h1>{title}</h1>
           <p>{hint}</p>
@@ -63,18 +68,10 @@ export function App({ session }: { session: Session }) {
   );
 }
 
-// Paired and talking to the PC: what the PC says, and the way to another PC.
-function Connected({ view }: { view: View }) {
-  const note = view.status?.message;
-  return (
-    <>
-      <section class="card clubhouse center" data-screen="status">
-        <h1>Connected to your PC</h1>
-        {note ? <p class="note-line" role="alert">{note}</p> : <p class="note-line">Keep Melange running on your PC.</p>}
-      </section>
-      <footer class="settings">
-        <button class="quiet" data-action="other-pc" onClick={() => dispatchEvent(new Event("melange-rescan"))}>Connect to a different PC</button>
-      </footer>
-    </>
-  );
+function Connected({ session, view }: { session: Session; view: View }) {
+  const { status } = view;
+  // No match to play from this phone: the clubhouse.
+  if (!status) return <section class="card center"><div class="spinner" /><p>Getting the game…</p></section>;
+  if (status.game !== "match" || !status.controller) return <Home view={view} />;
+  return <Match session={session} view={view} />;
 }

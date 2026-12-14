@@ -8,3 +8,77 @@ export const UPDATE_PC = "Melange on your PC is out of date. Update Melange on y
 export const REPLACED = "Melange is now open in another window or on another phone.";
 export const NO_ROOM = "Can't find your PC yet. Keep Melange open on your PC. If this stays, press Connect phone and scan again.";
 
+const ACK: Record<string, string> = {
+  stale_turn: "That turn is over.",
+  not_your_turn: "It is not your turn.",
+  bad_weapon: "That weapon is not available now. Pick another.",
+  bad_target: "That target is not available now. Pick another.",
+  bad_level: "Your move could not be scored.",
+  duplicate: "Already received.",
+  too_late: "Too late for this turn.",
+};
+export const ackText = (code: string, message: string) => message || ACK[code] || "Your PC could not use that.";
+
+const REASON: Record<string, string> = {
+  ok: "",
+  no_order: "No order arrived in time, so your worm stayed put and picked the nearest enemy.",
+  no_answer: "No chess move arrived in time, so your worm played at level 1.",
+  unreachable: "Your worm could not get all the way to the marker.",
+  walk_failed: "Your worm got stuck on the way to the marker.",
+  fallback_shot: "The shot you chose was not possible, so your worm took another one.",
+  no_shot: "Your worm had no clear shot from where it ended up, so it held its fire and skipped the turn.",
+  target_gone: "Your target was already gone, so your worm held its fire and skipped the turn.",
+  weapon_gone: "That weapon was no longer there, so your worm held its fire and skipped the turn.",
+  turn_ended: "The turn ended before your worm could fire.",
+  error: "Something went wrong on the PC, so your worm skipped the turn.",
+};
+/** An unknown code is not shown to the player. */
+export function reasonText(reason: string, move = false, stops = 0): string {
+  if (move && reason === "turn_ended") return "The turn ended before your worm finished walking.";
+  if (stops > 1 && reason === "unreachable") return "Your worm could not reach every stop.";
+  if (stops > 1 && reason === "walk_failed") return "Your worm got stuck on the way.";
+  return REASON[reason] ?? "";
+}
+const listed = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] ?? "");
+/** Which stops were reached; "" when there is nothing to say (one stop that was not: the reason says it). */
+export function stopsText(stops: boolean[]): string {
+  if (!stops.length) return "";
+  const names = (reached: boolean) => listed(stops.flatMap((s, i) => (s === reached ? [`stop ${i + 1}`] : [])));
+  if (stops.every((s) => s)) return stops.length === 1 ? "Your worm got where you sent it." : `Your worm reached all ${stops.length} stops.`;
+  if (stops.every((s) => !s)) return stops.length === 1 ? "" : "Your worm reached none of your stops.";
+  return `Your worm reached ${names(true)}, but not ${names(false)}.`;
+}
+/** What the walk brought in, as the game showed it; "" for nothing. */
+export function pickupText(r: { crates: number; health: number; gained: { name: string; count: number }[] }): string {
+  const got = r.gained.map((g) => (g.count > 1 ? `${g.count} \u00d7 ${g.name}` : g.name));
+  if (r.health) got.push(`+${r.health} health`);
+  if (!r.crates) return got.length ? `Picked up: ${listed(got)}.` : "";
+  const boxes = r.crates === 1 ? "a crate" : `${r.crates} crates`;
+  return got.length ? `Picked up ${boxes}: ${listed(got)}.` : `Picked up ${boxes}.`;
+}
+/** "kWeaponHolyHandGrenade" as "Holy Hand Grenade", for a weapon the list of this turn does not name. */
+export const weaponWords = (id: string) => id.replace(/^k[A-Z][a-z]+/, "").replace(/([a-z])([A-Z])/g, "$1 $2") || id;
+/** Time kept back at the end of the turn for the worm to walk and shoot (protocol section 6). */
+export const ANSWER_RESERVE_MS = 25_000;
+/** Also taken off what is shown: a move played as the clock runs out still has to reach the game. */
+export const ANSWER_TRAVEL_MS = 5_000;
+/** The one table of level names: puzzle, reveal, postcard and shelf all say a level this way. */
+export const LEVELS = ["Sleepy", "Wobbly", "Steady", "Sharp", "Ace", "Legend"] as const;
+const clampLevel = (level: number) => Math.max(1, Math.min(6, Math.round(level) || 1));
+export const levelName = (level: number) => LEVELS[clampLevel(level) - 1]!;
+/** The game's own name for it, shown small for players who know it. */
+export const cpuName = (level: number) => (clampLevel(level) >= 6 ? "God" : `CPU ${clampLevel(level)}`);
+/** How a level aims, in a few words. */
+const AIM = ["wild aim", "shaky aim", "fair aim", "good aim", "sharp aim", "perfect aim"];
+const FEET = ["sleepy feet", "wobbly feet", "steady feet", "quick feet", "nimble feet", "dancing feet"];
+
+/** What the level means for this order, in plain words: built from the plan and the level only. */
+export function levelMeaning(level: number, plan: { stops: number; weapon: string | null; target: string | null } | null): string[] {
+  const n = clampLevel(level);
+  const out: string[] = [];
+  if (plan && plan.stops > 0) out.push(`${plan.stops === 1 ? "Walks to the stop" : plan.stops === 2 ? "Walks to both stops" : `Walks to all ${plan.stops} stops`}, ${FEET[n - 1]}`);
+  if (plan?.weapon) out.push(`${plan.weapon}${plan.target ? ` at ${plan.target}` : ""}, ${AIM[n - 1]} (${n} of 6)`);
+  else if (plan) out.push(plan.stops ? "No shot this turn" : "Stays put");
+  else out.push(`Aims with ${AIM[n - 1]} (${n} of 6)`);
+  return out;
+}
