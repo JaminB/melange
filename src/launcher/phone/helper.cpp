@@ -282,6 +282,7 @@ public:
             } else if (brain_.PollWanted()) {
                 brain_.Poll();
             }
+            brain_.PumpIcons();
             relay_.Tick(now);
             UpdateProblem(now);
             WriteStatus(false);

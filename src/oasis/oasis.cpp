@@ -153,6 +153,7 @@ class Oasis final : public Module {
         providers::InstallLua();
         providers::InstallMods();
         providers::InstallRules();
+        providers::InstallWeaponIcons();
         providers::InstallIni();
         providers::InstallMcp();
         providers::InstallLevels();

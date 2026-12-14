@@ -42,6 +42,11 @@ constexpr int kMaxSide = 168;   // cells of the terrain grid each way: a full on
 constexpr size_t kMaxThings = 96, kBlastsASecond = 8;
 constexpr double kDeep = 20;    // this far under the water, a thing is not on the screen
 constexpr int kMaxStops = 3;
+// Weapon pictures (section 12): a relay takes 30 messages a second from the helper and everything else has to fit too.
+constexpr double kIconsASecond = 8, kIconBurst = 24;
+constexpr size_t kMaxWeapons = 128, kMaxWant = 8, kMaxIconQueue = 128, kMaxIconsKept = 256;
+constexpr size_t kMaxIconChars = 40000;            // base64 of a 64x64 PNG, with room: one message, well under a frame
+constexpr uint64_t kWeaponsWaitMs = 1000, kWeaponsAgainMs = 10000;
 // "[x,y,z]" from the phone's array of three numbers, or "".
 std::string Point(const json::Value& d) {
     if (!d.IsArray() || d.items.size() != 3) return {};
@@ -65,6 +70,14 @@ std::string Place(const json::Value* p, double* y = nullptr) {
 bool Base64Url(const std::string& s) {
     return std::all_of(s.begin(), s.end(), [](char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    });
+}
+bool IconHash(const std::string& s) {
+    return s.size() == 32 && std::all_of(s.begin(), s.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+bool Base64Std(const std::string& s) {
+    return !s.empty() && s.size() % 4 == 0 && std::all_of(s.begin(), s.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=';
     });
 }
 bool TurnKey(const std::string& s) {
@@ -150,6 +163,11 @@ void Brain::SetConnected(bool connected) {
         thingsMsg_.clear();
         pendingThings_.clear();
         lastBlast_ = 0;   // the next game counts from 1
+        readingWeapons_ = readingIcons_ = weaponsReady_ = noWeapons_ = false;   // the next game may be newer
+        weaponsAt_ = 0;
+        weaponsMsg_.clear();
+        iconHashes_.clear();
+        iconQueue_.clear();
     }
     wantPoll_ = connected;
     SendStatus(false);
@@ -163,6 +181,11 @@ void Brain::SetProblem(const std::string& words) {
 void Brain::ClearMatch() {
     ++epoch_;
     polling_ = readingOptions_ = readingTerrain_ = false;
+    readingWeapons_ = readingIcons_ = weaponsReady_ = false;
+    weaponsAt_ = 0;
+    weaponsMsg_.clear();
+    iconHashes_.clear();
+    iconQueue_.clear();
     rounds_.clear();
     weapons_.clear();
     stops_ = 0;
@@ -589,6 +612,110 @@ void Brain::OnState(GameApi::Status st, const json::Value& s) {
     ReadOptions();
     OfferPuzzle();
     ReadTerrain();
+    ReadWeapons();
+}
+
+// Again now and then: what a match makes live (renames, replacement icons, clones) is known only once it is running.
+void Brain::ReadWeapons() {
+    if (!Controller() || noWeapons_ || readingWeapons_) return;
+    if (weaponsAt_ && clock_() - weaponsAt_ < (weaponsReady_ ? kWeaponsAgainMs : kWeaponsWaitMs)) return;
+    weaponsAt_ = clock_();
+    readingWeapons_ = true;
+    Submit([this, game = &game_, epoch = epoch_]() -> std::function<void()> {
+        auto w = std::make_shared<json::Value>();
+        const GameApi::Status st = game->Weapons("{}", w.get());
+        return [this, epoch, st, w] {
+            if (epoch != epoch_) return;
+            readingWeapons_ = false;
+            if (st == GameApi::Status::NoMentat) noWeapons_ = true;   // an older game: the app draws its own
+            else if (st == GameApi::Status::Ok && Controller()) OnWeapons(*w);
+        };
+    }, false);
+}
+
+void Brain::OnWeapons(const json::Value& w) {
+    const json::Value* ws = w.IsObject() ? w.Get("weapons") : nullptr;
+    if (!ws || !ws->IsArray()) return;
+    weaponsReady_ = Flag(w, "ready");
+    jm::Arr list;
+    std::set<std::string> hashes;
+    size_t n = 0;
+    for (const json::Value& e : ws->items) {
+        if (!e.IsObject() || n >= kMaxWeapons) continue;
+        const std::string id = Str(e, "id", 81), name = Str(e, "name", 60), icon = Str(e, "icon", 33);
+        if (id.empty() || id.size() > 80 || name.empty()) continue;
+        jm::Obj o;
+        o.Str("id", id).Str("name", name);
+        if (IconHash(icon)) {
+            o.Str("icon", icon);
+            hashes.insert(icon);
+        }
+        list.Raw(o.End());
+        ++n;
+    }
+    iconHashes_ = std::move(hashes);
+    std::string msg = jm::Obj().Str("type", "weapons").Raw("list", list.End()).End();
+    if (msg == weaponsMsg_) return;
+    weaponsMsg_ = std::move(msg);
+    send_(weaponsMsg_);
+}
+
+void Brain::WantIcons(const json::Value& m) {
+    const json::Value* want = m.Get("want");
+    if (!want || !want->IsArray()) return;
+    for (size_t i = 0; i < want->items.size() && i < kMaxWant; ++i) {
+        const json::Value& h = want->items[i];
+        if (!h.IsString() || !iconHashes_.count(h.string) || iconQueue_.size() >= kMaxIconQueue) continue;
+        if (std::find(iconQueue_.begin(), iconQueue_.end(), h.string) == iconQueue_.end()) iconQueue_.push_back(h.string);
+    }
+    PumpIcons();
+}
+
+void Brain::PumpIcons() {
+    const uint64_t now = clock_();
+    iconTokens_ = iconTokensAt_ ? std::min(kIconBurst, iconTokens_ + static_cast<double>(now - iconTokensAt_) * kIconsASecond / 1000) : kIconBurst;
+    iconTokensAt_ = now;
+    std::vector<std::string> missing;
+    for (auto it = iconQueue_.begin(); it != iconQueue_.end();) {
+        const auto png = iconPng_.find(*it);
+        if (png == iconPng_.end()) {
+            if (missing.size() < kMaxWant) missing.push_back(*it);
+            ++it;
+        } else if (iconTokens_ >= 1) {
+            --iconTokens_;
+            send_(jm::Obj().Str("type", "icon").Str("hash", *it).Str("png", png->second).End());
+            it = iconQueue_.erase(it);
+        } else ++it;
+    }
+    if (missing.empty() || readingIcons_ || !connected_) return;
+    readingIcons_ = true;
+    jm::Arr list;
+    for (const std::string& h : missing) list.Str(h);
+    Submit([this, game = &game_, params = jm::Obj().Raw("want", list.End()).End(), missing, epoch = epoch_]() -> std::function<void()> {
+        auto r = std::make_shared<json::Value>();
+        const GameApi::Status st = game->Weapons(params, r.get());
+        return [this, epoch, st, r, missing] {
+            if (epoch != epoch_) return;
+            readingIcons_ = false;
+            OnIcons(st == GameApi::Status::Ok ? *r : json::Value{}, missing);
+        };
+    }, false);
+}
+
+void Brain::OnIcons(const json::Value& reply, const std::vector<std::string>& asked) {
+    if (const json::Value* list = reply.IsObject() ? reply.Get("icons") : nullptr; list && list->IsArray())
+        for (const json::Value& e : list->items) {
+            if (!e.IsObject()) continue;
+            const std::string hash = Str(e, "hash", 33), png = Str(e, "png", kMaxIconChars + 1);
+            if (std::find(asked.begin(), asked.end(), hash) == asked.end() || png.size() > kMaxIconChars || !Base64Std(png)) continue;
+            if (iconPng_.size() >= kMaxIconsKept) iconPng_.clear();
+            iconPng_[hash] = png;
+        }
+    // What the game did not give is dropped: the phone asks again if it still wants it.
+    for (const std::string& h : asked)
+        if (!iconPng_.count(h))
+            if (const auto it = std::find(iconQueue_.begin(), iconQueue_.end(), h); it != iconQueue_.end()) iconQueue_.erase(it);
+    PumpIcons();
 }
 
 void Brain::Ack(const std::string& id, const std::string& code) {
@@ -669,6 +796,7 @@ void Brain::SetGameMessage(const std::string& message) {
 void Brain::Resync() {
     SendStatus(true);
     if (!gameMsg_.empty()) send_(gameMsg_);
+    if (!weaponsMsg_.empty()) send_(weaponsMsg_);
     if (!stateMsg_.empty()) send_(stateMsg_);
     if (!thingsMsg_.empty()) send_(thingsMsg_);
     if (!terrain_.rows.empty()) send_(TerrainMsg(0, terrain_.rows.size()));
@@ -781,6 +909,7 @@ void Brain::OnPhone(const std::string& text) {
     if (text.size() > 8192 || !json::Parse(text, &m, &e) || !m.IsObject()) return;
     const std::string type = Str(m, "type", 16);
     if (type == "sync") return Resync();
+    if (type == "icons") return WantIcons(m);
     if (type == "ping") return send_(jm::Obj().Str("type", "pong").Raw("t", NumJson(Num(m, "t"))).UInt("pc", clock_()).End());
     const json::Value* idv = m.Get("id");
     if (!idv || !idv->IsString() || idv->string.empty() || idv->string.size() > 64) return;

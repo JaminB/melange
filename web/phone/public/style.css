@@ -63,6 +63,10 @@ main:has([data-screen="match"]) { display: flex; flex-direction: column; min-hei
 .map-chips { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; max-width: calc(100% - 16px); }
 .map-hint { position: absolute; left: 50%; top: 10px; translate: -50% 0; margin: 0; pointer-events: none; white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; gap: 4px; }
+/* A weapon's picture: the game's panel tile when this phone has it, else our drawing. */
+.wicon { display: inline-block; flex: none; vertical-align: middle; border-radius: 6px; }
+img.wicon { outline: 2px solid var(--ink); outline-offset: -1px; background: var(--paper-deep); }
+.rail .wicon, .stakes .wicon, .ticks .wicon { margin-right: 2px; }
 .stop text { text-anchor: middle; fill: var(--ink, #2a1a3a); pointer-events: none; font-weight: 700; }
 .sheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; background: #0009; }
 .sheet-card { width: 100%; max-width: 34rem; max-height: 85vh; max-height: 85dvh; overflow-y: auto; background: var(--panel); border: 3px solid var(--line); border-radius: 20px 20px 0 0; padding: 8px 12px max(14px, env(safe-area-inset-bottom)); }

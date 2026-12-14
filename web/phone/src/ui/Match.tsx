@@ -8,6 +8,8 @@ import { answerClock, levelName } from "../app/text";
 import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
 import { Countdown } from "./Countdown";
 import { useLive } from "./LiveView";
+import { armName } from "../app/arsenal";
+import { WeaponIcon } from "./WeaponIcon";
 import { teamShape } from "./MapToken";
 import { NotifyOffer } from "./Notify";
 import { WorldMap } from "./Orders";
@@ -103,7 +105,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
             <small><i>1</i> Walk</small><b>{planner.stops.length ? `${planner.stops.length} ${planner.stops.length === 1 ? "stop" : "stops"}` : "Stay put"}</b>
           </button>
           <button data-step="shoot" aria-current={!brain && step === "shoot" ? "step" : undefined} onClick={() => setStep("shoot")}>
-            <small><i>2</i> Shoot</small><b>{planner.moveOnly ? "Just walk" : planner.weapon?.name ?? "…"}</b>
+            <small><i>2</i> Shoot</small><b>{planner.moveOnly ? "Just walk" : planner.weapon ? <><WeaponIcon view={view} id={planner.weapon.id} size={20} /> {armName(view.arsenal, planner.weapon.id, planner.weapon.name)}</> : "…"}</b>
           </button>
           <button data-step="brain" aria-current={brain ? "step" : undefined} disabled={!ordering || !puzzle} onClick={() => { planner.flush(); setStep("brain"); }}>
             <small><i>3</i> Brain</small><b>{!ordering ? "On your turn" : level !== null ? levelName(level) : view.answer?.message.turn === turn?.turn ? "Played ✓" : "Your move!"}</b>
@@ -113,6 +115,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
       )}
       {brain ? (
         <PuzzleBoard view={view} onPlay={play} waiting={!!pending}
+          shooting={planner.missing || planner.moveOnly ? null : planner.weapon?.id ?? null}
           stakes={`${planner.saved ? "✓ Plan saved" : planner.missing ? "No plan saved: your worm picks the nearest enemy" : "Saving your plan"}${planner.missing ? "." : `: ${planWords(planner, view)}.`}`} />
       ) : planning ? (
         <PlanView session={session} view={view} planner={planner} ahead={!ordering} onBrain={() => setStep("brain")} onDone={() => setAhead(false)} live={live} />

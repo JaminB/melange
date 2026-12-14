@@ -84,6 +84,8 @@ GameApi::Status OasisGame::Terrain(const std::string& map, long long have, json:
     return Call("mod.mentat.terrain", jm::Obj().Str("map", map).Int("have", have).End(), out);
 }
 
+GameApi::Status OasisGame::Weapons(const std::string& params, json::Value* out) { return Call("weapons.icons", params, out); }
+
 GameApi::Status OasisGame::Social(const std::string& method, const std::string& params, json::Value* out) {
     for (const char* allowed : {"lobby.status", "lobby.host", "lobby.join", "lobby.leave", "lobby.ready", "lobby.start", "friends.list", "friends.send"}) {
         if (method != allowed) continue;

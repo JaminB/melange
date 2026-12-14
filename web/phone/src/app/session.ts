@@ -3,9 +3,11 @@
 import { b64, type Bytes, unb64 } from "../proto/bytes";
 import { type ChannelEvent, SecureChannel } from "../proto/channel";
 import { generateKeyPair, pairedJoin } from "../proto/crypto";
+import { type Arm, armOf, arsenal, IconBook, type Kept } from "./arsenal";
 import { parseLink } from "../proto/link";
 import type { Peer, Signal } from "./direct";
 import { TALK_TEXT } from "./chat";
+import { memoryValue, type Value } from "./kv";
 import * as M from "./messages";
 import type { Saved, Store } from "./store";
 import { type Terrain, terrain } from "./terrain";
@@ -75,6 +77,10 @@ export interface View {
   chat: M.Chat | null;
   /** The last thing this player said, until the PC answers. */
   talk: Command | null;
+  /** Every weapon's name as this player's game has it (section 12); empty with a PC that does not say. */
+  arsenal: Arm[];
+  /** The pictures this phone has, by hash, as data URLs. */
+  icons: ReadonlyMap<string, string>;
 }
 
 export interface SessionOptions {
@@ -94,6 +100,8 @@ export interface SessionOptions {
   setupMs?: number;
   /** The wait before the next attempt, doubling to 5 min. */
   directRetryMs?: number;
+  /** Where the weapon pictures are kept; left out: in memory. */
+  icons?: Value<Kept>;
 }
 
 /** One attempt at the direct connection. `active`: the app messages are on it. */
@@ -113,7 +121,7 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
-  social: null, lobby: null, asks: [], join: null, chat: null, talk: null,
+  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, arsenal: [], icons: new Map(),
 };
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
@@ -153,7 +161,24 @@ export class Session {
   /** Table talk sent and not yet answered, oldest first (`view.talk` is only the latest, for the screen). */
   private talks: Command[] = [];
 
-  constructor(private readonly o: SessionOptions) {}
+  private readonly book: IconBook;
+
+  constructor(private readonly o: SessionOptions) {
+    this.book = new IconBook(o.icons ?? memoryValue<Kept>(), (want) => {
+      const channel = this.current();
+      if (!channel?.ready) return false;
+      void channel.send({ type: "icons", want });
+      return true;
+    }, () => this.set({ icons: this.book.urls }), () => this.now());
+  }
+
+  /** The weapons the player is choosing between first, then what else the PC named. */
+  private wantIcons() {
+    const { arsenal: list, options } = this.view;
+    if (!list.length) return;
+    const first = (options?.weapons ?? []).map((w) => armOf(list, w.id)?.icon ?? "");
+    void this.book.want([...first, ...list.map((a) => a.icon)].filter(Boolean));
+  }
 
   subscribe(f: () => void) {
     this.listeners.add(f);
@@ -172,6 +197,7 @@ export class Session {
   /** `link` is what the app was opened with, if it was opened from a code. */
   async start(link?: string) {
     this.saved = await this.o.store.load();
+    void this.book.load();
     this.set({ loaded: true, paired: !!(this.saved.paired || this.saved.pending) });
     if (link && (await this.pair(link))) return;
     this.connect();
@@ -188,7 +214,7 @@ export class Session {
     this.talks = [];
     this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link, pendingAt: Date.now() };
     await this.o.store.save(this.saved);
-    this.set({ ...EMPTY, loaded: true, paired: true });
+    this.set({ ...EMPTY, loaded: true, paired: true, icons: this.book.urls });
     this.connect();
     return true;
   }
@@ -370,6 +396,7 @@ export class Session {
   private tick() {
     const d = this.direct;
     const ping = this.o.pingMs ?? 2000;
+    if (this.view.arsenal.length) this.book.tick();
     if (!d?.active && (this.clock.length < 5 || this.now() - this.pingedAt >= 5 * ping)) this.ping();
     if (!d) return this.tryDirect();
     if (d.active) {
@@ -462,8 +489,9 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null,
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, arsenal: [],
         power: this.view.power?.ok === false ? null : this.view.power });
+      this.book.reset();
       void this.channel?.send({ type: "sync", app: this.o.app });
       this.ping();
       this.resend();
@@ -519,7 +547,7 @@ export class Session {
         const game = m.game as M.Game;
         if (!["closed", "menu", "lobby", "match"].includes(game)) return;
         const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
-        if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, result: null, order: null, answer: null });
+        if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, result: null, order: null, answer: null, arsenal: [] });
         this.set(patch);
         this.offered = m.direct === true;
         this.videoOffered = m.video === true;
@@ -576,6 +604,14 @@ export class Session {
       }
       case "options":
         this.set({ options: M.options(m) });
+        this.wantIcons();
+        return;
+      case "weapons":
+        this.set({ arsenal: arsenal(m) });
+        this.wantIcons();
+        return;
+      case "icon":
+        void this.book.receive(m.hash, m.png);
         return;
       case "puzzle":
         this.set({ puzzle: M.puzzle(m, this.now()) });

@@ -113,38 +113,13 @@ bool ReadAll(const std::wstring& path, std::vector<uint8_t>* out) {
 
 void Work(std::shared_ptr<Build> b) {
     const auto t0 = std::chrono::steady_clock::now();
-    auto fail = [&](std::string why) {
-        b->why = std::move(why);
+    auto fail = [&](std::string reason) {
+        b->why = std::move(reason);
         b->state = 2;
     };
     IconAtlas atlas;
-    {
-        std::vector<uint8_t> bytes;
-        if (!ReadAll(b->bundle, &bytes)) return fail("Data\\Bundles\\Bundl09.xom could not be read");
-        xom::Document doc;
-        xom::ParseOptions opt;
-        opt.onlyTypes = {"XImage"};
-        std::string err;
-        if (!xom::parse(bytes.data(), bytes.size(), doc, &err, opt)) return fail("Bundl09.xom: " + err);
-        bytes.clear();
-        bytes.shrink_to_fit();
-        int found = 0;
-        for (const xom::Object& o : doc.objects) {
-            if (o.type != "XImage") continue;
-            const xom::Value* name = o.field("Name");
-            if (!name) continue;
-            for (int sheet = 1; sheet <= 3; ++sheet) {
-                if (name->str != "Weapon Panel Icons" + std::to_string(sheet) + ".tga") continue;
-                xom::image::Pixels px;
-                if (!xom::image::ExtractMip(o, 0, px, &err)) return fail(name->str + ": " + err);
-                if (px.channels != 3 || !atlas.PutSheet(sheet, px.data.data(), px.data.size()))
-                    return fail(name->str + " is " + std::to_string(px.width) + "x" + std::to_string(px.height) + "x" +
-                                std::to_string(px.channels) + ", not the 256x256 RGB sheet");
-                ++found;
-            }
-        }
-        if (found != 3) return fail("Bundl09.xom holds " + std::to_string(found) + " of the 3 Weapon Panel Icons sheets");
-    }
+    std::string why;
+    if (!LoadSheets(b->bundle, &atlas, &why)) return fail(why);
     for (const IconJob& j : b->jobs) {
         std::vector<uint8_t> icon;
         std::string err;
@@ -203,6 +178,39 @@ const wm::CloneDecl* FindCloneDecl(std::string_view name, size_t* k) {
     return nullptr;
 }
 }  // namespace
+
+bool LoadSheets(const std::wstring& bundle, IconAtlas* out, std::string* why) {
+    auto fail = [&](std::string reason) {
+        *why = std::move(reason);
+        return false;
+    };
+    std::vector<uint8_t> bytes;
+    if (!ReadAll(bundle, &bytes)) return fail("Data\\Bundles\\Bundl09.xom could not be read");
+    xom::Document doc;
+    xom::ParseOptions opt;
+    opt.onlyTypes = {"XImage"};
+    std::string err;
+    if (!xom::parse(bytes.data(), bytes.size(), doc, &err, opt)) return fail("Bundl09.xom: " + err);
+    bytes.clear();
+    bytes.shrink_to_fit();
+    int found = 0;
+    for (const xom::Object& o : doc.objects) {
+        if (o.type != "XImage") continue;
+        const xom::Value* name = o.field("Name");
+        if (!name) continue;
+        for (int sheet = 1; sheet <= 3; ++sheet) {
+            if (name->str != "Weapon Panel Icons" + std::to_string(sheet) + ".tga") continue;
+            xom::image::Pixels px;
+            if (!xom::image::ExtractMip(o, 0, px, &err)) return fail(name->str + ": " + err);
+            if (px.channels != 3 || !out->PutSheet(sheet, px.data.data(), px.data.size()))
+                return fail(name->str + " is " + std::to_string(px.width) + "x" + std::to_string(px.height) + "x" +
+                            std::to_string(px.channels) + ", not the 256x256 RGB sheet");
+            ++found;
+        }
+    }
+    if (found != 3) return fail("Bundl09.xom holds " + std::to_string(found) + " of the 3 Weapon Panel Icons sheets");
+    return true;
+}
 
 std::vector<WeaponRow> Rows(std::string_view styleKey) {
     std::vector<WeaponRow> rows = CachedRows();

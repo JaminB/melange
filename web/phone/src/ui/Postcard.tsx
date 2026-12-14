@@ -4,6 +4,7 @@
 // dismiss. With the live picture of the player's own game on, a still of it at the moment the turn ended rides along.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MatchSnapshot } from "../app/match";
+import { armName, namedGains } from "../app/arsenal";
 import { same } from "../app/messages";
 import { fitBox } from "../app/plan";
 import type { View } from "../app/session";
@@ -11,6 +12,7 @@ import { landBox } from "../app/terrain";
 import { cpuName, levelName, pickupText, reasonText, stopsText, weaponWords } from "../app/text";
 import { awardOf, onAward } from "../juice/bus";
 import { useLandImage } from "./Orders";
+import { WeaponIcon } from "./WeaponIcon";
 
 export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapshot; snapshot: string | null }) {
   const result = view.result!;
@@ -19,12 +21,13 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
   const award = awardOf(result.turn);
   const rec = log.last?.turn === result.turn ? log.last : null;
   const worm = view.world?.worms.find((w) => same(w.id, rec?.worm ?? view.options?.worm));
-  const weapon = result.weapon ? view.options?.weapons.find((w) => String(w.id) === result.weapon)?.name ?? weaponWords(result.weapon) : "";
+  const weapon = result.weapon ? armName(view.arsenal, result.weapon, view.options?.weapons.find((w) => String(w.id) === result.weapon)?.name ?? weaponWords(result.weapon)) : "";
+  const got = namedGains(result, view.arsenal);
   const walked = !!view.order && view.order.ok === true && !!view.order.message.dest;
   const lines: [string, string][] = [];
   const stops = stopsText(result.stops);
   if (result.stops.length ? stops : result.arrived && walked) lines.push(["stops", stops || "Your worm got where you sent it."]);
-  if (pickupText(result)) lines.push(["pickup", pickupText(result)]);
+  if (pickupText(got)) lines.push(["pickup", pickupText(got)]);
   lines.push(["shot", result.move ? "Move only, so it did not shoot." : result.fired ? `It fired${weapon ? `: ${weapon}` : ""}.` : "It did not fire."]);
   if (rec && rec.dealt > 0) lines.push(["dealt", `${rec.dealt} damage to the other side.`]);
   const why = reasonText(result.reason, result.move, result.stops.length);
@@ -43,7 +46,11 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
         {snapshot && <img class="snap" src={snapshot} alt="Your game at the end of the turn" />}
       </div>
       <ul class="ticks">{lines.map(([k, t]) => (   // a tick is for what was done: what was not gets a bullet
-        <li key={k} data-result={k} data-missed={(k === "stops" && result.stops.length > 0 && !result.stops.every(Boolean)) || (k === "shot" && !result.fired && !result.move) || undefined}>{t}</li>
+        <li key={k} data-result={k} data-missed={(k === "stops" && result.stops.length > 0 && !result.stops.every(Boolean)) || (k === "shot" && !result.fired && !result.move) || undefined}>
+          {k === "shot" && result.fired && result.weapon && <WeaponIcon view={view} id={result.weapon} />}
+          {k === "pickup" && result.gained.map((g, i) => <WeaponIcon key={i} view={view} id={g.id || g.name} />)}
+          {t}
+        </li>
       ))}</ul>
     </section>
   );

@@ -254,6 +254,26 @@ struct FakeGame : ph::GameApi {
         *out = P(terrain);
         return terrainStatus;
     }
+    // weapons.icons: the list, and the pictures that are asked for.
+    Status weaponsStatus = Status::NoMentat;
+    std::string weapons;
+    std::map<std::string, std::string> pictures;
+    std::vector<std::string> weaponCalls;
+    Status Weapons(const std::string& params, json::Value* out) override {
+        weaponCalls.push_back(params);
+        if (weaponsStatus != Status::Ok) return weaponsStatus;
+        const json::Value p = P(params);
+        const json::Value* want = p.Get("want");
+        if (!want) {
+            *out = P(weapons);
+            return Status::Ok;
+        }
+        jm::Arr icons;
+        for (const json::Value& h : want->items)
+            if (pictures.count(h.string)) icons.Raw(jm::Obj().Str("hash", h.string).Str("png", pictures[h.string]).End());
+        *out = P(jm::Obj().Bool("ready", true).Raw("icons", icons.End()).End());
+        return Status::Ok;
+    }
     Command Order(const std::string& t, const std::string& d, const std::string& w, const std::string& g, const std::string& stops,
                   bool fire) override {
         calls.push_back("order " + t + " " + d + " " + w + " " + g + (stops.empty() ? "" : " stops " + stops) + (fire ? "" : " move"));
@@ -736,6 +756,64 @@ void TestTerrain() {
     r.out.clear();
     r.brain.OnPhone(R"({"type":"sync","app":"1"})");
     Expect(r.Last("terrain").empty(), "the land goes with the match");
+}
+
+// Weapon names and pictures (protocol section 12).
+void TestWeapons() {
+    {
+        Rig r;
+        r.Start();   // an older Melange in the game: no such method
+        r.now += 20000;
+        r.brain.Poll();
+        Expect(r.Last("weapons").empty() && r.game.weaponCalls.size() == 1, "an older game is asked once and nothing is sent");
+    }
+    Rig r;
+    r.game.weaponsStatus = ph::GameApi::Status::Ok;
+    const std::string a(32, 'a'), b(32, 'b'), c(32, 'c'), d(32, 'd');
+    r.game.weapons = R"({"ready":false,"weapons":[{"id":"kWeaponBazooka","name":"Bazooka"}]})";
+    r.Start();
+    Expect(r.Last("weapons") == R"({"type":"weapons","list":[{"id":"kWeaponBazooka","name":"Bazooka"}]})", "names before the pictures are read: " + r.Last("weapons"));
+    r.game.weapons = R"({"ready":true,"weapons":[{"id":"kWeaponBazooka","name":"Ripper","icon":")" + a + R"(","path":"C:/x"},)" +
+                     R"({"id":"kWeaponAcidSpitter","name":"Acid Spitter","icon":")" + b + R"("},{"id":"kUtilityGirder","name":"Girder","icon":"../x"},)" +
+                     R"({"id":"kWeaponSheep","name":"Sheep","icon":")" + c + R"("},{"id":"kWeaponGrenade","name":"Grenade","icon":")" + d + R"("},{"name":"no id"}]})";
+    r.game.pictures = {{a, "aGk="}, {b, "aGVsbG8="}, {c, "<svg>"}};
+    r.now += 500;
+    r.out.clear();
+    r.brain.Poll();
+    Expect(r.Last("weapons").empty(), "not asked again within a second");
+    r.now += 600;
+    r.brain.Poll();
+    const std::string list = r.Last("weapons");
+    Expect(Has(list, "\"name\":\"Ripper\",\"icon\":\"" + a + "\"") && Has(list, R"({"id":"kUtilityGirder","name":"Girder"})") &&
+               !Has(list, "C:/x") && !Has(list, "no id"),
+           "the list rebuilt, a bad hash left out: " + list);
+    auto want = [&](const std::string& hashes) {
+        r.out.clear();
+        r.brain.OnPhone(R"({"type":"icons","want":)" + hashes + "}");
+        return r.out;
+    };
+    const size_t calls = r.game.weaponCalls.size();
+    Expect(want("[\"" + std::string(32, 'e') + "\",\"x\",7]").empty() && r.game.weaponCalls.size() == calls, "only listed hashes go to the game");
+    const auto got = want("[\"" + a + "\",\"" + b + "\",\"" + c + "\",\"" + d + "\"]");
+    Expect(got.size() == 2 && got[0] == "{\"type\":\"icon\",\"hash\":\"" + a + "\",\"png\":\"aGk=\"}" && Has(got[1], b),
+           "one message a picture; one that is not base64 or not there is dropped: " + std::to_string(got.size()));
+    Expect(r.game.weaponCalls.size() == calls + 1, "asked of the game once");
+    Expect(want("[\"" + a + "\"]").size() == 1 && r.game.weaponCalls.size() == calls + 1, "a picture is kept by its hash");
+    // Paced: a burst, then a few a second.
+    size_t sent = 0;
+    for (int i = 0; i < 100; ++i) sent += want("[\"" + a + "\"]").size();
+    Expect(sent < 25, "no flood: " + std::to_string(sent));
+    r.out.clear();
+    r.now += 1000;
+    r.brain.PumpIcons();
+    Expect(!r.out.empty() && r.out.size() <= 8, "the rest follow");
+    r.out.clear();
+    r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+    Expect(r.Last("weapons") == list, "sync sends the list");
+    r.brain.OnGameState(P(R"({"matchSerial":3,"match":{"inMatch":false}})"));
+    r.out.clear();
+    r.brain.OnPhone(R"({"type":"sync","app":"1"})");
+    Expect(r.Last("weapons").empty() && want("[\"" + a + "\"]").empty(), "gone with the match");
 }
 
 // ---------------------------------------------------------------- Melange.ini
@@ -2660,6 +2738,7 @@ int main() {
     TestThings();
     TestNotify();
     TestReconnectRound();
+    TestWeapons();
     TestPower();
     TestWinGame(dir);
     TestIni(dir);

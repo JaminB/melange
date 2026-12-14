@@ -5,13 +5,14 @@ import { FILES, moveWords, movesBetween, PIECE_NAME, pieces, squares, targetsFro
 import { gradedFor } from "../app/plan";
 import { cpuName, levelName } from "../app/text";
 import type { View } from "../app/session";
+import { WeaponIcon } from "./WeaponIcon";
 
 // Filled glyphs for both sides, coloured by style; U+FE0E keeps phones from drawing them as pictures.
 const GLYPH: Record<string, string> = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
 const glyph = (p: string) => GLYPH[p.toLowerCase()] + "︎";
 
 /** `stakes`: what the move powers, in one line. `waiting`: Play it was tapped and the plan is still on its way. */
-export function PuzzleBoard({ view, stakes, onPlay, waiting }: { view: View; stakes: string; onPlay(uci: string): void; waiting: boolean }) {
+export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view: View; stakes: string; shooting: unknown; onPlay(uci: string): void; waiting: boolean }) {
   const puzzle = view.puzzle!;
   const [from, setFrom] = useState<string | null>(null);
   const [to, setTo] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export function PuzzleBoard({ view, stakes, onPlay, waiting }: { view: View; sta
 
   return (
     <section data-screen="puzzle" data-side={white ? "white" : "black"} data-busy={!locked || undefined}>
-      <p class="stakes" data-hint="stakes">{stakes} <b>Your move sets how well it's done.</b></p>
+      <p class="stakes" data-hint="stakes">{shooting !== null && <WeaponIcon view={view} id={shooting} size={24} />} {stakes} <b>Your move sets how well it's done.</b></p>
       <div class="row chips-row">
         <span class="chip">You play <b>{white ? "White" : "Black"}</b> {white ? "♔" : "♚"}</span>
         <span class="chip">Find the strongest move</span>

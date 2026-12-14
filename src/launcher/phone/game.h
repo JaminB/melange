@@ -1,7 +1,7 @@
 #pragma once
 // The helper's Oasis client and its allow-list (docs/phone-protocol.md section 5). This file is the only place the
 // helper speaks to the game, and it can say exactly this: hello, `sub state | entities | explosions | mod.mentat.remote |
-// friends.msg`, the calls mod.mentat.state | options | order | answer | terrain, built here from checked values, and
+// friends.msg`, the calls mod.mentat.state | options | order | answer | terrain and weapons.icons, built here from checked values, and
 // lobby.status | host | join | leave | ready | start and friends.list | send (section 11). Nothing else has a way through: Oasis
 // also serves lua.eval.
 #include <functional>
@@ -34,6 +34,7 @@ public:
     Status State(json::Value* out) override;
     Status Options(const std::string& turn, json::Value* out) override;
     Status Terrain(const std::string& map, long long have, json::Value* out) override;
+    Status Weapons(const std::string& params, json::Value* out) override;
     Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
                   const std::string& stopsJson, bool fire) override;
     Command Answer(const std::string& turn, int level) override;

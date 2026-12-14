@@ -16,6 +16,8 @@ import { calm, confetti, explode, shake } from "./fx";
 import { awardFor, type Category, comboName, say, streakName } from "./lines";
 import { Burst, Megaphone, Picture, type Tone } from "./Art";
 import { Icon } from "../ui/Icon";
+import { armName } from "../app/arsenal";
+import { WeaponIcon } from "../ui/WeaponIcon";
 import { buzz, isMuted, play, riser, setMuted, unlock } from "./sound";
 import { AWARD_NAMES, collect, loadShelf, saveShelf, type Shelf, TROPHIES } from "./trophies";
 
@@ -27,8 +29,9 @@ const Medal = ({ icon }: { icon: string }) => <span class={`medal medal-${icon}`
 
 /** Good news, bad news, or neither: it colours the announcer's sign. */
 type Mood = "good" | "bad" | "calm";
-interface Line { type: "line"; kind: string; text: string; mood: Mood }
-interface Reveal { type: "reveal"; level: number; line: string; streak: number; meaning: string[] }
+/** `weapon`: the one the line is about, whose picture it then shows. */
+interface Line { type: "line"; kind: string; text: string; mood: Mood; weapon?: string }
+interface Reveal { type: "reveal"; level: number; line: string; streak: number; meaning: string[]; weapon: string | null }
 interface Win { type: "win"; text: string }
 type Payload = Line | Reveal | Win;
 
@@ -53,8 +56,8 @@ function start(session: Session, inbox?: Inbox) {
   };
   const connected = () => session.view.link === "ready";
 
-  const line = (kind: string, mood: Mood, text: string, priority = 3, staleMs = 6000) =>
-    director.push({ where: "line", priority, holdMs: LINE_HOLD_MS, staleMs, payload: { type: "line", kind, text, mood } });
+  const line = (kind: string, mood: Mood, text: string, priority = 3, staleMs = 6000, weapon?: string) =>
+    director.push({ where: "line", priority, holdMs: LINE_HOLD_MS, staleMs, payload: { type: "line", kind, text, mood, weapon } });
   const fx = (f: () => void) => { if (!busy()) f(); };
 
   const step = () => { if (director.step({ busy: busy(), connected: connected() })) changed(); };
@@ -96,9 +99,11 @@ function start(session: Session, inbox?: Inbox) {
     const o = v.order?.ok ? v.order.message : null;
     if (!o) return null;
     const stops = Array.isArray(o.stops) ? o.stops.length : o.dest ? 1 : 0;
-    const weapon = o.fire === false || o.weapon == null ? null : v.options?.weapons.find((w) => same(w.id, o.weapon as string))?.name ?? null;
+    const id = o.fire === false || o.weapon == null ? null : String(o.weapon);
+    const listed = v.options?.weapons.find((w) => same(w.id, id));
+    const weapon = listed ? armName(v.arsenal, listed.id, listed.name) : null;
     const target = o.target == null ? null : v.world?.worms.find((w) => same(w.id, o.target as string))?.name ?? null;
-    return { stops, weapon, target };
+    return { stops, weapon, target, weaponId: listed ? id : null };
   };
 
   const react = (e: Happening) => {
@@ -109,7 +114,8 @@ function start(session: Session, inbox?: Inbox) {
         break;
       case "reveal": {
         const n = Math.max(1, Math.min(6, Math.round(e.level)));
-        const payload: Reveal = { type: "reveal", level: n, line: say(`level${n}` as Category), streak: e.streak, meaning: levelMeaning(n, planned(session.view)) };
+        const plan = planned(session.view);
+        const payload: Reveal = { type: "reveal", level: n, line: say(`level${n}` as Category), streak: e.streak, meaning: levelMeaning(n, plan), weapon: plan?.weaponId ?? null };
         director.push({ where: "stage", priority: 10, holdMs: climbMs(n) + (n === 6 ? 3400 : 2600), staleMs: 60_000, payload });
         break;
       }
@@ -156,7 +162,7 @@ function start(session: Session, inbox?: Inbox) {
         break;
       case "pickup":
         play("coinless"); setTimeout(() => play("yay"), 180); buzz([40, 30, 40, 30, 120]);
-        line("pickup", "good", `${say("pickup")} ${e.text}`, 4, 15_000);
+        line("pickup", "good", `${say("pickup")} ${e.text}`, 4, 15_000, e.gained || undefined);
         break;
       case "order":
         // The plan is saved as it changes, so a saved one is not news; a refused one is.
@@ -263,7 +269,7 @@ function Layer({ model }: { model: Model }) {
         </button>
         {/* The announcer: a sign with a megaphone, no character. */}
         <p class={`bubble sign${said ? ` ${said.mood}` : " empty"}`} role="status" aria-live="polite">
-          {said && <i key={`i${line!.n}`} class="sign-icon" aria-hidden="true"><SignIcon kind={said.kind} /></i>}
+          {said && <i key={`i${line!.n}`} class="sign-icon" aria-hidden="true">{said.weapon ? <WeaponIcon view={view} id={said.weapon} size={30} /> : <SignIcon kind={said.kind} />}</i>}
           {said && <span key={line!.n} data-juice="line" data-kind={said.kind}>{said.text}</span>}
         </p>
         <button class="dock-mute" data-action="mute" aria-pressed={muted} aria-label={muted ? "Sound is off" : "Sound is on"}
@@ -275,7 +281,7 @@ function Layer({ model }: { model: Model }) {
         </button>
       </div>
 
-      {stage?.cue.payload.type === "reveal" && <HighStriker key={stage.n} reveal={stage.cue.payload} done={() => { model.director.endStage(); redraw((n) => n + 1); }} />}
+      {stage?.cue.payload.type === "reveal" && <HighStriker key={stage.n} view={view} reveal={stage.cue.payload} done={() => { model.director.endStage(); redraw((n) => n + 1); }} />}
       {stage?.cue.payload.type === "win" && <WinCard key={stage.n} text={stage.cue.payload.text} />}
 
       {shelfOpen && <TrophyShelf shelf={model.shelf()} fresh={fresh} close={() => setShelf(false)} />}
@@ -287,7 +293,7 @@ function Layer({ model }: { model: Model }) {
  * The reveal as a village-fete high-striker: the puck flies up six rungs and stops at the level; at the top, the bell.
  * Beside it a shell's fuse burns while the puck climbs, then goes off as a burst that says how well it went.
  */
-function HighStriker({ reveal, done }: { reveal: Reveal; done(): void }) {
+function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(): void }) {
   const n = reveal.level;
   const still = calm();
   const [landed, setLanded] = useState(still);
@@ -335,6 +341,7 @@ function HighStriker({ reveal, done }: { reveal: Reveal; done(): void }) {
           <div class="said">
             <strong class="level">{levelName(n)}</strong> <small class="cpu">{cpuName(n)}</small>
             <p class="quote">“{reveal.line}”</p>
+            {reveal.weapon && <WeaponIcon view={view} id={reveal.weapon} size={44} />}
             <ul>{reveal.meaning.map((m) => <li key={m}>{m}</li>)}</ul>
             {reveal.streak > 1 && <p class="streak">{reveal.streak} sharp moves running!</p>}
           </div>

@@ -168,6 +168,7 @@ Phone to helper:
 | `answer` | `id`, `turn`, `uci`, `at` (when the player tapped, in the PC's clock; left out while the phone does not know it) |
 | `game` | `id`, `action` `"start"\|"restart"`, `rev` (from the last `game`); `restart` also `"confirm": true` (section 10) |
 | `ping` | `t` (the phone's clock, ms). Answered by `pong`. No `id`, no `ack`. |
+| `icons` | `want` `[hash,…]`, at most 8: weapon pictures the phone does not have (section 12). No `id`, no `ack`. |
 
 Helper to phone:
 
@@ -185,6 +186,8 @@ Helper to phone:
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
 | `result` | `turn`, `level`, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained` (below) |
 | `ack` | `re`, `ok`, `code`, `message` |
+| `weapons` | `list` `[{"id","name","icon"?}]`: every weapon's panel name and picture hash (section 12) |
+| `icon` | `hash`, `png`: one picture (section 12) |
 | `pong` | `t` (as in the `ping`), `pc` (the PC's clock, ms, from an arbitrary start) |
 
 ### What can be ordered, and what has a shot from here
@@ -333,7 +336,7 @@ sent before it is lost, and the app says so while there is none.
 ## 5. Helper to game (Oasis)
 
 The helper is an ordinary local Oasis client. It sends only: `hello`, `sub state` (`{"hz":5}`), `sub entities` (`{"hz":5,"kinds":["Projectile","Crate"]}`),
-`sub explosions`, `sub mod.mentat.remote`, `sub friends.msg`, `call mod.mentat.state | options | order | answer | terrain`, and
+`sub explosions`, `sub mod.mentat.remote`, `sub friends.msg`, `call mod.mentat.state | options | order | answer | terrain`, `call weapons.icons` (section 12), and
 `call lobby.status | host | join | leave | ready | start` and `friends.list | send` (section 11). It builds these from
 validated fields; nothing from the phone is forwarded verbatim.
 
@@ -343,6 +346,7 @@ validated fields; nothing from the phone is forwarded verbatim.
 | `mod.mentat.options` | `{"turn"}` | the `options` message body |
 | `mod.mentat.order` | `{"turn","dest","weapon","target"}`, and when used `"stops"`, `"fire":false` | `{"ok":bool,"code"}` |
 | `mod.mentat.answer` | `{"turn","level"}` | `{"ok":bool,"code"}` |
+| `weapons.icons` | `{}` or `{"want":[hash,…]}` (at most 16) | `{"ready","weapons":[{"id","name","icon"?}]}` or `{"ready","icons":[{"hash","png"}]}` (docs/oasis.md "Weapon icons") |
 | `mod.mentat.terrain` | `{"map","have"}` | `{"ready":false}`, else `{"ready":true,"map","rev","cols","rows","cell","x0","z0","base","step"}`, with `from` and `data` when there is something newer |
 
 **Entities and explosions.** `entities` is the game-state channel (docs/oasis.md, "Game state"). For a projectile
@@ -794,3 +798,28 @@ from one sender.
   "<name> said something"), Block (dropped at the helper, since there is no link), and a switch: everything, quick
   lines only (text from others shows as "…" and there is no text box), or off.
 - The phone keeps nothing of it: the view is the helper's list, in memory.
+
+## 12. Weapon icons
+
+The app shows every weapon the way the player's own game shows it: the panel picture and name, a mod's clones with
+theirs, and its replacements and renames only while the running match has made them live (docs/oasis.md "Weapon
+icons"). **The pictures are never part of the app or the repository**: they are read at run time from the player's
+game and mods, cross only the channel of section 3, and stay on the player's phone.
+
+- **`weapons`** (helper to phone): the whole list, at most 128 entries, in a match whose team the phone plays; sent
+  when it changes and on `sync`. `id` is the game's name of the weapon or clone ("kWeaponBazooka"), as in `options`,
+  `result.weapon` and `result.gained[].id`; `name` (at most 60 characters) is what the game shows, and is preferred
+  over the `name` of `options` and `gained`. `icon` is 32 lower-case hex digits, the first 16 bytes of the SHA-256 of
+  the PNG; left out where the game has no picture, or not yet (the first list of a match may have names only). The
+  helper reads it again every 10 s, and every second until the game has its pictures ready.
+- **`icons`** (phone to helper): the hashes of `weapons` the phone does not have, the ones it needs first before the
+  rest, at most 8 at a time. Any other hash is ignored.
+- **`icon`** (helper to phone): `png` is standard base64 (with padding) of a 64x64 PNG, at most 40,000 characters, so
+  one message is well inside a frame. One message a picture, **paced**: a burst of 24, then 8 a second, which with
+  everything else stays inside the relay's 30 messages a second (section 1). The phone asks for the next batch when
+  this one has arrived, and again after 6 s for what did not (three times at most).
+- **What the phone takes**: only a hash it asked for, only bytes that start as a 64x64 PNG does and whose SHA-256
+  matches the hash. It keeps at most 256, by hash, in its own storage: a mod that changes a picture changes the hash.
+- A weapon with no picture, and every weapon with an older Melange on the PC (no `weapons` message), gets a drawing of
+  the app's own. An older app ignores `weapons` and `icon`; an older helper ignores `icons`.
+

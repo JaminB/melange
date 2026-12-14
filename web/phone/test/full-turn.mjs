@@ -432,6 +432,15 @@ try {
   check("turn 1: the clock keeps back the 25 s the worm needs", /^1:[23]\d$/.test(clock), clock);
   const holy = page.locator('[data-weapon="kWeaponHolyHandGrenade"]');
   check("turn 1: a weapon with no shot from here can still be picked, and is marked", !(await holy.isDisabled()) && (await holy.getAttribute("data-here")) === "false");
+  // Weapon pictures and names (protocol section 12). With a fixture from a real game only the names differ.
+  const art = (weapon) => page.locator(`[data-weapon="${weapon}"] .wicon`);
+  await page.locator('[data-weapon="kWeaponBazooka"] [data-weapon-icon="game"]').waitFor({ timeout: 20_000 });
+  const src = await art("kWeaponBazooka").getAttribute("src");
+  check("icons: the chip shows the PC's picture, and the name the game shows", src.startsWith("data:image/png;base64,")
+    && (await art("kWeaponBazooka").evaluate((e) => e.complete && e.naturalWidth === 64)) && /Ripper/.test(await text('[data-weapon="kWeaponBazooka"]')));
+  check("icons: a weapon with no picture gets our drawing", (await art("kWeaponShotgun").getAttribute("data-weapon-icon")) === (process.env.MELANGE_ICON_FIXTURE ? "game" : "drawn"));
+  const iconCalls = () => game.calls.filter((c) => c.startsWith("weapons.icons ") && c.includes("want")).length;
+  const fetched = iconCalls();
   await saved();
   check("turn 1: a plan is saved before any tap", game.orders.length === 1 && game.orders[0].weapon && game.orders[0].target !== undefined, JSON.stringify(game.orders[0]));
   await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 120 } });
@@ -454,7 +463,7 @@ try {
   await see('[data-screen="result"]');
   await shot("04-result");
   const result = await text('[data-screen="result"]');
-  check("turn 1: the result is in plain words", /Level 6 · Legend/.test(result) && /got where you sent it/.test(result) && /It fired: Bazooka\./.test(result) && !/kWeapon|_/.test(result), JSON.stringify(result));
+  check("turn 1: the result is in plain words", /Level 6 · Legend/.test(result) && /got where you sent it/.test(result) && /It fired: Ripper\./.test(result) && (await page.locator('[data-result="shot"] [data-weapon-icon="game"]').count()) === 1 && !/kWeapon|_/.test(result), JSON.stringify(result));
 
   // -------- turn 2, the other team's: plan the next turn
   game.nextTurn();
@@ -495,6 +504,9 @@ try {
   await see('.banner.yours[data-phase="ordering"]');
   await page.reload();
   await see('.banner.yours[data-phase="ordering"]');
+  await tap('[data-step="shoot"]');
+  await page.locator('[data-weapon="kWeaponBazooka"] [data-weapon-icon="game"]').waitFor({ timeout: 20_000 });
+  check("icons: after a reload they come from the phone's own store", iconCalls() === fetched);
   await brain();
   await see('[data-screen="puzzle"]');
   await see('[data-hint="stakes"]');
@@ -583,6 +595,7 @@ try {
   await see('[data-screen="result"]');
   await see('[data-juice="line"][data-kind="pickup"]');
   await shot("06b-pickup");
+  check("icons: what was picked up is shown", (await page.locator('[data-result="pickup"] .wicon').count()) === 1);
   const walkedTo = await text('[data-screen="result"]');
   check("move only: the result says the stops, the pickup and that it did not shoot", /reached all 2 stops/.test(walkedTo)
     && /Picked up a crate: Holy Hand Grenade\./.test(walkedTo) && /did not shoot/.test(walkedTo), JSON.stringify(walkedTo));
@@ -746,7 +759,7 @@ try {
   check("forget: the helper drops the pairing and exits", status().paired === false);
   check("forget: Oasis is put back as it was", /Enabled=0/.test(readFileSync(join(gameDir, "Melange.ini"), "utf8")));
   const oasisCalls = new Set(game.calls.map((c) => c.split(" ")[0]));
-  check("the helper only ever called its own methods", [...oasisCalls].every((m) => /^(mod\.mentat\.(state|options|order|answer|terrain)|lobby\.status|friends\.list)$/.test(m)), [...oasisCalls].join(" "));
+  check("the helper only ever called its own methods", [...oasisCalls].every((m) => /^(mod\.mentat\.(state|options|order|answer|terrain)|weapons\.icons|lobby\.status|friends\.list)$/.test(m)), [...oasisCalls].join(" "));
   check("no script or console errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("run", false, String(e.message ?? e).split("\n").slice(0, 3).join(" | "));
