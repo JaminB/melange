@@ -875,6 +875,15 @@ async function phaseCensus() {
   let t = null;
   for (let i = 0; i < 200; i++) { t = await turnNow(); if ((t?.i ?? 0) >= want) break; await sleep(3000); }
   check("census: turns played", (t?.i ?? 0) >= want, { turns: t?.i });
+  if (A.t8check) {   // gt-regression: the 4-team patch set is byte-identical: `teams.t8` reports the live bytes' fnv next to #1077's
+    const mt = g.mark();
+    await g.verb("teams.t8");
+    await sleep(1500);
+    const sl = g.melange(mt, "t8. status", 3)[0] || "";
+    fs.writeFileSync(`${OUT}/${TAG}-t8-status.log`, sl);
+    const js = (() => { try { return JSON.parse(sl.slice(sl.indexOf("{"))); } catch { return null; } })();
+    check("census: t8 bytesFnv == vanillaFnv in mode 4", !!js && js.bytesFnv === js.vanillaFnv && Number(js.mode) === 4, sl.slice(0, 400));
+  }
   fs.copyFileSync(`C:/Users/Jamin/Desktop/WUMFix/testenv/${INST}/Melange/Melange.log`, `${OUT}/${TAG}-census.log`);
   const ap = g.melange(m0, "teams. applied|.w32.|patch set|PatchSet|fnv", 100);
   fs.writeFileSync(`${OUT}/${TAG}-census-teams-lines.log`, ap.join(String.fromCharCode(10)));
