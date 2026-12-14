@@ -581,6 +581,16 @@ The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowE
 needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
 `w32-<task>-`, and the match never reaches its results screen (the lease is released after the last check).
 
+### The 0.21 regression gate (gt-regression)
+
+Run on the release-0.21.0 head after every core merge; a fix to core re-runs it. The 0.20 reference build is `melange-wt-020/dist-va-w32-final`.
+
+- `lw-net-pair.mjs mixed` is N9: a 0.21 host with Landsraad 1.3 (`--build`, `--landsraad`) and a 0.20 joiner with Landsraad 1.2 (`--b20`, `--ls12`), Teams tab with two human teams and 8/5 worms; `ctl` plays the same set-up with both peers on 0.20. Pass: both desync PASS, the document hash is equal (b708a4946cbde51e), the start is not held (the 240 ms publish hold is ignored: the 0.20 control has it too).
+- `w32-local.mjs census --counts 4,4,4,4 [--t8check 1] [--mods id=dir,...]` plays a plain 4-team match and keeps the whole Melange.log (`<tag>-census.log`) for the hook census (`hookCensus`/`diffCensus` in mentat-lib.mjs); `--t8check 1` also checks `teams.t8` reports bytesFnv equal to vanillaFnv (the 4-team patch set is the exe's own bytes).
+- `w32-local.mjs replay-old --wsr <0.20 recording> --counts 4,4,4,4 --slots 16` replays another build's Wormsign recording (0 divergences; the recording's last tick differs on 0.20 itself).
+- Known flaky checks (they fail on 0.20 as well): `sandtide-clock --run net` `water-at-roundtime`, `clock-lines-identical`, `clock-debit-vs-probe` (timing at a turn edge); `w32-net-pair` `fired-turns` and `contentHash`; `lw-net-pair caldera`; the `w32-local` `rec` phase.
+- A pair or quad run waits for its lease with the longest lease timeout; `lw-net-quad` and `w32-net-quad` need the Landsraad version their header names (1.1 and 1.2), a newer `--landsraad` gives false FAILs.
+
 ## Mentat (AI teams)
 
 `scenarios/mentat-lib.mjs` (with `mentat-stats.mjs`) holds what the AI-team tests share; `scenarios/aiwatch.mjs`
