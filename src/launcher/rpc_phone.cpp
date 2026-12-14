@@ -2,8 +2,12 @@
 // after this window closes; these methods start it, ask it things through request.json and read its status.json.
 #include <windows.h>
 
+#include <atomic>
+#include <thread>
+
 #include "launcher/app.h"
 #include "launcher/phone/control.h"
+#include "launcher/phone/firewall.h"
 #include "launcher/rpc.h"
 #include "launcher/util.h"
 #include "tools/json_mini.h"
@@ -12,6 +16,35 @@ namespace melange::launcher::rpc {
 namespace {
 using oasis::Call;
 using oasis::Result;
+
+#ifdef MELANGE_PHONE_DIRECT
+std::atomic<bool> g_asking{false};   // Windows' prompt is up
+
+// "asking", "allowed" or "ask": whether the phone may show the game's picture (protocol section 8).
+const char* View(const std::wstring& game) {
+    static std::atomic<ULONGLONG> checked{0};
+    static std::atomic<bool> allowed{false};
+    if (g_asking) return "asking";
+    if (const ULONGLONG now = GetTickCount64(); !checked || now - checked > 3000) {
+        allowed = phone::FirewallState(phone::HelperExe(game)) == phone::Firewall::Allowed;
+        checked = now;
+    }
+    return allowed ? "allowed" : "ask";
+}
+
+// Asks Windows (its own thread: the prompt waits for the player), then restarts the helper, which reads the rule when it
+// starts.
+void SetView(const std::wstring& game, bool on) {
+    if (g_asking.exchange(true)) return;
+    std::thread([game, on] {
+        if (phone::AskFirewall(phone::HelperExe(game), on)) {
+            phone::StopHelper();
+            phone::EnsureRunning(game);
+        }
+        g_asking = false;
+    }).detach();
+}
+#endif
 
 // The helper's status.json, or a quiet stand-in when it has written none or is not running.
 void Status(const Call&, Result& r, void*) {
@@ -26,8 +59,27 @@ void Status(const Call&, Result& r, void*) {
         const json::Value* m = !s.empty() && json::Parse(s, &v, &e) ? v.Get("message") : nullptr;
         s = jsonmini::Obj().Bool("running", false).Bool("paired", phone::Paired(dir)).Str("message", m && m->IsString() ? m->string : std::string()).End();
     }
+#ifdef MELANGE_PHONE_DIRECT
+    if (const std::wstring game = app::GameDir(); !game.empty() && s.size() > 2 && s.front() == '{')
+        s.insert(1, std::string("\"view\":\"") + View(game) + "\",");
+#endif
     r.json = s;
 }
+
+#ifdef MELANGE_PHONE_DIRECT
+void AllowView(const Call&, Result& r, void*) {
+    const std::wstring game = app::GameDir();
+    if (game.empty() || !FileExists(game + L"\\Melange.exe")) return Fail(r, -32000, "Install Melange first.");
+    SetView(game, true);
+    r.json = "{}";
+}
+
+void StopView(const Call&, Result& r, void*) {
+    const std::wstring game = app::GameDir();
+    if (!game.empty()) SetView(game, false);
+    r.json = "{}";
+}
+#endif
 
 void Connect(const Call&, Result& r, void*) {
     const std::wstring game = app::GameDir();
@@ -55,5 +107,9 @@ void InstallPhone() {
     oasis::AddMethod("launcher.phone.status", &Status, nullptr, oasis::kRpcServerThread);
     oasis::AddMethod("launcher.phone.connect", &Connect, nullptr, oasis::kRpcServerThread | oasis::kRpcMutating);
     oasis::AddMethod("launcher.phone.forget", &Forget, nullptr, oasis::kRpcServerThread | oasis::kRpcMutating);
+#ifdef MELANGE_PHONE_DIRECT
+    oasis::AddMethod("launcher.phone.allowView", &AllowView, nullptr, oasis::kRpcServerThread | oasis::kRpcMutating);
+    oasis::AddMethod("launcher.phone.stopView", &StopView, nullptr, oasis::kRpcServerThread | oasis::kRpcMutating);
+#endif
 }
 }  // namespace melange::launcher::rpc

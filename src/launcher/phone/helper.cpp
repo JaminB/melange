@@ -36,8 +36,10 @@ uint64_t UnixMs() {
 }
 
 struct Event {
-    enum class Kind { Relay, Game, GameClosed, Done } kind;
+    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done } kind;
     Relay::Event relay{};
+    DirectPeer::Event direct{};
+    VideoSource::Event video{};
     uint64_t gen = 0;
     std::string channel;
     json::Value data;
@@ -146,6 +148,8 @@ public:
     explicit Helper(const HelperConfig& c)
         : cfg_(c), brain_(game_, puzzles_, [this](const std::string& m) { SendToPhone(m); }, &Now) {
         puzzles_.Load(c.puzzles);
+        brain_.SetDirectOffered(static_cast<bool>(c.direct));
+        brain_.SetVideoOffered(c.direct && c.video);
         brain_.SetExecutor([this](Brain::Work w, bool command) { gameThread_.Submit(std::move(w), command); });
         // The relay tells a phone that is not looking (protocol section 1).
         brain_.SetNotify([this] { return relay_.SendControl(R"({"t":"notify"})"); });
@@ -175,6 +179,12 @@ public:
                 EndPairing();
                 GiveBackJoin(true);
             }
+            if (peer_ && now - (directActive_ ? directHeard_ : directStarted_) >
+                             static_cast<uint64_t>(directActive_ ? cfg_.directSilenceMs : cfg_.directSetupMs)) {
+                Log(directActive_ ? "direct: the phone went quiet, back to the relay" : "direct: it did not come up");
+                DropDirect(true);
+            }
+            TendVideo(now);
             if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
             if (now >= slow) {
                 slow = now + 1000;
@@ -187,6 +197,7 @@ public:
             UpdateProblem(now);
             WriteStatus(false);
         }
+        DropDirect(false);
         relay_.Stop();
         game_.Disconnect();
         EndPairing();   // a code that was on the screen is not left in status.json
@@ -203,6 +214,7 @@ private:
     bool Paired() const { return have_ && !keys_.device.empty(); }
 
     int Forget() {
+        DropDirect(false);
         // The relay is told first, so the forgotten phone is turned away there (it hears bad_token) instead of
         // waiting in the room for a PC that no longer knows it. Best effort: an unreachable relay is not waited for.
         if (Paired() && relay_.Running()) {
@@ -319,8 +331,18 @@ private:
         Log("the code was not used: the paired phone is let in again");
     }
 
-    // App messages go over the relay.
+    // App messages go the direct way while it is up, else over the relay.
     void SendToPhone(const std::string& message) {
+        if (directActive_) {
+            const std::string frame = directChannel_.Seal(message);
+            if (!frame.empty() && peer_->SendFrame(frame)) return;
+            Log("direct: sending failed, back to the relay");
+            DropDirect(true);
+        }
+        SendOverRelay(message);
+    }
+
+    void SendOverRelay(const std::string& message) {
         if (!channel_.Up()) return;
         const std::string frame = channel_.Seal(message);
         if (frame.empty()) {
@@ -328,6 +350,210 @@ private:
             return;
         }
         relay_.SendFrame(frame);
+    }
+
+    static std::string RtcMessage(const char* type, long long n) { return jm::Obj().Str("type", type).Int("n", n).End(); }
+
+    // Nothing more is read from or sent on the channel after this. tell: the phone does not know yet.
+    void DropDirect(bool tell) {
+        if (!peer_) return;
+        video_.reset();   // before the peer it sends on
+        videoWanted_ = videoDead_ = false;
+        videoNext_ = videoLow_ = 0;
+        ++directGen_;
+        peer_.reset();
+        directChannel_.Reset();
+        directActive_ = false;
+        if (tell) SendOverRelay(RtcMessage("rtc.down", directN_));
+    }
+
+    // ---------------------------------------------------------------- live video (protocol section 9)
+
+    void TellVideo(bool on, const char* why) {
+        if (directActive_) SendToPhone(jm::Obj().Str("type", "video").Bool("on", on).Str("why", why).End());
+    }
+
+    void OnVideoWanted(bool wanted) {
+        videoWanted_ = wanted;
+        if (!wanted) {
+            if (video_) Log("video: the phone stopped watching");
+            video_.reset();
+            videoNext_ = 0;
+            TellVideo(false, "off");
+        } else if (!cfg_.video || !peer_ || !peer_->VideoNegotiated() || videoDead_) {
+            TellVideo(false, "off");
+        } else if (video_) {
+            video_->Keyframe();
+            if (videoLive_) TellVideo(true, "ok");
+        } else {
+            videoNext_ = 1;   // at the next turn of the loop
+        }
+    }
+
+    void StartVideo() {
+        videoNext_ = 0;
+        videoLive_ = false;
+        videoLow_ = 0;
+        videoKbps_ = kVideoStartKbps;
+        video_ = cfg_.video();
+        videoBytes_ = std::make_shared<std::atomic<uint64_t>>(0);
+        const uint64_t gen = ++videoGen_;
+        DirectPeer* peer = peer_.get();   // outlives the source (DropDirect)
+        const bool ok = video_ && video_->Start(videoKbps_, [this, gen, peer, bytes = videoBytes_, first = true](VideoSource::Event ev) mutable {
+            if (ev.kind == VideoSource::Event::Kind::Unit) {
+                // The units go straight to the track; only the first is told to the helper's own thread.
+                if (!peer->SendVideo(ev.data, ev.ptsUs)) return;
+                *bytes += ev.data.size();
+                if (!first) return;
+                first = false;
+                ev.data.clear();
+            }
+            Event e{Event::Kind::Video};
+            e.gen = gen;
+            e.video = std::move(ev);
+            queue_.Push(std::move(e));
+        });
+        if (!ok) StopVideo("failed");
+    }
+
+    void StopVideo(const std::string& why) {
+        video_.reset();
+        Log("video: stopped, " + why);
+        if (why == "no_window") videoNext_ = Now() + static_cast<uint64_t>(cfg_.videoRetryMs);
+        else videoDead_ = true;   // once per connection
+        TellVideo(false, why == "no_window" ? "no_window" : why == "slow" ? "slow" : "failed");
+    }
+
+    void OnVideo(const VideoSource::Event& e) {
+        switch (e.kind) {
+            case VideoSource::Event::Kind::Unit:
+                videoLive_ = true;
+                Log("video: sending");
+                video_->Keyframe();   // the first may have gone before the phone was listening
+                TellVideo(true, "ok");
+                break;
+            case VideoSource::Event::Kind::Note:
+                Log("video: " + e.data.substr(0, 200));
+                break;
+            case VideoSource::Event::Kind::Stopped:
+                StopVideo(e.data == "no_window" ? "no_window" : "failed");
+                break;
+        }
+    }
+
+    // The viewer's estimate of the line: down with it at once, up a step at a time.
+    void OnBitrate(int kbps) {
+        if (!video_ || !videoLive_) return;
+        videoEstimate_ = kbps;
+        if (kbps >= kVideoSlowKbps) videoLow_ = 0;
+        else if (!videoLow_) videoLow_ = Now(), videoLowFrom_ = *videoBytes_;
+        int next = videoKbps_;
+        if (kbps < videoKbps_) next = std::max(kbps, kVideoMinKbps);
+        else if (kbps > videoKbps_ * 11 / 10) next = std::min({videoKbps_ * 23 / 20, kbps, kVideoMaxKbps});
+        if (std::abs(next - videoKbps_) * 20 < videoKbps_) return;
+        videoKbps_ = next;
+        video_->Bitrate(next);
+    }
+
+    void TendVideo(uint64_t now) {
+        // A low estimate alone says little: the viewer only measures what arrives, and a still picture is next to nothing.
+        // The line is too slow when, over the whole time, more was sent than it says it takes.
+        if (video_ && videoLow_ && now - videoLow_ >= static_cast<uint64_t>(cfg_.videoSlowMs)) {
+            const uint64_t sent = (*videoBytes_ - videoLowFrom_) * 8 / std::max<uint64_t>(now - videoLow_, 1);   // kbit/s
+            if (sent >= kVideoMinKbps / 2 && sent > static_cast<uint64_t>(videoEstimate_)) StopVideo("slow");
+            else videoLow_ = now, videoLowFrom_ = *videoBytes_;
+        } else if (!video_ && videoWanted_ && !videoDead_ && videoNext_ && now >= videoNext_ && directActive_) StartVideo();
+    }
+
+    // rtc.* from the phone, over the relay only. False: not one of them.
+    bool OnSignal(const std::string& message) {
+        json::Value m;
+        json::Error e;
+        if (message.size() > 32768 || !json::Parse(message, &m, &e) || !m.IsObject()) return false;
+        const json::Value* t = m.Get("type");
+        if (!t || !t->IsString() || t->string.rfind("rtc.", 0) != 0) return false;
+        const json::Value* nv = m.Get("n");
+        if (!cfg_.direct || !nv || !nv->IsNumber() || !(nv->number >= 0 && nv->number <= 1e9)) return true;
+        const long long n = static_cast<long long>(nv->number);
+        auto text = [&](const char* k) {
+            const json::Value* v = m.Get(k);
+            return v && v->IsString() ? v->string : std::string();
+        };
+        if (t->string == "rtc.offer") {
+            DropDirect(false);
+            directN_ = n;
+            directStarted_ = Now();
+            peer_ = cfg_.direct();
+            const uint64_t gen = ++directGen_;
+            const bool ok = peer_ && peer_->Start(text("sdp"), [this, gen](DirectPeer::Event ev) {
+                Event q{Event::Kind::Direct};
+                q.gen = gen;
+                q.direct = std::move(ev);
+                queue_.Push(std::move(q));
+            });
+            if (!ok) DropDirect(true);
+        } else if (peer_ && n == directN_) {
+            if (t->string == "rtc.ice") peer_->AddCandidate(text("candidate"), text("mid"));
+            else if (t->string == "rtc.leave") {
+                Log("direct: the phone went back to the relay");
+                DropDirect(false);
+            }
+        }
+        return true;
+    }
+
+    // A relay session has started. It keeps the direct channel only by naming it ("direct": n).
+    void OnRelayHello(const std::string& frame) {
+        json::Value h;
+        json::Error e;
+        if (frame.size() < 2 || !json::Parse(std::string_view(frame).substr(1), &h, &e) || !h.IsObject()) return;
+        const json::Value* keep = h.Get("direct");
+        const bool named = keep && keep->IsNumber() && keep->number >= 0 && keep->number <= 1e9;
+        const long long n = named ? static_cast<long long>(keep->number) : -1;
+        if (peer_ && (!named || n != directN_)) DropDirect(false);
+        if (!peer_ && named) SendOverRelay(RtcMessage("rtc.down", n));
+    }
+
+    void OnDirect(const DirectPeer::Event& e) {
+        switch (e.kind) {
+            case DirectPeer::Event::Kind::Answer:
+                SendOverRelay(jm::Obj().Str("type", "rtc.answer").Int("n", directN_).Str("sdp", e.data).End());
+                break;
+            case DirectPeer::Event::Kind::Candidate:
+                SendOverRelay(jm::Obj().Str("type", "rtc.ice").Int("n", directN_).Str("candidate", e.data).Str("mid", e.mid).End());
+                break;
+            case DirectPeer::Event::Kind::Keyframe:
+                if (video_) video_->Keyframe();
+                break;
+            case DirectPeer::Event::Kind::Bitrate:
+                OnBitrate(e.kbps);
+                break;
+            case DirectPeer::Event::Kind::Closed:
+                Log("direct: closed");
+                DropDirect(true);
+                break;
+            case DirectPeer::Event::Kind::Frame: {
+                Identity id{keys_.helper, keys_.device, {}, 0};   // no pairing this way
+                std::string out;
+                bool paired = false;
+                const Channel::Result r = directChannel_.OnFrame(e.data, id, Now(), &out, &paired);
+                if (r == Channel::Result::Hello || r == Channel::Result::Refused) {
+                    peer_->SendFrame(out);
+                } else if (r == Channel::Result::Message) {
+                    directHeard_ = Now();
+                    if (!directActive_) Log("direct: connected");
+                    directActive_ = true;
+                    json::Value m;
+                    json::Error je;
+                    const json::Value* t = json::Parse(out, &m, &je) && m.IsObject() ? m.Get("type") : nullptr;
+                    const std::string type = t && t->IsString() ? t->string : std::string();
+                    const json::Value* on = type == "video" ? m.Get("on") : nullptr;
+                    if (type == "video") OnVideoWanted(on && on->type == json::Type::Bool && on->boolean);
+                    else brain_.OnPhone(out);
+                }
+                break;
+            }
+        }
     }
 
     // A frame from the relay.
@@ -349,8 +575,9 @@ private:
             }
             relay_.SendFrame(out);
             if (paired) ownJoinDue_ = true;
+            if (r == Channel::Result::Hello) OnRelayHello(frame);
         } else if (r == Channel::Result::Message) {
-            brain_.OnPhone(out);
+            if (!OnSignal(out)) brain_.OnPhone(out);
             SwitchToOwnJoin();
         }
     }
@@ -403,6 +630,12 @@ private:
                 if (e.gen != game_.Generation()) break;
                 game_.Disconnect();
                 brain_.SetConnected(false);
+                break;
+            case Event::Kind::Direct:
+                if (peer_ && e.gen == directGen_) OnDirect(e.direct);
+                break;
+            case Event::Kind::Video:
+                if (video_ && e.gen == videoGen_) OnVideo(e.video);
                 break;
             case Event::Kind::Done:
                 break;   // only to wake the loop
@@ -480,7 +713,8 @@ private:
             .Bool("paired", Paired())
             .Bool("justPaired", justPaired_)
             .Bool("online", relayUp_)
-            .Bool("phoneOnline", phoneHere_ && channel_.Up())
+            .Bool("phoneOnline", (phoneHere_ && channel_.Up()) || directActive_)
+            .Bool("direct", directActive_)
             .Str("game", brain_.Game())
             .Str("message", pcProblem_)
             .Str("gameDir", Narrow(cfg_.gameDir));
@@ -496,7 +730,17 @@ private:
     GameThread gameThread_{[this] { queue_.Push(Event{Event::Kind::Done}); }};   // after game_, which it calls
     Puzzles puzzles_;
     Relay relay_;
-    Channel channel_;
+    Channel channel_, directChannel_;   // the relay's and the direct path's
+    std::unique_ptr<DirectPeer> peer_;  // after queue_, which its threads push to
+    std::unique_ptr<VideoSource> video_;   // after peer_, which it sends on: destroyed first
+    bool videoWanted_ = false, videoDead_ = false, videoLive_ = false;
+    int videoKbps_ = 0, videoEstimate_ = 0;
+    std::shared_ptr<std::atomic<uint64_t>> videoBytes_;   // sent on the track, counted on the source's thread
+    uint64_t videoLowFrom_ = 0;                           // that count when the estimate went low
+    uint64_t videoGen_ = 0, videoNext_ = 0, videoLow_ = 0;
+    bool directActive_ = false;
+    long long directN_ = 0;             // the phone's number for this attempt
+    uint64_t directGen_ = 0, directStarted_ = 0, directHeard_ = 0;
     Brain brain_;
     Keys keys_;
     bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false, restartNeeded_ = false;

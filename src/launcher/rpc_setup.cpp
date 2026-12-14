@@ -10,6 +10,9 @@
 
 #include "core/log.h"
 #include "launcher/phone/control.h"
+#ifdef MELANGE_PHONE_DIRECT
+#include "launcher/phone/firewall.h"
+#endif
 #include "launcher/app.h"
 #include "launcher/rpc.h"
 #include "launcher/setup/detect.h"
@@ -142,6 +145,11 @@ void Apply(const Call& c, Result& r, void*) {
     // Only once Melange is really removed: a refused uninstall (game running, stale plan) keeps the phone paired, and
     // `helper` starts it again.
     if (o.ok && rq.action == "uninstall") phone::ForgetPhone();
+#ifdef MELANGE_PHONE_DIRECT
+    // Melange's firewall rule goes with Melange. Windows asks first; without a rule there is no prompt.
+    if (o.ok && rq.action == "uninstall" && phone::FirewallState(ctx.gameDir + L"\\Melange.exe") != phone::Firewall::Missing)
+        phone::AskFirewall(ExePath(), false);
+#endif
     if (o.ok && rq.action != "uninstall") updatehost::SyncInGameCheck();   // a new Melange.ini has the template's CheckInGame=1
     lk.unlock();
     if (!o.ok) {

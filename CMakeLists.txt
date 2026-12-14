@@ -323,6 +323,12 @@ target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
     comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)
+# The stand-in game window of the phone's live video tests (web/phone/test).
+add_executable(phone_test_window EXCLUDE_FROM_ALL tests/phone_test_window.cpp)
+target_compile_definitions(phone_test_window PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+target_compile_options(phone_test_window PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(phone_test_window PRIVATE user32 gdi32)
+
 # The phone companion (Melange.exe --phone): the addresses built into it, and the puzzle pack embedded when it is there.
 # web/phone/config.json is the one place the addresses are written; -DMELANGE_PHONE_APP_URL / _RELAY_URL override it.
 set(MELANGE_PHONE_APP_URL "" CACHE STRING "The phone web app's address (empty: web/phone/config.json)")
@@ -345,6 +351,19 @@ target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_APP_URL="${PHO
 option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its addresses and data folder from the environment" OFF)
 if(MELANGE_PHONE_TEST_HOOKS)
     target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
+endif()
+# The phone's direct connection (docs/phone-protocol.md section 8). Off: libjuice binds a UDP socket and no installer
+# step adds a firewall rule, so a Windows Firewall prompt cannot be ruled out. Do not turn it on for a release.
+option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" OFF)
+if(MELANGE_PHONE_DIRECT)
+    include(cmake/libdatachannel.cmake)
+    target_sources(melange_launcher PRIVATE src/launcher/phone/direct_rtc.cpp src/launcher/phone/video_host.cpp
+        src/launcher/phone/video_capture.cpp src/launcher/phone/firewall.cpp)
+    # Delay loaded: a Windows without them (the N editions have no Media Foundation) still runs Melange, without video.
+    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids windowsapp delayimp)
+    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll)
+    target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_DIRECT)
+    target_link_libraries(melange_launcher PRIVATE LibDataChannel::LibDataChannelStatic)
 endif()
 file(GLOB PHONE_PUZZLE_PACK CONFIGURE_DEPENDS res/puzzles.jsonl)
 if(PHONE_PUZZLE_PACK)

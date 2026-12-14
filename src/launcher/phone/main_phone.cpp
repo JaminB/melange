@@ -5,6 +5,10 @@
 #include <atomic>
 
 #include "launcher/phone/control.h"
+#ifdef MELANGE_PHONE_DIRECT
+#include "launcher/phone/direct_rtc.h"
+#include "launcher/phone/firewall.h"
+#endif
 #include "launcher/phone/helper.h"
 #include "launcher/settings.h"
 #include "launcher/setup/running.h"
@@ -31,7 +35,8 @@ std::string LoadPack(const std::wstring& gameDir) {
 
 #ifdef MELANGE_PHONE_TEST_HOOKS
 // Test builds only (CMake -DMELANGE_PHONE_TEST_HOOKS=ON; web/phone/test/full-turn.mjs): the addresses and the data folder
-// come from the environment, nothing is written to "start with Windows" and the game is taken to be running. Such a build
+// come from the environment, the direct connection is off unless MELANGE_PHONE_TEST_DIRECT=1 and then stays on this PC
+// (127.0.0.1, no STUN, so no firewall prompt), nothing is written to "start with Windows" and the game is taken to be running. Such a build
 // does nothing without all three, so it can never touch a real pairing.
 bool ApplyTestHooks(HelperConfig* c) {
     auto env = [](const wchar_t* name) {
@@ -49,10 +54,30 @@ bool ApplyTestHooks(HelperConfig* c) {
     c->names.quit = L"Local\\Melange-Phone-Test-Quit-" + id;
     c->autostart = [](bool) {};
     c->gameRunning = [] { return true; };
+    c->direct = {};
+    c->video = {};
+#ifdef MELANGE_PHONE_DIRECT
+    if (env(L"MELANGE_PHONE_TEST_DIRECT") == L"1") {
+        c->direct = RtcDirect("", "127.0.0.1");
+        c->video = CaptureVideo(ExePath(), c->gameDir);   // of <the test's game folder>\WormsMayhem.exe
+    }
+#endif
     return true;
 }
 #endif
 }  // namespace
+
+int SubCommand(const std::vector<std::wstring>& args) {
+#ifdef MELANGE_PHONE_DIRECT
+    for (const auto& a : args) {
+        if (a == L"--phone-capture") return CaptureMain(args);
+        if (a == L"--phone-firewall") return FirewallMain(args);
+    }
+#else
+    (void)args;
+#endif
+    return -1;
+}
 
 bool IsPhoneCommand(const std::vector<std::wstring>& args) {
     for (const auto& a : args)
@@ -77,10 +102,21 @@ int Main(const std::vector<std::wstring>& args) {
     const std::wstring exe = HelperExe(c.gameDir), game = c.gameDir;
     c.autostart = [exe, game](bool on) { SetAutostart(on, exe, game); };
     c.gameRunning = [game] { return setup::GameRunning(game); };
+#ifdef MELANGE_PHONE_DIRECT
+    // Only where the player has let this program through Windows Firewall (protocol section 8): no prompt can appear.
+    if (FirewallState(ExePath()) == Firewall::Allowed) {
+        c.direct = RtcDirect("stun.cloudflare.com:3478", "");
+        c.video = CaptureVideo(ExePath(), c.gameDir);
+    }
+#endif
 #ifdef MELANGE_PHONE_TEST_HOOKS
     if (!ApplyTestHooks(&c)) return 2;
 #endif
     const std::atomic<bool> stop{false};
-    return RunHelper(c, stop);
+    const int rc = RunHelper(c, stop);
+#ifdef MELANGE_PHONE_DIRECT
+    ShutdownRtc();
+#endif
+    return rc;
 }
 }  // namespace melange::launcher::phone
