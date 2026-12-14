@@ -1,7 +1,8 @@
 # Melange phone protocol, version 1
 
-The contract between the phone app (`web/phone/`), the relay (`relay/`) and the PC helper
-(`Melange.exe --phone`, `src/launcher/phone/`). Change this file first, then the code.
+The contract between the phone app (`web/phone/`), the relay (`relay/`), the PC helper
+(`Melange.exe --phone`, `src/launcher/phone/`) and Mentat's remote mode (`melange-plugins`,
+`plugins/mentat`). Change this file first, then the code.
 
 ## The rule that outranks the others
 
@@ -27,7 +28,10 @@ Text frames are relay control, JSON:
 | --- | --- | --- |
 | host | `{"t":"join","v":1,"role":"host","token":H,"joinHash":b64(SHA-256(J))}` | First join claims the room by storing SHA-256(H). `joinHash` may be replaced later by the host (revokes). |
 | phone | `{"t":"join","v":1,"role":"phone","token":J}` | |
-| relay | `{"t":"joined","peer":bool}` | |
+| relay | `{"t":"joined","peer":bool,"push":K}` | `push` only to a phone, and only when the relay can send notifications (below). |
+| phone | `{"t":"push","sub":{"endpoint":url}}` or `{"t":"push","sub":null}` | Where to notify this phone, or nowhere. |
+| phone | `{"t":"visible","on":bool}` | Whether the app is on the screen. |
+| host | `{"t":"notify"}` | The player's turn has begun. |
 | relay | `{"t":"peer","online":bool}` | |
 | relay | `{"t":"error","code":"bad_token"\|"version"\|"no_room"\|"too_big"\|"rate"\|"replaced"}` | Then closes. |
 
@@ -67,6 +71,28 @@ the static ECDH of section 3, which only the PC and that phone can compute. Anyo
 - The app joins with the link's `J` until the PC has confirmed the code; refused (`bad_token`), the code has been used
   or replaced, and the app says it has run out (and goes back to the PC it was paired with, if any). Paired, and refused
   with any token but `J'`, it stores `J'` and joins again at once; refused `J'`, it says so and keeps trying.
+
+### "Your turn" notifications
+
+The relay sends them, by Web Push (RFC 8030) with VAPID (RFC 8292), because it is there when the phone is asleep.
+
+- **Keys** are deploy secrets of the relay, `VAPID_PUBLIC_KEY` (65-byte point) and `VAPID_PRIVATE_KEY` (32 bytes), both
+  base64url; `VAPID_SUBJECT` (an `https:` or `mailto:` address push services may use) is an ordinary variable. They are
+  never committed. Without them no `push` is in `joined` and the app never mentions notifications.
+- The app subscribes with `push` of `joined` as its application server key and sends `push` and `visible` after each
+  `joined`, and again when either changes. The relay keeps the last subscription of the room; a new `joinHash` drops it,
+  and so does a push service answering 404 or 410. Of the subscription only the endpoint is kept: the push has **no
+  body**, so the encryption keys are not needed, and nothing about the match reaches a push service.
+- The relay posts only to the browsers' push services (`fcm.googleapis.com`, `updates.push.services.mozilla.com`,
+  `*.push.apple.com`, `*.notify.windows.com`, over https), with `TTL: 90`, `Urgency: high`, `Topic: turn`.
+- The helper sends `notify` once for each turn of its own, when the phase becomes `ordering`. The relay pushes only if
+  no phone is joined and visible, and at most once in 20 s.
+- The service worker shows one fixed notification, "It's your turn", which replaces the one before. Tapping it opens the
+  app. The app clears it when it comes to the screen.
+- The app asks once, in plain words, on its own card, in a match but never while the player is ordering; "Not now" is
+  remembered, and after that there is only a small link for someone who changes their mind. A refused browser permission
+  is not asked about again. iPhone and iPad offer this only to the app on the Home Screen (iOS 16.4 or later).
+- An older relay ignores these frames, and an older app or helper never sends them.
 
 ## 2. Pairing
 
@@ -116,23 +142,254 @@ tests both check against it.
 
 ## 4. App messages
 
-Each data frame is one JSON object with `type`. A message of a type the receiver does not know is dropped.
+Each data frame is one JSON object with `type`. Phone commands carry a unique `id`; the helper answers
+`{"type":"ack","re":id,"ok":bool,"code":string,"message":string}` (`message` is plain words for the
+player). A repeated `id` gets the same ack and no second effect.
+
+`turn` below is the turn key `"<matchSerial>:<turnsStarted>"`.
+
+`msLeft` in `turn` is what is left of the game's turn (the whole turn length until play starts). The worm
+needs the end of it to walk and shoot: **the phone takes 25 s off** before showing a player who is ordering how
+long they have. `msLeft` in `puzzle` already has it taken off (half the turn length, when the turn is shorter
+than 50 s, as Mentat does). Both then take 5 s more off for the answer's travel: a move played as the shown
+clock runs out must still reach the game before Mentat stops waiting.
+
+`ack` means the PC has the command. It does not wait for the game where it need not: see `answer` under "Deadline
+and delivery" below. An `ack` for an `id` may be followed by a second one that takes it back (`ok` false); the
+later one counts.
 
 Phone to helper:
 
 | Type | Fields |
 | --- | --- |
-| `sync` | `app` (app version). Answered by `status`. The phone sends it after every new secure session. |
+| `sync` | `app` (app version). Answered by `status`, `state`, `turn`, `options`, then `puzzle` or `graded`, then `result`, as they apply, and the whole `terrain` when there is one. |
+| `order` | `id`, `turn`, `dest` `[x,y,z]` or null, `weapon`, `target` (worm id); with `stops` in `options` also `stops` `[[x,y,z], …]` (at most 3) and `fire` (below) |
+| `answer` | `id`, `turn`, `uci`, `at` (when the player tapped, in the PC's clock; left out while the phone does not know it) |
+| `ping` | `t` (the phone's clock, ms). Answered by `pong`. No `id`, no `ack`. |
 
 Helper to phone:
 
 | Type | Fields |
 | --- | --- |
-| `status` | `message` (only when the player should do something on the PC; plain words, shown as they are) |
+| `status` | `game` `"closed"\|"menu"\|"lobby"\|"match"` (the helper sends no `lobby` yet), `controller` bool (this match has a phone team here), `message` (only when the player should do something on the PC; plain words, shown as they are) |
+| `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `water`, `wind` `{"speed","dir"}` (below) |
+| `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
+| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (below; both `here` and `stops` may be left out) |
+| `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
+| `graded` | `turn`, `level` 1..6 |
+| `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
+| `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
+| `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
+| `result` | `turn`, `level`, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained` (below) |
+| `ack` | `re`, `ok`, `code`, `message` |
+| `pong` | `t` (as in the `ping`), `pc` (the PC's clock, ms, from an arbitrary start) |
 
-The helper sends `status` again whenever `message` changes.
+### What can be ordered, and what has a shot from here
 
-Sections 5 to 7 (the game, levels and the puzzle pack) belong to turn play, which this version does not have yet.
+`weapons` is **every weapon aimed at an enemy that the team has ammo for**, each with **every living enemy** in
+`targets`. A shot need not be possible from where the worm stands: the player may send the worm somewhere first.
+
+- `here` (a subset of `targets`): the enemies this weapon has a confirmed shot at **from where the worm stands now**. An
+  order without stops at one of them is played as offered. At another, the shot is still searched when the turn is
+  played, and the turn is skipped if there is none.
+- `ready` false: the list is there, the shots are still being searched, and `here` is left out. The app may order from it.
+  `ready` true: `here` is final. The search may never end (the answer came first): the list stays usable.
+- A Mentat or helper that leaves `here` out of a `ready` list offers only confirmed shots: all of `targets` are "here".
+- The app's defaults prefer a pair in `here` (the last weapon used, else the first that has one, at the nearest such
+  enemy), and say plainly when the chosen pair needs a walk.
+
+**What is fired.** An attack order is one weapon at one target, searched again where the worm ends up, at the answer's
+level. When there is no such shot, or the target or the weapon is gone, **the turn is skipped**: never another target or
+weapon, and never a shot that was not searched. `result.reason` says which: `no_shot`, `target_gone`, `weapon_gone`.
+Without an order the bazooka is fired at the nearest enemy (else at another), and only where it cannot hurt the worm's
+own side, allowing for the level's aiming error; else the turn is skipped (`no_shot`).
+
+### Stops, move-only orders and crates
+
+An order says one of three things. **No order**: the worm stays where it is and shoots at the nearest enemy, if that hurts none of its own. **An attack
+order** (`weapon`, `target`): it walks to its stops, if any, and then shoots. **A move-only order** (`"fire": false`): it
+walks to its stops, ends its turn with Skip Go, and **never fires**, not even as a fallback. Move only is something the
+player chooses; leaving out a weapon does not mean it.
+
+- `options.stops` is how many stops an order may hold (3). Mentat says so and the helper passes it on; it also says that
+  `fire` is understood. Without it (an older Mentat or helper) the app sends only `dest`, `weapon` and `target`, as
+  before, and offers neither: an older Mentat would answer a move-only order with a shot.
+- `stops`: points on the ground, visited in the order given. `dest` is then null (an order with `dest` and no `stops`
+  is one stop). Move only needs at least one stop, and its `weapon` and `target` are null. `fire` left out is true.
+- A crate tapped on the map is a stop at the crate's own position: Mentat walks into a crate that lies within 30 units
+  of a stop.
+- The level governs reach: the walk limit of section 6 is for all legs together. The clock governs too: what the shot
+  needs is kept back for it, much less for a move only.
+- Stops come first. A crate near the way (at most 150 units of extra walk) is picked up as well, but only if reach and
+  clock still allow every stop after it. An order without stops walks nowhere.
+- Safety: a phone's worm takes no step, jump or drop that would cost health, does not go into the water, and keeps away
+  from landmines, whatever its level. A stop that cannot be reached safely is walked towards as far as is safe, and the
+  next one is tried from there.
+- **What a result says** is only what the player has seen happen. `stops`: one boolean for each stop, in order, true for
+  one the worm reached. `crates`: how many crates the worm collected on the way. `health`: hp it gained while walking.
+  `gained`: `[{"id","name","count"}]`, what the team's own weapon panel gained while walking. Crate contents are never
+  read or sent in advance. `move` is true for a move-only order; then `fired` is false and `weapon` empty. `arrived` is
+  true when every stop was reached. A mystery crate that acts at once may leave only `crates`.
+
+### Deadline and delivery
+
+A move is judged by when the player tapped it, not by when it arrived.
+
+- **Clock offset.** The phone sends `ping`: five in the first seconds of a session, then every 10 s. For a `pong`
+  received at `t1`, the round trip is `t1 - t` and the offset is `pc - (t + (t1 - t) / 2)`. The phone uses the
+  sample with the shortest round trip of the last eight, and forgets them all with a new session. `answer.at` is the tap's time plus that offset, so a re-sent
+  answer keeps the first tap's time.
+- **Forgiveness is capped by the helper**, which never believes more than it can check: the tap is taken to be `at`,
+  but no later than the arrival and no earlier than **3 s before it**. Without `at` it is the arrival. A phone that
+  lies about `at` gains at most those 3 s.
+- **On time** means both: the tap was before Mentat's stop (the 25 s of section 6, with 0.5 s for clock error), and the
+  answer arrived while the game can still take it, at most 3 s after that stop. Without `at`, an arrival up to 1.5 s
+  after the stop is on time. Otherwise the `ack` is `too_late`.
+- **Delivery.** An answer on time is acked at once (`ok`, the level is not yet in the game) and then handed to the
+  game, which may take seconds when it is busy. A call that gets no reply is made again until the game replies or
+  stops waiting; Mentat takes the same level twice as one (`duplicate` with `ok` true). `graded` follows when the game
+  has it. If the game refuses, or stops waiting first, a second `ack` for the same `id` says so.
+- The helper's calls to the game are made off its message loop, one at a time, commands before reads: a busy game
+  delays neither `pong` nor an `ack`. An `order` is acked with the game's reply (the game checks it), and always
+  reaches the game before an answer sent after it.
+
+`state`:
+
+- It is sent when something in it changes, at most about five times a second (the helper reads the game's channel at
+  5 Hz). The app glides each worm to the newest position in about that time, and never past it.
+- `id` of a team and of a worm is the game's slot number; a worm's `team` is a team's `id`.
+- `colour` is the colour the player sees on the PC: 0 red, 1 blue, 2 green, 3 yellow (the game's alliance).
+- `active` is the game's own flag: the slot is in use. It does not say whose turn it is.
+- A dead worm has `hp` 0.
+- `pos` and `water` are world units, **+Y up**. The map is the view from above with **+x to the right and +z
+  down** the screen; this is not mirrored (the same view as `erg`'s top-down render, and `n` = -z, `e` = +x).
+- `wind.dir` is in radians from +x towards +z: the wind pushes towards `(cos dir, sin dir)` in `(x, z)`, which
+  on that map is a clockwise turn of an arrow that starts pointing right. `wind.speed` is the game's
+  acceleration, world units per ms²; only zero or not matters to the app.
+
+### Things and explosions
+
+What moves on the map besides the worms, during every team's turn: **only what a player sees on the PC's screen.** A
+`thing` is a kind and a place, nothing else: no crate contents, no fuse, no dud, no weapon's name, no velocity or
+aim.
+
+- `shot` is anything flying, walking or falling that a weapon put there; `mine` a landmine, lying or thrown; `crate` a
+  crate. Oil drums, sentry guns and everything else are not sent.
+- `things` is the whole list (at most 96), sent when it changes, at most about five times a second. An empty list means
+  there is nothing now. `id` is the game's handle: the app glides a thing from place to place by it, as it does worms.
+- One that is well under `water` is not sent: the screen does not show it either.
+- `boom` comes from the game's own explosion message, so it is where and how big (`radius`, world units) the blast on
+  the screen was. At most 8 in a second are passed on; the rest of a cluster adds nothing to see.
+- Neither is re-sent on `sync` except the current `things`. A Melange in the game that is too old to report them sends
+  none, and the map shows the worms and the land as before.
+
+### Terrain
+
+`terrain` is the land seen from above, as a grid of surface heights: what a player sees by turning the camera over
+the map, and nothing behind it.
+
+- The grid has `cols` x `rows` square cells of side `cell` world units. Cell `(i, j)` covers `x0 + i*cell` to
+  `x0 + (i+1)*cell` in x and `z0 + j*cell` to `z0 + (j+1)*cell` in z. `cols` is a multiple of 3, and neither side is
+  over 168.
+- `data` holds whole rows, `from` first, one byte per cell in x order, as base64 (so a row is `cols*4/3` characters and
+  rows can be cut apart). A byte of 0 is no land in that column; `v` of 1..255 is a top surface at `base + (v-1)*step`.
+  A surface under `water` of the `state` message is drawn as water: the water rising needs no new grid.
+- `map` names the grid. A message with another `map` than the phone holds is taken only if it has every row (`from` 0).
+  The rest replace the rows they carry: craters and girders. `rev` only grows within a `map`.
+- A full grid is at most 37,632 characters of `data`, so it fits one frame. There is none until the game has mapped
+  the land (some seconds after the match starts), or with a Mentat too old to do so: the app then shows the worms on a
+  plain background.
+
+Only the **top** surface is in the grid. Under an overhang, a bridge or in a cave the map shows what is on top, as
+the view from above does; a cave's floor and a tunnel are not drawn. The app marks a worm that is well below the
+surface around it as under cover, and a destination tapped beside such a worm takes the worm's height.
+
+A tapped destination is put on the ground: `dest` y is the surface height of its cell. A tap on water goes to the
+nearest land within 6 cells, and is ignored when there is none.
+
+`result.reason`: `ok`, `no_order`, `no_answer`, `unreachable`, `walk_failed`, `no_shot`, `target_gone`,
+`weapon_gone`, `turn_ended`, `error`, and from an older Mentat `fallback_shot` (another shot than the one ordered). The app has its own words for each and shows nothing for one it does not know.
+`weapon` is the game's key (`kWeaponBazooka`); the app shows the name `options` gave it, or the key's words.
+
+`ack.code`: `ok`, `stale_turn`, `not_your_turn`, `bad_weapon`, `bad_target`, `bad_level`, `duplicate`,
+`too_late` (all from section 5), and from the helper itself `bad_move` (not a legal move of the puzzle),
+`not_ready` (no weapons known yet), `no_game` (the game cannot be reached), `no_mentat` (the plugin is off),
+`bad_request` (a malformed command) and `refused` (a code the helper does not know). `ok` is true only for `ok`.
+
+`options` exist for the phone's own turns only. The helper keeps the last ones and the phone uses them to
+order the next turn (`turn` = `"next"`) while another team plays; before the phone's first turn of a match
+there is nothing to order from. Mentat checks a stored order again when the turn starts and drops what no
+longer holds.
+
+The helper offers only weapon and target pairs found in `options`. Grades never go to the phone before
+the answer, and the other moves' grades never go at all. Playing the move ends the ordering: an order not
+sent before it is lost, and the app says so while there is none.
+
+## 5. Helper to game (Oasis)
+
+The helper is an ordinary local Oasis client. It sends only: `hello`, `sub state` (`{"hz":5}`), `sub entities` (`{"hz":5,"kinds":["Projectile","Crate"]}`),
+`sub explosions`, `sub mod.mentat.remote`, and `call mod.mentat.state | options | order | answer | terrain`. It builds these from
+validated fields; nothing from the phone is forwarded verbatim.
+
+| Name | Request | Reply |
+| --- | --- | --- |
+| `mod.mentat.state` | `{}` | `{"v":1,"turn":T,"phase","yours","msLeft","team","worm","order":{…},"level":n,"result":{…}}`; what there is none of is left out |
+| `mod.mentat.options` | `{"turn"}` | the `options` message body |
+| `mod.mentat.order` | `{"turn","dest","weapon","target"}`, and when used `"stops"`, `"fire":false` | `{"ok":bool,"code"}` |
+| `mod.mentat.answer` | `{"turn","level"}` | `{"ok":bool,"code"}` |
+| `mod.mentat.terrain` | `{"map","have"}` | `{"ready":false}`, else `{"ready":true,"map","rev","cols","rows","cell","x0","z0","base","step"}`, with `from` and `data` when there is something newer |
+
+**Entities and explosions.** `entities` is the game-state channel (docs/oasis.md, "Game state"). For a projectile
+the helper takes `at`, the game's own current position (`pos` is where its flight started), and passes on nothing of
+an entry but the kind it derives (`mine` for a `label` of `Landmine…`, else `shot`; `crate` for `Crate`), the handle
+and the position. `explosions` publishes `{"pos":{x,y,z},"radius":r}` for each explosion message of the game, with the
+larger of its worm and land damage radii. Both are read-only.
+
+The turn key is always the one `mod.mentat.state` gave: neither the helper nor the phone builds it (the
+`matchSerial` of the `state` channel is not used for it). Mentat's replies are Lua tables: a nil field is left
+out, and an empty list is `{}`.
+
+**Terrain.** `mod.mentat.terrain` only reads what Mentat has mapped. Given the `map` and `rev` the helper holds as
+`map` and `have`, it returns the span of rows that changed since (all of them for another `map`). The helper asks once
+a second while the match has a phone team, checks sizes and characters, keeps the whole grid and passes changes on.
+Old Mentats have no such method; the helper carries on without terrain.
+
+Mentat maps the land only while this machine's match has a phone team, with `wum.game.landRay`: one ray straight down
+per cell, from above `Land.MaxBounds` to `Land.MinBounds`, over several frames (at most 128 rays a frame of the 256 all
+mods share, 32 while a computer player is thinking). `Land.NewShape` re-casts the cells under the change half a second
+later, and a slow pass (32 rays a frame) goes round the whole grid again and again, for land that changes without that
+event. The helper does not read the level file: `level.load` is the map editor's, opens a project, and knows nothing
+of craters.
+
+Channel `mod.mentat.remote` publishes `{"kind":"turn"|"options"|"result", …}` with the same fields.
+Codes: `stale_turn`, `not_your_turn`, `bad_weapon`, `bad_target`, `bad_level`, `duplicate`, `too_late`.
+
+An order may arrive before the turn it names (`turn` = `"next"` is allowed for orders only) and is
+checked again when the turn starts. `msLeft` is valid only once play has started.
+
+The helper needs the server to be on and to start with the game, so it sets `[Oasis] Enabled` and `AutoStart` to 1
+where they are off, and nothing else (`ReadOnly` does not refuse mod methods). It notes the earlier values in
+`oasis.json` in its data folder; forgetting the phone, or uninstalling, puts them back. So does a code no phone ever used,
+when it runs out or Melange's window is closed.
+
+## 6. Levels and timing
+
+Level 1..6 = CPU1..CPU5, God. The helper maps the winning-chance points the answer gave up:
+0 = 6, up to 3 = 5, up to 7 = 4, up to 12 = 3, up to 20 = 2, more = 1. No answer = 1.
+The level governs both movement and shot, including how far the worm may walk.
+Match rules use a 120 s turn. Mentat's **stop** is with 25 s left, or with half the turn left when the turn is shorter
+than 50 s; the helper offers no puzzle with less than 5 s to think. Having reached its stop with no answer, Mentat
+waits **4 s longer** for one that was tapped in time and is still on its way (section 4, "Deadline and delivery": 3 s
+of travel and 1 s to hand it over). An older Mentat does not; a late answer is then refused and the phone told.
+
+## 7. Puzzle pack
+
+`res/puzzles.jsonl`, one position per line, shipped with Melange:
+
+`{"id":"…","fen":"…","rating":1500,"loss":{"e2e4":0,"d2d4":2.5, …}}`
+
+`loss` holds every legal move: winning-chance points (0..100) given up against the best move, from the
+side to move. Sources are CC0; the engine is used offline only.
 
 ## 8. Direct connection
 
