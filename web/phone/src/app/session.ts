@@ -149,6 +149,7 @@ export class Session {
   private boomed = 0;
   private pushTo: string | null | undefined;   // this phone's push endpoint; undefined until known
   private visible = true;
+  private said: number[] = [];          // when this player last said something (Table talk's limit)
 
   constructor(private readonly o: SessionOptions) {}
 
@@ -663,13 +664,22 @@ export class Session {
   /** Table talk: a quick line by its id, or typed text. Checked here as the PC and the friend's phone check it again. */
   say(what: { line: string } | { text: string }): boolean {
     if (!this.current()?.ready || !this.view.chat?.peers) return false;
+    // The first of the four checks of the limit: 5 in any 10 s.
+    const now = this.now();
+    this.said = this.said.filter((t) => now - t < 10_000);
+    if (this.said.length >= 5) {
+      this.set({ talk: { id: "", message: { type: "chat.send" }, ok: false, code: "rate", text: TALK_TEXT.rate! } });
+      return false;
+    }
     if ("line" in what) {
       if (!/^[a-z0-9-]{1,24}$/.test(what.line)) return false;
+      this.said.push(now);
       this.set({ talk: this.command({ type: "chat.send", k: "line", l: what.line }) });
       return true;
     }
     const x = M.cleanText(what.text);
     if (!x) return false;
+    this.said.push(now);
     this.set({ talk: this.command({ type: "chat.send", k: "text", x }) });
     return true;
   }

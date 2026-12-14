@@ -67,7 +67,7 @@ export function TableTalk({ session, view, mood }: { session: Session; view: Vie
   const senders = [...new Map(chat.items.filter((i) => i.from !== 0).map((i) => [i.from, i.name])).entries()];
   const talk = view.talk;
   const note = talk?.ok === false ? talk.text : "";
-  const tooLong = [...draft.trim()].length > 120;
+  const tooLong = [...draft.trim()].length > 120 || new TextEncoder().encode(draft.trim()).length > 400;
   const line = (id: string) => { if (session.say({ line: id })) table.last = id; };
   const send = (e: Event) => {
     e.preventDefault();

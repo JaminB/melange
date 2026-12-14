@@ -123,6 +123,7 @@ test("session: nothing to say with nobody at the table; lines and text go as cha
   s.wake();
   (s as unknown as { message(m: Record<string, unknown>): void }).message({ type: "chat", ...helper.chat });
   assert.deepEqual(s.view.chat!.items.map((i) => i.n), before, "the same items, once each");
-  assert.equal(helper.received.filter((m: { type: string }) => m.type === "chat.send").length >= 6, true);
+  const ids = new Set(helper.received.filter((m: { type: string }) => m.type === "chat.send").map((m: { id: string }) => m.id));
+  assert.equal(ids.size, 5, "the sixth was refused on the phone, before it went");
   s.stop();
 });

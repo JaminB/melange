@@ -81,9 +81,9 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const offer = view.pushKey && !(turn?.yours && turn.phase !== "done") && <NotifyOffer changed={() => dispatchEvent(new Event("melange-notify"))} />;
   const brain = puzzle && step === "brain" && ordering;
   // Table talk waits while the player is busy: only a count on the banner, no sound, no movement, nothing covered.
-  const [seen, setSeen] = useState(0);
   const items = view.chat?.items ?? [];
   const newest = items.at(-1)?.n ?? 0;
+  const [seen, setSeen] = useState(newest);   // opened mid-turn: what was there already is not new
   useEffect(() => { if (!planning) setSeen(newest); }, [planning, newest]);
   const waiting = planning && view.chat && view.chat.peers > 0 ? unseen(items, seen, (from) => isMuted(view, from)) : 0;
 
