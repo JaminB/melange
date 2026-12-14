@@ -26,6 +26,7 @@
 #include "launcher/phone/crypto.h"
 #include "launcher/phone/helper.h"
 #include "launcher/phone/log.h"
+#include "launcher/phone/pc_game.h"
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
 #include "launcher/phone/store.h"
@@ -729,6 +730,280 @@ std::wstring TempDir() {
     return d;
 }
 
+bool WaitFor(const std::function<bool()>& what, int ms = 8000) {
+    for (const ULONGLONG until = GetTickCount64() + ms; GetTickCount64() < until;) {
+        if (what()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    return what();
+}
+
+// ---------------------------------------------------------------- starting and restarting the game (section 10)
+struct FakePc : ph::PcGame {
+    std::mutex mx;
+    ph::GameProbe probe;
+    ph::SteamState steam;
+    std::string failure;   // what the next launch reports
+    int launches = 0, closes = 0, kills = 0;
+    bool failed = false;
+    ph::GameProbe Probe() override {
+        std::lock_guard lk(mx);
+        return probe;
+    }
+    ph::SteamState Steam() override {
+        std::lock_guard lk(mx);
+        return steam;
+    }
+    void Launch() override {
+        std::lock_guard lk(mx);
+        ++launches;
+        failed = !failure.empty();
+    }
+    bool LaunchFailed(std::string* words) override {
+        std::lock_guard lk(mx);
+        if (!failed) return false;
+        failed = false;
+        *words = failure;
+        return true;
+    }
+    void Close() override {
+        std::lock_guard lk(mx);
+        ++closes;
+    }
+    void Kill() override {
+        std::lock_guard lk(mx);
+        ++kills;
+    }
+    void Set(bool running, bool window = true, bool hung = false, bool crashed = false) {
+        std::lock_guard lk(mx);
+        probe = {running, running && window, hung, crashed};
+    }
+};
+
+struct PowerRig {
+    FakePc pc;
+    uint64_t now = 1000000;
+    ph::PowerTimes times;
+    ph::Power power{pc, times, [this] { return now; }, 7000};
+    ph::Power::Seen seen;
+    json::Value Tick(uint64_t ms = 1000) {
+        now += ms;
+        power.Tick(seen);
+        return P(power.Message());
+    }
+    // Ticks until `ms` have passed, a second at a time.
+    json::Value Pass(uint64_t ms) {
+        for (uint64_t t = 0; t < ms; t += 1000) Tick();
+        return P(power.Message());
+    }
+    std::string Do(bool restart) { return power.Command(restart, N(P(power.Message()), "rev")); }
+};
+
+void TestPower() {
+    {
+        PowerRig r;
+        json::Value m = r.Tick();
+        Expect(S(m, "state") == "closed" && B(m, "canStart") && !B(m, "canRestart"), "closed: can start");
+        Expect(r.power.Command(false, N(m, "rev") - 1) == "changed" && r.power.Command(true, N(m, "rev")) == "not_now" && r.pc.launches == 0,
+               "an old rev and a restart of nothing do nothing");
+        Expect(r.Do(false) == "ok" && r.pc.launches == 1, "start");
+        Expect(r.power.Command(false, N(m, "rev")) != "ok" && r.Do(false) == "busy" && r.pc.launches == 1, "a second start while one is under way");
+        m = r.Tick();
+        Expect(S(m, "state") == "starting" && !B(m, "canStart") && !B(m, "canRestart"), "starting");
+        r.pc.Set(true, false);
+        Expect(S(r.Tick(), "state") == "starting", "a process with no window yet");
+        r.pc.Set(true);
+        r.seen.connected = true;
+        m = r.Tick();
+        Expect(S(m, "state") == "running" && B(m, "canRestart") && Has(S(m, "note"), "Start a match on your PC"), "up, at the menu");
+        r.seen.demo = true;
+        Expect(Has(S(r.Tick(), "note"), "demo"), "the idle demo is named");
+        r.seen = {true, true, true, false};
+        m = r.Tick();
+        Expect(B(m, "match") && B(m, "online") && S(m, "note").empty(), "in an online match");
+        r.seen = {};
+        r.pc.Set(true, true, true);
+        Expect(S(r.Tick(), "state") == "running", "one unanswered moment is nothing");
+        m = r.Pass(16000);
+        Expect(S(m, "state") == "unresponsive" && B(m, "canRestart") && B(m, "match") && B(m, "online"), "hung: the match is still known");
+        Expect(r.Do(false) == "not_now", "no start over a hung game");
+    }
+    {   // a restart the game obeys
+        PowerRig r;
+        r.pc.Set(true);
+        r.Tick();
+        Expect(r.Do(true) == "ok" && r.pc.closes == 1 && r.pc.kills == 0 && r.pc.launches == 0, "restart asks the game to close");
+        Expect(S(r.Tick(), "state") == "starting", "closing");
+        r.pc.Set(false);
+        r.Pass(4000);
+        Expect(r.pc.kills == 0 && r.pc.launches == 1, "gone by itself: started again, nothing ended");
+    }
+    {   // one that hangs
+        PowerRig r;
+        r.pc.Set(true, true, true);
+        r.Pass(20000);
+        Expect(r.Do(true) == "ok", "restart of a hung game");
+        r.Pass(19000);
+        Expect(r.pc.kills == 0, "given its time first");
+        r.Pass(2000);
+        Expect(r.pc.kills == 1, "then ended");
+        const json::Value m = r.Pass(11000);
+        Expect(Has(S(m, "note"), "couldn't close") && r.pc.launches == 0 && B(m, "canRestart"), "one that will not die: said, and nothing started over it");
+    }
+    {   // Steam's side
+        PowerRig r;
+        r.pc.steam = {true, true, true, false, true};
+        r.pc.Set(true);
+        r.Tick();
+        r.Do(true);
+        r.pc.Set(false);
+        r.Pass(8000);
+        Expect(r.pc.launches == 0, "Steam still has it as running: waited for");
+        r.Pass(10000);
+        Expect(r.pc.launches == 1, "but not for ever");
+    }
+    {
+        PowerRig r;
+        r.pc.steam = {true, false, false, false, false};
+        r.Tick();
+        r.Do(false);
+        Expect(Has(S(r.Tick(), "note"), "Starting Steam"), "Steam not running is said");
+        const json::Value m = r.Pass(181000);
+        Expect(S(m, "state") == "closed" && Has(S(m, "note"), "Steam didn't start") && B(m, "canStart"), "and the time limit: " + S(m, "note"));
+        Expect(r.Do(false) == "too_soon", "not again at once");
+        r.Pass(31000);
+        Expect(r.Do(false) == "ok", "and after a pause");
+    }
+    {
+        PowerRig r;
+        r.pc.steam = {true, true, true, true, false};
+        r.Tick();
+        r.Do(false);
+        Expect(Has(S(r.Tick(), "note"), "updating"), "an update is said");
+        Expect(S(r.Pass(600000), "state") == "starting", "and waited for");
+        Expect(Has(S(r.Pass(1300000), "note"), "still updating"), "half an hour at most");
+    }
+    {
+        PowerRig r;
+        r.pc.steam = {true, true, false, false, false};
+        r.Tick();
+        r.Do(false);
+        Expect(Has(S(r.Pass(25000), "note"), "sign in"), "nobody signed in");
+    }
+    {
+        PowerRig r;
+        r.pc.failure = "Steam didn't start the game. Is Steam installed?";
+        r.Tick();
+        r.Do(false);
+        const json::Value m = r.Tick();
+        Expect(S(m, "state") == "closed" && S(m, "note") == r.pc.failure, "a start that fails at once");
+    }
+    {
+        PowerRig r;
+        r.Tick();
+        r.Do(false);
+        r.pc.Set(true, false);
+        r.Tick();
+        r.pc.Set(false, false, false, true);
+        const json::Value m = r.Tick();
+        Expect(S(m, "state") == "crashed" && Has(S(m, "note"), "while it was starting") && B(m, "canStart"), "it died on the way up");
+    }
+    {   // hostile: every command the protocol allows, twice a second for an hour, at a game that always dies
+        PowerRig r;
+        r.Tick();
+        for (int i = 0; i < 7200; ++i) {
+            r.Do(false);
+            r.Do(true);
+            r.pc.Set(false);
+            r.Tick(500);
+            if (r.pc.launches && i % 7 == 0) r.pc.Set(true);
+        }
+        Expect(r.pc.launches <= 16 && r.pc.closes <= 16, "four attempts a quarter of an hour: " + std::to_string(r.pc.launches + r.pc.closes));
+    }
+    // The command reaches it only as two words and a number.
+    FakeGame game;
+    ph::Puzzles pack;
+    std::vector<std::string> sent;
+    ph::Brain brain(game, pack, [&](const std::string& s) { sent.push_back(s); }, [] { return uint64_t{1}; });
+    std::vector<std::string> asked;
+    auto last = [&] { return sent.empty() ? std::string() : S(P(sent.back()), "code"); };
+    brain.OnPhone(R"({"type":"game","id":"g0","action":"start","rev":1})");
+    Expect(last() == "bad_request", "a helper that cannot start says so");
+    brain.SetGameCommand([&](bool restart, double rev) {
+        asked.push_back(std::string(restart ? "restart " : "start ") + std::to_string(static_cast<int>(rev)));
+        return std::string("ok");
+    });
+    for (const char* bad : {R"({"type":"game","id":"g1","action":"stop","rev":1})", R"({"type":"game","id":"g2","action":"restart","rev":1})",
+                            R"({"type":"game","id":"g3","action":"restart","rev":1,"confirm":"yes"})", R"({"type":"game","id":"g4","action":"start"})",
+                            R"({"type":"game","id":"g5","action":"start","rev":"1"})"}) {
+        brain.OnPhone(bad);
+        Expect(last() == "bad_request", std::string("refused: ") + bad);
+    }
+    brain.OnPhone(R"({"type":"game","id":"g6","action":"start","rev":1,"exe":"calc.exe","args":"-x"})");
+    brain.OnPhone(R"({"type":"game","id":"g6","action":"start","rev":1})");
+    brain.OnPhone(R"({"type":"game","id":"g7","action":"restart","rev":2,"confirm":true})");
+    Expect(asked == std::vector<std::string>{"start 1", "restart 2"}, "what is asked, once for each id");
+}
+
+// The real process handling, against the stand-in game in folders of this test's own.
+void TestWinGame(const std::wstring& dir) {
+    const std::wstring game = dir + L"\\fake game", other = dir + L"\\other game";
+    for (const std::wstring& d : {game, other}) {
+        L::MakeDirs(d);
+        Expect(CopyFileW(L::Widen(MELANGE_TEST_GAME).c_str(), (d + L"\\WormsMayhem.exe").c_str(), FALSE) != 0, "the stand-in game is copied");
+    }
+    auto spawn = [](const std::wstring& d) -> std::string {
+        std::wstring cmd = L"\"" + d + L"\\WormsMayhem.exe\" --seconds 60 --width 320 --height 200";
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, d.c_str(), &si, &pi)) return "no";
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return {};
+    };
+    auto behave = [&](const char* words) { L::WriteAtomic(game + L"\\fake-game.txt", words); };
+    ph::WinGame pc(game, [&] { return spawn(game); }, {}), bystander(other, [&] { return spawn(other); }, {});
+    Expect(!pc.Probe().running, "nothing is running from the test's folder");
+    bystander.Launch();
+    Expect(WaitFor([&] { return bystander.Probe().window; }), "a game of the same name in another folder");
+    Expect(!pc.Probe().running, "is not this one");
+
+    behave("");
+    pc.Launch();
+    Expect(WaitFor([&] { return pc.Probe().window; }), "started: a process with a window");
+    pc.Close();
+    Expect(WaitFor([&] { return !pc.Probe().running; }), "it closes when asked");
+    Expect(!pc.Probe().crashed, "and that is no crash");
+
+    behave("ignore-close");
+    pc.Launch();
+    Expect(WaitFor([&] { return pc.Probe().window; }), "started again");
+    pc.Close();
+    Sleep(1500);
+    Expect(pc.Probe().running, "one that ignores the close stays");
+    pc.Kill();
+    Expect(WaitFor([&] { return !pc.Probe().running; }), "and is ended");
+    Expect(!pc.Probe().crashed, "ending it is no crash");
+
+    behave("crash");
+    pc.Launch();
+    Expect(WaitFor([&] { return pc.Probe().running; }), "started to crash");
+    Expect(WaitFor([&] { return !pc.Probe().running; }), "gone");
+    Expect(pc.Probe().crashed, "seen as a crash");
+
+    behave("hang ignore-close");
+    pc.Launch();
+    Expect(WaitFor([&] { return pc.Probe().hung; }, 20000), "a window that stops answering is seen");
+    Expect(!pc.Probe().crashed, "the crash before is forgotten");
+    pc.Kill();
+    Expect(WaitFor([&] { return !pc.Probe().running; }), "the hung one is ended");
+
+    Expect(bystander.Probe().running, "the other folder's process was never touched");
+    bystander.Kill();
+    Expect(WaitFor([&] { return !bystander.Probe().running; }), "tidied up");
+}
+
 void TestIni(const std::wstring& dir) {
     const std::wstring data = dir + L"\\notes";
     bool changed = false;
@@ -1085,14 +1360,6 @@ struct FakePhone {
     }
 };
 
-bool WaitFor(const std::function<bool()>& what, int ms = 8000) {
-    for (const ULONGLONG until = GetTickCount64() + ms; GetTickCount64() < until;) {
-        if (what()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    }
-    return what();
-}
-
 // The switch to the direct path and back (protocol section 8), against the running helper. `phone` is on the relay.
 void TestDirect(FakePhone& phone, const std::string& helperPub, FakeOasis& oasis, std::vector<std::shared_ptr<FakeWire>>& wires,
                 std::mutex& wiresMx, const std::function<json::Value()>& status) {
@@ -1315,6 +1582,11 @@ void TestHelper(const std::wstring& dir) {
         return std::make_unique<FakeVideoSource>(captures.back());
     };
     cfg.videoRetryMs = 200;
+    auto pc = std::make_shared<FakePc>();
+    pc->Set(true);
+    cfg.pc = pc;
+    cfg.powerTimes.probeMs = 30;
+    cfg.powerTimes.cooldownMs = 100;
     cfg.videoSlowMs = 500;
 
     auto status = [&] { return P(ph::ReadStatus(data)); };
@@ -1465,6 +1737,39 @@ void TestHelper(const std::wstring& dir) {
                "then the helper joins with the phone's own J again");
         phone.ws.Close();
         Expect(phone.Join(cfg.relayUrl, room, jOwn), "and the phone comes back with it");
+    }
+    {
+        Expect(phone.Hello(helperPub, "").empty(), "a session to restart the game in");
+        // The `game` message in the given state, as the helper has it now.
+        auto in = [&](const char* state) {
+            for (int i = 0; i < 20; ++i) {
+                phone.Send(R"({"type":"sync","app":"0.1.0"})");
+                const json::Value m = P(phone.Next("game"));
+                if (S(m, "state") == state) return m;
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            return json::Value{};
+        };
+        auto send = [&](const char* id, const char* action, double rev) {
+            phone.Send(jm::Obj().Str("type", "game").Str("id", id).Str("action", action).Int("rev", static_cast<long long>(rev)).Bool("confirm", true).End());
+            for (;;) {
+                const json::Value a = P(phone.Next("ack"));
+                if (a.type == json::Type::Null || S(a, "re") == id) return S(a, "code");
+            }
+        };
+        json::Value m = in("running");
+        Expect(B(m, "canRestart"), "the game's state reaches the phone");
+        Expect(send("p1", "restart", N(m, "rev") + 1) == "changed" && pc->closes == 0, "an old rev does nothing");
+        Expect(send("p2", "restart", N(m, "rev")) == "ok" && pc->closes == 1, "the phone restarts the game");
+        pc->Set(false);
+        Expect(WaitFor([&] {
+                   std::lock_guard lk(pc->mx);
+                   return pc->launches == 1;
+               }),
+               "closed, so started again");
+        pc->Set(true);
+        Expect(B(in("running"), "canRestart") && send("p2", "restart", N(m, "rev")) == "ok" && pc->closes == 1,
+               "a re-sent command gets its first answer and nothing more");
     }
     const size_t attempts = wires.size();
 
@@ -1631,6 +1936,8 @@ int main() {
     TestThings();
     TestNotify();
     TestReconnectRound();
+    TestPower();
+    TestWinGame(dir);
     TestIni(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);

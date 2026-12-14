@@ -88,6 +88,10 @@ const char* Words(const std::string& code) {
     if (code == "not_ready") return "Your weapons aren't ready yet. Try again in a moment.";
     if (code == "no_game") return "Your PC can't reach the game right now. Try again in a moment.";
     if (code == "no_mentat") return "Turn on the Mentat plugin in Melange on your PC, then restart the game.";
+    if (code == "changed") return "That has just changed. Look again.";
+    if (code == "busy") return "Your PC is already on it.";
+    if (code == "not_now") return "That can't be done right now.";
+    if (code == "too_soon") return "Give it a few minutes before trying again.";
     return "That didn't work. Try again.";
 }
 std::string CommandCode(const GameApi::Command& c) {
@@ -132,7 +136,7 @@ void Brain::SetConnected(bool connected) {
         // The rounds are kept: a lost connection must not buy a second puzzle for the same turn. The phone hears the
         // game "closed" and drops what it showed, so the round is sent again once the same turn is back.
         reoffer_ = true;
-        inMatch_ = mentatMissing_ = false;
+        inMatch_ = mentatMissing_ = online_ = demo_ = false;
         team_.clear();
         turn_.clear();
         turnMsg_.clear();
@@ -184,6 +188,8 @@ void Brain::OnGameState(const json::Value& s) {
     const json::Value* m = s.Get("match");
     const bool inMatch = m && m->IsObject() && Flag(*m, "inMatch") && !Flag(*m, "attract");
     const long long serial = static_cast<long long>(Num(s, "matchSerial", -1));
+    demo_ = m && m->IsObject() && Flag(*m, "attract");
+    online_ = inMatch && Flag(*m, "online");
     if (!inMatch) {
         if (inMatch_ || !rounds_.empty()) ClearMatch();
         inMatch_ = false;
@@ -654,8 +660,15 @@ void Brain::OnRemoteEvent(const json::Value& e) {
     wantPoll_ = true;
 }
 
+void Brain::SetGameMessage(const std::string& message) {
+    if (message == gameMsg_) return;
+    gameMsg_ = message;
+    send_(gameMsg_);
+}
+
 void Brain::Resync() {
     SendStatus(true);
+    if (!gameMsg_.empty()) send_(gameMsg_);
     if (!stateMsg_.empty()) send_(stateMsg_);
     if (!thingsMsg_.empty()) send_(thingsMsg_);
     if (!terrain_.rows.empty()) send_(TerrainMsg(0, terrain_.rows.size()));
@@ -780,6 +793,13 @@ void Brain::OnPhone(const std::string& text) {
         if (!Order(m, id, &code)) Ack(id, code);
     } else if (type == "answer") {
         if (!Answer(m, id, &code)) Ack(id, code);
+    } else if (type == "game") {
+        // Two words and a number are all that is taken from it.
+        const std::string action = Str(m, "action", 16);
+        const json::Value* rev = m.Get("rev");
+        if (gameCommand_ && rev && rev->IsNumber() && (action == "start" || (action == "restart" && Flag(m, "confirm"))))
+            code = gameCommand_(action == "restart", rev->number);
+        Ack(id, code);
     }
     // Else not a command this version knows (rtc.* belongs to the transport).
 }

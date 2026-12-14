@@ -151,6 +151,18 @@ public:
         brain_.SetDirectOffered(static_cast<bool>(c.direct));
         brain_.SetVideoOffered(c.direct && c.video);
         brain_.SetExecutor([this](Brain::Work w, bool command) { gameThread_.Submit(std::move(w), command); });
+        if (c.pc) {
+            uint32_t rev = 0;
+            const std::string r = crypto::Random(4);
+            for (char b : r) rev = rev << 8 | static_cast<unsigned char>(b);
+            power_ = std::make_unique<Power>(*c.pc, c.powerTimes, &Now, rev & 0x3fffffff);
+            brain_.SetGameCommand([this](bool restart, double rev) {
+                const std::string code = power_->Command(restart, rev);
+                Log(std::string(restart ? "the phone asked to restart the game: " : "the phone asked to start the game: ") + code);
+                powerNext_ = 0;   // told at the next turn of the loop
+                return code;
+            });
+        }
         // The relay tells a phone that is not looking (protocol section 1).
         brain_.SetNotify([this] { return relay_.SendControl(R"({"t":"notify"})"); });
     }
@@ -185,6 +197,7 @@ public:
                 DropDirect(true);
             }
             TendVideo(now);
+            TendPower(now);
             if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
             if (now >= slow) {
                 slow = now + 1000;
@@ -643,6 +656,13 @@ private:
         }
     }
 
+    void TendPower(uint64_t now) {
+        if (!power_ || !Paired() || now < powerNext_) return;
+        powerNext_ = now + static_cast<uint64_t>(cfg_.powerTimes.probeMs);
+        power_->Tick({game_.Connected(), brain_.InMatch(), brain_.Online(), brain_.Demo()});
+        brain_.SetGameMessage(power_->Message());
+    }
+
     void TendGame(uint64_t now) {
         const bool running = cfg_.gameRunning();
         if (!running) {
@@ -689,7 +709,7 @@ private:
         std::string p;
         if (!pairError_.empty()) p = pairError_;
         else if (!iniError_.empty()) p = iniError_;
-        else if (!game_.Connected() && runningSince_ && (restartNeeded_ || now - runningSince_ >= static_cast<uint64_t>(cfg_.restartHintMs)))
+        else if (!game_.Connected() && runningSince_ && !(power_ && power_->Starting()) && (restartNeeded_ || now - runningSince_ >= static_cast<uint64_t>(cfg_.restartHintMs)))
             p = "Close the game and start it again so your phone can connect.";
         else if (brain_.MentatMissing())
             p = "Turn on the Mentat plugin in Melange on your PC, then restart the game.";
@@ -743,6 +763,8 @@ private:
     long long directN_ = 0;             // the phone's number for this attempt
     uint64_t directGen_ = 0, directStarted_ = 0, directHeard_ = 0;
     Brain brain_;
+    std::unique_ptr<Power> power_;
+    uint64_t powerNext_ = 0;
     Keys keys_;
     bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false, restartNeeded_ = false;
     uint64_t expires_ = 0, expiresUnix_ = 0, runningSince_ = 0, downSince_ = 0;
