@@ -2,6 +2,10 @@
 
 ## 0.21.0 (in progress)
 
+### Phone companion: the game from the phone
+
+- The paired phone can start and restart the game (docs/phone-protocol.md section 10).
+
 ### Seat takeover (core-takeover)
 
 - With `teams.takeover.on`, a player who leaves an online match no longer surrenders: the host's machine plays that player's teams on,
