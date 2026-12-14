@@ -631,10 +631,13 @@ export function mapsEventOf(v: unknown): MapsEvent {
 export function launchWaitsForMaps(v: unknown): boolean { return str(obj(v), "how") === "after-build"; }
 
 // launcher.phone.status: what the phone helper wrote last. `link` and `qr` are there only while a code is waiting.
-export interface PhoneStatus { running: boolean; paired: boolean; phoneOnline: boolean; message: string; link?: string; qr: string[]; }
+export interface PhoneStatus { running: boolean; paired: boolean; phoneOnline: boolean; message: string; link?: string; qr: string[];
+  /** Live view on the phone (needs a firewall rule): absent in builds without it. */
+  view?: "ask" | "asking" | "allowed"; }
 
 export function phoneStatusOf(v: unknown): PhoneStatus {
   const o = obj(v);
   return { running: bool(o, "running"), paired: bool(o, "paired"), phoneOnline: bool(o, "phoneOnline"), message: str(o, "message"),
-    link: strOpt(o, "link") || undefined, qr: strs(o, "qr").filter((r) => /^[01]+$/.test(r)) };
+    link: strOpt(o, "link") || undefined, qr: strs(o, "qr").filter((r) => /^[01]+$/.test(r)),
+    view: ["ask", "asking", "allowed"].find((v) => v === strOpt(o, "view")) as PhoneStatus["view"] };
 }
