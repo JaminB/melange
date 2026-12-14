@@ -36,7 +36,7 @@ void DrawToast() {
     ImVec2 disp = ImGui::GetIO().DisplaySize;
     ImVec2 p((disp.x - size.x) * 0.5f, 36.f);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    dl->AddRectFilled(ImVec2(p.x - 10, p.y - 6), ImVec2(p.x + size.x + 10, p.y + size.y + 6), IM_COL32(20, 20, 24, 230), 6.f);
+    dl->AddRectFilled(ImVec2(p.x - 10, p.y - 6), ImVec2(p.x + size.x + 10, p.y + size.y + 6), IM_COL32(42, 26, 58, 235), 6.f);
     dl->AddText(p, ImGui::ColorConvertFloat4ToU32(col), t.c_str());
 }
 

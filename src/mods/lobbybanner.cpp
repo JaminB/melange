@@ -22,7 +22,7 @@ int g_next = 1;
 bool g_drawing = false;
 
 constexpr float kTitlePx = 16.f, kTextPx = 15.f, kCharPx = 0.55f, kPad = 8.f, kGap = 6.f, kMargin = 16.f;
-constexpr draw::Rgba kPanel = 0xd0180c08u, kText = 0xffe0e0e0u;
+constexpr draw::Rgba kPanel = 0xe03a1a2au, kText = 0xffdcf6ffu;
 
 bool InLobbyScreen() { return game::IsKnownBuild() && wum::CurrentState() == wum::state::WaitingGameStart; }
 

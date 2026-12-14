@@ -197,7 +197,7 @@ export function project<T>(items: readonly T[], pos: (t: T) => Vec3 | null | und
   };
 }
 
-const TEAM_COLOURS = ["#d1495b", "#2e86ab", "#3aa35b", "#e0a526", "#8e5bd1", "#e07a26", "#2bb3a8", "#9a9a9a"];
+const TEAM_COLOURS = ["#ef3e46", "#2f7fe8", "#2fae3a", "#e8a800", "#8e5bd1", "#e07a26", "#2bb3a8", "#9a9a9a"];
 export function teamColour(team: number): string {
   return TEAM_COLOURS[((team % TEAM_COLOURS.length) + TEAM_COLOURS.length) % TEAM_COLOURS.length];
 }

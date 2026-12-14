@@ -8,6 +8,7 @@ import { SplitPane } from "../sdk/ui";
 import type { PanelInfo } from "../sdk/protocol";
 import { ExtPanel } from "./ext/host";
 import { Palette, type Command } from "./Palette";
+import { AppIcon } from "./Art";
 import { closeSecondary, loadLayout, openPanel, resolve, saveLayout, type Layout, type Theme } from "./layout";
 
 function storage(): Storage | undefined {
@@ -144,7 +145,7 @@ export function App({ client }: { client: OasisClient }) {
     <div class="shell">
       <header class="top">
         <div class="brand" aria-label="Oasis">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10" class="brand-sun" /><path d="M3 15c3-2 6-2 9 0s6 2 9 0" class="brand-wave" /></svg>
+          <AppIcon size={28} />
           <span>Oasis</span>
         </div>
         <div class="top-info">

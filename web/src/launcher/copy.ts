@@ -10,7 +10,7 @@ export const WELCOME: Copy = {
   body: [
     "Melange adds fixes, mods and a plugin store to Worms Ultimate Mayhem. This will take about a minute: " +
     "we'll find your game, check it's the right version, install Melange and suggest a few plugins.",
-    "Nothing is changed until you say so, and everything can be undone.",
+    "Nothing is changed until you say so, and everything can be undone. Hard hats on, here we go!",
   ],
 };
 

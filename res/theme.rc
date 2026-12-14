@@ -1,0 +1,3 @@
+// The overlay's display face (docs/theme.md): Lilita One, SIL Open Font License 1.1, unmodified
+// (web/public/app/fonts/OFL.txt).
+MELANGE_UI_FONT RCDATA "../web/public/app/fonts/LilitaOne-Regular.ttf"

@@ -97,14 +97,14 @@ void DrawBars(const Cache& c) {
         const hud::Rect& b = l.bar[i];
         const hud::Rect& t = l.label[i];
         const float fill = e.alive > 0 ? hud::Fill(e.health, c.maxHealth[slot]) : 0.f;
-        draw::HudRect(b.x0 - 2.f * s, b.y0 - 2.f * s, b.x1 + 2.f * s, b.y1 + 2.f * s, 0xff101010u, true);   // the outline
-        draw::HudRect(b.x0, b.y0, b.x1, b.y1, 0xff3a2a1au, true);                                           // the track
+        draw::HudRect(b.x0 - 2.f * s, b.y0 - 2.f * s, b.x1 + 2.f * s, b.y1 + 2.f * s, 0xff16080eu, true);   // the outline
+        draw::HudRect(b.x0, b.y0, b.x1, b.y1, 0xff603045u, true);                                           // the track
         if (fill > 0.f) draw::HudRect(b.x0, b.y0, b.x0 + (b.x1 - b.x0) * fill, b.y1, col, true);
         char buf[64];
         std::snprintf(buf, sizeof buf, "%.14s", c.name[slot]);
-        Text(t.x0, t.y0, buf, e.alive > 0 ? 0xffffffffu : 0xff909090u, 13.f * s);
+        Text(t.x0, t.y0, buf, e.alive > 0 ? 0xffdcf6ffu : 0xffc0a8b4u, 13.f * s);
         std::snprintf(buf, sizeof buf, "%d", e.alive);   // the counter: worms alive
-        Text(t.x1 - 10.f * s * static_cast<float>(std::strlen(buf)), t.y0, buf, 0xff2ec8ffu, 13.f * s);
+        Text(t.x1 - 10.f * s * static_cast<float>(std::strlen(buf)), t.y0, buf, 0xff2ed9ffu, 13.f * s);
     }
     ++g_barFrames;
 }
@@ -120,9 +120,9 @@ void DrawOverlay(const Cache& c) {
     hud::Standings(e, c.total, idx);
     const float pw = 420.f * s, rowH = 30.f * s, ph = rowH * static_cast<float>(c.total) + 64.f * s;
     const float x0 = static_cast<float>(w) - pw - 24.f * s, y0 = 90.f * s;
-    draw::HudRect(x0, y0, x0 + pw, y0 + ph, 0xd8201408u, true);
-    draw::HudRect(x0, y0, x0 + pw, y0 + ph, 0xff101010u, false, 2.f * s);
-    Text(x0 + 14.f * s, y0 + 8.f * s, "All teams", 0xffffffffu, 18.f * s);
+    draw::HudRect(x0, y0, x0 + pw, y0 + ph, 0xe03a1a2au, true);
+    draw::HudRect(x0, y0, x0 + pw, y0 + ph, 0xff1a7affu, false, 3.f * s);
+    Text(x0 + 14.f * s, y0 + 8.f * s, "All teams", 0xff2ed9ffu, 18.f * s);
     bool winners[4] = {false, false, false, false};   // only a decided match has winners
     if (hud::AlliancesAlive(e, c.total) == 1)
         for (int i = 0; i < c.total; ++i) if (e[i].alive > 0) winners[e[i].alliance & 3] = true;
@@ -133,11 +133,11 @@ void DrawOverlay(const Cache& c) {
         draw::HudRect(x0 + 14.f * s, y + 3.f * s, x0 + 28.f * s, y + 19.f * s, hud::AllianceColour(t.alliance), true);
         char buf[96];
         std::snprintf(buf, sizeof buf, "%d. %.16s", r + 1, c.name[slot]);
-        Text(x0 + 38.f * s, y, buf, 0xffffffffu, 15.f * s);
+        Text(x0 + 38.f * s, y, buf, 0xffdcf6ffu, 15.f * s);
         std::snprintf(buf, sizeof buf, "%d/%d worms  %d hp%s", t.alive, t.worms, t.health, winners[t.alliance & 3] ? "  WIN" : "");
-        Text(x0 + 200.f * s, y + 1.f * s, buf, winners[t.alliance & 3] ? 0xff2ec8ffu : 0xffb0b0b0u, 13.f * s);
+        Text(x0 + 200.f * s, y + 1.f * s, buf, winners[t.alliance & 3] ? 0xff2ed9ffu : 0xffe3c1cfu, 13.f * s);
     }
-    Text(x0 + 14.f * s, y0 + ph - 20.f * s, "Enter, Esc or Space closes this list", 0xff909090u, 11.f * s);
+    Text(x0 + 14.f * s, y0 + ph - 20.f * s, "Enter, Esc or Space closes this list", 0xffc0a8b4u, 11.f * s);
     if (++g_overlayFrames == 1) LOG_INFO("[t8hud] overlay drawing (%d teams)", c.total);
 }
 
