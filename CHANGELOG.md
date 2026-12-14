@@ -2,9 +2,19 @@
 
 ## 0.21.0 (in progress)
 
-### Phone companion: the game from the phone
+### Lobby control (companion-lobby)
 
-- The paired phone can start and restart the game (docs/phone-protocol.md section 10).
+- `lobby.status`, `lobby.host`, `lobby.join`, `lobby.leave`, `lobby.ready`, `lobby.start` and `friends.list` over Oasis:
+  host and join network games without touching the game's window. docs/oasis.md "Lobby control".
+- `friends.send` and the channel `friends.msg`: short messages between Steam friends over Steam P2P, friends only, for
+  the phone's invites.
+
+### Phone companion: the game from the phone, lobbies and invites
+
+- The paired phone can start and restart the game, host a lobby, invite Steam friends who use the companion, and join
+  theirs (docs/phone-protocol.md sections 10 and 11).
+- A player who hosts or joins from the phone plays their own team from it, with nothing to set up on the PC
+  (`teams.ai[i].seat`, docs/rules.md "AI teams").
 
 ### Seat takeover (core-takeover)
 
