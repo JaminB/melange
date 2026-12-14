@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "rules/doc.h"
+#include "rules/fields.h"
 #include "rules/lobby_wire.h"
 
 using namespace melange::rules;
@@ -393,6 +394,63 @@ void TestRosterGate() {
 }
 }  // namespace
 
+// Phone players' teams, composed by the owner (lobby_wire.h ComposePhone).
+void TestComposePhone() {
+    Registry reg;
+    Style st;
+    st.key = "FE.Scheme.Standard";
+    size_t nf = 0;
+    const Field* fs = Fields(&nf);
+    for (size_t i = 0; i < nf; ++i) {
+        if (!fs[i].editable) continue;
+        if (fs[i].type == FieldType::Bool) st.fields[fs[i].name] = {Lit::Bool, 0, {}};
+        else if (fs[i].type == FieldType::StrEnum) st.fields[fs[i].name] = {Lit::Str, 0, fs[i].options[0].key};
+        else if (fs[i].type == FieldType::Enum) st.fields[fs[i].name] = {Lit::Int, fs[i].options[0].value, {}};
+        else st.fields[fs[i].name] = {Lit::Int, fs[i].min, {}};
+    }
+    st.fields["TurnTime"] = {Lit::Int, 45000, {}};
+    size_t nw = 0;
+    const Weapon* ws = Weapons(&nw);
+    for (size_t k = 0; k < nw; ++k) st.weapons[ws[k].key] = {1, 5, 0};
+    reg.styles.push_back(st);
+    Mode v;
+    v.id = "vanilla/FE.Scheme.Standard";
+    v.scheme = st.key;
+    reg.modes.push_back(v);
+    const std::vector<std::string> both = {"ST:dbba0", "ST:dbba1"};
+    Resolved r;
+    std::string why;
+    Check(!ComposePhone("", v.id, both, reg, &r, &why) && !why.empty(), "no Mentat that plays from a phone: nothing");
+    AiCatalog c;
+    c.mod = "mentat", c.version = "1.0.0";
+    c.decl.levels = {{1, "CPU 1"}, {6, "God"}};
+    AiPersonaDecl p;
+    p.id = "companion", p.label = "Phone";
+    p.hidden = true;
+    c.decl.personas = {p};
+    reg.ai = {c};
+    reg.mods.push_back({"mentat", "Mentat", "1.0.0", true, {}});
+    const bool made = ComposePhone("", v.id, both, reg, &r, &why);
+    Check(made, "composed with no draft: " + why);
+    const std::string& d = r.canonical;
+    Check(d.find(R"("owner":"ST:dbba0","persona":"companion","seat":true)") != std::string::npos &&
+              d.find(R"("owner":"ST:dbba1","persona":"companion","seat":true)") != std::string::npos,
+          "a seat for each phone player: " + d);
+    Check(d.find(R"("TurnTime":120000)") != std::string::npos, "the phone's turn: " + d);
+    Check(d.find(R"("deps":{"mentat":"1.0.0"})") != std::string::npos, "Mentat is depended on: " + d);
+    Check(ValidateText(d, reg, nullptr).empty(), "what it publishes validates");
+    Resolved again;
+    const bool over = ComposePhone(d, v.id, both, reg, &again, &why);
+    Check(over && again.canonical == d, "composing over it adds nothing: " + why);
+    RosterCaps caps;
+    caps.aiReady = true;
+    caps.online = true;
+    caps.members = both;
+    Check(RosterGate(d, reg, caps, &why).empty(), "both members here: " + why);
+    caps.members = {"ST:dbba0"};
+    Check(RosterGate(d, reg, caps, &why) == kAiOwner, "a phone player not here yet holds the start");
+}
+
 int main() {
     TestHeader();
     TestChunks();
@@ -404,6 +462,7 @@ int main() {
     TestSlotsGate();
     TestRosterGate();
     TestChanges();
+    TestComposePhone();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

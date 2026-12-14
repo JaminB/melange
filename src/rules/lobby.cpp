@@ -33,6 +33,7 @@
 #include "mods/lobbybanner.h"
 #include "mods/simfix.h"
 #include "mods/starthold.h"
+#include "net/lobby_control.h"
 #include "net/net.h"
 #include "rules/apply.h"
 #include "rules/apply_plan.h"
@@ -87,6 +88,8 @@ const Registry* g_draftReg = nullptr;
 bool g_draftActive = false;
 bool g_draftOk = false;
 Resolved g_draft;
+std::string g_draftPhones;          // the phone players (and the base mode) it was made with
+bool g_myPhone = false;             // mlg.phone as we last wrote it
 std::string g_wantHash;
 uint64_t g_wantSince = 0;
 uint32_t g_heldSeen = 0;
@@ -182,16 +185,54 @@ void Clear(const char* why) {
     g_pubChunks = 0;
 }
 
-// The document the owner wants published: the draft while the switch is on (validated again when it changes).
+// The player keys of the members who play from their phones (mlg.phone; this machine reads its own state), sorted.
+std::vector<std::string> PhonePlayers() {
+    std::vector<std::string> keys;
+    if (net::lobbyctl::PhoneSession()) keys.push_back(wire::PlayerKey(hl::Me()));
+    for (uint64_t id : hl::Members())
+        if (hl::MemberData(id, "mlg.phone") == "1") keys.push_back(wire::PlayerKey(id));
+    std::sort(keys.begin(), keys.end());
+    return keys;
+}
+
+// Every member: says whether its player is on the phone, for the owner's Wanted().
+void PhoneTick() {
+    const bool phone = net::lobbyctl::PhoneSession();
+    if (phone == g_myPhone) return;
+    g_myPhone = phone;
+    hl::SetMyData("mlg.phone", phone ? "1" : "");
+    LOG_INFO("[rules] lobby: this player %s from the phone", phone ? "plays" : "no longer plays");
+}
+
+// The document the owner wants published: the draft while the switch is on (validated again when it changes), and with
+// phone players in the lobby the composed one (lobby_wire.h ComposePhone). The draft and the switch are never written.
 const Resolved* Wanted() {
     const bool active = LocalActive();
     const std::shared_ptr<const Registry> reg = Current();
     const DraftFile d = Draft();
-    if (d.rev != g_draftRev || reg.get() != g_draftReg || active != g_draftActive) {
+    const std::vector<std::string> phones = PhonePlayers();
+    std::string mode, key;
+    if (!phones.empty()) {
+        mode = "vanilla/" + FrontendScheme();
+        if (!reg || !reg->FindMode(mode)) mode = "vanilla/FE.Scheme.Standard";
+        key = mode;
+        for (const std::string& p : phones) key += "," + p;
+    }
+    if (d.rev != g_draftRev || reg.get() != g_draftReg || active != g_draftActive || key != g_draftPhones) {
         g_draftRev = d.rev;
         g_draftReg = reg.get();
         g_draftActive = active;
+        g_draftPhones = key;
         g_draftOk = false;
+        std::string why;
+        if (!phones.empty() && reg &&
+            wire::ComposePhone(active ? d.doc : std::string(), mode, phones, *reg, &g_draft, &why)) {
+            g_draftOk = true;
+            LOG_INFO("[rules] lobby: %u player(s) on the phone: their teams are played from it (%s)", static_cast<unsigned>(phones.size()),
+                     g_draft.hash16.c_str());
+            return &g_draft;
+        }
+        if (!phones.empty()) LOG_WARN("[rules] lobby: no phone teams: %s", why.empty() ? "no registry yet" : why.c_str());
         if (active && reg && !d.doc.empty()) {
             Resolved r;
             const auto problems = ValidateText(d.doc, *reg, &r);
@@ -601,6 +642,7 @@ void OnFrame() {
     const uint64_t l = hl::Current();
     if (l != g_lobby) {
         g_lobby = l;
+        g_myPhone = false;
         ResetMember();
         ResetOwner();
         g_myApplied.clear();
@@ -610,8 +652,12 @@ void OnFrame() {
             return;
         }
     }
-    if (!l) return;
+    if (!l) {
+        g_myPhone = false;
+        return;
+    }
     if (events::FrameCount() % kPollEvery) return;
+    PhoneTick();
     const bool owner = hl::Owner() != 0 && hl::Owner() == hl::Me();
     if (owner != g_wasOwner) {
         g_wasOwner = owner;

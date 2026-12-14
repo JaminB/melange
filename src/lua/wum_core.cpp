@@ -520,6 +520,7 @@ int GameTeams(lua_State* L) {
         SetBool(L, "active", t.active);
         SetBool(L, "ai", t.ai || (t.slot >= 0 && t.slot < 32 && ((Game().computerTeams >> t.slot) & 1)));  // 0.21: the roster's too
         SetBool(L, "local", t.local);
+        if (t.slot >= 0 && t.slot < 32 && ((Game().pilotTeams >> t.slot) & 1)) SetBool(L, "pilot", true);  // AI teams
         if (t.voice[0]) {  // the speech bank, for wum.audio.voice (Melange 0.17)
             lua_pushstring(L, t.voice);
             lua_setfield(L, -2, "voice");

@@ -470,6 +470,39 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
 
 The raw view reads committed, readable pages only (never a guard page) and copies under a fault guard.
 
+### Lobby control
+
+Game only. Hosting, joining and leaving network games by posting what the game's own menu buttons post (the join is
+the game's `+connect_lobby` / Steam invite path), so it works from a cold boot, over the idle demo and with the window
+not focused. Ids are strings.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `lobby.status` | `{}` → `LobbyStatus` | |
+| `lobby.host` ! | `{maxPlayers?: 2\|3\|4, friendsOnly?: bool, phone?: bool}` → `LobbyStatus` | Defaults 4 and false. From the main menu or the online menu. The game only makes public lobbies; `friendsOnly` changes the Steam lobby type afterwards. |
+| `lobby.join` ! | `{lobbyId, phone?: bool}` → `LobbyStatus` | From the main menu or the online menu. Brings the first local team. `phone` (also on `lobby.host`): this player's team is played from the phone (docs/phone-protocol.md section 11). |
+| `lobby.leave` ! | `{}` → `LobbyStatus` | Confirms the game's "leave" box and returns to the main menu. |
+| `lobby.ready` ! | `{ready: bool}` → `LobbyStatus` | The game cannot take ready back: `false` while ready fails with `cannot_unready`. |
+| `lobby.start` ! | `{}` → `LobbyStatus` | Host only, with everyone else ready. The game has no start button: this readies the host, which starts the match. |
+| `friends.list` | `{}` → `[{id, name, online, inGame, inThisGame, lobbyId \| null}]` | The Steam friends list. |
+| `friends.send` ! | `{id, data}` → `{}` | Sends `data` (1 to 1000 bytes of text) to that Steam friend over Steam P2P on channel 8. Friends only, rate limited (4 at once and one in 2 s per friend; 120 at once and 10 a second in all). Refusals: `unsupported`, `too_big`, `not_friend`, `rate`, `send_failed`. |
+
+Channel `friends.msg` publishes `{from, data}` for each such message that arrives while somebody is subscribed. `from`
+is the sender as Steam reports it; only friends' messages are published and only friends' P2P sessions are accepted by
+Melange for them.
+
+`LobbyStatus` is `{state: "none"|"menu"|"hosting"|"joined"|"ingame", lobbyId: string | null, isHost,
+members: [{id, name, ready, self, host}], menu, op: null | {name, seq, pending, error: string | null, detail}}`.
+`menu` is the game's current screen, empty while there is none.
+
+The five changing methods answer at once with `op.pending` true; poll `lobby.status` until it is false, then read
+`op.error`. A refusal is `-32000` (`-32002` for `busy`) with `data.code`.
+
+- Refusals: `unsupported_build`, `busy`, `in_match`, `already_in_lobby`, `not_in_lobby`, `not_host`,
+  `not_enough_players`, `not_all_ready`.
+- `op.error`: `wrong_menu`, `join_failed`, `leave_failed`, `ready_failed`, `cannot_unready`, `friends_only_failed`,
+  `already_in_lobby`, `not_in_lobby`, `unsupported_build`, `timeout`.
+
 ### Erg (the map editor)
 
 See [erg.md](erg.md) for the panel; this is the wire surface it and `xomtool level` use. `level.export`,

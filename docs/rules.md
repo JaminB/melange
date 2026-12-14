@@ -201,6 +201,7 @@ content mod that declares an `aiCatalog` in its spice.json ([spice.md](spice.md#
 | `ai[i].side` | 1-4, optional: the side it plays on. Absent: a side of its own. |
 | `ai[i].owner` | Optional: the player key of the lobby member whose machine plays the team. Online every AI team needs one, and it must be a member (`err:ai_owner`, below). Offline, absent means this machine. A value that is not a player key is `ai_owner`. |
 | `ai[i].brain` | Optional mod id, default `"mentat"` (which resolves to absent). |
+| `ai[i].seat` | Optional, `true`: the entry adds no team, it plays its owner's **own** team (`false` resolves to absent). The team keeps its name, worms, looks and alliance, so `name` and `worms` are not used and `side` is refused (`seat_side`). It does not count towards `max` or the sides. The lobby uses it for players on their phone (docs/phone-protocol.md section 11). |
 | `takeover` | `{"on", "level", "afkTurns"}`: an AI plays a disconnected or AFK human's seat. `on` (default false), `level` 1-6 (default 3: a taken seat plays at CPU3), `afkTurns` 1-10 (default 2 idle own turns). Off resolves to absent; on is written with every default filled in. Takeover is played by the default brain, so it needs it exactly as `ai` does. |
 
 **Every new member is absent when unused**, so a document without a roster resolves, hashes and is acked exactly as in
@@ -210,8 +211,8 @@ selftest holds the 0.20 hashes of a set of 0.20 documents and checks them with a
 (`tests/rules_doc_v020.inc`).
 
 **Canonical form.** `teams` members in byte order: `ai`, `max`, `sides`, `slots`, `spawns`, `takeover`, `worms`. Each AI
-entry has `brain` (only when not `"mentat"`), `level`, `name`, `owner` (when given), `persona`, `seed`, `side` (when
-given) and `worms`. A document with `ai` or `takeover` lists its brain mod in `deps` at this machine's version.
+entry has `brain` (only when not `"mentat"`), `level`, `name`, `owner` (when given), `persona`, `seat` (only when true), `seed`,
+`side` (when given) and `worms`. A document with `ai` or `takeover` lists its brain mod in `deps` at this machine's version.
 
 ```json
 "teams":{"ai":[{"level":3,"name":"House Varkesh","owner":"ST:dbba0","persona":"fremen","seed":917253,"side":1,"worms":4},

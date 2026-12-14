@@ -494,6 +494,17 @@ void OnVmClosed() {
 bool Active() { return g_on; }
 const State& Facts() { return g_s; }
 bool Computer(int team) { return g_on && g_s.Valid(team) && g_s.t[team].Computer(); }
+
+bool PlaysHere(int team) {
+    if (!Computer(team) || g_stock) return false;
+    if (wum::Phase() == wum::SessionPhase::None) return true;
+    const uintptr_t ns = wum::NetService();
+    for (int i = 0, n = ns ? wum::PlayerCount(ns) : 0; i < n && i < 16; ++i) {
+        const uintptr_t p = wum::PlayerAt(ns, i);
+        if (p && Rd<uint8_t>(p + wum::off::PlayerIsLocal) != 0 && eng::XStringValue(p + 0x14) == g_s.t[team].player) return true;
+    }
+    return false;
+}
 bool Stock() { return g_on && g_stock; }
 bool Fallback(int team) { return g_on && Computer(team) && g_s.FallbackTurn(team); }
 

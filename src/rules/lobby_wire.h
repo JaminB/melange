@@ -68,6 +68,13 @@ struct RosterCaps {
     std::vector<std::string> members;   // every lobby member's player key (PlayerKey), this machine included
 };
 std::string RosterGate(std::string_view canonical, const Registry& reg, const RosterCaps& caps, std::string* why = nullptr);
+// The rules the owner publishes when members play from their phones (docs/phone-protocol.md section 11): `base` (the
+// owner's draft while the rules switch is on, else ""; "" or an unusable one gives `baseMode` with nothing changed) plus,
+// for each key of `phones` that has no Phone player of its own in it, a `seat` entry of persona "companion": the phone plays
+// that member's own team. The turn is made 120 s where the mode lets it. Nothing is written: the draft stays as it is.
+// False (with `why`) when this machine has no Mentat that plays from a phone, or nothing valid comes out.
+bool ComposePhone(std::string_view base, std::string_view baseMode, const std::vector<std::string>& phones, const Registry& reg,
+                  Resolved* out, std::string* why);
 // The game's player key of a Steam id: "ST:" and the low 32 bits in lowercase hex ("ST:dbba0"; the net start data's
 // Ti_Player, 0x402660).
 std::string PlayerKey(uint64_t steamId);

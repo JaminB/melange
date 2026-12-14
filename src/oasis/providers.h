@@ -19,6 +19,7 @@ void InstallErgAssetRoute(const std::wstring& gameDir, int cacheMB);            
 void InstallErgChannel(); void InstallLevelTest();                                           // Test state, level starts, level.test
 void InstallRenderShot(); void InstallLevelTestOps();                                      // render.camera/shot; level.test.explode/quit/fireFactory/probe
 void InstallInputDrive();                                                                         // input.drive (the Controls module's drive)
+void InstallLobbyControl();                                                                       // lobby.*, friends.list (net/lobby_control)
 void InstallTestTools();                                                                          // the core test_* MCP tools ([Testing] Enabled=1)
 void InstallSpawns();                                                                             // spawns.report (the safe-spawn solver)
 // The game's view as a PNG at most maxWidth wide (0: full size), also written to Documents\Melange\shots\<name>.png
