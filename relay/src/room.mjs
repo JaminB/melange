@@ -7,6 +7,12 @@
 //   claim() / saveClaim(c)       the stored {hostHash, joinHash} or null (async)
 //   sha256(bytes) -> Promise<base64url>
 //   now() -> ms, setAlarm(ms)
+// and, for notifications, only when they are set up:
+//   pushKey, testOrigin          the VAPID public key; the tests' stand-in push service
+//   sub()/saveSub(s|null), pushedAt()/savePushedAt(ms)   stored (async)
+//   push(endpoint) -> Promise<"ok"|"gone"|"failed">
+
+import { allowedEndpoint } from "./push.mjs";
 
 export const LIMITS = {
   joinMs: 10_000,
@@ -15,6 +21,7 @@ export const LIMITS = {
   burst: 120,        // messages
   perSecond: 30,     // refill
   maxUnjoined: 8,
+  pushGapMs: 20_000,
 };
 
 const CLOSE = 1008;
@@ -102,8 +109,31 @@ export async function message(io, conn, data) {
     return;
   }
   if (data === "ping") return io.send(conn, "pong");   // normally answered by the runtime without waking
-  if (i.role) return;                                  // no other control messages exist
+  if (i.role) return said(io, conn, i.role, data);
   return join(io, conn, data);
+}
+
+/** What a joined socket says about notifications. Anything else is ignored. */
+async function said(io, conn, role, data) {
+  if (!io.pushKey) return;
+  let m;
+  try {
+    m = JSON.parse(data);
+  } catch {
+    return;
+  }
+  if (role === "phone" && m?.t === "visible") return io.setInfo(conn, { ...io.info(conn), visible: m.on === true });
+  if (role === "phone" && m?.t === "push") {
+    if (m.sub === null) return io.saveSub(null);
+    if (allowedEndpoint(m.sub?.endpoint, io.testOrigin)) return io.saveSub({ endpoint: m.sub.endpoint });
+    return;
+  }
+  if (role !== "host" || m?.t !== "notify") return;
+  if (peers(io, "phone").some((p) => live(io, p).visible)) return;   // they can see for themselves
+  const sub = await io.sub(), last = await io.pushedAt();
+  if (!sub || (last && io.now() - last < LIMITS.pushGapMs)) return;
+  await io.savePushedAt(io.now());
+  if ((await io.push(sub.endpoint)) === "gone" && (await io.sub())?.endpoint === sub.endpoint) await io.saveSub(null);
 }
 
 async function join(io, conn, data) {
@@ -128,6 +158,7 @@ async function join(io, conn, data) {
     if (claim && claim.hostHash !== hash) return fail(io, conn, "bad_token");
     if (!claim || claim.joinHash !== m.joinHash) {
       await io.saveClaim({ hostHash: hash, joinHash: m.joinHash });
+      if (claim && io.pushKey) await io.saveSub(null);
       if (claim) for (const p of peers(io, "phone", conn)) fail(io, p, "bad_token");   // the old pairing is revoked
     }
   } else {
@@ -139,6 +170,6 @@ async function join(io, conn, data) {
   for (const old of peers(io, m.role, conn)) fail(io, old, "replaced", { quiet: true });
   io.setInfo(conn, { ...io.info(conn), role: m.role });
   const partners = peers(io, other(m.role), conn);
-  control(io, conn, { t: "joined", peer: partners.length > 0 });
+  control(io, conn, { t: "joined", peer: partners.length > 0, ...(m.role === "phone" && io.pushKey ? { push: io.pushKey } : {}) });
   for (const p of partners) control(io, p, { t: "peer", online: true });
 }
