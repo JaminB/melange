@@ -1,0 +1,87 @@
+// "Connect phone": one button, one code to scan. The work is done by the phone helper (Melange.exe --phone), which keeps
+// running after this window closes; this page asks for it and shows what it says.
+import { useEffect, useState } from "preact/hooks";
+import type { Client } from "../../sdk/client";
+import { errorText } from "../../sdk/hooks";
+import { phoneStatusOf, type PhoneStatus } from "../api";
+import { Picture } from "../../shell/Art";
+
+function Qr({ rows }: { rows: string[] }) {
+  // Four modules of white margin, and black on white in either theme: cameras expect it.
+  const size = rows.length + 8;
+  let d = "";
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === "1") d += `M${x + 4} ${y + 4}h1v1h-1z`; });
+  return (
+    <svg class="la-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Code to scan with your phone" shape-rendering="crispEdges">
+      <rect width={size} height={size} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
+
+export function Phone({ client }: { client: Client }) {
+  const [status, setStatus] = useState<PhoneStatus>();
+  const [error, setError] = useState<string>();
+  const [waiting, setWaiting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
+
+  useEffect(() => {
+    let dead = false;
+    const read = () => client.call<unknown>("launcher.phone.status").then((r) => {
+      if (dead) return;
+      const s = phoneStatusOf(r);
+      setStatus(s);
+      if (s.link || s.message) setWaiting(false);
+    }).catch(() => {});
+    read();
+    const timer = setInterval(read, 1000);
+    return () => { dead = true; clearInterval(timer); };
+  }, [client]);
+
+  const call = (method: string) => {
+    setError(undefined);
+    client.call(method).catch((e) => { setWaiting(false); setError(errorText(e)); });
+  };
+  const connect = () => { setWaiting(true); setCopied(false); call("launcher.phone.connect"); };
+  const forget = () => { setConfirmForget(false); call("launcher.phone.forget"); };
+  const copy = (link: string) => { navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); };
+
+  const s = status;
+  const state = !s?.paired ? undefined
+    : s.phoneOnline ? "Your phone is connected."
+    : "Your phone is set up. Open Melange on it and it connects by itself.";
+
+  return (
+    <div data-page="phone">
+      <h1 style="margin:0 0 16px;font-size:18px">Play with your phone</h1>
+      {s?.message ? <p class="hint warn" role="status" data-phone-message>{s.message}</p> : null}
+      {error ? <p class="error" role="alert">{error}</p> : null}
+      {s?.link && s.qr.length ? (
+        <div class="lc-card la-phone" data-phone="pairing">
+          <Qr rows={s.qr} />
+          <p style="margin:0">Point your phone's camera at this code. It works once, for five minutes.</p>
+          <p style="margin:0">On an iPhone it first shows how to add Melange to your Home Screen. Do that, open Melange there, and scan this code again.</p>
+          <div class="row">
+            <button class="btn" onClick={() => copy(s.link!)}>{copied ? "Link copied" : "Copy the link instead"}</button>
+          </div>
+        </div>
+      ) : (
+        <div class="lc-card la-phone" data-phone={s?.paired ? "paired" : "none"}>
+          <div class="la-phone-art"><Picture kind={s?.phoneOnline ? "party" : s?.paired ? "shell" : "crate"} word={s?.phoneOnline ? "ON!" : undefined} size={104} /></div>
+          {state ? <p style="margin:0" role="status">{state}</p> : (
+            <p style="margin:0">Use your phone to pick where your worm goes and earn its aim. No account, nothing to set up: press the button and scan the code.</p>
+          )}
+          <div class="row">
+            <button class={`btn${s?.paired ? "" : " btn-primary btn-lg"}`} data-action="phone-connect" disabled={waiting} onClick={connect}>
+              {waiting ? "Getting a code…" : s?.paired ? "Connect a different phone" : "Connect phone"}
+            </button>
+            {s?.paired ? (confirmForget
+              ? <><button class="btn" data-action="phone-forget-confirm" onClick={forget}>Yes, forget it</button><button class="btn" onClick={() => setConfirmForget(false)}>Keep it</button></>
+              : <button class="btn" data-action="phone-forget" onClick={() => setConfirmForget(true)}>Forget phone</button>) : null}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
