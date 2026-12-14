@@ -16,7 +16,8 @@ import { fakeLand } from "./fake-land.mjs";
 function frame(text) {
   const body = Buffer.from(text);
   const n = body.length;
-  const head = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : null;
+  // Real weapon pictures make a reply longer than 16 bits say.
+  const head = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : n < 1 << 20 ? Buffer.from([0x81, 127, 0, 0, 0, 0, 0, n >> 16, (n >> 8) & 255, n & 255]) : null;
   if (!head) throw new Error("message too long for the fake");
   return Buffer.concat([head, body]);
 }
