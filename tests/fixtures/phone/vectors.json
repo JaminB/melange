@@ -220,5 +220,22 @@
       "why": "frame of the other direction",
       "frame": "02000000000000000185ec8ec4a71294ad790fedfd0e203f5733b9750b167273ba4b42806219d1ef5cd38caf4a53c4ad6562384a5129"
     }
-  ]
+  ],
+  "chat": {
+    "pairKey": "f11327e7f4a64658191923e0508c6eb8c311078e5299e7495f7cfdf8cb45311c",
+    "from": "OsMykVcPgCHvT8GDZWCqZg",
+    "to": "y8h-UuPYuVam9pA2T-ZsjQ",
+    "aad": "melange-chat-v1|OsMykVcPgCHvT8GDZWCqZg|y8h-UuPYuVam9pA2T-ZsjQ",
+    "plaintext": "{\"sid\":\"c69rBQ6wPS_u6oOYTAf5NQ\",\"n\":3,\"lobby\":\"109775241234567890\",\"k\":\"text\",\"x\":\"Grüße! <b>hi</b>\"}",
+    "data": "JNgWnGJaXcn7K55lZu-XfMSDQ5kxgwXwm6Fv05tUDE1bOBeodLAxapBunlLRuCAM_qIDnLCX5DVIduVjnJSDABlsc6ZhsVHdPfqmsiv7ybrM_AqaUCe9cRQXZTb3D1pX-k8iCb_-gKnUhtsuMMe2RCMM5QaeLhUHREyXyBaaQjGI3o8",
+    "card": "{\"m\":\"melange-chat\",\"v\":1,\"box\":\"OsMykVcPgCHvT8GDZWCqZg\",\"d\":\"JNgWnGJaXcn7K55lZu-XfMSDQ5kxgwXwm6Fv05tUDE1bOBeodLAxapBunlLRuCAM_qIDnLCX5DVIduVjnJSDABlsc6ZhsVHdPfqmsiv7ybrM_AqaUCe9cRQXZTb3D1pX-k8iCb_-gKnUhtsuMMe2RCMM5QaeLhUHREyXyBaaQjGI3o8\"}",
+    "reject": [
+      {
+        "why": "turned round",
+        "from": "y8h-UuPYuVam9pA2T-ZsjQ",
+        "to": "OsMykVcPgCHvT8GDZWCqZg",
+        "data": "JNgWnGJaXcn7K55lZu-XfMSDQ5kxgwXwm6Fv05tUDE1bOBeodLAxapBunlLRuCAM_qIDnLCX5DVIduVjnJSDABlsc6ZhsVHdPfqmsiv7ybrM_AqaUCe9cRQXZTb3D1pX-k8iCb_-gKnUhtsuMMe2RCMM5QaeLhUHREyXyBaaQjGI3o8"
+      }
+    ]
+  }
 }

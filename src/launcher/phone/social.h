@@ -7,6 +7,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,12 @@ private:
     struct Member {
         std::string name;
         bool ready = false, self = false, host = false;
+        std::string sid;                    // the game's id of them; never sent to the phone
+    };
+    struct ChatItem {                       // Table talk: one line or text at this table
+        uint64_t n = 0;
+        int from = 0, seat = -1;            // the friend's number, 0 for this player
+        std::string name, k, l, x;
     };
     struct Goal {
         enum class Kind { None, Host, Join } kind = Kind::None;
@@ -117,6 +124,18 @@ private:
     std::string Invite(int friendId);
     std::string Accept(const std::string& item);
     void Publish(bool force);
+    // Table talk (social_chat.cpp)
+    bool AtTable() const { return (InLobby() || state_ == "ingame") && !lobbyId_.empty(); }
+    int Seat(const std::string& sid) const;           // the member's place in the lobby's list, -1 when not there
+    bool ChatPeer(const Friend& f) const;
+    void OnChat(const std::string& from, const json::Value& card);
+    std::string ChatSend(const json::Value& m);
+    bool SendChat(const Friend& f, const char* k, const std::string& l, const std::string& x, bool ack);
+    bool ChatRate(const std::string& who);            // false: over the limit; else counted
+    void ChatAdd(int from, int seat, const std::string& name, const std::string& k, const std::string& l, const std::string& x);
+    void ChatClear();
+    void ChatTick();
+    void PublishChat(bool force);
     bool InLobby() const { return state_ == "hosting" || state_ == "joined"; }
     uint64_t Now() const { return io_.clock(); }
 
@@ -156,11 +175,33 @@ private:
     std::string socialMsg_, lobbyMsg_;
     std::map<std::string, std::string> acks_;
     std::deque<std::string> ackOrder_;
+
+    // Table talk: memory only, for the life of one lobby id.
+    std::string chatSid_;                                         // this run's, in every packet
+    std::string chatLobby_;                                       // the table the items belong to
+    std::deque<ChatItem> chatItems_;
+    uint64_t chatN_ = 0;                                          // items, through the run
+    std::map<std::string, uint64_t> chatOut_;                    // friend -> last packet number sent
+    std::map<std::string, std::map<std::string, uint64_t>> chatIn_;   // friend -> their sid -> last number taken
+    std::map<std::string, uint64_t> chatHi_;                      // friend -> when our hi was last sent (this table)
+    std::map<std::string, int> chatHiTries_;                      // friend -> how many his (this table)
+    std::set<std::string> chatPeers_;                             // friends whose packet was taken (this table)
+    std::map<std::string, uint64_t> chatAnswered_;                // friend -> when their hi was last answered
+    std::map<std::string, std::deque<uint64_t>> chatRate_;       // sender ("" for this player) -> times taken
+    std::string chatMsg_;
 };
 
-// Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
-// kept there for the next helper to delete at the relay (nothing is sent from here). True: a box is left to delete.
-bool ForgetFriendsOffline(const std::wstring& dataDir);
+// Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
+// kept there for the next helper to delete at the relay (nothing is sent from here). True: a box is left to delete.
+bool ForgetFriendsOffline(const std::wstring& dataDir);
+
+// Table talk's packet between two PCs (docs/phone-protocol.md section 11): b64(iv || AES-256-GCM), AAD naming the pair.
+std::string SealChat(std::string_view key, std::string_view iv, const std::string& fromBox, const std::string& toBox, const std::string& json);
+bool OpenChat(std::string_view key, const std::string& fromBox, const std::string& toBox, const std::string& data, std::string* json);
+// Text as Table talk carries it: control characters and bidi controls removed, spaces trimmed. Ok, or why not.
+enum class ChatTextIs { Ok, Empty, TooLong, Bad };
+ChatTextIs CleanChatText(const std::string& in, std::string* out);
+constexpr size_t kChatChars = 120, kChatBytes = 400, kChatItems = 30;
 
 // The relay's mailbox over WinHTTP. `relayUrl`: wss://host (ws:// on this PC only).
 int MailRequest(const std::string& relayUrl, const char* method, const std::string& box, const std::string& bearer,

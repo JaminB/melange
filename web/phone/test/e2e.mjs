@@ -264,11 +264,44 @@ try {
   await see('[data-action="plan-done"][data-order="ok"]');
   check("plan ahead: saved for the next turn", helper.orders.length === sentBefore + 1 && helper.orders.at(-1).turn === "next", JSON.stringify(helper.orders.at(-1)));
   await page.locator('[data-action="plan-done"]').tap();
+
+  // -------- Table talk (protocol section 11): a friend at the table, between turns
+  check("talk: nothing of it without a friend at the table", (await page.locator('[data-card="table-talk"]').count()) === 0);
+  helper.chatFrom(7, "Ben", { k: "line", l: "rude" });
+  await see('[data-card="table-talk"]');
+  check("talk: a friend's line, in the app's own words, with their name", /Ben:\s*Rude!/.test(await page.locator('[data-talk-item="Ben"]').first().innerText()));
+  helper.chatFrom(7, "Ben", { k: "text", x: '<img src=x onerror="window.pwned=1"><a href="https://example.com">x</a>' });
+  await page.locator('[data-talk-item="Ben"]').nth(1).waitFor();
+  const talkCard = page.locator('[data-card="table-talk"]');
+  check("talk: received text is plain text, never markup",
+    (await talkCard.locator("img, a").count()) === 0 && (await page.evaluate(() => !window.pwned)) && /<img src=x/.test(await talkCard.innerText()));
+  check("talk: every tap target is at least 44 px", (await talkCard.locator("button").evaluateAll((bs) => bs.every((b) => b.getBoundingClientRect().height >= 44))));
+  await talkCard.locator("[data-line]").first().tap();
+  await see('[data-talk-item="you"]');
+  check("talk: a quick line goes to the PC by its id", helper.received.some((m) => m.type === "chat.send" && m.k === "line" && /^[a-z0-9-]+$/.test(m.l)));
+  await talkCard.locator('[data-action="talk-write"]').tap();
+  await talkCard.locator(".talk-write input").fill("half a thought");
+  await shot("talk-between");
+
   helper.nextTurn();
   await see('.banner.yours[data-phase="ordering"]');
   await see('[data-juice="line"][data-kind="turn"]');
   await page.waitForTimeout(500);
   await shot("juice-your-turn");
+
+  // While ordering: not on the screen, nothing moves, only a count on the banner.
+  check("talk: not in the page while ordering", (await page.locator('[data-card="table-talk"], .talk-write').count()) === 0);
+  const layout = () => page.locator('[data-screen="match"] > *').evaluateAll((els) => els.map((e) => {
+    const r = e.getBoundingClientRect();
+    return [e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(" ");
+  }).join("|"));
+  const talkBefore = await layout();
+  helper.chatFrom(7, "Ben", { k: "line", l: "good-luck" });
+  helper.chatFrom(7, "Ben", { k: "text", x: "no pressure" });
+  await see('[data-talk-count="2"]');
+  await page.waitForTimeout(300);
+  check("talk: arrivals while ordering move and cover nothing", talkBefore === (await layout()), `${talkBefore}\n${await layout()}`);
+  check("talk: still not in the page", (await page.locator('[data-card="table-talk"]').count()) === 0);
   await see('[data-step="brain"] .badge');
   await page.locator('[data-step="brain"]').tap();
   await page.locator('[data-square="e7"]').tap();
@@ -284,6 +317,10 @@ try {
   await page.waitForTimeout(900);
   await shot("juice-trombone");
   await see('[data-screen="result"]', 20000);
+  await see('[data-card="table-talk"]');
+  check("talk: after the turn the waiting lines show and the count goes", (await page.locator("[data-talk-count]").count()) === 0
+    && /no pressure/.test(await page.locator('[data-card="table-talk"]').innerText()));
+  check("talk: the half-typed line is still there", (await page.locator(".talk-write input").inputValue()) === "half a thought");
   // A fresh turn of our own: 12 s after a result with no next turn the app closes it (the last turn of a match), and
   // on a busy machine the screenshots below can take that long.
   helper.nextTurn();

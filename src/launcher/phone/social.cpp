@@ -37,10 +37,13 @@ bool Waiting(const std::string& s) { return s == "sent" || s == "pc_off" || s ==
 bool Unanswered(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match"; }
 }  // namespace
 
-Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io_(std::move(io)), dir_(std::move(dataDir)), t_(times) { Load(); }
+Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io_(std::move(io)), dir_(std::move(dataDir)), t_(times) {
+    Load();
+    chatSid_ = crypto::B64(crypto::Random(16));
+}
 
 bool Social::Handles(const std::string& type) {
-    return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set";
+    return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set" || type == "chat.send";
 }
 
 // ---------------------------------------------------------------- what is kept
@@ -148,6 +151,7 @@ void Social::Forget() {
     friends_.clear();
     done_.clear();
     sent_.clear();
+    ChatClear();
     if (drops_.empty()) DeleteFileW((dir_ + L"\\friends.bin").c_str());
     else Save();   // only what is still to be deleted, for the next start
 }
@@ -220,7 +224,9 @@ void Social::OnFriendMessage(const json::Value& d) {
     if (!on_ || from.empty() || data.empty()) return;
     json::Value c;
     json::Error e;
-    if (!json::Parse(data, &c, &e) || !c.IsObject() || Str(c, "m") != "melange-invite" || Num(c, "v") != 1) return;
+    if (!json::Parse(data, &c, &e) || !c.IsObject() || Num(c, "v") != 1) return;
+    if (Str(c, "m") == "melange-chat") return OnChat(from, c);
+    if (Str(c, "m") != "melange-invite") return;
     std::string pub, shared, raw;
     const std::string box = Str(c, "box"), token = Str(c, "token");
     if (!crypto::UnB64(Str(c, "pub"), &pub) || pub.size() != 65 || box.size() != 22 || !crypto::UnB64(box, &raw) || !Token(token) ||
@@ -348,7 +354,7 @@ void Social::ReadLobby() {
     if (const json::Value* list = v.Get("members"); list && list->IsArray())
         for (const json::Value& m : list->items) {
             if (members_.size() >= 16) break;
-            members_.push_back({Str(m, "name", 128), Flag(m, "ready"), Flag(m, "self"), Flag(m, "host")});
+            members_.push_back({Str(m, "name", 128), Flag(m, "ready"), Flag(m, "self"), Flag(m, "host"), Str(m, "id", 32)});
             if (Flag(m, "self")) ready_ = Flag(m, "ready");
         }
     if (!InLobby()) ready_ = false;
@@ -594,6 +600,7 @@ std::string Social::Accept(const std::string& item) {
 }
 
 std::string Social::Command(const std::string& type, const json::Value& m) {
+    if (type == "chat.send") return ChatSend(m);   // says nothing about the lobby
     note_.clear();
     if (type == "invites.set") {
         if (Flag(m, "on")) {
@@ -612,6 +619,7 @@ std::string Social::Command(const std::string& type, const json::Value& m) {
             // Blocks stay; the links go.
             friends_.erase(std::remove_if(friends_.begin(), friends_.end(), [](const Friend& f) { return !f.blocked; }), friends_.end());
             cardAt_.clear();
+            ChatClear();
         }
         Save();
         return "ok";
@@ -627,6 +635,10 @@ std::string Social::Command(const std::string& type, const json::Value& m) {
                 f->send.clear();
                 const std::string sid = f->sid;
                 sent_.erase(std::remove_if(sent_.begin(), sent_.end(), [&](const Sent& s) { return s.sid == sid; }), sent_.end());
+                // What they said at this table goes too.
+                const int id = f->id;
+                chatItems_.erase(std::remove_if(chatItems_.begin(), chatItems_.end(), [&](const ChatItem& i) { return i.from == id; }), chatItems_.end());
+                chatPeers_.erase(sid);
             } else {
                 cardAt_.erase(f->sid);
                 friends_.erase(friends_.begin() + (f - friends_.data()));
@@ -679,7 +691,10 @@ void Social::OnPhone(const std::string& message) {
     json::Error e;
     if (message.size() > 4096 || !json::Parse(message, &m, &e) || !m.IsObject()) return;
     const std::string type = Str(m, "type", 32);
-    if (type == "sync") return Publish(true);
+    if (type == "sync") {
+        Publish(true);
+        return PublishChat(true);
+    }
     if (!Handles(type)) return;
     const std::string id = Str(m, "id", 64);
     if (id.empty()) return;
@@ -696,6 +711,7 @@ void Social::OnPhone(const std::string& message) {
     if (on_ && grantsDirty_ && Now() >= grantsAt_) PutGrants();
     io_.phone(ack);
     Publish(false);
+    PublishChat(false);
 }
 
 // ---------------------------------------------------------------- the loop
@@ -763,6 +779,7 @@ void Social::Tick() {
         ReadReplies();
     }
     if (on_ && grantsDirty_ && now >= grantsAt_) PutGrants();
+    ChatTick();
     Publish(false);
 }
 

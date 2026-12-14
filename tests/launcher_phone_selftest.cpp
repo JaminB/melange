@@ -169,6 +169,22 @@ void TestVectors() {
         Expect(!opens, "rejected: " + why);
     }
 
+    // Table talk between two PCs: byte for byte with the JavaScript reference, and not openable turned round.
+    if (const json::Value* c = v.Get("chat")) {
+        const std::string key = H(*c, "pairKey"), data = S(*c, "data");
+        std::string bytes, plain;
+        Expect(cr::UnB64(data, &bytes) && ph::SealChat(key, bytes.substr(0, 12), S(*c, "from"), S(*c, "to"), S(*c, "plaintext")) == data,
+               "chat: seals the vector byte for byte");
+        Expect(ph::OpenChat(key, S(*c, "from"), S(*c, "to"), data, &plain) && plain == S(*c, "plaintext"), "chat: opens the vector");
+        for (const json::Value& r : c->Get("reject")->items)
+            Expect(!ph::OpenChat(key, S(r, "from"), S(r, "to"), S(r, "data"), &plain), "chat: rejected: " + S(r, "why"));
+        std::string wrong = key;
+        wrong[0] ^= 1;
+        Expect(!ph::OpenChat(wrong, S(*c, "from"), S(*c, "to"), data, &plain), "chat: rejected: another pair's key");
+    } else {
+        Expect(false, "vectors.json has chat");
+    }
+
     // Hellos that must not get in.
     const std::string hello = H(*v.Get("sessions")->items[0].Get("phoneHello"), "frame");
     std::string reply;
@@ -1564,6 +1580,163 @@ void TestSocial(const std::wstring& dir) {
     Expect(!B(cleo.Lobby(), "available") && cleo.Send("lobby.host") == "no_lobby", "social: an older game offers no lobby");
 }
 
+// Table talk (protocol section 11): linked friends at the same table only, sealed, limited, in memory.
+void TestChat(const std::wstring& dir) {
+    std::string clean;
+    Expect(ph::CleanChatText("  Hi\x01 there\xE2\x80\xAE!\xE2\x81\xA6  ", &clean) == ph::ChatTextIs::Ok && clean == "Hi there!", "chat text: controls and bidi out, trimmed: " + clean);
+    Expect(ph::CleanChatText(" \t ", &clean) == ph::ChatTextIs::Empty, "chat text: nothing left is empty");
+    Expect(ph::CleanChatText("a\xC0\xAF", &clean) == ph::ChatTextIs::Bad && ph::CleanChatText("\xED\xA0\x80", &clean) == ph::ChatTextIs::Bad,
+           "chat text: overlong and surrogate UTF-8 refused");
+    Expect(ph::CleanChatText(std::string(120, 'x'), &clean) == ph::ChatTextIs::Ok && ph::CleanChatText(std::string(121, 'x'), &clean) == ph::ChatTextIs::TooLong,
+           "chat text: 120 characters");
+    std::string fours;
+    for (int i = 0; i < 101; ++i) fours += "\xF0\x9F\x8E\x89";   // 101 characters, 404 bytes
+    Expect(ph::CleanChatText(fours, &clean) == ph::ChatTextIs::TooLong, "chat text: 400 bytes");
+
+    uint64_t now = 5000000;
+    FakeSteam steam;
+    const std::string A = "76561190000000011", Bn = "76561190000000012", C = "76561190000000013";
+    steam.names = {{A, "Anna"}, {Bn, "Ben"}, {C, "Cleo"}};
+    steam.friends = {{A, Bn}, {A, C}};   // Ben and Cleo are not friends of each other
+    FakeMail mail;
+    mail.now = &now;
+    std::deque<std::pair<std::string, std::string>> wire;
+    SocialPc anna(A, steam, mail, now, &wire, dir + L"\\chat-anna"), ben(Bn, steam, mail, now, &wire, dir + L"\\chat-ben"),
+        cleo(C, steam, mail, now, &wire, dir + L"\\chat-cleo");
+    std::vector<SocialPc*> pcs{&anna, &ben, &cleo};
+    std::string onWire;
+    bool deliver = true;
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 250) {
+            now += 250;
+            for (SocialPc* p : pcs) p->social->Tick();
+            while (!wire.empty()) {
+                const auto [to, msg] = wire.front();
+                wire.pop_front();
+                onWire += msg + "\n";
+                if (deliver)
+                    for (SocialPc* p : pcs)
+                        if (p->sid == to && p->up) p->social->OnFriendMessage(P(msg));
+            }
+        }
+    };
+    auto chat = [](SocialPc& p) {
+        p.out.clear();
+        p.social->OnPhone(R"({"type":"sync"})");
+        return p.Last("chat");
+    };
+    auto items = [&](SocialPc& p) {
+        const json::Value c = chat(p);
+        const json::Value* i = c.Get("items");
+        return i && i->IsArray() ? i->items : std::vector<json::Value>{};
+    };
+    auto say = [](SocialPc& p, const std::string& fields) { return p.Send("chat.send", fields); };
+
+    for (SocialPc* p : pcs) p->Send("invites.set", "\"on\":true");
+    run(40000);
+    Expect(anna.Friends().size() == 2 && ben.Friends().size() == 1, "chat: linked");
+    Expect(N(chat(anna), "peers") == 0 && say(anna, R"("k":"line","l":"ready")") == "nobody", "chat: nobody to talk to outside a lobby");
+
+    // Anna hosts, Ben joins: they become peers by themselves.
+    anna.Send("lobby.host", "\"max\":4");
+    run(2000);
+    const std::string lobby = anna.LobbyOf();
+    steam.lobbies[lobby].members[Bn] = false;
+    onWire.clear();
+    run(3000);
+    Expect(N(chat(anna), "peers") == 1 && N(chat(ben), "peers") == 1, "chat: two linked friends at one table are peers");
+    Expect(!Has(onWire, "hi") || Has(onWire, "melange-chat"), "chat: the hi is a sealed card");
+    Expect(!Has(onWire, lobby) && !Has(onWire, "\"k\""), "chat: nothing readable on the wire: " + onWire.substr(0, 200));
+
+    onWire.clear();
+    Expect(say(anna, R"("k":"line","l":"ready")") == "ok", "chat: a quick line");
+    run(500);
+    std::vector<json::Value> b = items(ben), a = items(anna);
+    Expect(b.size() == 1 && S(b[0], "k") == "line" && S(b[0], "l") == "ready" && S(b[0], "name") == "Anna" &&
+               N(b[0], "seat") == 0 && N(b[0], "from") > 0,
+           "chat: Ben hears it, named from his own records, at Anna's seat");
+    Expect(a.size() == 1 && N(a[0], "from") == 0, "chat: Anna sees her own as hers");
+    Expect(Has(onWire, "melange-chat") && !Has(onWire, "ready"), "chat: the line's id is sealed");
+
+    Expect(say(ben, "\"k\":\"text\",\"x\":\"  <b>tea?</b>\\u202e  \"") == "ok", "chat: text");
+    run(500);
+    a = items(anna);
+    Expect(a.size() == 2 && S(a[1], "x") == "<b>tea?</b>" && S(a[1], "k") == "text", "chat: text arrives cleaned, as it was typed: " + S(a.back(), "x"));
+    Expect(say(ben, "\"k\":\"text\",\"x\":\"" + std::string(121, 'x') + "\"") == "too_long", "chat: too long is refused at the sender");
+    Expect(say(ben, R"("k":"text","x":"   ")") == "bad_request" && say(ben, R"("k":"shout","x":"hi")") == "bad_request" &&
+               say(ben, R"("k":"line","l":"<script>")") == "bad_request",
+           "chat: empty text, an unknown kind and a bad line id are refused");
+    const std::string id = "same-id";
+    const size_t before = items(anna).size();
+    Expect(ben.Send("chat.send", R"("k":"line","l":"oops")", id) == "ok" && ben.Send("chat.send", R"("k":"line","l":"oops")", id) == "ok", "chat: a repeated id");
+    run(500);
+    Expect(items(anna).size() == before + 1, "chat: and no second effect");
+
+    // Rate: five in ten seconds.
+    now += 11000;
+    run(250);
+    int okCount = 0;
+    for (int i = 0; i < 6; ++i) okCount += say(anna, R"("k":"line","l":"nice")") == "ok";
+    Expect(okCount == 5 && say(anna, R"("k":"line","l":"nice")") == "rate", "chat: the sixth in ten seconds is refused");
+    run(500);
+    now += 11000;
+    Expect(say(anna, R"("k":"line","l":"nice")") == "ok", "chat: and allowed again after");
+
+    // What the receiver drops: replays, another lobby, a stranger, a forged sender, junk.
+    run(500);
+    const size_t had = items(ben).size();
+    std::string last;
+    for (size_t p = 0, q; (q = onWire.find('\n', p)) != std::string::npos; p = q + 1) last = onWire.substr(p, q - p);
+    ben.social->OnFriendMessage(P(last));
+    Expect(items(ben).size() == had, "chat: a replayed packet is dropped");
+    ben.social->OnFriendMessage(P(jm::Obj().Str("from", C).Str("data", S(P(last), "data")).End()));
+    Expect(items(ben).size() == had, "chat: a packet from someone else is dropped");
+    ben.social->OnFriendMessage(P(jm::Obj().Str("from", A).Str("data", R"({"m":"melange-chat","v":1,"box":"x","d":"AAAA"})").End()));
+    ben.social->OnFriendMessage(P(jm::Obj().Str("from", A).Str("data", R"({"m":"melange-chat","v":1})").End()));
+    Expect(items(ben).size() == had, "chat: junk is dropped");
+
+    // Cleo is linked with Anna but not at the table: she hears nothing; at the table she is a peer of Anna only.
+    say(anna, R"("k":"line","l":"gg")");
+    run(500);
+    Expect(items(cleo).empty() && N(chat(cleo), "peers") == 0, "chat: a linked friend at another table hears nothing");
+    steam.lobbies[lobby].members[C] = false;
+    run(3000);
+    Expect(N(chat(anna), "peers") == 2 && N(chat(cleo), "peers") == 1 && N(chat(ben), "peers") == 1, "chat: three at a table, pairwise links only");
+    now += 11000;
+    say(ben, R"("k":"line","l":"hello")");
+    run(500);
+    Expect(items(cleo).empty(), "chat: guests not linked with each other do not hear each other");
+
+    // The match: the same table.
+    steam.lobbies[lobby].started = true;
+    run(2000);
+    Expect(S(ben.Lobby(), "state") == "ingame" && N(chat(ben), "peers") == 1 && !items(ben).empty(), "chat: carries on into the match");
+    now += 11000;
+    Expect(say(ben, R"("k":"line","l":"rude")") == "ok", "chat: in the match");
+    run(500);
+    Expect(S(items(anna).back(), "l") == "rude", "chat: heard in the match");
+
+    // Block: dropped at the helper, and what they said goes.
+    const std::string annaId = std::to_string(static_cast<int>(N(ben.Friends()[0], "id")));
+    ben.Send("friend.set", "\"friend\":" + annaId + ",\"block\":true");
+    Expect(N(chat(ben), "peers") == 0, "chat: a blocked friend is no peer");
+    for (const json::Value& i : items(ben)) Expect(N(i, "from") == 0, "chat: their lines are gone on block");
+    now += 11000;
+    say(anna, R"("k":"line","l":"nice")");
+    run(500);
+    for (const json::Value& i : items(ben)) Expect(N(i, "from") == 0, "chat: and nothing more of theirs arrives");
+    ben.Send("friend.set", "\"friend\":" + annaId + ",\"block\":false");
+
+    // A new table starts empty; nothing was written to disk; the log has no words.
+    steam.lobbies.clear();
+    run(2000);
+    Expect(items(anna).empty() && N(chat(anna), "peers") == 0, "chat: leaving the table empties it");
+    std::string file;
+    L::ReadAll(dir + L"\\chat-anna\\friends.bin", &file);
+    std::string text;
+    Expect(!Has(file, "tea") && !Has(file, "rude"), "chat: nothing of it on disk");
+}
+
 // ---------------------------------------------------------------- the whole helper
 struct FakeRelay {
     mg_context* ctx = nullptr;
@@ -2457,6 +2630,7 @@ int main() {
     TestWinGame(dir);
     TestIni(dir);
     TestSocial(dir);
+    TestChat(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

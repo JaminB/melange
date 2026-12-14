@@ -187,3 +187,30 @@ export function lobby(m: Raw): Lobby | null {
     note: str(m.note),
   };
 }
+
+// ---------------------------------------------------------------- Table talk (section 11)
+/** One thing said at this table. `from`: the friend's number, 0 for this player. `seat`: place in the lobby, -1 unknown. */
+export interface ChatItem { n: number; from: number; seat: number; name: string; k: "line" | "text"; l: string; x: string }
+/** `peers`: friends at the table who can hear this player. None: no Table talk at all. */
+export interface Chat { peers: number; items: ChatItem[] }
+
+/** Words from another person reach the screen only through here: cleaned and capped again, whatever the PC let by. */
+export function cleanText(v: unknown): string {
+  if (typeof v !== "string") return "";
+  // C0 and C1 controls, and the bidi embeddings, overrides and isolates (U+202A-202E, U+2066-2069).
+  const text = v.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, "").replace(/^ +| +$/g, "");
+  return [...text].length > 120 || new TextEncoder().encode(text).length > 400 ? "" : text;
+}
+
+export function chat(m: Raw): Chat {
+  const items: ChatItem[] = [];
+  for (const i of list(m.items).slice(-30)) {
+    const k = i.k, n = num(i.n, -1), from = num(i.from, -1);
+    if ((k !== "line" && k !== "text") || n < 0 || from < 0) continue;
+    const l = k === "line" && typeof i.l === "string" && /^[a-z0-9-]{1,24}$/.test(i.l) ? i.l : "";
+    const x = k === "text" ? cleanText(i.x) : "";
+    if (!l && !x) continue;
+    items.push({ n, from, seat: Math.floor(num(i.seat, -1)), name: str(i.name).slice(0, 64) || "A friend", k, l, x });
+  }
+  return { peers: Math.max(0, Math.floor(num(m.peers))), items };
+}

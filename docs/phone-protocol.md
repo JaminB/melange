@@ -694,6 +694,7 @@ Phone to helper, all with `id` and acked:
 | `lobby.ready` | `ready` |
 | `lobby.start`, `lobby.leave` | |
 | `invite.accept` | `item` (the mailbox item's id) |
+| `chat.send` | `k`, `l` or `x` (Table talk, below) |
 
 `friend` is a number the helper made up: Steam ids never reach the phone.
 
@@ -715,3 +716,77 @@ a later Join is still taken up), `duplicate` (already accepted: `ok`, nothing is
 - **Friend's PC off**: the phone shows the invite, "Join" says to turn the PC on, replies `pc_off`, and sends
   `invite.accept` by itself once the PC is reached, while the invite lasts.
 - **Host leaves or starts**: open invites are cancelled. Invites belong to one lobby; a new lobby starts with none. **Full**: no further invites; a late join fails with "full or has closed".
+
+### Table talk (chat)
+
+Players at the same table, in the lobby and through the match, can send each other quick lines (one tap) and short
+text. It reaches only **linked friends who are members of the same lobby**, and goes the way the links do: from a phone
+to its own PC over the secure channel, PC to PC with `friends.send` (Steam P2P between friends, channel 8), then to the
+other phone. The relay never carries it, nothing is posted to a mailbox, and no notification is ever sent for it.
+
+```
+phone A --chat.send--> helper A --friends.send--> helper B --chat--> phone B
+```
+
+**PC to PC.** A card beside `melange-invite` (an older helper ignores an unknown `m`):
+
+`{"m":"melange-chat","v":1,"box":<sender's box>,"d":b64(IV (12 random bytes) || AES-256-GCM(pair key, JSON))}`,
+AAD = `"melange-chat-v1|" <sender's box> "|" <receiver's box>`, with the pair key of the link (above). It cannot be
+turned round, moved to another pair, or taken for an invite item. The sealed JSON:
+
+| Field | |
+| --- | --- |
+| `sid` | 16 random bytes, b64, new at each helper start |
+| `n` | rises by one with each packet to that friend in this `sid` |
+| `lobby` | the sender's lobby id |
+| `k` | `hi`, `line` or `text` |
+| `l` | `line`: the line's id, `[a-z0-9-]`, at most 24 characters |
+| `x` | `text`: the words |
+| `ack` | `hi`: true when it answers one |
+
+A helper takes a packet only when all of these hold, and otherwise drops it without a word:
+
+- `from` (the sender Steam reports) is a linked, unblocked friend, and the packet opens with that link's key and AAD.
+- `lobby` is this PC's own current lobby id, and `from` is a member of that lobby now.
+- `n` is above the last one taken for that `sid`; `k` is known; the line id or the text is within the limits below.
+- The sender has not had 6 packets taken in the last 10 s (`hi` aside): the sender's limit of 5, and one for packets
+  sent just over 10 s apart that arrive just under.
+
+`hi` is sent to each linked friend who is a member of the same lobby, and answered (`ack` true, at most once in 5 s);
+one not answered is sent again after 15 s, four times in all. A friend any of whose packets was taken at this table
+is a **peer**. With no peer there is no chat on the phone: no friend at the table who has a
+helper that knows Table talk, or none that is linked.
+
+Three and four at a table: chat goes between each pair that is linked; a guest not linked with another guest does not
+hear them. (Relaying through the host is not built.)
+
+**Limits**, checked at each hop (the app before sending, the helper on `chat.send`, the receiving helper, the receiving
+app): text has control characters (C0, C1) and the bidi controls U+202A to U+202E and U+2066 to U+2069 removed, and
+spaces trimmed, and is then at most 120 characters and 400 UTF-8 bytes, and not empty. At most 5 messages in any 10 s
+from one sender.
+
+**Phone and helper**, additive:
+
+| Direction | Type | Fields |
+| --- | --- | --- |
+| phone to helper | `chat.send` | `id`, `k` (`line` or `text`), `l` or `x`. Acked: `ok`, `nobody` (no peer), `rate` (this limit, or Steam's own when no packet could be sent), `too_long`, `bad_request` |
+| helper to phone | `chat` | `peers` (how many), `items`: the last 30 of this table, oldest first, each `{"n","from","seat","name","k","l"\|"x"}` |
+
+- `chat` is sent on `sync` and whenever it changes. `n` rises through the helper's run, so the phone can tell what it
+  has shown; `from` is the friend's number of section 11, 0 for this player; `seat` is the sender's place in the
+  lobby's member list (it picks the seat token's shape and colour), -1 when not known.
+- `name` comes from the receiver's own records (the link's name), never from the packet.
+- Lines travel as ids, never as words: the receiving app draws its own words for the id, so a sender cannot put
+  arbitrary words in the announcer's lettering. An unknown id is not shown.
+- The helper keeps the items in memory only, for the life of the lobby id; a new lobby, or none, starts empty. Nothing
+  is written to disk, and the log records kinds and counts, never words or names.
+
+**On the phone.**
+
+- All received text is drawn as plain text (a text node: no markup, links or pictures), one line in a tag.
+- While the player is ordering or solving (and while planning ahead) Table talk is not on the screen and makes no
+  sound or movement; the banner counts what arrived, and it shows once the player is done.
+- Mute for this match (per sender, on the phone only), the friend's Mute of section 11 (their text is folded behind
+  "<name> said something"), Block (dropped at the helper, since there is no link), and a switch: everything, quick
+  lines only (text from others shows as "…" and there is no text box), or off.
+- The phone keeps nothing of it: the view is the helper's list, in memory.

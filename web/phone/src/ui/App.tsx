@@ -6,6 +6,7 @@ import { Invites } from "./Friends";
 import { Home } from "./Home";
 import { Match } from "./Match";
 import { Connect } from "./Scan";
+import { leaveTable } from "./TableTalk";
 
 function useView(session: Session): View {
   const [view, setView] = useState(session.view);
@@ -77,6 +78,9 @@ export function App({ session, inbox }: { session: Session; inbox: Inbox }) {
 
 function Connected({ session, view }: { session: Session; view: View }) {
   const { status, game } = view;
+  // Away from the table, what was kept for it goes (match mutes, a half-typed line).
+  const atTable = !!view.chat?.peers || ["hosting", "joined", "ingame"].includes(view.lobby?.state ?? "");
+  useEffect(() => { if (!atTable) leaveTable(); }, [atTable]);
   // Not up and answering, or no match to play from this phone: the clubhouse.
   if (game && game.state !== "running") return <Home session={session} view={view} />;
   if (!status) return <section class="card center"><div class="spinner" /><p>Getting the game…</p></section>;

@@ -366,9 +366,36 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .seat-token .shape { fill: var(--team); stroke: var(--ink); stroke-width: 2.6; stroke-linejoin: round; }
 .seat-token .tick { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1.5px 0 var(--ink)); }
 .seat .ticket { font: 400 .9rem var(--display); border: 2px solid var(--ink); border-radius: 99px; padding: 0 10px; background: var(--paper-deep); }
-.seat .ticket.on { background: var(--grass); }
+.seat .ticket.on { background: var(--grass); animation: thump .4s var(--pop) both; }
+/* Ticking Ready thumps the seat's ticket down like a rubber stamp (still under reduced motion). */
+@keyframes thump { 0% { transform: scale(1.8) rotate(-8deg); opacity: 0; } 60% { transform: scale(.94) rotate(2deg); opacity: 1; } }
 .seat.taken { animation: drop-in .5s var(--pop) both; }
 .seat.invited { border-style: dashed; background: #ffffff99; color: var(--dim); }
 .seat.invited .plane { font-size: 1.4rem; color: var(--ink); }
 .seat.empty { border-style: dashed; background: none; color: var(--dim); }
 @keyframes drop-in { 0% { transform: translateY(-40px); opacity: 0; } 70% { transform: translateY(4px) scale(1.04, .94); opacity: 1; } }
+
+/* Table talk (protocol section 11): a card in the page's flow, never over the map, the board or the clock. */
+.talk { padding: 8px 14px; margin: 4px 0 8px; }
+.talk h2 { margin: 0; font-size: 1.05rem; }
+.talk ul { list-style: none; margin: 4px 0; padding: 0; }
+.talk li { display: flex; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 2px dotted #2a1a3a40; font-size: .95rem; line-height: 1.25; min-width: 0; }
+.talk li:last-child { border-bottom: 0; animation: fade .3s both; }
+.talk li.mine .talk-words b { color: var(--dim); }
+.talk-words { flex: 1; min-width: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.talk-token { flex: none; width: 18px; height: 18px; }
+.talk-token .shape, svg.talk-token path { fill: var(--team, var(--smoke-deep)); stroke: var(--ink); stroke-width: 2.5; }
+.talk-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
+.talk-chips button { min-height: 44px; padding: 4px 14px; margin: 0; border-radius: 99px; box-shadow: 0 4px 0 var(--ink); background: var(--paper-deep); font-size: 1rem; }
+.talk-write { gap: 8px; margin-top: 8px; }
+.talk-write { display: flex; align-items: center; }
+.talk-write input { flex: 1 1 auto; width: 0; min-height: 44px; padding: 4px 12px; font-size: 1rem; min-width: 0; }
+.talk-write button { flex: none; width: auto; min-height: 44px; margin: 0; font-size: 1.05rem; padding: 2px 18px; }
+.talk-menu { min-width: 44px; min-height: 44px; font-size: 1.3rem; }
+.talk-settings { display: grid; gap: 6px; margin: 4px 0 8px; }
+.talk-settings .pair { display: flex; flex-wrap: wrap; gap: 6px; }
+.talk-settings button { min-height: 44px; margin: 0; padding: 2px 12px; font-size: .95rem; }
+.talk-settings button[aria-checked="true"] { background: var(--grass); }
+.talk-folded { min-height: 44px; padding: 0; text-decoration: underline dotted; color: var(--dim); text-align: left; }
+.talk.off { color: var(--dim); }
+.talk-count { flex: none; min-width: 28px; height: 28px; display: grid; place-items: center; border-radius: 99px; border: 3px solid var(--ink); background: var(--zing); font-size: 1rem; margin-right: 6px; }
