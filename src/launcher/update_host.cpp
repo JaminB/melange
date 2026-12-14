@@ -1,6 +1,7 @@
 // update.*: Melange.exe updating itself. One check at start (unless turned off in Settings, which also turns off the
 // game's daily check) and on request from Settings, a background download
 // into %LOCALAPPDATA%\Melange\updates\<version>\, and "Restart to update", which hands over to the new Melange.exe.
+#include "launcher/phone/control.h"
 #include "launcher/update_host.h"
 
 #include <windows.h>
@@ -383,6 +384,7 @@ int RunApply(const updater::ApplyArgs& args) {
         ctx.logsDir = game.empty() ? std::wstring() : oasis::standalone::LogsDir(game);
         ctx.protect = setup::ProtectFromEnv();
         ctx.storeOf = [](const std::wstring& dir) { return setup::StoreOf(dir, setup::SystemRegistry()); };
+        phone::StopHelper();   // it runs from the game folder's Melange.exe, which is about to be replaced
         o = updater::ApplyStaged(ctx, args.from);
         if (!o.ok && o.needElevation && !args.elevated && !app::Elevated()) {
             LOG_INFO("[update] %s; asking Windows to run the update as administrator", o.message.c_str());
@@ -410,6 +412,7 @@ int RunApply(const updater::ApplyArgs& args) {
         return o.ok ? 0 : 1;
     }
     updater::WriteResult(updater::ResultPath(), res);
+    phone::EnsureRunning(game);
     if (mutex) {
         ReleaseMutex(mutex);
         CloseHandle(mutex);

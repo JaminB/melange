@@ -169,7 +169,8 @@ configure_file(src/spotify/builtin_id.h.in ${CMAKE_BINARY_DIR}/generated/spotify
 add_subdirectory(src/xom EXCLUDE_FROM_ALL)
 configure_file(src/core/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 
-add_library(melange SHARED ${MELANGE_SOURCES} src/core/version.rc ${CMAKE_BINARY_DIR}/generated/oasis_web.rc)
+add_library(melange SHARED ${MELANGE_SOURCES} src/core/version.rc res/theme.rc ${CMAKE_BINARY_DIR}/generated/oasis_web.rc)
+set_source_files_properties(res/theme.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/web/public/app/fonts/LilitaOne-Regular.ttf)
 add_dependencies(melange oasis_web)
 set_target_properties(melange PROPERTIES SUFFIX ".asi" PREFIX "")
 # src/sdk is on the include path so public headers include as "melange/<name>.h".
@@ -291,12 +292,18 @@ target_link_libraries(melange_import PUBLIC melange_store melange_xom)
 set(LOG_EXPORT_CORE_SOURCES
     src/tools/log_export_core.cpp src/tools/sysinfo_core.cpp src/core/pe_laa.cpp src/tools/redact.cpp src/wormsign/export_redacted.cpp)
 
+# The local Oasis client (Melange.exe --mcp and --phone), and the phone helper's parts that the self-test drives.
+set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislink/link.cpp)
+set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
+    src/launcher/phone/relay.cpp src/launcher/phone/helper.cpp src/launcher/phone/third_party/qrcodegen.cpp)
+
 # Melange.exe: the desktop app. The standalone Oasis server plus setup, plugins and the Store, shown in WebView2.
 include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
     src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp
-    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp src/launcher/mcp/bridge.cpp
+    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/bridge.cpp
+    ${OASISLINK_SOURCES} ${PHONE_SOURCES} src/launcher/phone/control.cpp src/launcher/phone/main_phone.cpp src/launcher/rpc_phone.cpp
     ${LAUNCHER_CORE_SOURCES}
     src/oasis/standalone/register.cpp src/core/secrets.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
     src/oasis/standalone/json_write.cpp src/oasis/standalone/wormsign_provider.cpp src/oasis/standalone/level_provider.cpp
@@ -314,16 +321,50 @@ target_compile_options(melange_launcher PRIVATE /W4 /utf-8 /permissive- /Zi)
 target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
-    comctl32 dwmapi winhttp wintrust crypt32 lua50_ref)
+    comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)
+# The phone companion (Melange.exe --phone): the addresses built into it.
+# web/phone/config.json is the one place the addresses are written; -DMELANGE_PHONE_APP_URL / _RELAY_URL override it.
+set(MELANGE_PHONE_APP_URL "" CACHE STRING "The phone web app's address (empty: web/phone/config.json)")
+set(MELANGE_PHONE_RELAY_URL "" CACHE STRING "The phone relay's address (empty: web/phone/config.json)")
+set(PHONE_CONFIG ${CMAKE_SOURCE_DIR}/web/phone/config.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PHONE_CONFIG})
+file(READ ${PHONE_CONFIG} PHONE_CONFIG_JSON)
+foreach(pair "APP:appUrl" "RELAY:relayUrl")
+    string(REPLACE ":" ";" pair ${pair})
+    list(GET pair 0 name)
+    list(GET pair 1 key)
+    if(MELANGE_PHONE_${name}_URL)
+        set(PHONE_${name}_URL ${MELANGE_PHONE_${name}_URL})
+    else()
+        string(JSON PHONE_${name}_URL GET "${PHONE_CONFIG_JSON}" ${key})
+    endif()
+endforeach()
+target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_APP_URL="${PHONE_APP_URL}" MELANGE_PHONE_RELAY_URL="${PHONE_RELAY_URL}")
+# Never on in a shipped build: it lets the full-turn test point the helper at a relay, app and data folder of its own.
+option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its addresses and data folder from the environment" OFF)
+if(MELANGE_PHONE_TEST_HOOKS)
+    target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
+endif()
 
 # Melange.exe --mcp: the JSON-RPC server with a fake game behind it, error mapping, discovery order, URL parsing, and a
 # WinHTTP WebSocket round trip against a throwaway local server.
-add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp
+add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp ${OASISLINK_SOURCES}
     src/launcher/mcp/bridge.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/oasis/standalone/json_write.cpp)
 target_include_directories(launcher_mcp_selftest PRIVATE src src/sdk)
 target_compile_definitions(launcher_mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(launcher_mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(launcher_mcp_selftest PRIVATE winhttp bcrypt version shlwapi shell32 ole32 ws2_32)
+
+# Melange.exe --phone without the game, the relay or a phone: the fixed vectors, the turn logic, and the whole helper
+# against a throwaway Oasis server and a stand-in relay on this PC.
+add_executable(launcher_phone_selftest tests/launcher_phone_selftest.cpp ${PHONE_SOURCES} ${OASISLINK_SOURCES}
+    src/launcher/phone/control.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp
+    src/oasis/standalone/json_write.cpp src/oasis/standalone/ini_edit.cpp src/oasis/auth.cpp)
+target_include_directories(launcher_phone_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_phone_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(launcher_phone_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_phone_selftest PRIVATE oasis_core civetweb winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32 ws2_32)
 
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)

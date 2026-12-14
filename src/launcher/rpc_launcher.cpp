@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "launcher/app.h"
 #include "launcher/autobuild.h"
+#include "launcher/phone/control.h"
 #include "launcher/rpc.h"
 #include "launcher/setup/detect.h"
 #include "launcher/setup/engine.h"
@@ -92,6 +93,7 @@ bool StartGame(std::string* how, std::string* laa, int* code, std::string* messa
             }
         }
     }
+    phone::EnsureRunning(game);   // the paired phone's helper starts with the game
     if (setup::StoreOf(game, setup::SystemRegistry()) == "steam") {
         const auto h = reinterpret_cast<INT_PTR>(ShellExecuteW(app::Window(), L"open", L"steam://rungameid/70600", nullptr, nullptr, SW_SHOWNORMAL));
         if (h <= 32) return fail(-32000, "Steam didn't start the game. Is Steam installed?");

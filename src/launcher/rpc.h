@@ -4,7 +4,7 @@
 #include "melange/oasis.h"
 #include "tools/json_read.h"
 
-// Melange.exe's own Oasis methods: setup.*, launcher.*, plugins.*, defaults.*, recommended.*, import.*.
+// Melange.exe's own Oasis methods: setup.*, launcher.*, plugins.*, defaults.*, recommended.*, import.*, launcher.phone.*.
 namespace melange::launcher::rpc {
 void InstallSetup();
 void InstallLauncher();
@@ -13,6 +13,7 @@ void InstallImport();
 void InstallDisplay();
 void InstallLaa();
 void InstallAi();
+void InstallPhone();
 bool ImportRunning();
 
 inline void Fail(oasis::Result& r, int code, const std::string& msg, const std::string& data = {}) {
