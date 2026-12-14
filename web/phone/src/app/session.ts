@@ -61,6 +61,13 @@ export interface View {
   game: M.Power | null;
   /** `about`, once refused or unanswered: the `game` rev the refusal is about. A later one makes it old news. */
   power: (Command & { sent: number; about?: number }) | null;
+  /** Playing with friends (section 11); null until the PC says. */
+  social: M.Social | null;
+  lobby: M.Lobby | null;
+  /** The latest lobby or friend commands, newest last. */
+  asks: Command[];
+  /** "Join" of an invite: kept, and re-sent, until the PC answers. */
+  join: Command | null;
 }
 
 export interface SessionOptions {
@@ -99,6 +106,7 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
+  social: null, lobby: null, asks: [], join: null,
 };
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
@@ -441,7 +449,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null,
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null,
         power: this.view.power?.ok === false ? null : this.view.power });
       void this.channel?.send({ type: "sync", app: this.o.app });
       this.ping();
@@ -565,15 +573,23 @@ export class Session {
       case "result":
         this.set({ result: M.result(m) });
         return;
+      case "social":
+        this.set({ social: M.social(m) });
+        return;
+      case "lobby":
+        this.set({ lobby: M.lobby(m) });
+        return;
       case "ack": {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
           const ok = m.ok === true || m.code === "duplicate";
-          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : T.ackText(String(m.code ?? ""), String(m.message ?? "")) };
+          const friendly = c.message.type === "invite.accept" || /^(lobby\.|friend|invites\.)/.test(String(c.message.type));
+          const why = friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
+          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why };
         };
         const power = done(v.power);
         this.set({
-          order: done(v.order), answer: done(v.answer),
+          order: done(v.order), answer: done(v.answer), join: done(v.join), asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
         });
@@ -591,7 +607,7 @@ export class Session {
   private resend() {
     const channel = this.current();
     if (!channel?.ready) return;
-    for (const c of [this.view.order, this.view.answer]) if (c && c.ok === null) void channel.send(c.message);
+    for (const c of [this.view.order, this.view.answer, this.view.join, ...this.view.asks]) if (c && c.ok === null) void channel.send(c.message);
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
@@ -612,6 +628,27 @@ export class Session {
     if (!game || !(action === "start" ? game.canStart : game.canRestart) || power?.ok === null || !this.current()?.ready) return false;
     this.set({ power: { ...this.command({ type: "game", action, rev: rev ?? game.rev, ...(action === "restart" ? { confirm: true } : {}) }), sent: this.now() } });
     return true;
+  }
+
+  // ---------------------------------------------------------------- playing with friends (section 11)
+
+  private ask(message: Record<string, unknown>) {
+    this.set({ asks: [...this.view.asks.slice(-7), this.command(message)] });
+  }
+
+  friendsOn(on: boolean) { this.ask({ type: "invites.set", on }); }
+  setFriend(friend: number, patch: { mute?: boolean; block?: boolean }) { this.ask({ type: "friend.set", friend, ...patch }); }
+  host(max = 4) { this.ask({ type: "lobby.host", max }); }
+  invite(friend: number) { this.ask({ type: "lobby.invite", friend }); }
+  ready(ready: boolean) { this.ask({ type: "lobby.ready", ready }); }
+  startMatch() { this.ask({ type: "lobby.start" }); }
+  leaveLobby() { this.ask({ type: "lobby.leave" }); }
+
+  /** Join the invite in this mailbox item. With the PC off it waits, and goes when the PC is reached. */
+  join(item: string) {
+    const c = this.view.join;
+    if (c && c.message.item === item && c.ok !== false) return;   // tapped twice
+    this.set({ join: this.command({ type: "invite.accept", item }) });
   }
 
   /** The turn an order given now is for, or null if none can be given. */

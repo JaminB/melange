@@ -6,6 +6,7 @@ import type { Session } from "../app/session";
 import { openShelf } from "../juice/bus";
 import { type Kind, Picture } from "../juice/Art";
 import { loadShelf } from "../juice/trophies";
+import { Friends, Lobby } from "./Friends";
 import { HowTo, seenHowTo } from "./Onboarding";
 import { Icon } from "./Icon";
 import { GameControl } from "./Power";
@@ -18,6 +19,8 @@ export function rememberTeam(view: View) {
   try { if (localStorage.getItem(TEAM) !== t.name) localStorage.setItem(TEAM, t.name); } catch { /* not this time */ }
 }
 const knownTeam = () => { try { return localStorage.getItem(TEAM); } catch { return null; } };
+const OPEN = "melange.friends-open";
+const wasOpen = () => { try { return sessionStorage.getItem(OPEN) === "1"; } catch { return false; } };
 
 /** The PC and the game in plain words: a title, a tone for the light, and a picture. */
 export function pcWords(view: View): { title: string; tone: "good" | "wait" | "bad"; art: Kind } {
@@ -42,9 +45,15 @@ export function pcWords(view: View): { title: string; tone: "good" | "wait" | "b
 }
 
 export function Home({ session, view }: { session: Session; view: View }) {
-  const { game, status } = view;
+  const { game, status, social, lobby } = view;
+  const [friends, setFriendsOpen] = useState(wasOpen);
   const [howto, setHowto] = useState(() => !seenHowTo());
   const [settings, setSettings] = useState(false);
+  const toggleFriends = () => {
+    const next = !friends;
+    setFriendsOpen(next);
+    try { sessionStorage.setItem(OPEN, next ? "1" : "0"); } catch { /* this screen only */ }
+  };
   const team = knownTeam();
   const pc = pcWords(view);
   const needsHero = !!game && game.state !== "running";
@@ -52,21 +61,29 @@ export function Home({ session, view }: { session: Session; view: View }) {
   // What to do next, when the game is up (or the PC cannot start it): the PC's own words come first.
   const hint = needsHero ? "" : status?.game === "closed" ? "Start the game on your PC."
     : status?.game === "menu" || (status?.game === "match" && !status.controller) ? "Start a match with a team that plays from this phone." : "";
+  const state = lobby?.state ?? "none";
+  const lobbies = !!social && (!lobby || lobby.available);
   const last = loadShelf((() => { try { return localStorage; } catch { return undefined; } })()).last;
   return (
     <>
       <section class="card clubhouse center" data-screen="status" data-game={game?.state}>
-        <Picture size={96} kind={pc.art} />
+        <Picture size={state !== "none" ? 60 : 96} kind={pc.art} />
         <h1>{team ? `Hi, ${team}!` : "Hi there!"}</h1>
         <p class={`pc-line ${pc.tone}`} data-pc={pc.tone}><i class="light" aria-hidden="true" />{pc.title}</p>
         {note ? <p class="note-line" role="alert">{note}</p> : hint && <p class="note-line" data-hint="pc">{hint}</p>}
         {needsHero && <GameControl session={session} view={view} />}
       </section>
-      <div class="tiles">
-        <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
-        <button class="tile" data-action="how" onClick={() => setHowto(true)}><Icon name="help" />How a turn works</button>
-      </div>
-      {howto && <HowTo close={() => setHowto(false)} />}
+      {state !== "none" && <Lobby session={session} view={view} />}
+      {state === "none" && (
+        <div class="tiles">
+          {lobbies && <button class="tile hero-tile" data-action="host" onClick={() => session.host()}><Icon name="tent" />Host a game</button>}
+          {social && <button class="tile" data-action="open-friends" aria-expanded={friends} onClick={toggleFriends}><Icon name="mail" />Friends{social.friends.length ? <small> ({social.friends.length})</small> : null}</button>}
+          <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
+          <button class="tile" data-action="how" onClick={() => setHowto(true)}><Icon name="help" />How a turn works</button>
+        </div>
+      )}
+      {howto && state === "none" && <HowTo close={() => setHowto(false)} />}
+      {friends && state === "none" && <Friends session={session} view={view} />}
       {last && last.turns > 0 && <p class="last-match">Last match: {last.turns} {last.turns === 1 ? "turn" : "turns"}, {last.damage} damage{last.kills ? `, ${last.kills} sent home` : ""}.</p>}
       {game?.state === "running" && <GameControl session={session} view={view} quiet />}
       <footer class="settings">

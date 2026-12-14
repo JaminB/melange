@@ -68,7 +68,7 @@ const TEAMS = [
   { slot: 1, name: "Harkonnen", colour: 2, alliance: 0 },
 ];
 
-export async function startFakeOasis({ log = () => {} } = {}) {
+export async function startFakeOasis({ log = () => {}, steam = null, me = "" } = {}) {
   const clients = new Set();
   const game = {
     orders: [],        // every accepted order, as the mod stored it
@@ -358,6 +358,8 @@ export async function startFakeOasis({ log = () => {} } = {}) {
       }
       if (m.t !== "call") return;
       game.calls.push(`${m.m} ${JSON.stringify(m.p)}`);
+      // lobby.* and friends.*, when this game is on a fake Steam; without one they are unknown, as on an older game.
+      if (steam?.has(m.m)) return send(socket, { t: "res", id: m.id, r: lua(steam.call(me, m.m, nils(m.p))) });
       const name = m.m.replace(/^mod\.mentat\./, "");
       if (!game.mentat || (name === "terrain" && !game.terrain) || !Object.hasOwn(methods, name) || !m.m.startsWith("mod.mentat.")) {
         return send(socket, { t: "err", id: m.id, code: -32601, msg: "unknown method" });
@@ -372,6 +374,7 @@ export async function startFakeOasis({ log = () => {} } = {}) {
   const port = server.address().port;
   const ticking = setInterval(() => { publish("state", snapshot()); publishThings(); }, 200);   // the helper asks for 5 Hz
   game.url = `http://127.0.0.1:${port}/?k=test-token`;
+  game.publish = publish;
   /** The game closes; `reopen` starts it again on the same address. */
   game.close = () => {
     for (const c of clients) c.destroy();

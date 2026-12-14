@@ -132,3 +132,51 @@ export function result(m: Raw): Result | null {
     gained: list(m.gained).slice(0, 8).map((g) => ({ name: str(g.name, "Something"), count: num(g.count, 1) })),
   };
 }
+
+// ---------------------------------------------------------------- playing with friends (section 11)
+/** A linked friend as the PC knows them; the last four are what the phone needs to read and answer invites by itself. */
+export interface Pal { id: number; name: string; online: boolean; inGame: boolean; mute: boolean; hash: string; box: string; send: string; key: string }
+export interface Social { on: boolean; mail: { box: string; owner: string } | null; friends: Pal[]; blocked: { id: number; name: string }[] }
+export type LobbyState = "none" | "starting" | "hosting" | "joined" | "ingame";
+export interface Lobby {
+  /** false: the game on the PC has no lobbies to offer. */
+  available: boolean;
+  state: LobbyState;
+  host: boolean;
+  max: number;
+  ready: boolean;
+  members: { name: string; ready: boolean; you: boolean; host: boolean }[];
+  invites: { friend: number; state: string }[];
+  note: string;
+}
+
+const pal = (v: Raw): Pal | null =>
+  typeof v.id === "number" ? {
+    id: v.id, name: str(v.name, "A friend"), online: v.online === true, inGame: v.inGame === true, mute: v.mute === true,
+    hash: str(v.hash), box: str(v.box), send: str(v.send), key: str(v.key),
+  } : null;
+
+export function social(m: Raw): Social {
+  const mail = obj(m.mail);
+  return {
+    on: m.on === true,
+    mail: typeof mail.box === "string" && typeof mail.owner === "string" ? { box: mail.box, owner: mail.owner } : null,
+    friends: list(m.friends).map(pal).filter((p): p is Pal => p !== null),
+    blocked: list(m.blocked).flatMap((b) => (typeof b.id === "number" ? [{ id: b.id, name: str(b.name, "A friend") }] : [])),
+  };
+}
+
+export function lobby(m: Raw): Lobby | null {
+  const state = str(m.state) as LobbyState;
+  if (!["none", "starting", "hosting", "joined", "ingame"].includes(state)) return null;
+  return {
+    available: m.available !== false,
+    state,
+    host: m.host === true,
+    max: num(m.max, 4),
+    ready: m.ready === true,
+    members: list(m.members).slice(0, 16).map((x) => ({ name: str(x.name, "Player"), ready: x.ready === true, you: x.you === true, host: x.host === true })),
+    invites: list(m.invites).flatMap((i) => (typeof i.friend === "number" ? [{ friend: i.friend, state: str(i.state) }] : [])),
+    note: str(m.note),
+  };
+}

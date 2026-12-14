@@ -98,3 +98,35 @@ export function levelMeaning(level: number, plan: { stops: number; weapon: strin
   else out.push(`Aims with ${AIM[n - 1]} (${n} of 6)`);
   return out;
 }
+
+// Playing with friends (section 11).
+const FRIENDS: Record<string, string> = {
+  expired: "That invite has run out. Ask your friend to invite you again.",
+  cancelled: "Your friend took that invite back.",
+  in_match: "You're already in a match. Finish it first.",
+  busy: "You're already in another lobby. Leave it first.",
+  full: "That lobby is full.",
+  off: "Turn on \"Let friends invite me\" first.",
+  no_friend: "That friend is not set up for invites any more.",
+  rate: "You've only just invited them. Give it a moment.",
+  not_hosting: "Host a game first.",
+  no_lobby: "Update Melange on your PC to play with friends from your phone.",
+  no_game: "The game on your PC isn't ready for that yet.",
+};
+export const friendsText = (code: string) => FRIENDS[code] ?? "Your PC could not do that.";
+
+export const INVITE_STATE: Record<string, string> = {
+  sent: "Invited",
+  accepted: "Coming!",
+  starting: "Starting their game…",
+  pc_off: "Their PC is off",
+  declined: "Not this time",
+  in_match: "In a match already",
+  busy: "In another lobby",
+  full: "Found it full",
+  gone: "Couldn't find your lobby",
+  failed: "Couldn't join",
+  joined: "Joined",
+  expired: "No answer",
+  cancelled: "Taken back",
+};

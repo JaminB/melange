@@ -346,5 +346,29 @@ canvas.fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events
   .rays { display: none; }
 }
 
-/* The clubhouse. */
+/* Playing with friends (protocol section 11). */
+.invite { border-width: 4px; background: var(--zing); rotate: -1deg; }
+.invite h1 { font-size: 1.8rem; }
+.invite .pair { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.invite .pair button { width: 100%; min-height: 54px; margin: 0; }
 .note-line { color: var(--dim); }
+ul.people { list-style: none; margin: 8px 0; padding: 0; }
+ul.people li { display: flex; align-items: center; gap: 8px; background: var(--paper-deep); border: 2px solid var(--ink); border-radius: 14px; padding: 4px 8px; margin: 6px 0; }
+ul.people li b { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+ul.people li small { font-weight: 400; color: var(--dim); }
+ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
+.friends .card > button + button { margin-top: 8px; }
+.picnic h1 { margin: 0; }
+.seats { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.seat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 120px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; padding: 8px; text-align: center; }
+.seat b { font: 400 1.15rem var(--display); }
+.seat-token { overflow: visible; }
+.seat-token .shape { fill: var(--team); stroke: var(--ink); stroke-width: 2.6; stroke-linejoin: round; }
+.seat-token .tick { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1.5px 0 var(--ink)); }
+.seat .ticket { font: 400 .9rem var(--display); border: 2px solid var(--ink); border-radius: 99px; padding: 0 10px; background: var(--paper-deep); }
+.seat .ticket.on { background: var(--grass); }
+.seat.taken { animation: drop-in .5s var(--pop) both; }
+.seat.invited { border-style: dashed; background: #ffffff99; color: var(--dim); }
+.seat.invited .plane { font-size: 1.4rem; color: var(--ink); }
+.seat.empty { border-style: dashed; background: none; color: var(--dim); }
+@keyframes drop-in { 0% { transform: translateY(-40px); opacity: 0; } 70% { transform: translateY(4px) scale(1.04, .94); opacity: 1; } }

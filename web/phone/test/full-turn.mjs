@@ -199,7 +199,7 @@ async function powerChecks({ page, gameDir }) {
   await until(() => standIns(gameDir).length === 1, "the stand-in game");
   await game.reopen();
   await state("running");
-  await see("text=That can't be done from the phone yet");
+  await see("text=is set up on your PC");
   await shot("12-game-running");
   check("power: started from the phone, once, and it says what still needs the PC", starts() === 1 && standIns(gameDir).length === 1);
 
@@ -746,7 +746,7 @@ try {
   check("forget: the helper drops the pairing and exits", status().paired === false);
   check("forget: Oasis is put back as it was", /Enabled=0/.test(readFileSync(join(gameDir, "Melange.ini"), "utf8")));
   const oasisCalls = new Set(game.calls.map((c) => c.split(" ")[0]));
-  check("the helper only ever called the five mentat methods", [...oasisCalls].every((m) => /^mod\.mentat\.(state|options|order|answer|terrain)$/.test(m)), [...oasisCalls].join(" "));
+  check("the helper only ever called its own methods", [...oasisCalls].every((m) => /^(mod\.mentat\.(state|options|order|answer|terrain)|lobby\.status|friends\.list)$/.test(m)), [...oasisCalls].join(" "));
   check("no script or console errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("run", false, String(e.message ?? e).split("\n").slice(0, 3).join(" | "));

@@ -1,0 +1,96 @@
+// Invites on the phone (protocol section 11): what is sealed, which invites are live, and Join held until the PC answers.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Inbox, type Stored } from "../../src/app/inbox";
+import { liveInvites, type Mail, open, seal } from "../../src/app/invite";
+import { memoryValue } from "../../src/app/kv";
+import { lobby, social } from "../../src/app/messages";
+import { b64 } from "../../src/proto/bytes";
+
+const raw = new Uint8Array(32).fill(7);
+const key = () => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+const PC = {
+  type: "social", on: true, mail: { box: "mine".padEnd(22, "x"), owner: "o".repeat(43) },
+  friends: [{ id: 1, name: "Anna", online: true, inGame: true, mute: false, hash: "h-anna", box: "anna".padEnd(22, "x"), send: "s".repeat(22), key: b64(raw) }],
+};
+
+/** The relay's mailbox, as far as the phone can tell. */
+function relay() {
+  const r = {
+    now: 1_000_000,
+    items: [] as { id: string; from: string; at: number; exp: number; data: string }[],
+    posts: [] as { url: string; data: string }[],
+    puts: [] as string[],
+    fetch: (async (url: string, init: RequestInit) => {
+      if (init.method === "GET") return new Response(JSON.stringify({ now: r.now, items: r.items }));
+      if (init.method === "PUT") r.puts.push(String(init.body));
+      if (init.method === "POST") r.posts.push({ url, data: JSON.parse(String(init.body)).data });
+      return new Response("{}");
+    }) as unknown as typeof fetch,
+    async add(id: string, payload: object, from = "h-anna", ttl = 300_000) {
+      r.items.push({ id, from, at: r.now, exp: r.now + ttl, data: await seal(await key(), PC.friends[0].box, PC.mail.box, payload) });
+    },
+  };
+  return r;
+}
+
+const invite = (inv: string) => ({ t: "invite", inv, lobby: "L1", players: 1, max: 4 });
+
+test("an item opens only for the pair it was sealed for, in that direction", async () => {
+  const k = await key();
+  const data = await seal(k, "a", "b", { t: "invite" });
+  assert.equal((await open(k, "a", "b", data))?.t, "invite");
+  assert.equal(await open(k, "b", "a", data), null, "not turned round");
+  assert.equal(await open(k, "a", "c", data), null, "not moved");
+  assert.equal(await open(k, "a", "b", "short"), null);
+});
+
+test("live invites: a friend's, unexpired, not cancelled, named from this phone's own records", async () => {
+  const r = relay();
+  const mail: Mail = { url: "http://relay", box: PC.mail.box, owner: PC.mail.owner, friends: [{ ...PC.friends[0], key: await key() }] };
+  await r.add("i1", { ...invite("a"), name: "Somebody Else" });
+  await r.add("i2", invite("b"));
+  await r.add("i3", { t: "cancel", inv: "b" });
+  await r.add("i4", invite("c"), "h-stranger");
+  await r.add("i5", invite("d"), "h-anna", -1);
+  const live = await liveInvites(mail, { now: r.now, items: r.items });
+  assert.deepEqual(live.map((i) => [i.inv, i.name, i.item]), [["a", "Anna", "i1"]]);
+});
+
+test("the inbox: join is kept until the PC answers, decline tells the friend, off forgets", async () => {
+  const r = relay();
+  const store = memoryValue<Stored>();
+  let now = 0;
+  const inbox = new Inbox({ store, url: "http://relay", fetch: r.fetch, now: () => now });
+  await inbox.update(social(PC));
+  await inbox.setPush("https://fcm.googleapis.com/x");
+  assert.match(r.puts.at(-1)!, /fcm\.googleapis/);
+  await r.add("i1", invite("a"));
+  await inbox.refresh();
+  assert.equal(inbox.view.invites.length, 1);
+  assert.deepEqual(store.value!.told, ["1:a"], "seen in the app: the service worker need not ring");
+  assert.equal(await inbox.join("1:a"), "i1");
+  // The app is closed and opened again: the invite is still waiting for the PC.
+  const again = new Inbox({ store, url: "http://relay", fetch: r.fetch, now: () => now });
+  assert.equal(await again.pending(), "i1");
+  await again.refresh();
+  await again.pcOff("1:a");
+  assert.equal(r.posts.length, 1);
+  await again.settled();
+  assert.equal(again.view.invites.length, 0);
+  assert.equal(await again.pending(), null);
+  await r.add("i2", invite("b"));
+  await again.refresh();
+  await again.decline("1:b");
+  assert.equal(r.posts.length, 2);
+  assert.equal(again.view.invites.length, 0);
+  await again.update(social({ type: "social", on: false, friends: [] }));
+  assert.equal(store.value, undefined);
+  now += 1;
+});
+
+test("malformed social and lobby messages are made harmless", () => {
+  assert.deepEqual(social({ friends: [{ name: 3 }, null], blocked: "no" }), { on: false, mail: null, friends: [], blocked: [] });
+  assert.equal(lobby({ state: "nonsense" }), null);
+  assert.deepEqual(lobby({ state: "none", members: 4 })?.members, []);
+});

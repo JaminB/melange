@@ -1,6 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Session, View } from "../app/session";
 import { Picture } from "../juice/Art";
+import type { Inbox } from "../app/inbox";
+import { Invites } from "./Friends";
 import { Home } from "./Home";
 import { Match } from "./Match";
 import { Connect } from "./Scan";
@@ -21,7 +23,7 @@ const LINK: Record<string, [string, string, string]> = {
   ready: ["Connected", "", "good"],
 };
 
-export function App({ session }: { session: Session }) {
+export function App({ session, inbox }: { session: Session; inbox: Inbox }) {
   const view = useView(session);
   const [connecting, setConnecting] = useState(false);
   useEffect(() => {
@@ -42,6 +44,7 @@ export function App({ session }: { session: Session }) {
         <span class={`pill ${tone}`} data-link={view.link} role="img" aria-label={view.link === "ready" ? "Connected to your PC" : "Not connected"}
           title={view.link === "ready" ? "Connected" : "Not connected"} />
       </header>
+      {!showConnect && !problem && <Invites session={session} view={view} inbox={inbox} />}
       {showConnect ? (
         <Connect note={problem?.text} onCode={(t) => { setConnecting(false); void session.pair(t); }}
           onCancel={connecting ? () => setConnecting(false) : undefined} />

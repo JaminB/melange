@@ -8,6 +8,7 @@ import { cpuName, levelMeaning, LEVELS, levelName } from "../app/text";
 import { gradedFor } from "../app/plan";
 import { same } from "../app/messages";
 import type { Session, View } from "../app/session";
+import type { Inbox } from "../app/inbox";
 import { setAward } from "./bus";
 import { Director, LINE_HOLD_MS } from "./director";
 import { type Happening, Tracker } from "./events";
@@ -37,7 +38,7 @@ const HELLO = "melange.hello";
 
 const safeStore = () => { try { return localStorage; } catch { return undefined; } };
 
-function start(session: Session) {
+function start(session: Session, inbox?: Inbox) {
   const tracker = new Tracker();
   const director = new Director<Payload>(() => Date.now());
   let shelf: Shelf = loadShelf(safeStore());
@@ -58,6 +59,27 @@ function start(session: Session) {
 
   const step = () => { if (director.step({ busy: busy(), connected: connected() })) changed(); };
 
+  // Friends: the fanfare of somebody asking to play, and of somebody turning up.
+  const rung = new Set<string>();
+  inbox?.subscribe(() => {
+    for (const i of inbox.view.invites) {
+      if (rung.has(i.item)) continue;
+      rung.add(i.item);
+      play("horn"); buzz([80, 60, 80, 60, 200]);
+      line("invite", "good", `${i.name} wants to play!`, 5);
+    }
+  });
+  let members: string[] | null = null;
+  session.subscribe(() => {
+    const now = session.view.lobby?.members.map((m) => m.name) ?? null;
+    const before = members;
+    members = now;
+    if (!before || !now) return;
+    const came = now.filter((n) => !before.includes(n));
+    if (!came.length || !before.length) return;
+    play("boing"); buzz(60);
+    line("friend", "good", `${came[0]} hopped in!`, 5);
+  });
   // The first time this phone reaches a PC: the product's first "it works!".
   let greeted = !!safeStore()?.getItem(HELLO);
   session.subscribe(() => {
@@ -364,10 +386,10 @@ function TrophyShelf({ shelf, fresh, close }: { shelf: Shelf; fresh: string[]; c
   );
 }
 
-export function startJuice(session: Session) {
+export function startJuice(session: Session, inbox?: Inbox) {
   const host = document.createElement("div");
   host.id = "juice";
   document.body.appendChild(host);
-  const model = start(session);
+  const model = start(session, inbox);
   render(<Layer model={model} />, host);
 }
