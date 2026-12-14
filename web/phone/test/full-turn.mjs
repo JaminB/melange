@@ -169,6 +169,94 @@ async function videoChecks({ page, gameDir, onPath, freshTurn }) {
   await gone();
 }
 
+// ---------------------------------------------------------------- starting and restarting the game (protocol section 10)
+// The stand-in exe in the test's game folder is "the game"; the helper's fake Steam starts it and the fake Oasis stands
+// for what it serves once up.
+const standIns = (gameDir) => execFileSync("powershell", ["-NoProfile", "-Command",
+  `@(Get-CimInstance Win32_Process -Filter "Name='WormsMayhem.exe'" | Where-Object ExecutablePath -eq '${join(gameDir, "WormsMayhem.exe")}' | ForEach-Object ProcessId) -join ','`])
+  .toString().trim().split(",").filter(Boolean).map(Number);
+
+async function powerChecks({ page, gameDir }) {
+  const behave = (words) => writeFileSync(join(gameDir, "fake-game.txt"), words);
+  const starts = () => { try { return readFileSync(join(gameDir, "fake-game.log"), "utf8").split("start").length - 1; } catch { return 0; } };
+  const state = (s, timeout = 40_000) => see(`[data-game="${s}"]`, timeout);
+  const button = () => text('[data-action="game-power"]');
+  const log = () => readFileSync(join(dataDir, "phone.log"), "utf8");
+  await stopHelper();
+  copyFileSync(testWindow, join(gameDir, "WormsMayhem.exe"));
+  behave("");
+  rmSync(join(gameDir, "fake-game.log"), { force: true });
+  game.endMatch();
+  game.close();
+  startHelper({ power: true });
+  await state("closed");
+  await shot("10-game-closed");
+  check("power: a closed game, and one button", (await button()) === "Start the game" && (await page.locator('[data-screen="status"] button.primary').count()) === 1);
+
+  await tap('[data-action="game-power"]');
+  await state("starting");
+  await shot("11-game-starting");
+  await until(() => standIns(gameDir).length === 1, "the stand-in game");
+  await game.reopen();
+  await state("running");
+  await see("text=That can't be done from the phone yet");
+  await shot("12-game-running");
+  check("power: started from the phone, once, and it says what still needs the PC", starts() === 1 && standIns(gameDir).length === 1);
+
+  game.online = true;
+  game.startMatch();
+  game.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]');
+  const restart = async () => {
+    await tap('[data-action="game-power"]');
+    await see('[data-screen="confirm-restart"]');
+    await sleep(500);
+    await tap('[data-action="confirm-restart"]');
+  };
+  await page.locator('[data-action="game-power"]:not([disabled])').waitFor();
+  await tap('[data-action="game-power"]');
+  await see('[data-screen="confirm-restart"]');
+  // The wording follows what the PC says, which may be a moment behind the match screen.
+  await see("text=other players").catch(() => {});
+  await shot("13-confirm-restart");
+  check("power: the question is on the screen", await page.locator('[data-action="confirm-restart"]').evaluate((b) => b.getBoundingClientRect().bottom <= innerHeight));
+  const warning = await text('[data-screen="confirm-restart"]');
+  check("power: a restart says the match is abandoned, and that others are in it", /abandoned/.test(warning) && /other players/.test(warning), warning);
+  const [before] = standIns(gameDir);
+  await tap('[data-action="cancel-restart"]');
+  await sleep(1500);
+  check("power: No leaves the game alone", standIns(gameDir)[0] === before && starts() === 1);
+
+  behave("hang");   // the next one stops answering after a second
+  await restart();
+  await until(() => starts() === 2 && standIns(gameDir).length === 1 && standIns(gameDir)[0] !== before, "the restart", 40_000);
+  check("power: a restart closes the game and starts it again", !/did not close by itself/.test(log()));
+  await state("unresponsive");
+  await shot("14-game-not-responding");
+  check("power: a hung game is said", (await button()) === "Restart the game");
+  const [hung] = standIns(gameDir);
+  behave("crash");   // and the one after that dies two seconds in
+  await sleep(4000);   // the pause between attempts
+  await restart();
+  await until(() => starts() === 3, "the forced restart", 40_000);
+  check("power: a hung game is ended by force", /did not close by itself: ending it/.test(log()) && !standIns(gameDir).includes(hung));
+  game.endMatch();
+  game.close();
+  await state("crashed");
+  await shot("15-game-crashed");
+  check("power: a crash is said", (await button()) === "Start the game");
+  behave("");
+  await sleep(4000);
+  await tap('[data-action="game-power"]');
+  await until(() => starts() === 4 && standIns(gameDir).length === 1, "the start after the crash", 40_000);
+  await game.reopen();
+  await state("running");
+  check("power: and it starts again", starts() === 4);
+  for (const pid of standIns(gameDir)) process.kill(pid);
+  await state("closed");
+  game.online = false;
+}
+
 // ---------------------------------------------------------------- the PC: a game folder, the fake game, the helper
 const scratch = mkdtempSync(join(tmpdir(), "melange-full-"));
 const gameDir = join(scratch, "game"), dataDir = join(scratch, "data");
@@ -193,10 +281,11 @@ const request = (cmd) => {
 };
 let helper = null;
 // `direct`: the test build's direct connection, which stays on 127.0.0.1 (main_phone.cpp). Off, as released, unless asked.
-const startHelper = ({ direct = false } = {}) => {
+// `power`: the phone may start and restart the stand-in game of the test's folder (never Steam: main_phone.cpp).
+const startHelper = ({ direct = false, power = false } = {}) => {
   helper = spawn(exe, ["--phone", "--game", gameDir], {
     env: { ...process.env, MELANGE_PHONE_TEST_DIR: dataDir, MELANGE_PHONE_TEST_APP: app.url, MELANGE_PHONE_TEST_RELAY: relay.url,
-      MELANGE_PHONE_TEST_DIRECT: direct ? "1" : "0" },
+      MELANGE_PHONE_TEST_DIRECT: direct ? "1" : "0", MELANGE_PHONE_TEST_GAME: power ? "1" : "0" },
     stdio: "ignore",
   });
 };
@@ -626,6 +715,15 @@ try {
   await until(() => calls("order") === orders + 1, "the order over the relay");
   await ordered();
   check("helper gone: back on the relay, and it works", calls("order") === orders + 1);
+
+  if (testWindow) {
+    await powerChecks({ page, gameDir });
+    // As before it, for what follows: a helper without the stand-in Steam, and a match on.
+    await stopHelper();
+    game.startMatch();
+    startHelper();
+    await see('[data-screen="match"]', 60_000);
+  }
 
   // -------- a used code, then forgetting the phone
   const another = await browser.newContext(PHONE);

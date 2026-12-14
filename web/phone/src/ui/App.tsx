@@ -69,9 +69,10 @@ export function App({ session }: { session: Session }) {
 }
 
 function Connected({ session, view }: { session: Session; view: View }) {
-  const { status } = view;
-  // No match to play from this phone: the clubhouse.
+  const { status, game } = view;
+  // Not up and answering, or no match to play from this phone: the clubhouse.
+  if (game && game.state !== "running") return <Home session={session} view={view} />;
   if (!status) return <section class="card center"><div class="spinner" /><p>Getting the game…</p></section>;
-  if (status.game !== "match" || !status.controller) return <Home view={view} />;
+  if (status.game !== "match" || !status.controller) return <Home session={session} view={view} />;
   return <Match session={session} view={view} />;
 }

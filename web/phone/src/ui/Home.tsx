@@ -2,11 +2,13 @@
 // fits the moment, then tiles. Every state here has something that can be done; no streaks, dailies or reminders.
 import { useState } from "preact/hooks";
 import type { View } from "../app/session";
+import type { Session } from "../app/session";
 import { openShelf } from "../juice/bus";
 import { type Kind, Picture } from "../juice/Art";
 import { loadShelf } from "../juice/trophies";
 import { HowTo, seenHowTo } from "./Onboarding";
 import { Icon } from "./Icon";
+import { GameControl } from "./Power";
 
 const TEAM = "melange.team";
 /** The player's team name, remembered from the last match that named it. */
@@ -19,31 +21,46 @@ const knownTeam = () => { try { return localStorage.getItem(TEAM); } catch { ret
 
 /** The PC and the game in plain words: a title, a tone for the light, and a picture. */
 export function pcWords(view: View): { title: string; tone: "good" | "wait" | "bad"; art: Kind } {
-  const { status } = view;
+  const { game, status } = view;
+  const demo = /\bdemo\b/i.test(game?.note ?? "");
   const where = status?.game;
   const menu = where === "lobby" ? "The game is in a lobby." : where === "match" && !status?.controller ? "No phone team in this match." : "The game is at its menu.";
-  if (!status) return { title: "Getting the game…", tone: "wait", art: "fuse" };
-  return where === "closed" ? { title: "The game is closed.", tone: "wait", art: "dud" } : { title: menu, tone: "good", art: "crate" };
+  if (!game) {
+    if (!status) return { title: "Getting the game…", tone: "wait", art: "fuse" };
+    return where === "closed" ? { title: "The game is closed.", tone: "wait", art: "dud" } : { title: menu, tone: "good", art: "crate" };
+  }
+  switch (game.state) {
+    case "closed": return { title: "Your PC is on. The game is closed.", tone: "good", art: "dud" };
+    case "starting": return { title: "Starting the game…", tone: "wait", art: "fuse" };
+    case "unresponsive": return { title: "The game is not responding.", tone: "bad", art: "smoke" };
+    case "crashed": return { title: "The game crashed.", tone: "bad", art: "smoke" };
+    default:
+      // Running by the PC's account while the helper has not reached it yet.
+      if (!status || where === "closed") return { title: "The game is running.", tone: "good", art: "crate" };
+      return { title: demo ? "The game is playing its demo." : menu, tone: "good", art: demo ? "dud" : "crate" };
+  }
 }
 
-export function Home({ view }: { view: View }) {
-  const { status } = view;
+export function Home({ session, view }: { session: Session; view: View }) {
+  const { game, status } = view;
   const [howto, setHowto] = useState(() => !seenHowTo());
   const [settings, setSettings] = useState(false);
   const team = knownTeam();
   const pc = pcWords(view);
-  const note = status?.message;
-  // What to do next: the PC's own words come first.
-  const hint = status?.game === "closed" ? "Start the game on your PC."
+  const needsHero = !!game && game.state !== "running";
+  const note = status?.message || game?.note;
+  // What to do next, when the game is up (or the PC cannot start it): the PC's own words come first.
+  const hint = needsHero ? "" : status?.game === "closed" ? "Start the game on your PC."
     : status?.game === "menu" || (status?.game === "match" && !status.controller) ? "Start a match with a team that plays from this phone." : "";
   const last = loadShelf((() => { try { return localStorage; } catch { return undefined; } })()).last;
   return (
     <>
-      <section class="card clubhouse center" data-screen="status">
+      <section class="card clubhouse center" data-screen="status" data-game={game?.state}>
         <Picture size={96} kind={pc.art} />
         <h1>{team ? `Hi, ${team}!` : "Hi there!"}</h1>
         <p class={`pc-line ${pc.tone}`} data-pc={pc.tone}><i class="light" aria-hidden="true" />{pc.title}</p>
         {note ? <p class="note-line" role="alert">{note}</p> : hint && <p class="note-line" data-hint="pc">{hint}</p>}
+        {needsHero && <GameControl session={session} view={view} />}
       </section>
       <div class="tiles">
         <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
@@ -51,6 +68,7 @@ export function Home({ view }: { view: View }) {
       </div>
       {howto && <HowTo close={() => setHowto(false)} />}
       {last && last.turns > 0 && <p class="last-match">Last match: {last.turns} {last.turns === 1 ? "turn" : "turns"}, {last.damage} damage{last.kills ? `, ${last.kills} sent home` : ""}.</p>}
+      {game?.state === "running" && <GameControl session={session} view={view} quiet />}
       <footer class="settings">
         <button class="quiet" data-action="settings" aria-expanded={settings} onClick={() => setSettings(!settings)}><Icon name="gear" size={18} /> Settings</button>
         {settings && (

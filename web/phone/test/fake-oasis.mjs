@@ -96,7 +96,7 @@ export async function startFakeOasis({ log = () => {} } = {}) {
   const snapshot = () => ({
     available: true, frame: Date.now() % 100000, matchSerial: serial,
     match: {
-      inMatch, attract: false, online: false, currentTeam: inMatch ? cur?.team ?? -1 : -1, activeWorm: inMatch ? cur?.worm ?? -1 : -1,
+      inMatch, attract: false, online: !!game.online, currentTeam: inMatch ? cur?.team ?? -1 : -1, activeWorm: inMatch ? cur?.worm ?? -1 : -1,
       turnMs, turnMsLeft: turnMsLeft(), roundMs: 1_200_000, roundMsLeft: 1_100_000, windSpeed: 0.000012, windDir: 0.8, waterLevel: 1.5,
       turnsStarted, suddenDeath: false, theme: "ARABIAN",
     },

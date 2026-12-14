@@ -23,6 +23,17 @@ export interface Result {
   move: boolean; stops: boolean[]; crates: number; health: number; gained: { name: string; count: number }[];
 }
 
+/** The game on the PC (section 10). `rev` goes back with a command: it is good only for what was on the screen. */
+export interface Power {
+  state: "closed" | "starting" | "running" | "unresponsive" | "crashed";
+  rev: number;
+  canStart: boolean;
+  canRestart: boolean;
+  match: boolean;
+  online: boolean;
+  note: string;
+}
+
 type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw => (v && typeof v === "object" ? (v as Raw) : {});
 const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.map(obj) : []);
@@ -102,6 +113,12 @@ export function puzzle(m: Raw, now: number): Puzzle | null {
   const moves = (Array.isArray(m.moves) ? m.moves : []).filter((u): u is string => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u));
   if (typeof m.turn !== "string" || typeof m.fen !== "string" || !moves.length) return null;
   return { turn: m.turn, puzzle: String(m.puzzle ?? ""), fen: m.fen, moves, msLeft: num(m.msLeft), at: now };
+}
+
+export function power(m: Raw): Power | null {
+  const state = str(m.state) as Power["state"];
+  if (!["closed", "starting", "running", "unresponsive", "crashed"].includes(state) || typeof m.rev !== "number") return null;
+  return { state, rev: m.rev, canStart: m.canStart === true, canRestart: m.canRestart === true, match: m.match === true, online: m.online === true, note: str(m.note) };
 }
 
 export function result(m: Raw): Result | null {
