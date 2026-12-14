@@ -36,7 +36,7 @@ export function App({ session }: { session: Session }) {
   const [title, hint, tone] = LINK[view.link];
 
   return (
-    <main>
+    <main data-path={view.path}>
       {/* The trophy button and the announcer's sign sit on the left of this bar (the celebration layer draws them); the light is ours. */}
       <header>
         <span class={`pill ${tone}`} data-link={view.link} role="img" aria-label={view.link === "ready" ? "Connected to your PC" : "Not connected"}

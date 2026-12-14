@@ -25,6 +25,9 @@ if (-not $Relay) { $Relay = $config.relayUrl }
 if ($Relay -like "*.invalid*") { throw "set your own addresses in web\phone\config.json first (docs\phone-deploy.md)" }
 if ($Relay -notmatch '^(wss://[^/\s]+|ws://(127\.0\.0\.1|localhost)(:\d+)?)$') { throw "bad relay address '$Relay' (wss://host, or ws:// on this PC)" }
 
+# The direct connection's STUN server (protocol section 8); none for a test relay, so a test stays on this PC.
+$stun = if ($Relay -like "wss://*") { "stun:stun.cloudflare.com:3478" } else { "" }
+
 # Build id: the relay address and every input (relative path + content), in a fixed order.
 $inputs = @("phone.lock.json", "tsconfig.json", "build.ps1") +
     @(Get-ChildItem (Join-Path $here "src"), (Join-Path $here "public") -Recurse -File | ForEach-Object { $_.FullName.Substring($here.Length + 1) })
@@ -52,7 +55,7 @@ Push-Location $here
 try {
     & $esbuild "src/main.tsx" --bundle --splitting --format=esm --minify --target=chrome110,firefox115,safari16 `
         --jsx=automatic --jsx-import-source=preact --charset=utf8 --legal-comments=none `
-        "--define:__BUILD__=\`"$build\`"" "--define:__RELAY_URL__=\`"$Relay\`"" `
+        "--define:__BUILD__=\`"$build\`"" "--define:__RELAY_URL__=\`"$Relay\`"" "--define:__STUN__=\`"$stun\`"" `
         --entry-names="[name]" --chunk-names="chunks/[name]-[hash]" --outdir="$Out\app" --log-level=warning
     if ($LASTEXITCODE) { throw "esbuild failed" }
 } finally { Pop-Location }

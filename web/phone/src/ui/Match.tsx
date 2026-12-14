@@ -7,11 +7,12 @@ import type { Session, View } from "../app/session";
 import { answerClock, levelName } from "../app/text";
 import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
 import { Countdown } from "./Countdown";
+import { useLive } from "./LiveView";
 import { teamShape } from "./MapToken";
 import { NotifyOffer } from "./Notify";
 import { WorldMap } from "./Orders";
 import { planWords, PlanView, usePlanner } from "./Plan";
-import { Postcard } from "./Postcard";
+import { Postcard, useSnapshot } from "./Postcard";
 import { PuzzleBoard } from "./Puzzle";
 import { rememberTeam } from "./Home";
 
@@ -31,6 +32,8 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const log = useMemo(() => logger.current.update(view, Date.now()), [view]);
   const ordering = !!turn?.yours && turn.phase === "ordering";
   const level = gradedFor(view.graded, turn?.turn);
+  const live = useLive(session, view, true, ordering);
+  const snapshot = useSnapshot(view);
   useEffect(() => rememberTeam(view), [view.world]);
 
   // A new turn starts at the first step; the plan for "next" closes when the player's own turn comes.
@@ -100,15 +103,17 @@ export function Match({ session, view }: { session: Session; view: View }) {
         <PuzzleBoard view={view} onPlay={play} waiting={!!pending}
           stakes={`${planner.saved ? "✓ Plan saved" : planner.missing ? "No plan saved: your worm picks the nearest enemy" : "Saving your plan"}${planner.missing ? "." : `: ${planWords(planner, view)}.`}`} />
       ) : planning ? (
-        <PlanView session={session} view={view} planner={planner} ahead={!ordering} onBrain={() => setStep("brain")} onDone={() => setAhead(false)} />
+        <PlanView session={session} view={view} planner={planner} ahead={!ordering} onBrain={() => setStep("brain")} onDone={() => setAhead(false)} live={live} />
       ) : (
         <>
-          {view.result && <Postcard view={view} log={log} />}
+          {view.result && <Postcard view={view} log={log} snapshot={snapshot} />}
           {hints && other && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
           <TurnStrip log={log} />
           <div class="stage watch">
-            <div class="stage-map">
-              {view.world && view.world.worms.length > 0 ? <WorldMap view={view} interactive={false} /> : <p class="card">Waiting for the map…</p>}
+            {live.screen}
+            {live.shown && <div class="map-corner on-video">{live.toggle}</div>}
+            <div class="stage-map" hidden={live.shown}>
+              {view.world && view.world.worms.length > 0 ? <WorldMap view={view} interactive={false} corner={live.toggle} /> : <p class="card">Waiting for the map…</p>}
             </div>
           </div>
           <Feed log={log} />

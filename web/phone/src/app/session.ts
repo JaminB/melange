@@ -4,6 +4,7 @@ import { b64, type Bytes, unb64 } from "../proto/bytes";
 import { type ChannelEvent, SecureChannel } from "../proto/channel";
 import { generateKeyPair, pairedJoin } from "../proto/crypto";
 import { parseLink } from "../proto/link";
+import type { Peer, Signal } from "./direct";
 import * as M from "./messages";
 import type { Saved, Store } from "./store";
 import { type Terrain, terrain } from "./terrain";
@@ -34,6 +35,10 @@ export interface View {
   /** There is a PC to talk to: paired, or a code waiting to be confirmed. */
   paired: boolean;
   link: Link;
+  /** What carries the app messages. The player sees no difference; tests do. */
+  path: "relay" | "direct";
+  /** Live video of the game window (section 9), only ever over the direct path; `on`: the PC says it is sending. */
+  video: { stream: MediaStream; on: boolean } | null;
   problem: Problem | null;
   /** `message`: something the player should do on the PC, in the PC's words. */
   status: { game: M.Game; controller: boolean; message: string } | null;
@@ -61,17 +66,34 @@ export interface SessionOptions {
   now?(): number;
   helloRetryMs?: number;
   resendMs?: number;
-  /** How often the PC's clock is asked for. */
+  /** One attempt at the direct connection (section 8); null or left out: the relay only. */
+  peer?(): Peer | null;
+  /** Its keep-alive: given up after three of these in silence. */
   pingMs?: number;
   /** How long a scanned code may stay unanswered before the app goes back to the PC it was paired with. */
   pendingMs?: number;
+  /** An attempt that has not come up by then is dropped. */
+  setupMs?: number;
+  /** The wait before the next attempt, doubling to 5 min. */
+  directRetryMs?: number;
+}
+
+/** One attempt at the direct connection. `active`: the app messages are on it. */
+interface Direct {
+  n: number;
+  peer: Peer;
+  channel: SecureChannel;
+  active: boolean;
+  started: number;
+  heard: number;
+  stream: MediaStream | null;
 }
 
 /** Longer than a code lives on the PC (five minutes): a code still unanswered by then never will be. */
 const PENDING_MS = 6 * 60_000;
 
 const EMPTY: View = {
-  loaded: false, paired: false, link: "offline", problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
+  loaded: false, paired: false, link: "offline", path: "relay", video: null, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null,
 };
 
@@ -89,7 +111,15 @@ export class Session {
   private generation = 0;
   /** The join token the current transport was made with. */
   private joinUsed = "";
-  private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private direct: Direct | null = null;
+  private directTimer: ReturnType<typeof setInterval> | undefined;
+  private attempts = 0;
+  private offered = false;            // the PC said "direct": true
+  private videoOffered = false;       // and "video": true
+  private watching = false;           // the screen that shows it is up and not hidden
+  private retryAt = 0;
+  private retryWait = 0;
+  private relayLink: Link = "offline";   // the state of the relay path, whichever path is in use
   private clock: { trip: number; offset: number }[] = [];   // what the last pings said of the PC's clock
   private pingedAt = 0;
   private boomed = 0;
@@ -153,7 +183,12 @@ export class Session {
 
   stop() {
     this.generation++;
-    clearInterval(this.pingTimer);
+    this.direct?.peer.close();
+    this.direct = null;
+    clearInterval(this.directTimer);
+    this.offered = this.videoOffered = false;
+    this.retryAt = this.retryWait = 0;
+    this.relayLink = "offline";
     clearTimeout(this.helloTimer);
     clearTimeout(this.pendingTimer);
     clearInterval(this.resendTimer);
@@ -186,7 +221,7 @@ export class Session {
     });
     this.transport = transport;
     this.channel = channel;
-    this.set({ link: "offline" });
+    this.set({ link: "offline", path: "relay", video: null });
     transport.start({
       joined: (pushKey) => {
         if (!current()) return;
@@ -197,7 +232,9 @@ export class Session {
       up: () => {
         if (!current()) return;
         if (this.view.problem?.action === "none") this.set({ problem: null });
-        this.set({ link: "securing" });
+        this.relayLink = "securing";
+        // A live direct channel carries on; this hello names it, so the PC keeps it.
+        if (!this.direct?.active) this.set({ link: "securing" });
         this.hello(0);
       },
       down: (connected) => {
@@ -205,13 +242,45 @@ export class Session {
         clearTimeout(this.helloTimer);
         channel.reset();
         if (connected && this.view.problem?.text === T.NO_ROOM) this.set({ problem: null });
-        this.set({ link: connected ? "no-pc" : "offline" });
+        this.relayLink = connected ? "no-pc" : "offline";
+        if (this.direct?.active) return;
+        this.leaveDirect();
+        this.set({ link: this.relayLink });
       },
       frame: (f) => { if (current()) void channel.receive(f); },
       problem: (code) => { if (current()) this.transportProblem(code); },
     });
     this.resendTimer = setInterval(() => this.resend(), this.o.resendMs ?? 5000);
-    this.pingTimer = setInterval(() => this.tick(), this.o.pingMs ?? 2000);
+    this.directTimer = setInterval(() => this.tick(), this.o.pingMs ?? 2000);
+  }
+
+  // ---------------------------------------------------------------- the direct path
+
+  private tryDirect() {
+    const identity = this.saved.identity, target = this.saved.paired;
+    if (!this.offered || this.direct || !this.channel?.ready || !identity || !target || this.now() < this.retryAt) return;
+    const peer = this.o.peer?.();
+    if (!peer) return;
+    const gen = this.generation, n = ++this.attempts;
+    const current = () => gen === this.generation && this.direct?.n === n;
+    const channel = new SecureChannel({
+      identity,
+      helperPub: unb64(target.h, 65)!,
+      send: (f: Bytes) => { if (current()) peer.send(f); },
+      on: (e) => { if (current()) this.directEvent(e); },
+    });
+    this.direct = { n, peer, channel, active: false, started: this.now(), heard: 0, stream: null };
+    peer.start({
+      signal: (s: Signal) => { if (current()) void this.channel?.send({ ...s, n }); },
+      open: () => { if (current()) void channel.hello(); },
+      frame: (f) => { if (current()) void channel.receive(f); },
+      failed: () => { if (current()) this.leaveDirect(); },
+      video: (stream) => {
+        if (!current()) return;
+        this.direct!.stream = stream;
+        if (this.direct!.active) this.set({ video: { stream, on: false } });
+      },
+    }, this.videoOffered);
   }
 
   /** Where "your turn" goes: an endpoint, or nowhere. */
@@ -226,14 +295,61 @@ export class Session {
     if (this.view.pushKey) this.transport?.control?.({ t: "visible", on });
   }
 
+  /** The screen that shows the video is in front, or no longer. The PC only captures while it is. */
+  watch(on: boolean) {
+    if (on === this.watching) return;
+    this.watching = on;
+    if (this.direct?.active && this.direct.stream) void this.direct.channel.send({ type: "video", on });
+  }
+
+  private directEvent(e: ChannelEvent) {
+    const d = this.direct!;
+    if (e.type === "refused") return this.leaveDirect();
+    d.heard = this.now();
+    if (e.type === "message") {
+      this.message(e.message);
+      return;
+    }
+    d.active = true;
+    this.retryWait = 0;
+    this.set({ link: "ready", path: "direct", video: d.stream && { stream: d.stream, on: false } });
+    void d.channel.send({ type: "sync", app: this.o.app });
+    if (d.stream && this.watching) void d.channel.send({ type: "video", on: true });
+    this.resend();
+  }
+
+  /** Back to the relay, at once. The relay socket was kept open for this. */
+  private leaveDirect() {
+    const d = this.direct;
+    if (!d) return;
+    this.direct = null;
+    d.peer.close();
+    this.retryWait = Math.min(this.retryWait ? this.retryWait * 2 : this.o.directRetryMs ?? 10_000, 300_000);
+    this.retryAt = this.now() + this.retryWait;
+    const relay = this.channel?.ready ? this.channel : null;
+    void relay?.send({ type: "rtc.leave", n: d.n });
+    if (!d.active) return;
+    this.set({ path: "relay", link: relay ? "ready" : this.relayLink, video: null });
+    if (!relay) return this.transport?.wake();   // its next hello brings a full resync
+    void relay.send({ type: "sync", app: this.o.app });
+    this.resend();
+  }
+
   private tick() {
-    if (this.clock.length < 5 || this.now() - this.pingedAt >= 5 * (this.o.pingMs ?? 2000)) this.ping();
+    const d = this.direct;
+    const ping = this.o.pingMs ?? 2000;
+    if (!d?.active && (this.clock.length < 5 || this.now() - this.pingedAt >= 5 * ping)) this.ping();
+    if (!d) return this.tryDirect();
+    if (d.active) {
+      if (this.now() - d.heard > 3 * ping) this.leaveDirect();
+      else this.ping();
+    } else if (this.now() - d.started > (this.o.setupMs ?? 15_000)) this.leaveDirect();
   }
 
   // ---------------------------------------------------------------- the PC's clock (section 4, "Deadline and delivery")
 
   private ping() {
-    const channel = this.channel;
+    const channel = this.current();
     if (!channel?.ready) return;
     this.pingedAt = this.now();
     void channel.send({ type: "ping", t: this.pingedAt });
@@ -251,14 +367,21 @@ export class Session {
     return Math.round(time + this.clock.reduce((a, b) => (b.trip < a.trip ? b : a)).offset);
   }
 
+  /** The path in use. */
+  private current(): SecureChannel | null {
+    return this.direct?.active ? this.direct.channel : this.channel;
+  }
+
   private hello(attempt: number) {
     clearTimeout(this.helloTimer);
-    void this.channel?.hello(this.saved.pending ? unb64(this.saved.pending.s, 16)! : undefined);
+    void this.channel?.hello(this.saved.pending ? unb64(this.saved.pending.s, 16)! : undefined,
+      this.direct?.active ? { direct: this.direct.n } : undefined);
     const wait = Math.min((this.o.helloRetryMs ?? 6000) * 2 ** attempt, 30_000);
     this.helloTimer = setTimeout(() => this.hello(attempt + 1), wait);
   }
 
   private transportProblem(code: TransportProblem) {
+    this.leaveDirect();
     // A code's J is let in only until a phone has paired with it: refused, the code was used (or replaced).
     if (code === "bad_token" && this.saved.pending) return void this.giveUpPending({ text: T.EXPIRED, action: "scan" });
     if (code === "bad_token" && this.saved.paired) return void this.refusedJoin();
@@ -294,12 +417,15 @@ export class Session {
     if (e.type === "refused") return this.refused(e.code, e.version);
     if (e.type === "ready") {
       clearTimeout(this.helloTimer);
+      this.relayLink = "ready";
       if (this.saved.pending) {
         clearTimeout(this.pendingTimer);   // the code worked: nothing to give up
         const { s: _used, ...paired } = this.saved.pending;
         this.saved = { identity: this.saved.identity, paired };
         await this.o.store.save(this.saved);
       }
+      // The relay came back under a live direct channel: it is only the fallback again.
+      if (this.direct?.active) return this.set({ problem: null });
       this.clock = [];   // perhaps another run of the PC's clock
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
@@ -310,11 +436,27 @@ export class Session {
       this.resend();
       return;
     }
-    this.message(e.message);
+    const m = e.message;
+    if (this.signalled(m)) return;
+    // While direct, what else comes by the relay is older than what the channel said; answers to commands still count.
+    if (this.direct?.active && !["ack", "graded", "result"].includes(m.type as string)) return;
+    this.message(m);
+  }
+
+  /** rtc.* from the PC (relay only). */
+  private signalled(m: Record<string, unknown>): boolean {
+    if (typeof m.type !== "string" || !m.type.startsWith("rtc.")) return false;
+    const d = this.direct;
+    if (!d || m.n !== d.n) return true;
+    if (m.type === "rtc.answer" && typeof m.sdp === "string") d.peer.answer(m.sdp);
+    else if (m.type === "rtc.ice" && typeof m.candidate === "string") d.peer.candidate(m.candidate, String(m.mid ?? "0"));
+    else if (m.type === "rtc.down") this.leaveDirect();
+    return true;
   }
 
   private async refused(code: string, version: number) {
     clearTimeout(this.helloTimer);
+    this.leaveDirect();
     if (code === "version") {
       this.set({ problem: version > 1 ? { text: T.UPDATE_APP, action: "reload" } : { text: T.UPDATE_PC, action: "none" } });
       return;
@@ -346,10 +488,17 @@ export class Session {
         const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
         if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, result: null, order: null, answer: null });
         this.set(patch);
+        this.offered = m.direct === true;
+        this.videoOffered = m.video === true;
+        this.tryDirect();
         return;
       }
       case "pong":
         return this.pong(m);
+      case "video":
+        // Nothing to say to the player: without frames the map is simply what there is.
+        if (v.video) this.set({ video: { stream: v.video.stream, on: m.on === true } });
+        return;
       case "state":
         this.set({ world: M.world(m) });
         return;
@@ -411,12 +560,12 @@ export class Session {
   private command(message: Record<string, unknown>): Command {
     const id = b64(crypto.getRandomValues(new Uint8Array(12)));
     const command: Command = { id, message: { ...message, id }, ok: null, text: "" };
-    void this.channel?.send(command.message);
+    void this.current()?.send(command.message);
     return command;
   }
 
   private resend() {
-    const channel = this.channel;
+    const channel = this.current();
     if (!channel?.ready) return;
     for (const c of [this.view.order, this.view.answer]) if (c && c.ok === null) void channel.send(c.message);
   }

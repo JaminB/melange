@@ -26,7 +26,7 @@ const OPTIONS = {
 /** The fake PC's clock runs this far from the phone's: an answer's `at` must be in it. */
 export const PC_CLOCK = -1_000_000_000;
 
-export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, stops = 3, rejoin = null }) {
+export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, rejoin = null }) {
   const identity = R.keypair();
   const secret = R.random(16);
   const born = now();
@@ -36,8 +36,10 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   let secretUsed = false, actTimer;
   const worms = WORMS.map((w) => ({ ...w }));
   const land = fakeLand({ half: 60, relief: 9, worms: WORMS.map((w) => ({ name: w.name, x: w.pos[0], y: w.pos[1], z: w.pos[2] })) });
-  // The secure channel over the relay.
-  const relay = { send, keys: null, sent: 0, received: 0n };
+  // One secure channel per path (section 8); app messages go out on `active`.
+  const path = (out) => ({ send: out, keys: null, sent: 0, received: 0n });
+  const relay = path(send);
+  let active = relay;
 
   const h = {
     identity,
@@ -64,8 +66,9 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   const pushOn = (p, message) => {
     if (p.keys) p.send(R.seal(p.keys.kH2P, ++p.sent, JSON.stringify(message)));
   };
-  h.push = (message) => pushOn(relay, message);
-  const status = () => h.push({ type: "status", game: h.game, controller: h.controller });
+  h.push = (message) => pushOn(active, message);
+  h.pushRelay = (message) => pushOn(relay, message);
+  const status = () => h.push({ type: "status", game: h.game, controller: h.controller, ...(direct ? { direct: true } : {}) });
   const turn = () => h.push({ type: "turn", turn: turnKey(), phase: h.phase, yours: h.yours, msLeft: msLeft() });
   // As the real helper: the game has options on the phone's own turn only, and the last ones are sent again after that.
   let optionsTurn = turnKey();
@@ -136,6 +139,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   function hello(frame, p) {
     const m = JSON.parse(frame.subarray(1).toString("utf8"));
     h.hellos.push(m);
+    if (p === relay) active = relay;
     const refuse = (error) => p.send(R.helloFrame({ v: 1, error }));
     if (m.v !== 1) return refuse("version");
     const device = R.unb64(m.device), eph = R.unb64(m.eph), nonce = R.unb64(m.nonce);
@@ -207,6 +211,11 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   }
 
   h.receive = (frame) => receive(frame, relay);
+  /** A direct channel whose frames to the phone go to `out`: returns what takes the phone's. */
+  h.directPath = (out) => {
+    const p = path(out);
+    return (frame) => receive(frame, p);
+  };
 
   function receive(frame, p) {
     const buf = Buffer.from(frame);
@@ -217,13 +226,16 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     if (got.counter <= p.received) return;
     p.received = got.counter;
     const m = JSON.parse(got.plaintext.toString("utf8"));
-    h.received.push(m);
+    h.received.push({ ...m, on: p === relay ? "relay" : "direct" });
+    if (p !== relay) active = p;
     if (ownJoinDue && rejoin) {
       const j = ownJoinDue;
       ownJoinDue = null;
       queueMicrotask(() => rejoin(j));   // after this message is answered
     }
     if (m.type === "ping") return pushOn(p, { type: "pong", t: m.t, pc: now() + PC_CLOCK });
+    if (m.type === "rtc.offer") return h.pushRelay({ type: "rtc.answer", n: m.n, sdp: "answer" });
+    if (m.type === "rtc.leave") return void (active = relay);
     if (m.type === "sync") return h.sync();
     if (!m.id) return;
     if (acks.has(m.id)) return h.dropAcks ? undefined : h.push(acks.get(m.id));
