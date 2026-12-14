@@ -1,5 +1,5 @@
-// Web Push with VAPID (RFC 8030, 8292), for the one message there is: "it is your turn". The push has no body, so
-// there is nothing to encrypt and nothing about the match ever reaches a push service. No Cloudflare API here either.
+// Web Push with VAPID (RFC 8030, 8292), for "it is your turn" and "a friend wants to play". The push has no body, so
+// there is nothing to encrypt and nothing about the match or the friend ever reaches a push service. No Cloudflare API here either.
 
 // The browsers' own push services. The relay posts nowhere else, whatever a phone claims its address is.
 const HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /\.notify\.windows\.com$/];
@@ -36,12 +36,12 @@ export async function authorization(endpoint, vapid, nowMs) {
 }
 
 /** Sends the empty push. Returns "ok", "gone" (forget the subscription) or "failed". */
-export async function push(endpoint, vapid, fetcher = fetch, nowMs = Date.now()) {
+export async function push(endpoint, vapid, fetcher = fetch, nowMs = Date.now(), { topic = "turn", ttl = "90" } = {}) {
   try {
     const res = await fetcher(endpoint, {
       method: "POST",
       // A turn is short: a push the phone cannot have within a minute and a half is not worth having.
-      headers: { Authorization: await authorization(endpoint, vapid, nowMs), TTL: "90", Urgency: "high", Topic: "turn", "Content-Length": "0" },
+      headers: { Authorization: await authorization(endpoint, vapid, nowMs), TTL: ttl, Urgency: "high", Topic: topic, "Content-Length": "0" },
       redirect: "manual",
     });
     return res.status === 404 || res.status === 410 ? "gone" : res.status < 300 ? "ok" : "failed";
