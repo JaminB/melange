@@ -1,0 +1,190 @@
+// The app: pairing, the secure session over a transport, and the messages of section 4.
+// No DOM here, so node --test drives it whole.
+import { type Bytes, unb64 } from "../proto/bytes";
+import { type ChannelEvent, SecureChannel } from "../proto/channel";
+import { generateKeyPair } from "../proto/crypto";
+import { parseLink } from "../proto/link";
+import type { Saved, Store } from "./store";
+import * as T from "./text";
+import type { Transport, TransportProblem } from "./transport";
+
+export type Link = "offline" | "no-pc" | "securing" | "ready";
+
+export interface Problem {
+  text: string;
+  action: "scan" | "use-here" | "reload" | "none";
+}
+
+export interface View {
+  loaded: boolean;
+  /** There is a PC to talk to: paired, or a code waiting to be confirmed. */
+  paired: boolean;
+  link: Link;
+  problem: Problem | null;
+  /** `message`: something the player should do on the PC, in the PC's words. */
+  status: { message: string } | null;
+}
+
+export interface SessionOptions {
+  store: Store;
+  transport(room: string, joinToken: string): Transport;
+  app: string;
+  helloRetryMs?: number;
+}
+
+const EMPTY: View = { loaded: false, paired: false, link: "offline", problem: null, status: null };
+
+export class Session {
+  view: View = EMPTY;
+  private saved: Saved = {};
+  private transport: Transport | null = null;
+  private channel: SecureChannel | null = null;
+  private listeners = new Set<() => void>();
+  private helloTimer: ReturnType<typeof setTimeout> | undefined;
+  private generation = 0;
+
+  constructor(private readonly o: SessionOptions) {}
+
+  subscribe(f: () => void) {
+    this.listeners.add(f);
+    return () => void this.listeners.delete(f);
+  }
+
+  private set(patch: Partial<View>) {
+    this.view = { ...this.view, ...patch };
+    for (const f of this.listeners) f();
+  }
+
+  /** `link` is what the app was opened with, if it was opened from a code. */
+  async start(link?: string) {
+    this.saved = await this.o.store.load();
+    this.set({ loaded: true, paired: !!(this.saved.paired || this.saved.pending) });
+    if (link && (await this.pair(link))) return;
+    this.connect();
+  }
+
+  /** A scanned or pasted code. Returns false (and says why) if it is not one. */
+  async pair(text: string): Promise<boolean> {
+    const parsed = parseLink(text);
+    if (!parsed.ok) {
+      this.set({ problem: { text: parsed.why === "newer" ? T.NEWER : T.NOT_A_CODE, action: "scan" } });
+      return false;
+    }
+    this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link };
+    await this.o.store.save(this.saved);
+    this.set({ ...EMPTY, loaded: true, paired: true });
+    this.connect();
+    return true;
+  }
+
+  /** After "open in another window": take the connection back. */
+  useHere() {
+    this.set({ problem: null });
+    this.connect();
+  }
+
+  wake() {
+    this.transport?.wake();
+  }
+
+  stop() {
+    this.generation++;
+    clearTimeout(this.helloTimer);
+    this.transport?.stop();
+    this.transport = null;
+    this.channel = null;
+  }
+
+  private connect() {
+    this.stop();
+    const target = this.saved.pending ?? this.saved.paired;
+    const identity = this.saved.identity;
+    if (!target || !identity) return;
+    const gen = this.generation;
+    const current = () => gen === this.generation;
+    const transport = this.o.transport(target.r, target.j);
+    const channel = new SecureChannel({
+      identity,
+      helperPub: unb64(target.h, 65)!,
+      send: (f: Bytes) => { if (current()) transport.send(f); },
+      on: (e) => { if (current()) void this.event(e); },
+    });
+    this.transport = transport;
+    this.channel = channel;
+    this.set({ link: "offline" });
+    transport.start({
+      up: () => {
+        if (!current()) return;
+        if (this.view.problem?.action === "none") this.set({ problem: null });
+        this.set({ link: "securing" });
+        this.hello(0);
+      },
+      down: (connected) => {
+        if (!current()) return;
+        clearTimeout(this.helloTimer);
+        channel.reset();
+        if (connected && this.view.problem?.text === T.NO_ROOM) this.set({ problem: null });
+        this.set({ link: connected ? "no-pc" : "offline" });
+      },
+      frame: (f) => { if (current()) void channel.receive(f); },
+      problem: (code) => { if (current()) this.transportProblem(code); },
+    });
+  }
+
+  private hello(attempt: number) {
+    clearTimeout(this.helloTimer);
+    void this.channel?.hello(this.saved.pending ? unb64(this.saved.pending.s, 16)! : undefined);
+    const wait = Math.min((this.o.helloRetryMs ?? 6000) * 2 ** attempt, 30_000);
+    this.helloTimer = setTimeout(() => this.hello(attempt + 1), wait);
+  }
+
+  private transportProblem(code: TransportProblem) {
+    const problem: Problem =
+      code === "replaced" ? { text: T.REPLACED, action: "use-here" }
+      : code === "version" ? { text: T.UPDATE_APP, action: "reload" }
+      : code === "bad_token" ? { text: T.UNPAIRED, action: "scan" }
+      : { text: T.NO_ROOM, action: "none" };
+    this.set({ problem, link: "offline" });
+  }
+
+  private async event(e: ChannelEvent) {
+    if (e.type === "refused") return this.refused(e.code, e.version);
+    if (e.type === "ready") {
+      clearTimeout(this.helloTimer);
+      if (this.saved.pending) {
+        const { s: _used, ...paired } = this.saved.pending;
+        this.saved = { identity: this.saved.identity, paired };
+        await this.o.store.save(this.saved);
+      }
+      // Full resync: the PC says again how it is.
+      this.set({ link: "ready", paired: true, problem: null, status: null });
+      void this.channel?.send({ type: "sync", app: this.o.app });
+      return;
+    }
+    this.message(e.message);
+  }
+
+  private async refused(code: string, version: number) {
+    clearTimeout(this.helloTimer);
+    if (code === "version") {
+      this.set({ problem: version > 1 ? { text: T.UPDATE_APP, action: "reload" } : { text: T.UPDATE_PC, action: "none" } });
+      return;
+    }
+    const problem: Problem = { text: code === "expired" ? T.EXPIRED : T.UNPAIRED, action: "scan" };
+    if (this.saved.pending) {   // the new code failed: fall back to the PC that already works, if any
+      this.saved = { identity: this.saved.identity, paired: this.saved.paired };
+      await this.o.store.save(this.saved);
+      if (this.saved.paired) this.connect();
+      else this.stop();
+      this.set({ problem, paired: !!this.saved.paired });
+      return;
+    }
+    // Not forgotten: this reply is not authenticated, so keep trying quietly and offer a new scan.
+    this.set({ problem });
+    this.helloTimer = setTimeout(() => this.hello(3), 30_000);
+  }
+
+  private message(m: Record<string, unknown>) {
+    if (m.type === "status") this.set({ status: { message: typeof m.message === "string" ? m.message : "" } });
+  }
+}
