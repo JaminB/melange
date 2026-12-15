@@ -306,6 +306,7 @@ private:
                 OwnJoin();   // what is given back is the phone's own J, not the last link's
             }
             if (oldJoin_.empty()) oldJoin_ = keys_.join;
+            DropDirect(false);   // nor keep its direct channel: it is let back only if the code goes unused
             NewJoin();
         } else if (!relay_.Running()) StartRelay();
         link_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + "#p=1&r=" + crypto::B64(keys_.room) + "&h=" + crypto::B64(keys_.helper.pub) + "&s=" + crypto::B64(secret_) +

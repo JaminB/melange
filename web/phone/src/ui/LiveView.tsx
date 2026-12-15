@@ -42,12 +42,16 @@ export function useLive(session: Session, view: View, visible: boolean, ordering
     el.muted = true;   // the attribute alone is not enough for autoplay everywhere
     el.srcObject = stream;
     void el.play().catch(() => {});
-    let time = el.currentTime, moved = 0;
+    // Frames are counted where the browser counts them: for a live stream, currentTime may run on with the clock
+    // (Safari and Firefox do so), frames or none. It is the sign only where nothing is counted.
+    const frames = () => el.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+    let time = el.currentTime, count = frames(), moved = 0;
     const timer = setInterval(() => {
-      if (el.currentTime !== time && el.videoWidth) {
-        time = el.currentTime;
-        moved = Date.now();
-      }
+      const n = frames();
+      const advanced = n > 0 ? n !== count : el.currentTime !== time;
+      time = el.currentTime;
+      count = n;
+      if (advanced && el.videoWidth) moved = Date.now();
       if (el.paused) void el.play().catch(() => {});
       setPlaying(Date.now() - moved < STALL_MS);
     }, 250);

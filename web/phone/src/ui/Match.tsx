@@ -32,7 +32,8 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const log = useMemo(() => logger.current.update(view, Date.now()), [view]);
   const ordering = !!turn?.yours && turn.phase === "ordering";
   const level = gradedFor(view.graded, turn?.turn);
-  const live = useLive(session, view, true, ordering);
+  // The brain bit has no picture: the PC is not asked for one while it is in front.
+  const live = useLive(session, view, !(puzzle && step === "brain" && ordering), ordering);
   const snapshot = useSnapshot(view);
   useEffect(() => rememberTeam(view), [view.world]);
 

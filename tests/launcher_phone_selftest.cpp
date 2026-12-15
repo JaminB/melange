@@ -1342,7 +1342,8 @@ void TestHelper(const std::wstring& dir) {
         const size_t from = p + k.size() + 2, end = url.find('&', from);
         return Str64(url.substr(from, end == std::string::npos ? end : end - from));
     };
-    const std::string room = part("r"), helperPub = part("h"), secret = part("s"), j = part("j");
+    const std::string room = part("r"), helperPub = part("h"), secret = part("s");
+    std::string j = part("j");   // the room's join token: a new code changes it
     Expect(url.rfind("https://app.example/#p=1&r=", 0) == 0 && room.size() == 16 && helperPub.size() == 65 && secret.size() == 16 && j.size() == 16,
            "the link: " + url);
 
@@ -1425,6 +1426,37 @@ void TestHelper(const std::wstring& dir) {
     Expect(!phone.Next("result").empty(), "resynchronised");
     TestDirect(phone, helperPub, oasis, wires, wiresMx, status);
     TestVideo(phone, helperPub, wires, wiresMx, captures);
+    {
+        // "Connect a different phone" shuts the paired phone's direct channel too, not only its way into the room.
+        phone.Send(R"({"type":"rtc.offer","n":9,"sdp":"offer sdp"})");
+        Expect(N(P(phone.Next("rtc.answer")), "n") == 9, "direct: an offer before a code for a different phone");
+        FakePhone d;
+        d.key = phone.key;
+        {
+            std::lock_guard lk(wiresMx);
+            d.wire = wires.back();
+        }
+        Expect(d.Hello(helperPub, "").empty(), "direct: up before a code for a different phone");
+        d.Send(R"({"type":"sync","app":"0.1.0"})");
+        Expect(!d.Next("status").empty() && WaitFor([&] { return B(status(), "direct"); }), "direct: in use before a code for a different phone");
+        d.Send(R"({"type":"ping"})");   // well within its silence limit: only the code may close it below
+        Expect(!d.Next("pong").empty(), "direct: heard just before the code");
+        ph::WriteRequest(data, "pair");
+        std::string next;
+        Expect(WaitFor([&] { return !(next = S(status(), "link")).empty(); }, 1500), "a code for a different phone, while direct");
+        Expect(WaitFor([&] { return d.wire->Closed() && !B(status(), "direct"); }, 500), "direct: a code for a different phone closes the paired phone's channel");
+        // The same phone takes the code: it stays the paired one, with the new join token.
+        auto field = [&](const std::string& k) {
+            const size_t at = next.find("&" + k + "=");
+            const size_t from = at + k.size() + 2, end = next.find('&', from);
+            return at == std::string::npos ? std::string() : Str64(next.substr(from, end == std::string::npos ? end : end - from));
+        };
+        const std::string j2 = field("j"), s2 = field("s");
+        phone.ws.Close();
+        Expect(phone.Join(cfg.relayUrl, room, j2) && phone.Hello(helperPub, s2).empty(), "the paired phone takes the new code itself");
+        Expect(WaitFor([&] { return S(status(), "link").empty() && B(status(), "paired"); }), "and the code is used");
+        j = j2;
+    }
     const size_t attempts = wires.size();
 
     // A burst while the helper is busy with a slow game: more than one pass of its loop takes, and none is lost.

@@ -33,29 +33,39 @@ const char* View(const std::wstring& game) {
     return allowed ? "allowed" : "ask";
 }
 
-// Asks Windows (its own thread: the prompt waits for the player), then restarts the helper, which reads the rule when it
-// starts.
-// The helper reads the rule when it starts. One with a code up and no phone yet is not stopped (EnsureRunning would not
-// start it again, and the code would be gone): it is restarted once the phone is paired, if it is still running then.
+// A pairing code is on the PC's screen: for a first phone, or for a different one while one is paired.
+bool CodeUp() {
+    json::Value v;
+    json::Error e;
+    const json::Value* link = json::Parse(phone::ReadStatus(phone::DataDir()), &v, &e) ? v.Get("link") : nullptr;
+    return phone::HelperRunning() && link && link->IsString() && !link->string.empty();
+}
+
+// The helper reads the rule when it starts. One with a code up is not stopped (the code would be gone, and with no phone
+// paired EnsureRunning would not start it again): it is restarted once the code is used or has run out, if a phone is
+// paired then. With none, it leaves by itself and the next start reads the rule.
 void RestartForView(const std::wstring& game) {
     const ULONGLONG until = GetTickCount64() + 6 * 60 * 1000;   // longer than a code lives
-    while (!phone::Paired(phone::DataDir())) {
-        if (!phone::HelperRunning() || GetTickCount64() > until) return;   // the next start reads the rule
+    // (A helper with no phone and no code yet is about to show one, or to leave.)
+    while (CodeUp() || (!phone::Paired(phone::DataDir()) && phone::HelperRunning())) {
+        if (GetTickCount64() > until) return;
         Sleep(500);
     }
+    if (!phone::Paired(phone::DataDir())) return;
     phone::StopHelper();
     phone::EnsureRunning(game);
 }
 
+// Asks Windows (its own thread: the prompt waits for the player), then restarts the helper.
 void SetView(const std::wstring& game, bool on) {
     if (g_asking.exchange(true)) return;
     std::thread([game, on] {
         const bool changed = phone::AskFirewall(phone::HelperExe(game), on);
-        const bool paired = phone::Paired(phone::DataDir());
-        if (changed && paired) RestartForView(game);
+        const bool waits = CodeUp();
+        if (changed && !waits) RestartForView(game);
         g_checked = 0;   // the answer is read again, not kept from before the prompt
         g_asking = false;
-        if (changed && !paired) RestartForView(game);
+        if (changed && waits) RestartForView(game);
     }).detach();
 }
 #endif
