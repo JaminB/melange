@@ -1,0 +1,495 @@
+#include "launcher/phone/helper.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <vector>
+
+#include "launcher/phone/channel.h"
+#include "launcher/phone/log.h"
+#include "launcher/phone/relay.h"
+#include "launcher/phone/store.h"
+#include "launcher/phone/third_party/qrcodegen.hpp"
+#include "launcher/util.h"
+#include "oasis/standalone/ini_edit.h"
+#include "tools/json_mini.h"
+#include "tools/json_read.h"
+
+namespace melange::launcher::phone {
+namespace jm = melange::jsonmini;
+namespace ini = melange::oasis::standalone::ini;
+namespace {
+
+uint64_t Now() { return GetTickCount64(); }
+uint64_t UnixMs() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+struct Event {
+    Relay::Event relay;
+};
+
+class Queue {
+public:
+    void Push(Event e) {
+        {
+            std::lock_guard lk(mx_);
+            if (q_.size() >= 1024) q_.pop_front();
+            q_.push_back(std::move(e));
+        }
+        cv_.notify_one();
+    }
+    bool Pop(Event* out, int ms) {
+        std::unique_lock lk(mx_);
+        if (!cv_.wait_for(lk, std::chrono::milliseconds(ms), [this] { return !q_.empty(); })) return false;
+        *out = std::move(q_.front());
+        q_.pop_front();
+        return true;
+    }
+
+private:
+    std::mutex mx_;
+    std::condition_variable cv_;
+    std::deque<Event> q_;
+};
+
+std::string QrJson(const std::string& text) {
+    try {
+        const qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+        jm::Arr rows;
+        for (int y = 0; y < qr.getSize(); ++y) {
+            std::string row;
+            for (int x = 0; x < qr.getSize(); ++x) row += qr.getModule(x, y) ? '1' : '0';
+            rows.Str(row);
+        }
+        return rows.End();
+    } catch (const std::exception&) {
+        return "[]";
+    }
+}
+
+class Helper {
+public:
+    explicit Helper(const HelperConfig& c) : cfg_(c) {}
+
+    int Run(const std::atomic<bool>& stop, HANDLE quit) {
+        MakeDirs(cfg_.dataDir);
+        SetLogDir(cfg_.dataDir);
+        Log("phone helper starting for " + Narrow(cfg_.gameDir));
+        have_ = LoadKeys(cfg_.dataDir, &keys_);
+        if (Paired()) {
+            cfg_.autostart(true);
+            OwnJoin();   // a phone paired by an older helper still has the link's
+            StartRelay();
+        }
+        const uint64_t started = Now();
+        while (!stop && WaitForSingleObject(quit, 0) != WAIT_OBJECT_0) {
+            Event e;
+            for (int n = 0; n < 256 && queue_.Pop(&e, n ? 0 : cfg_.tickMs); ++n) Handle(e);
+            const std::string cmd = TakeRequest(cfg_.dataDir);
+            if (cmd == "forget") return Forget();
+            if (cmd == "pair") StartPairing();
+            const uint64_t now = Now();
+            if (!secret_.empty() && now >= expires_) {
+                EndPairing();
+                GiveBackJoin(true);
+            }
+            if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
+            relay_.Tick(now);
+            UpdateProblem(now);
+            WriteStatus(false);
+        }
+        relay_.Stop();
+        EndPairing();   // a code that was on the screen is not left in status.json
+        GiveBackJoin(false);   // the next start lets the phone paired before in again
+        // No phone ever paired (the code ran out, or was closed): nothing to keep Oasis on for, and no button to forget.
+        if (!Paired()) RestoreOasis(cfg_.dataDir);
+        running_ = false;
+        WriteStatus(true);
+        Log("phone helper exits");
+        return 0;
+    }
+
+private:
+    bool Paired() const { return have_ && !keys_.device.empty(); }
+
+    int Forget() {
+        // The relay is told first, so the forgotten phone is turned away there (it hears bad_token) instead of
+        // waiting in the room for a PC that no longer knows it. Best effort: an unreachable relay is not waited for.
+        if (Paired() && relay_.Running()) {
+            NewJoin();
+            const uint64_t until = Now() + 4000;
+            Event e;
+            while (!relayUp_ && Now() < until)
+                if (queue_.Pop(&e, 50)) Handle(e);
+        }
+        relay_.Stop();
+        DeleteKeys(cfg_.dataDir);
+        RestoreOasis(cfg_.dataDir);
+        have_ = false;
+        keys_ = {};
+        oldJoin_.clear();
+        secret_.clear();
+        link_.clear();
+        channel_.Reset();
+        cfg_.autostart(false);
+        running_ = false;
+        justPaired_ = false;
+        WriteStatus(true);
+        Log("the phone was forgotten");
+        return 0;
+    }
+
+    void StartRelay() {
+        relayUp_ = phoneHere_ = false;
+        downSince_ = Now();
+        channel_.Reset();
+        if (!relay_.Start(cfg_.relayUrl, keys_.room, keys_.host, keys_.join, [this](Relay::Event ev) {
+                queue_.Push(Event{std::move(ev)});
+            }))
+            Log("the relay address is not usable");
+    }
+
+    // The paired phone's own join token in place of the link's (docs/phone-protocol.md section 1). True: it changed, and
+    // the relay is to be told (StartRelay); the phone, refused the link's J, comes back with its own.
+    bool OwnJoin() {
+        const std::string own = PairedJoin(keys_.helper, keys_.device);
+        if (own.empty() || own == keys_.join) return false;
+        keys_.join = own;
+        if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the phone's own join token");
+        return true;
+    }
+
+    // A new join token J: the host's next join carries its hash, and the relay then refuses the old one, so a phone
+    // that held it can no longer get into the room (docs/phone-protocol.md section 1).
+    void NewJoin() {
+        keys_.join = crypto::Random(16);
+        if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the new join token");
+        StartRelay();
+    }
+
+    void StartPairing() {
+        justPaired_ = false;
+        pairError_.clear();
+        // The repository's placeholder addresses (.invalid never resolves): nothing to connect to, so nothing is changed.
+        if (cfg_.appUrl.find(".invalid") != std::string::npos || cfg_.relayUrl.find(".invalid") != std::string::npos) {
+            pairError_ = "This copy of Melange isn't set up for phones yet. Update Melange, then try again.";
+            return;
+        }
+        // Oasis on in the game's Melange.ini, for the game link: a game that is running sees it after a restart.
+        bool changed = false;
+        std::string why;
+        if (!EnableOasis(cfg_.gameDir, cfg_.dataDir, &changed, &why)) {
+            pairError_ = why;
+            return;
+        }
+        if (!have_) {
+            if (!NewKeys(&keys_) || !SaveKeys(cfg_.dataDir, keys_)) {
+                pairError_ = "Melange couldn't save the phone's keys on this PC. Restart the PC and try again.";
+                return;
+            }
+            have_ = true;
+        }
+        secret_ = crypto::Random(16);
+        expires_ = Now() + static_cast<uint64_t>(cfg_.pairingMs);
+        expiresUnix_ = UnixMs() + static_cast<uint64_t>(cfg_.pairingMs);
+        // "Connect a different phone": the phone paired now must not keep getting into the room (and knocking the
+        // new one off as the newer socket), so its join token is revoked before the code is shown. It is kept, and given
+        // back if the code is not used (GiveBackJoin).
+        if (Paired()) {
+            if (ownJoinDue_) {
+                ownJoinDue_ = false;
+                OwnJoin();   // what is given back is the phone's own J, not the last link's
+            }
+            if (oldJoin_.empty()) oldJoin_ = keys_.join;
+            NewJoin();
+        } else if (!relay_.Running()) StartRelay();
+        link_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + "#p=1&r=" + crypto::B64(keys_.room) + "&h=" + crypto::B64(keys_.helper.pub) + "&s=" + crypto::B64(secret_) +
+                "&j=" + crypto::B64(keys_.join);
+        qr_ = QrJson(link_);
+        Log("a pairing code was made");
+    }
+
+    void EndPairing() {
+        secret_.clear();
+        link_.clear();
+        qr_.clear();
+    }
+
+    // A code for a different phone ended unused (it ran out, or the helper quit): the phone paired before is still the
+    // paired one, so its join token is the room's again. restart: tell the relay now.
+    void GiveBackJoin(bool restart) {
+        if (oldJoin_.empty() || !Paired()) return;
+        keys_.join = std::move(oldJoin_);
+        oldJoin_.clear();
+        if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the join token given back");
+        if (restart) StartRelay();
+        Log("the code was not used: the paired phone is let in again");
+    }
+
+    // App messages go over the relay.
+    void SendToPhone(const std::string& message) {
+        if (!channel_.Up()) return;
+        const std::string frame = channel_.Seal(message);
+        if (frame.empty()) {
+            Log("a message was too big for the phone");
+            return;
+        }
+        relay_.SendFrame(frame);
+    }
+
+    // A frame from the relay.
+    void OnFrame(const std::string& frame) {
+        Identity id{keys_.helper, keys_.device, secret_, expires_};
+        std::string out;
+        bool paired = false;
+        const Channel::Result r = channel_.OnFrame(frame, id, Now(), &out, &paired);
+        if (r == Channel::Result::Hello || r == Channel::Result::Refused) {
+            if (paired) {
+                keys_.device = id.device;
+                oldJoin_.clear();   // the code was used: its join token is the room's now
+                if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the paired phone");
+                EndPairing();
+                justPaired_ = true;
+                pairError_.clear();
+                cfg_.autostart(true);
+                Log("a phone was paired");
+            }
+            relay_.SendFrame(out);
+            if (paired) ownJoinDue_ = true;
+        } else if (r == Channel::Result::Message) {
+            OnPhone(out);
+            SwitchToOwnJoin();
+        }
+    }
+
+    // After pairing, the link's J is shut out of the room once the phone has shown it is paired (its first message: the
+    // app has stored the PC by then, so being refused the link's J sends it straight back with its own), or has gone.
+    void SwitchToOwnJoin() {
+        if (!ownJoinDue_) return;
+        ownJoinDue_ = false;
+        if (OwnJoin()) StartRelay();
+    }
+
+    // One app message from the phone (docs/phone-protocol.md section 4). `sync` is answered with `status`; the rest is
+    // not for this version.
+    void OnPhone(const std::string& text) {
+        json::Value m;
+        json::Error e;
+        if (text.size() > 8192 || !json::Parse(text, &m, &e) || !m.IsObject()) return;
+        const json::Value* t = m.Get("type");
+        if (t && t->IsString() && t->string == "sync") SendStatus(true);
+    }
+
+    void SendStatus(bool force) {
+        jm::Obj o;
+        o.Str("type", "status");
+        if (!problem_.empty()) o.Str("message", problem_);
+        std::string msg = o.End();
+        if (!force && msg == statusMsg_) return;
+        statusMsg_ = std::move(msg);
+        SendToPhone(statusMsg_);
+    }
+
+    void Handle(const Event& e) {
+        switch (e.relay.kind) {
+            case Relay::Event::Kind::Joined:
+                relayUp_ = true;
+                phoneHere_ = e.relay.peer;
+                relayError_.clear();
+                break;
+            case Relay::Event::Kind::Peer:
+                phoneHere_ = e.relay.peer;
+                // Whoever is there now starts with its own hello.
+                channel_.Reset();
+                if (!e.relay.peer) SwitchToOwnJoin();
+                break;
+            case Relay::Event::Kind::Frame:
+                phoneHere_ = true;
+                OnFrame(e.relay.data);
+                break;
+            case Relay::Event::Kind::Error:
+                relayError_ = e.relay.data;
+                break;
+            case Relay::Event::Kind::Down:
+                if (relayUp_) downSince_ = Now();
+                relayUp_ = phoneHere_ = false;
+                channel_.Reset();
+                break;
+        }
+    }
+
+    void UpdateProblem(uint64_t now) {
+        const std::string p = pairError_;
+        if (p != problem_) {
+            problem_ = p;
+            SendStatus(false);
+        }
+        // What only the PC can show: the phone cannot be told about a line that is down.
+        pcProblem_ = p;
+        if (!relayUp_ && relay_.Running()) {
+            if (relayError_ == "version") pcProblem_ = "Update Melange on your PC to keep using your phone.";
+            else if (relayError_ == "bad_token" || relayError_ == "no_room") pcProblem_ = "The phone link stopped working. Press \"Forget phone\", then connect again.";
+            else if (now - downSince_ > 15000) pcProblem_ = "Melange can't reach the internet. It keeps trying by itself.";
+        }
+    }
+
+    void WriteStatus(bool force) {
+        jm::Obj o;
+        o.Bool("running", running_)
+            .Bool("paired", Paired())
+            .Bool("justPaired", justPaired_)
+            .Bool("online", relayUp_)
+            .Bool("phoneOnline", phoneHere_ && channel_.Up())
+            .Str("message", pcProblem_)
+            .Str("gameDir", Narrow(cfg_.gameDir));
+        if (!link_.empty()) o.Str("link", link_).Raw("qr", qr_).UInt("expiresAt", expiresUnix_);
+        std::string s = o.End();
+        if (!force && s == status_) return;
+        if (WriteAtomic(cfg_.dataDir + L"\\status.json", s) == 0) status_ = std::move(s);
+    }
+
+    HelperConfig cfg_;
+    Queue queue_;
+    Relay relay_;
+    Channel channel_;
+    Keys keys_;
+    bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false;
+    uint64_t expires_ = 0, expiresUnix_ = 0, downSince_ = 0;
+    std::string oldJoin_;   // the paired phone's join token while a code for a different phone is up
+    bool ownJoinDue_ = false;   // a phone was just paired with the link's J (SwitchToOwnJoin)
+    std::string secret_, link_, qr_, status_, statusMsg_, problem_, pcProblem_, pairError_, relayError_;
+};
+}  // namespace
+
+namespace {
+// What the helper changed, so Forget and uninstall can put it back: oasis.json in the data folder,
+// {"games":[{"dir":"...","Enabled":"0","AutoStart":""}]}. A key is there only if the helper switched it, with the value
+// it had before ("" = it had none).
+struct Changed {
+    std::string dir;
+    std::map<std::string, std::string> was;
+};
+constexpr const char* kSwitches[] = {"Enabled", "AutoStart"};
+
+std::wstring ChangedFile(const std::wstring& dataDir) { return dataDir + L"\\oasis.json"; }
+
+std::vector<Changed> LoadChanged(const std::wstring& dataDir) {
+    std::vector<Changed> out;
+    std::string text;
+    json::Value v;
+    json::Error e;
+    if (!ReadAll(ChangedFile(dataDir), &text, 1u << 20) || !json::Parse(text, &v, &e)) return out;
+    const json::Value* games = v.Get("games");
+    if (!games || !games->IsArray()) return out;
+    for (const json::Value& g : games->items) {
+        const json::Value* d = g.Get("dir");
+        if (!d || !d->IsString()) continue;
+        Changed c{d->string, {}};
+        for (const char* key : kSwitches)
+            if (const json::Value* w = g.Get(key); w && w->IsString()) c.was[key] = w->string;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+bool SaveChanged(const std::wstring& dataDir, const std::vector<Changed>& all) {
+    if (all.empty()) return DeleteFileW(ChangedFile(dataDir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+    jm::Arr games;
+    for (const Changed& c : all) {
+        jm::Obj o;
+        o.Str("dir", c.dir);
+        for (const auto& [key, was] : c.was) o.Str(key.c_str(), was);
+        games.Raw(o.End());
+    }
+    MakeDirs(dataDir);
+    return WriteAtomic(ChangedFile(dataDir), jm::Obj().Raw("games", games.End()).End()) == 0;
+}
+
+// As the game reads a switch: no value means its default.
+bool On(const std::string& value, bool fallback) { return value.empty() ? fallback : strtol(value.c_str(), nullptr, 0) != 0; }
+}  // namespace
+
+bool EnableOasis(const std::wstring& gameDir, const std::wstring& dataDir, bool* changed, std::string* why) {
+    *changed = false;
+    const std::wstring path = gameDir + L"\\Melange.ini";
+    std::string text;
+    if (gameDir.empty() || !ReadAll(path, &text, 4u << 20)) {
+        *why = "Melange isn't installed in your game folder. Open Melange and press Install.";
+        return false;
+    }
+    // The server has to be there and to start with the game. Nothing else: the phone's calls are plain mod methods,
+    // which ReadOnly does not refuse.
+    std::string next = text;
+    std::map<std::string, std::string> was;
+    for (const char* key : kSwitches) {
+        const std::string value = ini::Get(next, "Oasis", key);
+        std::string out;
+        if (!On(value, std::string_view(key) == "Enabled") && ini::Set(next, "Oasis", key, "1", &out)) {
+            was[key] = value;
+            next = std::move(out);
+        }
+    }
+    if (next == text) return true;
+    // Noted before it is changed. The first value noted stays: a later switch back on is not the player's own setting.
+    std::vector<Changed> all = LoadChanged(dataDir);
+    const std::string dir = Narrow(gameDir);
+    auto it = std::find_if(all.begin(), all.end(), [&](const Changed& c) { return PathKey(Widen(c.dir)) == PathKey(gameDir); });
+    if (it == all.end()) it = all.insert(all.end(), Changed{dir, {}});
+    it->was.insert(was.begin(), was.end());
+    if (!SaveChanged(dataDir, all)) {
+        *why = "Melange couldn't save the phone's settings on this PC. Restart the PC and try again.";
+        return false;
+    }
+    if (WriteAtomic(path, next) != 0) {
+        *why = "Melange couldn't change its settings in the game folder. Open Melange and press Repair.";
+        return false;
+    }
+    *changed = true;
+    return true;
+}
+
+void RestoreOasis(const std::wstring& dataDir) {
+    std::vector<Changed> left;
+    for (Changed& c : LoadChanged(dataDir)) {
+        const std::wstring path = Widen(c.dir) + L"\\Melange.ini";
+        std::string text;
+        if (!ReadAll(path, &text, 4u << 20)) continue;   // gone: nothing to put back
+        std::string next = text;
+        for (const auto& [key, was] : c.was) {
+            std::string out;
+            // Only what is still as the helper left it. No value before meant off (only AutoStart can have had none).
+            if (ini::Get(next, "Oasis", key) == "1" && ini::Set(next, "Oasis", key, was.empty() ? "0" : was, &out)) next = std::move(out);
+        }
+        if (next != text && WriteAtomic(path, next) != 0) left.push_back(std::move(c));   // try again next time
+    }
+    SaveChanged(dataDir, left);
+}
+
+int RunHelper(const HelperConfig& cfg, const std::atomic<bool>& stop) {
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, cfg.names.mutex.c_str());
+    if (!mutex) return 1;
+    // A helper that is on its way out may still hold it for a moment.
+    const DWORD w = WaitForSingleObject(mutex, 3000);
+    if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) {
+        CloseHandle(mutex);
+        return 0;
+    }
+    HANDLE quit = CreateEventW(nullptr, TRUE, FALSE, cfg.names.quit.c_str());
+    int rc = 1;
+    if (quit) {
+        ResetEvent(quit);
+        rc = Helper(cfg).Run(stop, quit);
+        CloseHandle(quit);
+    }
+    ReleaseMutex(mutex);
+    CloseHandle(mutex);
+    return rc;
+}
+}  // namespace melange::launcher::phone

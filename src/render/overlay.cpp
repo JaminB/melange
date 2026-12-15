@@ -31,6 +31,7 @@
 #include "render/internal.h"
 #include "render/mirage/stages_screen.h"
 #include "render/selftest.h"
+#include "render/theme.h"
 #include "melange/overlay.h"
 #include "melange/testcmd.h"
 
@@ -301,7 +302,9 @@ void DrawPanels() {
             ImGui::SetNextWindowSize(ImVec2(440, 320), ImGuiCond_FirstUseEver);
         }
         bool open = true;
+        const bool heading = melange::render::theme::PushDisplay();  // the title bar, drawn by Begin
         bool expanded = ImGui::Begin(it.label.c_str(), &open);
+        const bool body = melange::render::theme::PushBody();
         bool ok = true;
         unsigned long code = 0;
         if (expanded) {
@@ -311,7 +314,9 @@ void DrawPanels() {
             ok = SehCall(&RunDraw, &dc, &code);
             if (!ok) ImGui::ErrorRecoveryTryToRecoverWindowState(&st);
         }
+        melange::render::theme::PopBody(body);
         ImGui::End();
+        melange::render::theme::PopDisplay(heading);
         if (!open || !ok) {
             std::lock_guard lk(g_regMx);
             for (Panel& p : g_panels) {
@@ -358,7 +363,9 @@ void BuildFrame(void*) {
     ImGui_ImplOpenGL2_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+    const bool heading = melange::render::theme::PushDisplay(1.f);
     DrawMenuBar();
+    melange::render::theme::PopDisplay(heading);
     DrawPanels();
     melange::render::DrawBuiltinExtras();
     melange::render::DrawSecureEntry();

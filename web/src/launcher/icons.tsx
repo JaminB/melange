@@ -30,3 +30,4 @@ export const AlertTriangleIcon = (p: IconProps) => <Svg {...p}><path d="M12 4 3 
 export const XCircleIcon = (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></Svg>;
 export const UndoIcon = (p: IconProps) => <Svg {...p}><path d="M7 7 3.5 10.5 7 14" /><path d="M3.5 10.5H14a6 6 0 1 1 0 12H9" /></Svg>;
 export const ExternalLinkIcon = (p: IconProps) => <Svg {...p}><path d="M9 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3" /><path d="M14 4h6v6" /><path d="M20 4 10.5 13.5" /></Svg>;
+export const PhoneIcon = (p: IconProps) => <Svg {...p}><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M11 17.5h2" /></Svg>;

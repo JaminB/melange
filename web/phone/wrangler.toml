@@ -1,0 +1,7 @@
+# Hosts the built phone app (web\phone\build.ps1 -> dist) as static files. See docs/phone-deploy.md.
+name = "melange-phone"
+compatibility_date = "2026-11-01"
+send_metrics = false
+
+[assets]
+directory = "./dist"

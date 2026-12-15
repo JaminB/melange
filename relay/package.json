@@ -1,0 +1,17 @@
+{
+  "name": "melange-relay",
+  "private": true,
+  "description": "The Melange phone relay: a Cloudflare Worker with one Durable Object per room. See docs/phone-protocol.md section 1.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/room.test.mjs",
+    "test:local": "node --test test/local.test.mjs",
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

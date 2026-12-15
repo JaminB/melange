@@ -1,5 +1,6 @@
 import "./shell/shell.css";
 import "./launcher/launcher.css";
+import "./shell/theme.css";
 import "./panels";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";

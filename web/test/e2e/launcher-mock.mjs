@@ -219,6 +219,8 @@ export function launcherService(state, broadcast, initialScenario) {
       return { how: l.status.game?.store === "steam" ? "steam" : "exe" };
     },
     "maps.status": () => mapsStatus(),
+    // The phone helper's last word: a phone paired and open, so Home and the header have one to name.
+    "launcher.phone.status": () => ({ running: true, paired: true, phoneOnline: true, message: "", qr: [] }),
     "launcher.openPath": (p) => {
       if (p.what === "export" && !l.exported) throw [-32000, "That export isn't there any more."];
       return {};

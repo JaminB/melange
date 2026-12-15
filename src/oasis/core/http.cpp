@@ -146,6 +146,7 @@ const char* MimeType(std::string_view p) {
     if (IEquals(e, "webp")) return "image/webp";
     if (IEquals(e, "ico")) return "image/x-icon";
     if (IEquals(e, "woff2")) return "font/woff2";
+    if (IEquals(e, "ttf")) return "font/ttf";
     if (IEquals(e, "txt") || IEquals(e, "md") || IEquals(e, "log")) return "text/plain; charset=utf-8";
     if (IEquals(e, "jsonl")) return "application/jsonl";
     if (IEquals(e, "wasm")) return "application/wasm";

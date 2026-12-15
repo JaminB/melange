@@ -16,7 +16,7 @@ import { importService } from "./import-mock.mjs";
 const CSP = "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; " +
   "frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".jsonl": "application/x-ndjson" };
+  ".svg": "image/svg+xml", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".jsonl": "application/x-ndjson" };
 const LEVELS = ["trace", "debug", "info", "warn", "error", "fatal"];
 
 const INI = [

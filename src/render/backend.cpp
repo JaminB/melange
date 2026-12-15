@@ -1,4 +1,5 @@
 #include "render/backend.h"
+#include "render/theme.h"
 
 #include <windows.h>
 
@@ -23,7 +24,7 @@ bool Init(void* hwnd, const char* iniUtf8, void (*onCreate)()) {
         io.IniFilename = g_ini.empty() ? nullptr : g_ini.c_str();
         io.LogFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        ImGui::StyleColorsDark();
+        melange::render::theme::Apply();
         if (onCreate) onCreate();
     }
     if (!ImGui_ImplWin32_Init(hwnd)) return false;

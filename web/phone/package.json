@@ -1,0 +1,7 @@
+{
+  "name": "melange-phone",
+  "private": true,
+  "description": "The Melange phone app. Metadata only: dependencies are pinned in phone.lock.json and fetched by fetch.ps1; npm is never run.",
+  "license": "MIT",
+  "type": "module"
+}
