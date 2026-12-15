@@ -56,16 +56,22 @@ std::string SlotsGate(std::string_view canonical, bool w32Ready);
 //   ai_owner            online: an AI team has no owner, or its owner is not a lobby member
 //   too_many_teams      online: the lobby's humans plus the AI teams are more than max
 //   too_many_sides      online: more than 4 sides once there are more than 4 teams
+//   seat_refused        online: a seat names this machine's player, who does not play from the phone here
 // The start is then held exactly like unknown_field (the code 0.20 peers ack for the same document). `why` gets a line
 // for the host's banner.
 constexpr const char* kAiUnavailable = "ai_unavailable";
 constexpr const char* kTeams8Unavailable = "teams8_unavailable";
 constexpr const char* kAiOwner = "ai_owner";
+constexpr const char* kSeatRefused = "seat_refused";
 struct RosterCaps {
     bool aiReady = false;               // rules/roster_caps.h AiLayerReady()
     bool teams8Ready = false;           // rules/roster_caps.h Teams8Ready()
     bool online = false;                // a lobby: owners must be members, and the member count is known
     std::vector<std::string> members;   // every lobby member's player key (PlayerKey), this machine included
+    // A seat takes its owner's own team out of their hands, so a machine gives only its own and only while its player plays
+    // from the phone (net/lobby_control.h PhoneSession): an owner cannot seat anyone else (docs/phone-protocol.md section 11).
+    std::string me;                     // this machine's player key; "" = not checked
+    bool phone = false;
 };
 std::string RosterGate(std::string_view canonical, const Registry& reg, const RosterCaps& caps, std::string* why = nullptr);
 // The rules the owner publishes when members play from their phones (docs/phone-protocol.md section 11): `base` (the

@@ -150,9 +150,16 @@ export interface Lobby {
   note: string;
 }
 
+/** A person's name as Steam has it, which they choose themselves: without the control characters and the bidi embeddings,
+ *  overrides and isolates (U+202A-202E, U+2066-2069) that would turn the words around it, trimmed, at most 64 characters. */
+export function personName(v: unknown, fallback: string): string {
+  const text = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim() : "";
+  return [...text].slice(0, 64).join("").trim() || fallback;
+}
+
 const pal = (v: Raw): Pal | null =>
   typeof v.id === "number" ? {
-    id: v.id, name: str(v.name, "A friend"), online: v.online === true, inGame: v.inGame === true, mute: v.mute === true,
+    id: v.id, name: personName(v.name, "A friend"), online: v.online === true, inGame: v.inGame === true, mute: v.mute === true,
     hash: str(v.hash), box: str(v.box), send: str(v.send), key: str(v.key),
   } : null;
 
@@ -162,7 +169,7 @@ export function social(m: Raw): Social {
     on: m.on === true,
     mail: typeof mail.box === "string" && typeof mail.owner === "string" ? { box: mail.box, owner: mail.owner } : null,
     friends: list(m.friends).map(pal).filter((p): p is Pal => p !== null),
-    blocked: list(m.blocked).flatMap((b) => (typeof b.id === "number" ? [{ id: b.id, name: str(b.name, "A friend") }] : [])),
+    blocked: list(m.blocked).flatMap((b) => (typeof b.id === "number" ? [{ id: b.id, name: personName(b.name, "A friend") }] : [])),
   };
 }
 
@@ -175,7 +182,7 @@ export function lobby(m: Raw): Lobby | null {
     host: m.host === true,
     max: num(m.max, 4),
     ready: m.ready === true,
-    members: list(m.members).slice(0, 16).map((x) => ({ name: str(x.name, "Player"), ready: x.ready === true, you: x.you === true, host: x.host === true })),
+    members: list(m.members).slice(0, 16).map((x) => ({ name: personName(x.name, "Player"), ready: x.ready === true, you: x.you === true, host: x.host === true })),
     invites: list(m.invites).flatMap((i) => (typeof i.friend === "number" ? [{ friend: i.friend, state: str(i.state) }] : [])),
     note: str(m.note),
   };

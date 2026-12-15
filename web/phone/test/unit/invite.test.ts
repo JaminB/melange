@@ -141,3 +141,10 @@ test("malformed social and lobby messages are made harmless", () => {
   assert.equal(lobby({ state: "nonsense" }), null);
   assert.deepEqual(lobby({ state: "none", members: 4 })?.members, []);
 });
+
+test("names are text a friend chose: no controls or bidi overrides, at most 64 characters", () => {
+  const s = social({ friends: [{ id: 1, name: "Bob\u202e\u0007 yalp ot stnaw\u2066" }, { id: 2, name: "\u202e " }], blocked: [{ id: 3, name: "x".repeat(80) }] });
+  assert.deepEqual(s.friends.map((f) => f.name), ["Bob yalp ot stnaw", "A friend"]);
+  assert.equal(s.blocked[0].name, "x".repeat(64));
+  assert.deepEqual(lobby({ state: "joined", members: [{ name: "\u2067Eve\u0000" }, { name: 5 }] })?.members.map((m) => m.name), ["Eve", "Player"]);
+});

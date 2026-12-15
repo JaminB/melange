@@ -201,7 +201,7 @@ content mod that declares an `aiCatalog` in its spice.json ([spice.md](spice.md#
 | `ai[i].side` | 1-4, optional: the side it plays on. Absent: a side of its own. |
 | `ai[i].owner` | Optional: the player key of the lobby member whose machine plays the team. Online every AI team needs one, and it must be a member (`err:ai_owner`, below). Offline, absent means this machine. A value that is not a player key is `ai_owner`. |
 | `ai[i].brain` | Optional mod id, default `"mentat"` (which resolves to absent). |
-| `ai[i].seat` | Optional, `true`: the entry adds no team, it plays its owner's **own** team (`false` resolves to absent). The team keeps its name, worms, looks and alliance, so `name` and `worms` are not used and `side` is refused (`seat_side`). It does not count towards `max` or the sides. The lobby uses it for players on their phone (docs/phone-protocol.md section 11). |
+| `ai[i].seat` | Optional, `true`: the entry adds no team, it plays its owner's **own** team (`false` resolves to absent). The team keeps its name, worms, looks and alliance, so `name` and `worms` are not used and `side` is refused (`seat_side`). It does not count towards `max` or the sides. The lobby uses it for players on their phone (docs/phone-protocol.md section 11). Online a machine refuses a seat for its own player unless they play from the phone (`err:seat_refused`, below): nobody's team is taken from them. |
 | `takeover` | `{"on", "level", "afkTurns"}`: an AI plays a disconnected or AFK human's seat. `on` (default false), `level` 1-6 (default 3: a taken seat plays at CPU3), `afkTurns` 1-10 (default 2 idle own turns). Off resolves to absent; on is written with every default filled in. Takeover is played by the default brain, so it needs it exactly as `ai` does. |
 
 **Every new member is absent when unused**, so a document without a roster resolves, hashes and is acked exactly as in
@@ -245,6 +245,8 @@ play it. The owner's start is then held exactly as for a Melange 0.20 player, wh
 - `err:ai_owner`: an AI team has no `owner`, or its owner is not a lobby member.
 - `too_many_teams` / `too_many_sides`: the lobby's players plus the AI teams are more than `max`, or more than 4 sides
   are in use (every player on no side counts as a side of its own) once there are more than 4 teams.
+- `err:seat_refused`: a `seat` names this machine's own player, who did not join the lobby from the phone. Only the
+  player can give their team to a phone; the owner cannot do it for them.
 
 A document with `ai` or `sides` is checked again whenever a player joins or leaves the lobby, so an owner who arrives turns
 `err:ai_owner` into `ok`.
@@ -368,7 +370,7 @@ against their own registry:
 | `locked` | The mode pins this game style field to another value |
 | `not_int24` | A match setting outside +-2^24 (16777216): sim numbers are float32 |
 | `deps` | (resolved form) a mod version differs from this machine's, or is missing |
-| `too_many_teams`, `too_many_sides`, `ai_owner`, `ai_unavailable` | The roster (Melange 0.21; AI teams, above) |
+| `too_many_teams`, `too_many_sides`, `ai_owner`, `ai_unavailable`, `seat_refused` | The roster (Melange 0.21; AI teams, above) |
 
 ## The registry
 
@@ -549,7 +551,7 @@ owner publishes only on the lobby screen: an edit made during a match waits for 
 **Checking (every member).** When `mlg.rules` changes (polled about every 100 ms), a member reads the chunks and checks
 that the owner tag is the lobby's current owner, that the byte count matches, and that the SHA-256 of the bytes starts
 with `hash16`. A document with a roster passes the roster's ack gate first (AI teams, above: `ai_unavailable`,
-`teams8_unavailable`, `ai_owner`, `too_many_teams`, `too_many_sides`). It then validates the document against its own registry (modes, ranges, the `deps` versions), checks
+`teams8_unavailable`, `ai_owner`, `seat_refused`, `too_many_teams`, `too_many_sides`). It then validates the document against its own registry (modes, ranges, the `deps` versions), checks
 that it resolves to the same hash here and that it can be applied, and writes its ack. The error code is the first
 problem's code (`mode_unavailable`, `deps`, `range`...), `hash` (the bytes do not match after 4 s of retries, so not a
 read in the middle of an update), `resolve` or `apply`. Melange.log says:

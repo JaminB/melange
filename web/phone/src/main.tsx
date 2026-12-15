@@ -6,6 +6,7 @@ import { relayHttp } from "./app/invite";
 import { idbValue } from "./app/kv";
 import type { Social } from "./app/messages";
 import { RelayTransport } from "./app/relay";
+import { parseLink } from "./proto/link";
 import { Session } from "./app/session";
 import { startJuice } from "./juice/Juice";
 import { clearNudges, endpoint, notifyState } from "./app/push";
@@ -41,6 +42,9 @@ function takeCode(): string | undefined {
   history.replaceState(null, "", location.pathname + location.search);
   return link;
 }
+/** The friends' keys belong to the PC that gave them: only a real code (for another PC, perhaps) puts them away. A link
+ *  that is no code changes nothing here. */
+const isCode = (link: string | undefined): link is string => !!link && parseLink(link).ok;
 
 // On an iPhone the browser and the installed app keep separate storage, and a code works once: the browser only explains
 // how to install, and leaves the code unused for the installed app.
@@ -53,7 +57,7 @@ if (install) {
   render(<App session={session} inbox={inbox} />, root);
   startJuice(session, inbox);
   const code = takeCode(), join = takeJoin();
-  if (code) void inbox.clear();
+  if (isCode(code)) void inbox.clear();
   void session.start(code).then(async () => {
     if (join) return joinFrom(join);
     await inbox.refresh();
@@ -66,7 +70,7 @@ if (install) {
 addEventListener("hashchange", () => {
   const code = takeCode();
   if (code && !install) {
-    void inbox.clear();
+    if (isCode(code)) void inbox.clear();
     void session.pair(code);
   }
 });

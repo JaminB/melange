@@ -379,8 +379,21 @@ void TestRosterGate() {
     Check(RosterGate(eightOk, with, four, &why).empty(), "5 teams on 3 sides with max 8: no error: " + why);
     const std::string fiveSides = doc(R"({"ai":[{"level":3,"name":"A","owner":"ST:dbba0","persona":"fremen","seed":7,"worms":4}],"max":8,"spawns":"safe"})");
     Check(RosterGate(fiveSides, with, four, &why) == "too_many_sides", "5 teams on sides of their own: too_many_sides: " + why);
+    // seat_refused: a seat is given only by its own player, from the phone. An owner who seats another member's team (that
+    // player then has no say over it) is refused by that member's machine; the other machines have no say in it.
+    const std::string seatDoc = doc(R"({"ai":[{"level":1,"name":"Phone","owner":"ST:dbba1","persona":"fremen","seat":true,"seed":7,"worms":4}],"spawns":"safe"})");
+    RosterCaps seated = lobby;
+    seated.me = "ST:dbba1";
+    Check(RosterGate(seatDoc, with, seated, &why) == kSeatRefused && why.find("don't play from one") != std::string::npos,
+          "a seat for this player, who is not on the phone: seat_refused: " + why);
+    seated.phone = true;
+    Check(RosterGate(seatDoc, with, seated, &why).empty(), "a seat for this player, on the phone: no error: " + why);
+    RosterCaps other = lobby;
+    other.me = "ST:dbba0";
+    Check(RosterGate(seatDoc, with, other, &why).empty(), "another member's seat is that member's to refuse: " + why);
+    Check(RosterGate(seatDoc, with, lobby, &why).empty(), "no key of its own given: not checked: " + why);
     // The ack text for each code builds and parses (a 0.20 member acks the same documents err:unknown_field).
-    for (const char* code : {kAiUnavailable, kTeams8Unavailable, kAiOwner}) {
+    for (const char* code : {kAiUnavailable, kTeams8Unavailable, kAiOwner, kSeatRefused}) {
         Ack a;
         a.kind = AckKind::Error, a.hash16 = "0123456789abcdef", a.code = code;
         const Ack b = ParseAck(BuildAck(a));

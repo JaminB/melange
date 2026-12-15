@@ -159,6 +159,8 @@ std::string RosterGate(std::string_view canonical, const Registry& reg, const Ro
         if (a.owner.empty()) return fail(kAiOwner, "AI team " + std::to_string(i + 1) + " (" + a.name + ") has no owner");
         if (std::find(caps.members.begin(), caps.members.end(), a.owner) == caps.members.end())
             return fail(kAiOwner, "AI team " + std::to_string(i + 1) + " (" + a.name + "): its owner " + a.owner + " is not in the lobby");
+        if (a.seat && !caps.me.empty() && a.owner == caps.me && !caps.phone)
+            return fail(kSeatRefused, "this player's own team is given to a phone, and they don't play from one");
     }
     const size_t humans = caps.members.size(), added = ExtraAiTeams(t.ai), teams = humans + added;
     if (teams > static_cast<size_t>(t.max))

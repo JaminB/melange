@@ -618,6 +618,10 @@ player's own team, and no team is added. The turn time is made 120 s where the m
 - A draft with a `companion` entry for that player keeps it.
 - Every member checks and acknowledges the rules as usual, so all of them need Melange 0.21 and Mentat. When the owner's
   machine has no Mentat that plays from a phone, no rules are composed and the log says why.
+- Only the player gives their team to a phone: a machine acks `err:seat_refused` for a `seat` naming its own player unless
+  that player joined or hosted this lobby from the phone, and the start is held. An owner cannot take a member's team away.
+- Names (friends', lobby members') are the ones people chose on Steam: the app draws them as text, without control or bidi
+  characters, and at most 64 characters long.
 
 ### Friends who can invite each other
 

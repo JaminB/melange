@@ -69,6 +69,7 @@ struct Doc {
     std::string hash16, mode, modeTitle, canonical, error, message;
     uint64_t ownerTag = 0;       // the owner the header names: the document counts only while it still owns the lobby
     std::vector<std::string> members;   // the lobby members (player keys, sorted) the verdict was made with
+    bool phone = false;                 // whether this player was on the phone then (a seat for them needs it)
     int changes = -1;
     bool ok = false;
     Resolved r;
@@ -317,7 +318,9 @@ void MemberTick() {
     for (uint64_t id : hl::Members()) members.push_back(wire::PlayerKey(id));   // every member other than us
     std::sort(members.begin(), members.end());
     const bool byMembers = g_doc.canonical.find("\"ai\":[") != std::string::npos || g_doc.canonical.find("\"sides\":[") != std::string::npos;
-    if (header == g_doc.header && (g_doc.ok || !g_doc.error.empty()) && (!byMembers || members == g_doc.members || !InLobbyScreen()))
+    const bool phone = net::lobbyctl::PhoneSession();
+    if (header == g_doc.header && (g_doc.ok || !g_doc.error.empty()) &&
+        (!byMembers || (members == g_doc.members && phone == g_doc.phone) || !InLobbyScreen()))
         return;
 
     std::vector<std::string> chunks;
@@ -328,6 +331,7 @@ void MemberTick() {
     d.hash16 = h.hash16;
     d.ownerTag = h.owner;
     d.members = members;
+    d.phone = phone;
     if (!wire::Join(h, chunks, &canonical, &why)) {
         if (g_mismatchHeader != header) {
             g_mismatchHeader = header;
@@ -350,6 +354,8 @@ void MemberTick() {
         caps.teams8Ready = roster::Teams8Ready();
         caps.online = true;
         caps.members = members;
+        caps.me = wire::PlayerKey(hl::Me());
+        caps.phone = phone;
         const std::string rgate = wire::RosterGate(canonical, *reg, caps, &rwhy);
         if (!rgate.empty()) {
             d.error = rgate;   // held exactly like unknown_field (0.20 peers)
