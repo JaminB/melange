@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Inbox, type Stored } from "../../src/app/inbox";
-import { liveInvites, type Mail, open, seal } from "../../src/app/invite";
+import { cancelledLately, liveInvites, type Mail, open, seal } from "../../src/app/invite";
 import { memoryValue } from "../../src/app/kv";
 import { lobby, social } from "../../src/app/messages";
 import { b64 } from "../../src/proto/bytes";
@@ -87,6 +87,39 @@ test("the inbox: join is kept until the PC answers, decline tells the friend, of
   await again.update(social({ type: "social", on: false, friends: [] }));
   assert.equal(store.value, undefined);
   now += 1;
+});
+
+test("the inbox and the service worker write the same record: neither loses the other's", async () => {
+  const r = relay();
+  const store = memoryValue<Stored>();
+  const inbox = new Inbox({ store, url: "http://relay", fetch: r.fetch, now: () => 0 });
+  await inbox.update(social(PC));
+  await r.add("i1", invite("a"));
+  await inbox.refresh();
+  assert.equal(inbox.view.invites.length, 1);
+  // "No thanks" on the notification, while the app runs in the background.
+  await store.save({ ...store.value!, done: [...store.value!.done, "1:a"] });
+  await inbox.refresh();
+  assert.equal(inbox.view.invites.length, 0, "declined there: not offered here again");
+  await r.add("i2", invite("b"));
+  await inbox.refresh();
+  assert.equal(await inbox.join("1:b"), "i2");
+  assert.deepEqual(store.value!.done, ["1:a"], "the app's own writes keep it");
+  // The PC is busy: the invite stays, and Join can be tapped again; it is not "done".
+  await inbox.released();
+  assert.equal(inbox.view.joining, null);
+  assert.equal(inbox.view.invites.length, 1);
+  assert.deepEqual(store.value!.done, ["1:a"]);
+});
+
+test("'that invite is over' only for a cancel, not for a friend's answer", async () => {
+  const r = relay();
+  const mail: Mail = { url: "http://relay", box: PC.mail.box, owner: PC.mail.owner, friends: [{ ...PC.friends[0], key: await key() }] };
+  await r.add("i1", { t: "reply", inv: "x", r: "joined" });
+  assert.equal(await cancelledLately(mail, { now: r.now, items: r.items }), false);
+  await r.add("i2", { t: "cancel", inv: "a" });
+  assert.equal(await cancelledLately(mail, { now: r.now, items: r.items }), true);
+  assert.equal(await cancelledLately(mail, { now: r.now + 120_000, items: r.items }), false, "only lately");
 });
 
 test("malformed social and lobby messages are made harmless", () => {

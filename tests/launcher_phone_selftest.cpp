@@ -1145,7 +1145,7 @@ struct SocialPc {
     std::string sid;
     FakeSteam& steam;
     uint64_t& now;
-    bool up = true, inMatch = false, lobbies = true;
+    bool up = true, inMatch = false, lobbies = true, friendsOnlyFails = false;
     int startRequests = 0, busyReady = 0;              // lobby.ready answers "busy" this many more times
     std::vector<std::string> out;                      // to the phone
     std::deque<std::pair<std::string, std::string>>* wire;   // friends.send: to, message
@@ -1224,6 +1224,7 @@ struct SocialPc {
             steam.lobbies[id] = {sid, static_cast<int>(N(p, "maxPlayers")), {{sid, false}}, false};
             steam.phoneAsked += B(p, "phone");   // the game gives this player's team to the phone only when asked so
             changes = true, opError.clear();
+            if (friendsOnlyFails) opError = "friends_only_failed";   // the lobby is up, but still public
         } else if (method == "lobby.join") {
             const auto it = steam.lobbies.find(S(p, "lobbyId"));
             steam.phoneAsked += B(p, "phone");
@@ -1466,6 +1467,23 @@ void TestSocial(const std::wstring& dir) {
     ben.Send("friend.set", "\"friend\":" + annaId + ",\"block\":false");
     run(70000);
     Expect(ben.Friends().size() == 1 && anna.Friends().size() == 2, "social: unblocking lets the two link again");
+    {   // Steam lists nobody at the end of one run of the game, and again as the next run starts, hours later: the
+        // links stay (the next run's own empty minute is waited for).
+        const auto were = steam.friends;
+        steam.friends.clear();
+        auto restart = [&](uint64_t after) {
+            for (SocialPc* p : pcs) p->up = false;
+            run(500);
+            now += after;
+            for (SocialPc* p : pcs) p->up = true;
+            run(500);   // a game that is up again reads the list at once
+        };
+        restart(0);                    // empty: the minute starts
+        restart(3ull * 3600 * 1000);
+        Expect(ben.Friends().size() == 1 && anna.Friends().size() == 2, "social: an empty list from a game run before is not counted");
+        steam.friends = were;
+        run(11000);
+    }
     steam.friends = {{A, Bn}};
     run(21000);
     Expect(anna.Friends().size() == 1 && cleo.Friends().empty(), "social: unfriending on Steam ends the link");
@@ -1474,6 +1492,23 @@ void TestSocial(const std::wstring& dir) {
     Expect(ben.Send("invites.set", "\"on\":false") == "ok" && !mail.boxes.count(bens) && ben.Friends().empty(), "social: off deletes the mailbox and links");
     anna.social->Forget();
     Expect(mail.boxes.size() == 2 && GetFileAttributesW((dir + L"\\anna\\friends.bin").c_str()) == INVALID_FILE_ATTRIBUTES, "social: forget leaves nothing");
+    // The relay is out of reach as invites go off: the box is deleted once it can be, also after a restart.
+    const std::string malls = mallory.Box();
+    mail.down = true;
+    Expect(!malls.empty() && mallory.Send("invites.set", "\"on\":false") == "ok", "social: off with the relay away");
+    run(3000);
+    mallory.Start();
+    mail.down = false;
+    Expect(mail.boxes.count(malls), "social: the box is still there meanwhile");
+    run(3000);
+    Expect(!mail.boxes.count(malls), "social: and is deleted once the relay is back");
+
+    // Steam does not make a new lobby friends-only: it is not kept as the phone's table.
+    mallory.friendsOnlyFails = true;
+    Expect(mallory.LobbyOf().empty() && mallory.Send("lobby.host") == "ok", "social: host");
+    run(3000);
+    Expect(mallory.LobbyOf().empty() && Has(S(mallory.Lobby(), "note"), "friends-only"), "social: a lobby left public is closed, and said: " + S(mallory.Lobby(), "note"));
+    mallory.friendsOnlyFails = false;
 
     // An older game has no lobbies.
     cleo.lobbies = false;

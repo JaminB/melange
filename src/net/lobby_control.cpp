@@ -140,6 +140,13 @@ Op g_op;
 bool g_phone = false;   // PhoneSession: the lobby asked for came from the phone
 
 void Finish(const char* error, const std::string& detail = {}) {
+    // A host or join from the phone that failed: the lobby this game is in now, if any, is not the one the phone asked
+    // for (a Steam invite taken at the PC meanwhile, say), and its team is not the phone's.
+    if (*error && g_phone) {
+        const uint64_t now = lobby::Current();
+        const bool asked = g_job.kind == Kind::Join ? now && now == g_job.lobby : g_job.kind == Kind::Host && g_job.step >= 3 && now;
+        if ((g_job.kind == Kind::Host || g_job.kind == Kind::Join) && !asked) g_phone = false;
+    }
     g_op.pending = false;
     g_op.error = error;
     g_op.detail = detail;

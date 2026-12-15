@@ -35,7 +35,7 @@ const left = (ms: number) => (ms > 90_000 ? `${Math.round(ms / 60_000)} minutes`
 function InviteCard({ session, view, inbox, invite, joining }: { session: Session; view: View; inbox: Inbox; invite: Invite; joining: boolean }) {
   const key = inviteKey(invite);
   const pcOff = view.link !== "ready";
-  const asking = joining && view.join?.code !== "failed";
+  const asking = joining && view.join?.ok !== false;   // refused: Join can be tapped again
   return (
     <section class="card invite center" data-invite={invite.name} role="alertdialog" aria-label={`${invite.name} wants to play`}>
       <Picture kind="crate" size={96} />
@@ -85,9 +85,11 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
   // The host's own "ready" is what starts the match, so it is not waited for.
   const notReady = lobby.members.filter((m) => !m.you && !m.ready);
   const everyone = lobby.members.length >= 2 && !notReady.length;
-  if (state === "starting") return <section class="card center" data-lobby="starting"><div class="spinner" /><p>Getting your game ready…</p></section>;
+  // The PC's note says what it waits for ("Start the game on your PC") or why it gave up: in every state, not only at a table.
+  const note = lobby.note && <p class="card big-note" data-lobby-note role="status">{lobby.note}</p>;
+  if (state === "starting") return <>{note}<section class="card center" data-lobby="starting"><div class="spinner" /><p>Getting your game ready…</p></section></>;
   if (state === "ingame") return <section class="card center" data-lobby="ingame"><Picture kind="party" word="GO!" size={96} /><h1>Match on!</h1></section>;
-  if (state !== "hosting" && state !== "joined") return refused ? <p class="card" role="alert" data-result="refused">{refused}</p> : null;
+  if (state !== "hosting" && state !== "joined") return refused ? <p class="card" role="alert" data-result="refused">{refused}</p> : note || null;
   const waiting = lobby.invites.filter((i) => HOLDING.includes(i.state)).slice(0, Math.max(0, lobby.max - lobby.members.length));
   const empty = Math.max(0, lobby.max - lobby.members.length - waiting.length);
   const reason = lobby.members.length < 2 ? "Invite a friend to the table first."
@@ -95,7 +97,7 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
   return (
     <div class="friends" data-screen="friends">
       {refused && <p class="card" role="alert" data-result="refused">{refused}</p>}
-      {lobby.note && <p class="card big-note" data-lobby-note role="status">{lobby.note}</p>}
+      {note}
       <section class="card picnic" data-lobby={state}>
         <h1>{lobby.host ? "Your picnic table" : "At the picnic table"} <small>{lobby.members.length}/{lobby.max}</small></h1>
         <p class="note-line">{lobby.host ? "Everyone ticks Ready, then you start the match." : "Tick Ready. The host starts the match."}</p>

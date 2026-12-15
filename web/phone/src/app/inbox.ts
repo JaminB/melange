@@ -22,6 +22,16 @@ export interface InboxView {
 
 export const inviteKey = (i: Invite) => `${i.friend}:${i.inv}`;
 
+/** Two lists of invite keys as one, oldest first, the last 50. */
+export const union = (a: string[], b: string[]) => [...a, ...b.filter((k) => !a.includes(k))].slice(-50);
+
+/** `mine` with what the other side (the service worker, or the app) has written to the same box since: answered and
+ *  rung invites are only ever added, so neither side's are lost. */
+export function merged(mine: Stored, theirs: Stored | undefined): Stored {
+  if (!theirs || theirs.mail.box !== mine.mail.box) return mine;
+  return { ...mine, done: union(theirs.done, mine.done), told: union(theirs.told, mine.told) };
+}
+
 export async function toMail(social: Social, url: string): Promise<Mail | null> {
   if (!social.on || !social.mail) return null;
   const friends = [];
@@ -79,15 +89,23 @@ export class Inbox {
     return this.o.now?.() ?? Date.now();
   }
 
+  /** What the service worker wrote meanwhile ("No thanks" on a notification, an invite it rang for). */
+  private async reload() {
+    if (!this.stored) return;
+    this.stored = merged(this.stored, await this.o.store.load().catch(() => undefined));
+  }
+
   private async keep(patch: Partial<Stored>) {
     if (!this.stored) return;
-    this.stored = { ...this.stored, ...patch };
+    const theirs = await this.o.store.load().catch(() => undefined);
+    this.stored = merged({ ...this.stored, ...patch }, theirs);
     await this.o.store.save(this.stored).catch(() => {});
   }
 
   /** What the PC says now; `on` false forgets everything. */
   update(social: Social) {
     return this.queue(async () => {
+      await this.reload();
       const mail = await toMail(social, this.o.url);
       if (!mail) return this.drop();
       const had = this.stored?.mail.box === mail.box ? this.stored : undefined;
@@ -131,6 +149,7 @@ export class Inbox {
   }
 
   private async read() {
+    await this.reload();
     const s = this.stored;
     if (!s) return;
     if (s.joining && this.now() >= s.joining.until) await this.keep({ joining: null });
@@ -187,6 +206,15 @@ export class Inbox {
     return this.queue(async () => {
       const j = this.stored?.joining;
       if (j) await this.finish(j.key);
+    });
+  }
+
+  /** The PC refused Join for now (busy, the game not up...): the invite stays, to be joined again. */
+  released() {
+    return this.queue(async () => {
+      if (!this.stored?.joining) return;
+      await this.keep({ joining: null });
+      this.set({ ...this.view, joining: null });
     });
   }
 

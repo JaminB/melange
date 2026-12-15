@@ -99,6 +99,8 @@ private:
     void PutGrants();
     void ReadReplies();
     void CancelInvites();
+    void DropBox();      // the relay is asked to delete this box; asked again later if it could not be reached
+    void RetryDrops();
     void ReadLobby();
     // "ok", or why not. The game answers at once and works on: *seq names the operation in lobby.status.
     std::string LobbyCall(const char* method, const std::string& params, double* seq = nullptr);
@@ -144,7 +146,8 @@ private:
     uint64_t emptySince_ = 0;
     Goal goal_;
     bool phoneHere_ = false, wasUp_ = false, grantsDirty_ = false;
-    uint64_t friendsAt_ = 0, lobbyAt_ = 0, mailAt_ = 0, grantsAt_ = 0;
+    uint64_t friendsAt_ = 0, lobbyAt_ = 0, mailAt_ = 0, grantsAt_ = 0, dropAt_ = 0;
+    std::vector<std::pair<std::string, std::string>> drops_;   // boxes (and their owner tokens) still to be deleted at the relay
     std::string socialMsg_, lobbyMsg_;
     std::map<std::string, std::string> acks_;
     std::deque<std::string> ackOrder_;

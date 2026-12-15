@@ -99,6 +99,18 @@ export async function liveInvites(mail: Mail, box: Box): Promise<Invite[]> {
   return [...found].filter(([id]) => !cancelled.has(id)).map(([, i]) => i);
 }
 
+/** A friend took an invite back within the last `ms` (a "cancel" sealed by them). Their replies to this phone's own
+ *  invites sit in the same box and are not this. */
+export async function cancelledLately(mail: Mail, box: Box, ms = 60_000): Promise<boolean> {
+  for (const item of box.items) {
+    const friend = mail.friends.find((f) => f.hash === item.from);
+    if (!friend || !(box.now - item.at < ms)) continue;
+    const m = await open(friend.key, friend.box, mail.box, item.data);
+    if (m?.t === "cancel") return true;
+  }
+  return false;
+}
+
 /** An answer to the one who invited, from the phone itself: it works with the PC off. */
 export async function postReply(mail: Mail, friend: Friend, inv: string, r: Reply, fetcher: typeof fetch = fetch): Promise<boolean> {
   try {

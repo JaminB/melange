@@ -98,7 +98,10 @@ session.subscribe(() => {
   }
   if (join && join.ok !== null && join.id !== asked) {
     asked = join.id;
-    if (join.code !== "failed") void inbox.settled();   // "failed": the mailbox could not be read; Join can be tapped again
+    // Finished with only when joined, or the invite is over. Anything else ("You're already in another lobby", the mailbox
+    // could not be read, the game is not up...) is to be put right and tried again: the card stays, with Join.
+    if (join.ok || ["expired", "cancelled"].includes(join.code ?? "")) void inbox.settled();
+    else void inbox.released();
   }
 });
 setInterval(() => { if (document.visibilityState === "visible") void inbox.refresh(); }, 3000);

@@ -69,6 +69,9 @@ void Social::Load() {
     if (const json::Value* list = v.Get("done"); list && list->IsArray())
         for (const json::Value& d : list->items)
             if (d.IsString()) done_.push_back(d.string);
+    if (const json::Value* list = v.Get("drops"); list && list->IsArray())
+        for (const json::Value& d : list->items)
+            if (!Str(d, "box").empty() && drops_.size() < 8) drops_.emplace_back(Str(d, "box"), Str(d, "owner"));
     grantsDirty_ = on_;   // the relay may have lost the box
 }
 
@@ -77,10 +80,12 @@ void Social::Save() {
     for (const Friend& f : friends_)
         friends.Raw(jm::Obj().Str("sid", f.sid).Int("id", f.id).Str("name", f.name).Str("pub", crypto::B64(f.pub)).Str("box", f.box)
                         .Str("send", f.send).Str("token", f.token).Bool("mute", f.mute).Bool("blocked", f.blocked).End());
-    jm::Arr done;
+    jm::Arr done, drops;
     for (const std::string& d : done_) done.Str(d);
+    for (const auto& [box, owner] : drops_) drops.Raw(jm::Obj().Str("box", box).Str("owner", owner).End());
     const std::string text = jm::Obj().Bool("on", on_).Str("box", box_).Str("owner", owner_).Str("priv", crypto::B64(key_.priv))
-                                 .Str("pub", crypto::B64(key_.pub)).Int("next", nextId_).Raw("friends", friends.End()).Raw("done", done.End()).End();
+                                 .Str("pub", crypto::B64(key_.pub)).Int("next", nextId_).Raw("friends", friends.End()).Raw("done", done.End())
+                                 .Raw("drops", drops.End()).End();
     std::string blob;
     MakeDirs(dir_);
     if (!crypto::Protect(text, &blob) || WriteAtomic(dir_ + L"\\friends.bin", blob) != 0) io_.log("could not save the friend links");
@@ -93,9 +98,28 @@ void Social::MakeBox() {
     crypto::Generate(&key_);
 }
 
-void Social::Forget() {
+namespace {
+// Deleted, or not there to delete.
+bool Gone(int status) { return (status >= 200 && status < 300) || status == 404; }
+}  // namespace
+
+void Social::DropBox() {
     std::string reply;
-    if (!box_.empty()) io_.mail("DELETE", box_, owner_, {}, &reply);
+    if (box_.empty()) return;
+    // Until the relay has deleted it, friends' posts are still taken and still ring this phone.
+    if (!Gone(io_.mail("DELETE", box_, owner_, {}, &reply)) && drops_.size() < 8) drops_.emplace_back(box_, owner_);
+}
+
+void Social::RetryDrops() {
+    const size_t had = drops_.size();
+    std::string reply;
+    drops_.erase(std::remove_if(drops_.begin(), drops_.end(), [&](const auto& d) { return Gone(io_.mail("DELETE", d.first, d.second, {}, &reply)); }),
+                 drops_.end());
+    if (drops_.size() != had) Save();
+}
+
+void Social::Forget() {
+    DropBox();
     on_ = grantsDirty_ = false;
     box_.clear();
     owner_.clear();
@@ -103,7 +127,8 @@ void Social::Forget() {
     friends_.clear();
     done_.clear();
     sent_.clear();
-    DeleteFileW((dir_ + L"\\friends.bin").c_str());
+    if (drops_.empty()) DeleteFileW((dir_ + L"\\friends.bin").c_str());
+    else Save();   // only what is still to be deleted, for the next start
 }
 
 Social::Friend* Social::Find(const std::string& sid) {
@@ -361,12 +386,27 @@ void Social::Advance() {
     const bool join = goal_.kind == Goal::Kind::Join;
     if (now >= goal_.deadline) return EndGoal("failed", "Your game didn't get ready in time. Look at your PC, then try again.");
     if (!io_.gameUp() || !lobbyKnown_) return;
+    // A lobby is there before the game's own operation is done: it may still be making it friends-only, or finishing
+    // the join, and either can still fail.
+    const bool ours = goal_.asked && goal_.seq >= 0 && op_.seq == goal_.seq;
     if (join) {
-        if (InLobby() && lobbyId_ == goal_.lobby) return EndGoal("joined", "");
+        if (InLobby() && lobbyId_ == goal_.lobby) {
+            if (ours && op_.pending) return;
+            return EndGoal("joined", "");
+        }
         if (state_ == "ingame") return EndGoal("in_match", "You're already in a match.");
         if (InLobby()) return EndGoal("busy", "You're already in another lobby.");
     } else {
-        if (InLobby()) return EndGoal(nullptr, "");
+        if (InLobby()) {
+            if (ours && op_.pending) return;
+            if (ours && op_.error == "friends_only_failed") {
+                // Anyone could join it: it is left at once, not kept as the phone's table.
+                LobbyCall("lobby.leave", "{}");
+                lobbyAt_ = 0;
+                return EndGoal(nullptr, "Steam didn't make your lobby friends-only, so Melange closed it. Try again.");
+            }
+            return EndGoal(nullptr, "");
+        }
         if (state_ == "ingame") return EndGoal(nullptr, "You're already in a match.");
     }
     if (goal_.asked) {
@@ -518,8 +558,7 @@ std::string Social::Command(const std::string& type, const json::Value& m) {
             grantsAt_ = friendsAt_ = 0;
         } else {
             CancelInvites();
-            std::string reply;
-            if (!box_.empty()) io_.mail("DELETE", box_, owner_, {}, &reply);
+            DropBox();
             on_ = false;
             box_.clear();
             owner_.clear();
@@ -628,7 +667,12 @@ void Social::Tick() {
             members_.clear();
             if (state_ == "hosting") CancelInvites();
             state_ = "none";
+            emptySince_ = 0;   // an empty list from this run of the game says nothing about the next
         }
+    }
+    if (!drops_.empty() && now >= dropAt_) {
+        dropAt_ = now + static_cast<uint64_t>(t_.mailMs);
+        RetryDrops();
     }
     if (up && on_ && now >= friendsAt_) {
         friendsAt_ = now + static_cast<uint64_t>(t_.friendsMs);

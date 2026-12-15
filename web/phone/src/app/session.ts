@@ -26,6 +26,8 @@ export interface Command {
   text: string;
   /** The ack's code, once there is one. */
   code?: string;
+  /** When it was first sent, by `now()`, for what is re-sent only for a while. */
+  sent?: number;
   /** An order for "next": the turn of this phone's own that it was given to, once that turn has started. */
   for?: string;
 }
@@ -111,6 +113,8 @@ const EMPTY: View = {
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
 const POWER_RESEND_MS = 20_000;
+/** Lobby and friend commands too: one that reaches the PC much later is no longer what the player wants. */
+const ASK_RESEND_MS = 20_000;
 
 export class Session {
   view: View = EMPTY;
@@ -607,7 +611,10 @@ export class Session {
   private resend() {
     const channel = this.current();
     if (!channel?.ready) return;
-    for (const c of [this.view.order, this.view.answer, this.view.join, ...this.view.asks]) if (c && c.ok === null) void channel.send(c.message);
+    for (const c of [this.view.order, this.view.answer, this.view.join]) if (c && c.ok === null) void channel.send(c.message);
+    const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
+    for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
+    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY } : c)) });
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
@@ -633,7 +640,7 @@ export class Session {
   // ---------------------------------------------------------------- playing with friends (section 11)
 
   private ask(message: Record<string, unknown>) {
-    this.set({ asks: [...this.view.asks.slice(-7), this.command(message)] });
+    this.set({ asks: [...this.view.asks.slice(-7), { ...this.command(message), sent: this.now() }] });
   }
 
   friendsOn(on: boolean) { this.ask({ type: "invites.set", on }); }

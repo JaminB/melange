@@ -213,6 +213,25 @@ test("an order for next waits through other teams' turns, unacked or not, and go
   s.stop();
 });
 
+test("a lobby or friend command is re-sent for a while, and then given up", async () => {
+  let late = 0;
+  const w = world();
+  const s = new Session({ store: w.store, transport: w.transport, app: "test", resendMs: 20, helloRetryMs: 50, now: () => Date.now() + late });
+  await s.start(w.link);
+  await ready(s);
+  w.helper.dropAcks = true;
+  w.net.up = false;
+  s.host();
+  late = 25_000;   // the PC was asleep; it is back much later
+  w.net.up = true;
+  await until(() => s.view.asks.at(-1)?.ok === false, "given up");
+  assert.equal(s.view.asks.at(-1)!.text, T.NO_REPLY);
+  const sent = w.helper.received.filter((m: { type: string }) => m.type === "lobby.host").length;
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(w.helper.received.filter((m: { type: string }) => m.type === "lobby.host").length, sent, "and not sent again");
+  s.stop();
+});
+
 test("an answer sent later than tapped says when it was tapped", async () => {
   const { s, helper } = await paired();
   await new Promise((r) => setTimeout(r, 50));

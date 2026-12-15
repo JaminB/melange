@@ -46,7 +46,11 @@ export function App({ session, inbox }: { session: Session; inbox: Inbox }) {
       </header>
       {!showConnect && !problem && <Invites session={session} view={view} inbox={inbox} />}
       {showConnect ? (
-        <Connect note={problem?.text} onCode={(t) => { setConnecting(false); void session.pair(t); }}
+        <Connect note={problem?.text} onCode={(t) => {
+          setConnecting(false);
+          // Another PC: the last one's invites and keys go, as when the app is opened from a code.
+          void session.pair(t).then((ok) => { if (ok) void inbox.clear(); });
+        }}
           onCancel={connecting ? () => setConnecting(false) : undefined} />
       ) : problem ? (
         <section class="card" data-screen="problem">

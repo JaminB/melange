@@ -73,7 +73,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
         {note ? <p class="note-line" role="alert">{note}</p> : hint && <p class="note-line" data-hint="pc">{hint}</p>}
         {needsHero && <GameControl session={session} view={view} />}
       </section>
-      {state !== "none" && <Lobby session={session} view={view} />}
+      {(state !== "none" || lobby?.note) && <Lobby session={session} view={view} />}
       {state === "none" && (
         <div class="tiles">
           {lobbies && <button class="tile hero-tile" data-action="host" onClick={() => session.host()}><Icon name="tent" />Host a game</button>}
