@@ -1,5 +1,5 @@
-// Pairing with the real PC side: the built web app in headless Edge at phone size, the relay in wrangler's local
-// runtime and the real Melange.exe --phone (a test-hooks build, see main_phone.cpp).
+// The whole phone companion with only the game stood in: the built web app in headless Edge at phone size, the relay in
+// wrangler's local runtime, the real Melange.exe --phone (a test-hooks build, see main_phone.cpp) and fake-oasis.mjs.
 //   .\web\phone\test.ps1 -Full        (builds both and runs this)
 //   node web/phone/test/full-turn.mjs <built app folder> <relay port> <test Melange.exe> [<screenshot folder>]
 import { spawn } from "node:child_process";
@@ -8,6 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { startRelay } from "../../../relay/test/start.mjs";
+import { startPushService, vapidValid } from "../../../relay/test/push-service.mjs";
+import { newKeys } from "../../../relay/scripts/vapid.mjs";
+import { pushStub, setVisible } from "./push-stub.mjs";
+import { startFakeOasis } from "./fake-oasis.mjs";
 import { serve } from "./fake-helper.mjs";
 
 const [dist, port, exe, shots = "web/phone/test/out/full"] = process.argv.slice(2);
@@ -29,15 +33,22 @@ async function until(what, label, ms = 20_000) {
   }
 }
 
-// ---------------------------------------------------------------- the PC: a game folder and the helper
+// ---------------------------------------------------------------- the PC: a game folder, the fake game, the helper
 const scratch = mkdtempSync(join(tmpdir(), "melange-full-"));
 const gameDir = join(scratch, "game"), dataDir = join(scratch, "data");
 mkdirSync(join(gameDir, "Melange"), { recursive: true });
 mkdirSync(dataDir);
 writeFileSync(join(gameDir, "Melange.ini"), "[Oasis]\r\nEnabled=0\r\n");
+// The puzzles are the shipped pack, built into the exe: no copy is put beside it or in the game folder.
+const pack = readFileSync(new URL("../../../res/puzzles.jsonl", import.meta.url), "utf8").split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+/** docs/phone-protocol.md section 6. */
+const levelFor = (l) => (l <= 0 ? 6 : l <= 3 ? 5 : l <= 7 ? 4 : l <= 12 ? 3 : l <= 20 ? 2 : 1);
 
-const relay = await startRelay({ port: Number(port) });
+const keys = await newKeys(), pushes = await startPushService();
+const relay = await startRelay({ port: Number(port), vars: { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, PUSH_TEST_ORIGIN: pushes.origin } });
 const app = await serve(dist);
+const game = await startFakeOasis();
+writeFileSync(join(gameDir, "Melange", "oasis_url.txt"), `${game.url}\r\n`);
 
 const status = () => JSON.parse(readFileSync(join(dataDir, "status.json"), "utf8"));
 const request = (cmd) => {
@@ -68,6 +79,38 @@ let browser, page;
 const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
 const see = (selector, timeout = 20_000) => page.locator(selector).first().waitFor({ state: "visible", timeout });
 const tap = (selector) => page.locator(selector).first().tap();
+const text = (selector) => page.locator(selector).first().innerText();
+const pick = (weapon) => tap(`[data-weapon="${weapon}"]`);
+/** The plan is saved as it changes: wait for the latest change to be in. */
+const saved = async (action = "to-brain") => {
+  await sleep(150);
+  await see(`[data-action="${action}"][data-order="ok"]`);
+};
+const brain = () => tap('[data-step="brain"]');
+const other = (timeout) => see('[data-banner="other"]', timeout);
+
+const LETTER = { king: "k", queen: "q", rook: "r", bishop: "b", knight: "n", pawn: "p" };
+/** The pack's puzzle that is on the phone's board, found by its pieces and the side to move. */
+async function onBoard() {
+  const labels = await page.locator(".board button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+  const at = new Map(labels.map((l) => l.split(" ")).filter((p) => p.length === 3).map(([sq, c, n]) => [sq, c === "white" ? LETTER[n].toUpperCase() : LETTER[n]]));
+  const rows = [8, 7, 6, 5, 4, 3, 2, 1].map((r) => [..."abcdefgh"].map((f) => at.get(`${f}${r}`) ?? "1").join("").replace(/1+/g, (s) => s.length));
+  const placement = rows.join("/");
+  const side = (await page.locator('[data-screen="puzzle"]').getAttribute("data-side")) === "white" ? "w" : "b";
+  const found = pack.find((p) => p.fen.startsWith(`${placement} ${side} `));
+  if (!found) throw new Error(`the board is not in the pack: ${placement} ${side}`);
+  return found;
+}
+/** Plays the best move (or, `worse`, one that gives something up) and returns the level it should earn. */
+async function solve(worse = false) {
+  const puzzle = await onBoard();
+  const moves = Object.entries(puzzle.loss).sort((a, b) => a[1] - b[1]);
+  const [uci, lost] = worse ? moves.find(([, l]) => l > 3) ?? moves.at(-1) : moves[0];
+  await tap(`[data-square="${uci.slice(0, 2)}"]`);
+  await tap(`[data-square="${uci.slice(2, 4)}"]`);
+  if (uci.length === 5) await tap(`[data-promote="${uci[4]}"]`);
+  return { id: puzzle.id, uci, level: levelFor(lost) };
+}
 
 /** The helper's own QR code (status.json) as a still camera picture. */
 function qrVideo(rows, file) {
@@ -116,22 +159,215 @@ try {
   // -------- the installed app starts unpaired and scans the same code
   const installed = await browser.newContext(PHONE);
   await standalone(installed, true);
+  await installed.addInitScript(pushStub, pushes.origin);
   page = watch(await installed.newPage());
+  game.startMatch();
   await page.goto(app.url);
   await see('[data-screen="connect"]');
   await tap('[data-action="scan"]');
   await until(() => status().paired, "the pairing", 30_000);
   check("iphone: the installed app pairs with the same code", true);
-  await see('[data-screen="status"]');
-  await shot("02-connected");
-  check("pc: the helper sees the phone", await until(() => status().phoneOnline, "the phone online"));
+  await see('[data-screen="match"]');
+
+  // -------- turn 1, the phone's: order, puzzle, watch, result
+  game.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]');
+  await see('[data-action="to-brain"]');
+  await see(".map image.land");
+  check("turn 1: the map shows the living worms", (await page.locator("[data-worm]").count()) === 5);
+  check("turn 1: the land is drawn, and the worm under a shelf is marked", (await page.locator(".worm.covered").count()) === 1
+    && /covered/.test(await page.locator('[data-worm="2"]').getAttribute("class")));
+  await page.locator(".map").screenshot({ path: join(shots, "map-land.png") });
+  check("turn 1: team colours follow the game's", (await page.locator('[data-worm="0"]').getAttribute("class")).includes("team1")
+    && (await page.locator('[data-worm="4"]').getAttribute("class")).includes("team0"));
+  check("turn 1: the wind arrow points towards (cos, sin) with +z down", (await page.locator(".wind path").getAttribute("transform")).startsWith(`rotate(${(0.8 * 180) / Math.PI}`));
+  const clock = await text(".banner .clock");
+  check("turn 1: the clock keeps back the 25 s the worm needs", /^1:[23]\d$/.test(clock), clock);
+  const holy = page.locator('[data-weapon="kWeaponHolyHandGrenade"]');
+  check("turn 1: a weapon with no shot from here can still be picked, and is marked", !(await holy.isDisabled()) && (await holy.getAttribute("data-here")) === "false");
+  await saved();
+  check("turn 1: a plan is saved before any tap", game.orders.length === 1 && game.orders[0].weapon && game.orders[0].target !== undefined, JSON.stringify(game.orders[0]));
+  await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 120 } });
+  await pick("kWeaponBazooka");
+  await page.locator('[data-worm="5"] circle.body').tap();
+  await shot("02-orders");
+  await saved();
+  const o = game.orders.at(-1);
+  const to = o.stops?.[0];
+  check("turn 1: the game gets destination, weapon and target", o.turn === "8:1" && o.weapon === "kWeaponBazooka" && o.target === 5 && o.stops?.length === 1 && o.fire === undefined, JSON.stringify(o));
+  check("turn 1: the destination is on the ground", Math.abs(game.land.heightAt(to[0], to[2]) - to[1]) < 0.01, JSON.stringify(to));
+  await tap('[data-action="to-brain"]');
+  await see('[data-screen="puzzle"]');
+  const first1 = await solve();
+  await shot("03-puzzle");
+  await tap('[data-action="play"]');
+  await see("[data-graded]");
+  check("turn 1: the best move earns level 6 in the game", first1.level === 6 && game.answers[0]?.level === 6
+    && (await page.locator("[data-graded]").first().getAttribute("data-graded")) === "6", `${first1.id} ${first1.uci}`);
+  await see('[data-screen="result"]');
+  await shot("04-result");
+  const result = await text('[data-screen="result"]');
+  check("turn 1: the result is in plain words", /Level 6 · Legend/.test(result) && /got where you sent it/.test(result) && /It fired: Bazooka\./.test(result) && !/kWeapon|_/.test(result), JSON.stringify(result));
+
+  // -------- turn 2, the other team's: plan the next turn
+  game.nextTurn();
+  await other();
+  await tap('[data-action="plan-ahead"]');
+  await see('[data-action="plan-done"]');
+  check("turn 2: the last turn's marker is not carried over", (await page.locator(".map .dest").count()) === 0);
+  const intact = await page.locator(".map image.land").getAttribute("href");
+  game.land.crater(120, 80, 130);
+  await page.waitForFunction((old) => document.querySelector(".map image.land")?.getAttribute("href") !== old, intact, { timeout: 20_000 });
+  check("turn 2: a crater in the game reaches the phone's map", true);
+  await page.locator(".map").screenshot({ path: join(shots, "map-crater.png") });
+  await see('[data-thing="crate"]');
+  check("turn 2: the crate and the mine are on the map, and nothing that has sunk",
+    (await page.locator("[data-thing]").count()) === 2 && (await page.locator('[data-thing="mine"]').count()) === 1);
+  game.fire();
+  await see('[data-thing="shot"]');
+  const shellAt = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('[data-thing="shot"]')).transform).m41);
+  const early = await shellAt();
+  await sleep(700);
+  const later_ = await shellAt();
+  await page.locator(".map").screenshot({ path: join(shots, "map-shot.png") });
+  check("turn 2: another team's shell is seen flying", later_ > early + 50, `${early} -> ${later_}`);
+  await page.locator("[data-boom]").first().waitFor({ state: "attached", timeout: 10_000 });
+  await sleep(150);
+  await page.locator(".map").screenshot({ path: join(shots, "map-boom.png") });
+  await page.locator("[data-boom]").first().waitFor({ state: "detached", timeout: 5000 });
+  check("turn 2: it explodes on the map and is gone", (await page.locator('[data-thing="shot"]').count()) === 0);
+  await pick("kWeaponShotgun");
+  await shot("05-next-order");
+  await saved("plan-done");
+  check("turn 2: the button says it is for the next turn", /next turn/.test(await text('[data-action="plan-done"]')));
+  check("turn 2: the game keeps the order for later", game.orders.at(-1).turn === "next" && game.orders.at(-1).target === 4, JSON.stringify(game.orders.at(-1)));
+  await tap('[data-action="plan-done"]');
+
+  // -------- turn 3: the app is reloaded half way, and a weaker move
+  game.nextTurn({ actMs: 6000 });
+  await see('.banner.yours[data-phase="ordering"]');
+  await page.reload();
+  await see('.banner.yours[data-phase="ordering"]');
+  await brain();
+  await see('[data-screen="puzzle"]');
+  await see('[data-hint="stakes"]');
+  check("turn 3: a reload brings the turn and puzzle back, with no code", true);
+  const weak = await solve(true);
+  await tap('[data-action="play"]');
+  await see(`[data-graded="${weak.level}"]`);
+  check("turn 3: a weaker move earns a lower level", weak.level < 6 && game.answers.at(-1).level === weak.level, `${weak.id} ${weak.uci} level ${weak.level}`);
+  await page.reload();
+  await see('[data-screen="match"]');
+  await see(`[data-graded="${weak.level}"]`);
+  check("turn 3: a reload after answering still shows the level, and no second puzzle", (await page.locator('[data-action="play"]').count()) === 0);
+  await see('[data-screen="result"]', 30_000);
+  check("turn 3: the stored next-turn order was used", game.results.at(-1).weapon === "kWeaponShotgun");
+
+  // -------- "your turn" (section 1): the real helper tells the real relay, which pushes to a phone that is not looking
+  game.nextTurn();
+  await other();
+  await tap('[data-action="notify-yes"]');
+  await page.locator("[data-offer]").waitFor({ state: "detached" });
+  await sleep(500);
+  await setVisible(page, false);
+  await sleep(500);
+  const before_ = pushes.got.length;
+  game.nextTurn({ actMs: 1000 });
+  await until(() => pushes.got.length > before_, "the push", 10_000);
+  const nudge = pushes.got.at(-1);
+  check("notify: the helper's turn reaches a hidden phone as an empty, signed push", nudge.size === 0 && vapidValid(nudge.headers.authorization, keys.publicKey, pushes.origin));
+  await sleep(1000);
+  check("notify: once for the turn", pushes.got.length === before_ + 1);
+  await setVisible(page, true);
+
+  // -------- a busy game: the move is answered for at once, and still gets to the game
+  game.nextTurn();
+  await other();
+  game.nextTurn({ actMs: 1000 });
+  await see('.banner.yours[data-phase="ordering"]');
+  await brain();
+  await see('[data-screen="puzzle"]');
+  game.answerDelayMs = 4500;
+  const busy = await solve();
+  const tappedAt = Date.now();
+  await tap('[data-action="play"]');
+  await see("text=Move received. Waiting for your level");
+  const ackMs = Date.now() - tappedAt;
+  check("busy game: the move is acknowledged without waiting for the game", ackMs < 2000 && (await page.locator("[data-graded]").count()) === 0, `${ackMs} ms`);
+  await see(`[data-graded="${busy.level}"]`, 30_000);
+  check("busy game: the level follows when the game has the move", game.answers.at(-1).level === busy.level && Date.now() - tappedAt >= 4000, `${Date.now() - tappedAt} ms`);
+  game.answerDelayMs = 0;
+  await see('[data-screen="result"]', 30_000);
+
+  // -------- turn 5: no move in time (a short turn, so the wait is short)
+  game.nextTurn();
+  await other();
+  game.nextTurn({ length: 30_000, actMs: 1000 });
+  await see('.banner.yours[data-phase="ordering"]');
+  await brain();
+  await see('[data-screen="puzzle"]');
+  check("turn 5: a short turn still gets a puzzle", true);
+  await see('[data-screen="result"]', 40_000);
+  await shot("06-no-answer");
+  const late = await text('[data-screen="result"]');
+  check("turn 5: no answer is level 1, said plainly", /Level 1 · Sleepy/.test(late) && /No chess move arrived in time/.test(late) && !/got where/.test(late), JSON.stringify(late));
+
+  // -------- a move only, to a crate tapped on the map and one more place: nothing is fired
+  game.nextTurn();
+  await other();
+  game.nextTurn({ actMs: 1000 });
+  await see('.banner.yours[data-phase="ordering"]');
+  await see('[data-thing="crate"]');
+  await tap('[data-action="stay"]');
+  await page.locator('[data-thing="crate"]').tap({ force: true });
+  await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 120 } });
+  await tap('[data-mode="move"]');
+  check("move only: two numbered stops, and no weapon chosen", (await page.locator(".map [data-stop]").count()) === 2
+    && (await page.locator('[data-weapon][aria-pressed="true"]').count()) === 0);
+  await shot("06a-move-only");
+  await saved();
+  const m = game.orders.at(-1);
+  check("move only: the game gets the stops, the crate first, and no weapon", m.fire === false && m.weapon === undefined && m.target === undefined
+    && m.stops?.length === 2 && m.stops[0][0] === -180 && m.stops[0][2] === 40, JSON.stringify(m));
+  await tap('[data-action="to-brain"]');
+  const moved = await solve();
+  await tap('[data-action="play"]');
+  await see(`[data-graded="${moved.level}"]`);
+  await see('[data-screen="result"]');
+  await see('[data-juice="line"][data-kind="pickup"]');
+  await shot("06b-pickup");
+  const walkedTo = await text('[data-screen="result"]');
+  check("move only: the result says the stops, the pickup and that it did not shoot", /reached all 2 stops/.test(walkedTo)
+    && /Picked up a crate: Holy Hand Grenade\./.test(walkedTo) && /did not shoot/.test(walkedTo), JSON.stringify(walkedTo));
 
   // -------- the things that go wrong
   await stopHelper();
   await see("text=Waiting for your PC", 40_000);
   startHelper();
-  await see('[data-screen="status"]', 60_000);
+  await see('[data-screen="match"]', 60_000);
   check("recovery: the helper restarted, no code needed", status().paired && !status().link);
+
+  game.endMatch();
+  await see("text=The game is at its menu");
+  game.mentat = false;
+  game.startMatch();
+  game.nextTurn();
+  await see("text=Turn on the Mentat plugin");
+  await shot("07-no-mentat");
+  check("plugin off: the phone says what to do on the PC", true);
+  game.mentat = true;
+  await see('[data-screen="match"]', 30_000);
+  game.endMatch();
+  await see("text=The game is at its menu");
+  game.close();
+  await see("text=Start the game");
+  await see("text=Close the game and start it again", 40_000);
+  await shot("08-game-silent");
+  await game.reopen();
+  game.startMatch();
+  game.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]', 40_000);
+  check("recovery: the game closed and opened again", true);
 
   // -------- a used code, then forgetting the phone
   const another = await browser.newContext(PHONE);
@@ -148,23 +384,28 @@ try {
   page = main;
   // The second phone took the one phone place in the room: the first takes it back.
   if (await page.locator('[data-action="use-here"]').count()) await tap('[data-action="use-here"]');
-  await see('[data-screen="status"]', 40_000);
+  await see('[data-screen="match"]', 40_000);
   request("forget");
   await until(() => helper.exitCode !== null, "the helper to leave");
   check("forget: the helper drops the pairing and exits", status().paired === false);
   check("forget: Oasis is put back as it was", /Enabled=0/.test(readFileSync(join(gameDir, "Melange.ini"), "utf8")));
+  const oasisCalls = new Set(game.calls.map((c) => c.split(" ")[0]));
+  check("the helper only ever called the five mentat methods", [...oasisCalls].every((m) => /^mod\.mentat\.(state|options|order|answer|terrain)$/.test(m)), [...oasisCalls].join(" "));
   check("no script or console errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("run", false, String(e.message ?? e).split("\n").slice(0, 3).join(" | "));
   if (page) await shot("fail").catch(() => {});
   try { console.log(readFileSync(join(dataDir, "phone.log"), "utf8")); } catch { /* none */ }
   try { console.log(JSON.stringify(status())); } catch { /* none */ }
+  console.log(game.calls.slice(-10).join("\n"));
 }
 
 await browser?.close();
 await stopHelper();
+game.stop();
 app.close();
 relay.stop();
+pushes.close();
 try { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still locked */ }
 console.log(failed ? `full turn: ${failed} FAILED` : "full turn: passed");
 process.exit(failed ? 1 : 0);

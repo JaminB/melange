@@ -1,4 +1,4 @@
-// Plays the PC helper through a relay so pairing can be tried with no PC.
+// Plays the PC helper through a relay so a full turn can be tried with no game.
 //
 //   node web/phone/test/fake-helper.mjs
 //       starts a local relay (needs `npm ci --ignore-scripts` in relay/), serves a build of the app made for it
@@ -31,7 +31,7 @@ export function serve(root, port = 0) {
   })));
 }
 
-/** A host in the relay: the PC end of the pairing. */
+/** A host in the relay running the scripted match. */
 export async function startFakeHelper({ relay, appUrl, log = () => {}, ...options }) {
   const room = R.b64(R.random(16)), H = R.b64(R.random(32)), linkJ = R.random(16);
   let ws = null, stopped = false, delay = 1000, retry, J = linkJ;
@@ -64,6 +64,7 @@ export async function startFakeHelper({ relay, appUrl, log = () => {}, ...option
 
   helper.disconnect = () => { stopped = true; clearTimeout(retry); ws?.close(); ws = null; };
   helper.reconnect = connect;
+  helper.notify = () => ws?.send('{"t":"notify"}');   // as the helper does when a turn begins
   const stopCore = helper.stop;
   helper.stop = () => { helper.disconnect(); stopCore(); };
   helper.link = `${appUrl}/#p=1&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(linkJ)}`;
@@ -93,8 +94,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     appUrl = app.url;
     cleanup.push(app.close);
   }
-  const helper = await startFakeHelper({ relay, appUrl, log: console.log });
+  const helper = await startFakeHelper({ relay, appUrl, log: console.log, actMs: 4000 });
   cleanup.push(helper.stop);
+  // After a result: the other team's turn, then yours again.
+  helper.onResult = () => setTimeout(() => { helper.nextTurn(); setTimeout(helper.nextTurn, 6000); }, 6000);
   console.log(`\nOpen this link (the code works once, for 5 minutes):\n\n${helper.link}\n`);
   process.on("SIGINT", () => {
     for (const stop of cleanup.reverse()) stop();

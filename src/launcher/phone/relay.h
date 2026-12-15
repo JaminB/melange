@@ -31,6 +31,7 @@ public:
     void Stop();
     bool Running() const { return thread_.joinable(); }
     bool SendFrame(const std::string& frame) override;
+    bool SendControl(const std::string& json);   // a text frame for the relay itself; dropped when not joined
     void Tick(uint64_t nowMs);   // sends the keep-alive ping when due
 
 private:

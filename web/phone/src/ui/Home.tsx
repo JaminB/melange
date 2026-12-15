@@ -1,0 +1,64 @@
+// The clubhouse: home whenever there is no match to play from this phone. Hi, the PC in plain words, one action that
+// fits the moment, then tiles. Every state here has something that can be done; no streaks, dailies or reminders.
+import { useState } from "preact/hooks";
+import type { View } from "../app/session";
+import { openShelf } from "../juice/bus";
+import { type Kind, Picture } from "../juice/Art";
+import { loadShelf } from "../juice/trophies";
+import { HowTo, seenHowTo } from "./Onboarding";
+import { Icon } from "./Icon";
+
+const TEAM = "melange.team";
+/** The player's team name, remembered from the last match that named it. */
+export function rememberTeam(view: View) {
+  const t = view.world?.teams.find((x) => x.yours);
+  if (!t) return;
+  try { if (localStorage.getItem(TEAM) !== t.name) localStorage.setItem(TEAM, t.name); } catch { /* not this time */ }
+}
+const knownTeam = () => { try { return localStorage.getItem(TEAM); } catch { return null; } };
+
+/** The PC and the game in plain words: a title, a tone for the light, and a picture. */
+export function pcWords(view: View): { title: string; tone: "good" | "wait" | "bad"; art: Kind } {
+  const { status } = view;
+  const where = status?.game;
+  const menu = where === "lobby" ? "The game is in a lobby." : where === "match" && !status?.controller ? "No phone team in this match." : "The game is at its menu.";
+  if (!status) return { title: "Getting the game…", tone: "wait", art: "fuse" };
+  return where === "closed" ? { title: "The game is closed.", tone: "wait", art: "dud" } : { title: menu, tone: "good", art: "crate" };
+}
+
+export function Home({ view }: { view: View }) {
+  const { status } = view;
+  const [howto, setHowto] = useState(() => !seenHowTo());
+  const [settings, setSettings] = useState(false);
+  const team = knownTeam();
+  const pc = pcWords(view);
+  const note = status?.message;
+  // What to do next: the PC's own words come first.
+  const hint = status?.game === "closed" ? "Start the game on your PC."
+    : status?.game === "menu" || (status?.game === "match" && !status.controller) ? "Start a match with a team that plays from this phone." : "";
+  const last = loadShelf((() => { try { return localStorage; } catch { return undefined; } })()).last;
+  return (
+    <>
+      <section class="card clubhouse center" data-screen="status">
+        <Picture size={96} kind={pc.art} />
+        <h1>{team ? `Hi, ${team}!` : "Hi there!"}</h1>
+        <p class={`pc-line ${pc.tone}`} data-pc={pc.tone}><i class="light" aria-hidden="true" />{pc.title}</p>
+        {note ? <p class="note-line" role="alert">{note}</p> : hint && <p class="note-line" data-hint="pc">{hint}</p>}
+      </section>
+      <div class="tiles">
+        <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
+        <button class="tile" data-action="how" onClick={() => setHowto(true)}><Icon name="help" />How a turn works</button>
+      </div>
+      {howto && <HowTo close={() => setHowto(false)} />}
+      {last && last.turns > 0 && <p class="last-match">Last match: {last.turns} {last.turns === 1 ? "turn" : "turns"}, {last.damage} damage{last.kills ? `, ${last.kills} sent home` : ""}.</p>}
+      <footer class="settings">
+        <button class="quiet" data-action="settings" aria-expanded={settings} onClick={() => setSettings(!settings)}><Icon name="gear" size={18} /> Settings</button>
+        {settings && (
+          <div class="card settings-card">
+            <button data-action="other-pc" onClick={() => dispatchEvent(new Event("melange-rescan"))}>Connect to a different PC</button>
+          </div>
+        )}
+      </footer>
+    </>
+  );
+}

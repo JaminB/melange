@@ -36,6 +36,10 @@ export class RelayTransport implements Transport {
     if (this.joined && this.ws?.readyState === 1) this.ws.send(frame);
   }
 
+  control(message: object) {
+    if (this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify(message));
+  }
+
   wake() {
     if (this.stopped) return;
     if (!this.ws || this.ws.readyState > 1) {
@@ -84,13 +88,14 @@ export class RelayTransport implements Transport {
     ws.onmessage = (e: MessageEvent) => {
       if (typeof e.data !== "string") return this.events.frame(new Uint8Array(e.data as ArrayBuffer));
       if (e.data === "pong") return clearTimeout(this.pong);
-      let m: { t?: string; peer?: boolean; online?: boolean; code?: string };
+      let m: { t?: string; peer?: boolean; online?: boolean; code?: string; push?: unknown };
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === "joined") {
         clearTimeout(this.pong);
         this.joined = true;
         this.delay = this.o.firstRetryMs ?? 1000;
         this.schedulePing();
+        this.events.joined?.(typeof m.push === "string" ? m.push : null);
         if (m.peer) this.events.up();
         else this.events.down(true);
       } else if (m.t === "peer") {

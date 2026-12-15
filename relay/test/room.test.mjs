@@ -2,13 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import * as room from "../src/room.mjs";
+import { allowedEndpoint } from "../src/push.mjs";
 
 const sha = (b) => createHash("sha256").update(b).digest("base64url");
 const tok = (n) => randomBytes(n).toString("base64url");
 
-function makeRoom() {
-  const conns = [];
-  let claim = null, t = 1000, alarmAt = null;
+function makeRoom({ pushKey } = {}) {
+  const conns = [], pushes = [];
+  let claim = null, t = 1000, alarmAt = null, sub = null, pushedAt, pushResult = "ok";
   const io = {
     sockets: () => conns,
     info: (c) => c.att && structuredClone(c.att),
@@ -20,6 +21,12 @@ function makeRoom() {
     sha256: async (b) => sha(b),
     now: () => t,
     setAlarm: (at) => { alarmAt = at; },
+    pushKey,
+    sub: async () => sub,
+    saveSub: async (s) => { sub = s; },
+    pushedAt: async () => pushedAt,
+    savePushedAt: async (at) => { pushedAt = at; },
+    push: async (endpoint) => { pushes.push(endpoint); return pushResult; },
   };
   const open = () => {
     const c = { sent: [], closed: null };
@@ -28,7 +35,9 @@ function makeRoom() {
     return c;
   };
   return {
-    io, open,
+    io, open, pushes,
+    get sub() { return sub; },
+    answerPush: (r) => { pushResult = r; },
     advance: (ms) => { t += ms; },
     get alarmAt() { return alarmAt; },
     get claim() { return claim; },
@@ -179,4 +188,93 @@ test("ping is answered", async () => {
   const { r, phone } = await paired();
   await r.say(phone, "ping");
   assert.equal(phone.sent.at(-1), "pong");
+});
+
+const EP = "https://fcm.googleapis.com/fcm/send/abc";
+
+async function pushing() {
+  const r = makeRoom({ pushKey: "KEY" });
+  const host = r.open(), phone = r.open();
+  await r.say(host, hostJoin());
+  await r.say(phone, phoneJoin());
+  await r.say(phone, { t: "push", sub: { endpoint: EP } });
+  await r.say(phone, { t: "visible", on: false });
+  return { r, host, phone };
+}
+
+test("push: the key goes to the phone only, and a hidden or absent phone is notified, not too often", async () => {
+  const { r, host, phone } = await pushing();
+  assert.equal(msgs(phone)[0].push, "KEY");
+  assert.equal(msgs(host)[0].push, undefined);
+  await r.say(host, { t: "notify" });
+  assert.deepEqual(r.pushes, [EP]);
+  await r.say(host, { t: "notify" });
+  assert.equal(r.pushes.length, 1, "within the gap");
+  r.advance(room.LIMITS.pushGapMs);
+  room.closed(r.io, phone);
+  await r.say(host, { t: "notify" });
+  assert.equal(r.pushes.length, 2);
+});
+
+test("push: not while the app is on the screen, not from a phone, not after 'no'", async () => {
+  const { r, host, phone } = await pushing();
+  await r.say(phone, { t: "visible", on: true });
+  await r.say(host, { t: "notify" });
+  await r.say(phone, { t: "visible", on: false });
+  await r.say(phone, { t: "notify" });
+  await r.say(phone, { t: "push", sub: null });
+  await r.say(host, { t: "notify" });
+  assert.deepEqual(r.pushes, []);
+});
+
+test("push: a phone that said it was visible and then went silent is notified", async () => {
+  const { r, host, phone } = await pushing();
+  await r.say(phone, { t: "visible", on: true });
+  r.advance(room.LIMITS.heardMs - 1000);
+  await r.say(host, { t: "notify" });
+  assert.deepEqual(r.pushes, [], "still heard from lately");
+  r.advance(2000);
+  await r.say(host, { t: "notify" });
+  assert.deepEqual(r.pushes, [EP], "its network went with the app open: the visible flag is stale");
+  r.advance(room.LIMITS.pushGapMs);
+  await r.say(phone, "ping");
+  await r.say(host, { t: "notify" });
+  assert.equal(r.pushes.length, 1, "heard again: believed again");
+  r.advance(room.LIMITS.heardMs + 1000);
+  r.io.pinged = () => r.io.now() - 1000;   // pings the runtime answered by itself count too
+  await r.say(host, { t: "notify" });
+  assert.equal(r.pushes.length, 1);
+});
+
+test("push: a gone subscription and a revoked pairing are forgotten", async () => {
+  const { r, host } = await pushing();
+  r.answerPush("gone");
+  await r.say(host, { t: "notify" });
+  assert.equal(r.sub, null);
+
+  const again = await pushing();
+  const host2 = again.r.open();
+  await again.r.say(host2, hostJoin({ joinHash: sha(randomBytes(16)) }));
+  assert.equal(again.r.sub, null);
+});
+
+test("push: only the browsers' push services are posted to", () => {
+  for (const ok of [EP, "https://web.push.apple.com/Q", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://db5p.notify.windows.com/w/?token=1"])
+    assert.ok(allowedEndpoint(ok), ok);
+  for (const no of ["http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.example/x", "https://evil.example/", "https://push.apple.com.evil.example/",
+    "https://a@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "http://127.0.0.1:9/x", "file:///etc/passwd", 7, "x".repeat(2000)])
+    assert.ok(!allowedEndpoint(no), String(no));
+  assert.ok(allowedEndpoint("http://127.0.0.1:9/x", "http://127.0.0.1:9"));
+});
+
+test("push: without keys nothing is said or kept", async () => {
+  const r = makeRoom();
+  const host = r.open(), phone = r.open();
+  await r.say(host, hostJoin());
+  await r.say(phone, phoneJoin());
+  assert.equal(msgs(phone)[0].push, undefined);
+  await r.say(phone, { t: "push", sub: { endpoint: EP } });
+  await r.say(host, { t: "notify" });
+  assert.equal(r.sub, null);
+  assert.deepEqual(r.pushes, []);
 });

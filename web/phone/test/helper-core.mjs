@@ -1,14 +1,41 @@
-// The PC helper's side of the protocol: pairing, the secure channel and `status`. No transport: give it `send`, feed
+// The PC helper's side of the protocol with a scripted match in place of the game. No transport: give it `send`, feed
 // it every binary frame. Crypto is the node:crypto reference, not the app's code.
 import * as R from "../../../tests/fixtures/phone/reference.mjs";
+import { fakeLand } from "./fake-land.mjs";
 
-export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, rejoin = null }) {
+export const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+export const START_MOVES = [..."abcdefgh"].flatMap((f) => [`${f}2${f}3`, `${f}2${f}4`]).concat(["b1a3", "b1c3", "g1f3", "g1h3"]);
+export const PROMO_FEN = "8/4P1k1/8/8/8/8/6K1/8 w - - 0 1";
+export const PROMO_MOVES = ["g2f1", "g2g1", "g2h1", "g2f2", "g2h2", "g2f3", "g2g3", "g2h3", "e7e8q", "e7e8r", "e7e8b", "e7e8n"];
+
+const WORMS = [
+  [0, 0, "Paul", [-42, 8, -18], 100], [1, 0, "Chani", [-25, 5, 30], 75], [2, 0, "Stilgar", [-8, 12, -34], 60],
+  [4, 1, "Rabban", [28, 6, -8], 100], [5, 1, "Feyd", [44, 9, 26], 45],
+].map(([id, team, name, pos, hp]) => ({ id, team, name, pos, hp, active: id === 0 }));
+
+const OPTIONS = {
+  worm: 0,
+  ready: true,
+  weapons: [
+    { id: "bazooka", name: "Bazooka", ammo: -1, targets: [4, 5], here: [4, 5] },
+    { id: "shotgun", name: "Shotgun", ammo: 2, targets: [4, 5], here: [4] },
+    { id: "holy", name: "Holy Hand Grenade", ammo: 1, targets: [], here: [] },
+  ],
+};
+
+/** The fake PC's clock runs this far from the phone's: an answer's `at` must be in it. */
+export const PC_CLOCK = -1_000_000_000;
+
+export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, stops = 3, rejoin = null }) {
   const identity = R.keypair();
   const secret = R.random(16);
   const born = now();
   const devices = new Set();
-  let secretUsed = false;
   let ownJoinDue = null;   // the phone just paired: its own J, for `rejoin` once it has sent a message (protocol section 1)
+  const acks = new Map();   // id -> the ack first given
+  let secretUsed = false, actTimer;
+  const worms = WORMS.map((w) => ({ ...w }));
+  const land = fakeLand({ half: 60, relief: 9, worms: WORMS.map((w) => ({ name: w.name, x: w.pos[0], y: w.pos[1], z: w.pos[2] })) });
   // The secure channel over the relay.
   const relay = { send, keys: null, sent: 0, received: 0n };
 
@@ -17,24 +44,99 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     secret,
     received: [],      // every app message from the phone, decrypted
     hellos: [],
-    message: "",       // what the PC asks of the player, in `status`
+    orders: [],
+    answers: [],
+    game: "match",
+    controller: true,
+    turnNo: 1,
+    phase: "ordering",
+    yours: true,
+    turnStarted: now(),
+    graded: null,
+    result: null,
+    dropAcks: false,   // a test sets this to lose replies
+    loot: null,        // what the next walk brings in: {crates, health, gained}
+  };
+  const turnKey = () => `1:${h.turnNo}`;
+  const puzzle = () => (h.turnNo >= 3 ? { puzzle: "promo", fen: PROMO_FEN, moves: PROMO_MOVES } : { puzzle: "start", fen: START_FEN, moves: START_MOVES });
+  const msLeft = () => Math.max(0, 95_000 - (now() - h.turnStarted));
+
+  const pushOn = (p, message) => {
+    if (p.keys) p.send(R.seal(p.keys.kH2P, ++p.sent, JSON.stringify(message)));
+  };
+  h.push = (message) => pushOn(relay, message);
+  const status = () => h.push({ type: "status", game: h.game, controller: h.controller });
+  const turn = () => h.push({ type: "turn", turn: turnKey(), phase: h.phase, yours: h.yours, msLeft: msLeft() });
+  // As the real helper: the game has options on the phone's own turn only, and the last ones are sent again after that.
+  let optionsTurn = turnKey();
+  const options = () => {
+    if (h.yours) optionsTurn = turnKey();
+    h.push({ type: "options", turn: optionsTurn, ...OPTIONS, ...(stops ? { stops } : {}) });
+  };
+  const sendPuzzle = () => h.push({ type: "puzzle", turn: turnKey(), ...puzzle(), msLeft: msLeft() - 25_000 });
+  const state = () => h.push({
+    type: "state",
+    teams: [{ id: 0, name: "Fremen", colour: 0, active: true, yours: true }, { id: 1, name: "Harkonnen", colour: 1, active: true, yours: false }],
+    worms, water: 1.5, wind: { speed: 0.6, dir: 0.8 },
+  });
+
+  /** A worm's hp changes, as the game's state channel would show it. */
+  h.hurt = (id, hp) => {
+    worms.find((w) => w.id === id).hp = hp;
+    state();
+  };
+  const terrain = (have) => h.push({ type: "terrain", map: "1:1", ...land.since(have) });
+  h.land = land;
+  /** Shells, mines and crates on the map. */
+  h.things = (items) => h.push({ type: "things", items });
+  /** A worm walks: the next `state` has it at (x, z). */
+  h.moveWorm = (id, x, z) => {
+    const w = worms.find((v) => v.id === id);
+    w.pos = [x, w.pos[1], z];
+    state();
+  };
+  /** A shell lands: the changed rows go out, as the helper sends them. */
+  h.crater = (x, z, r) => {
+    const had = land.rev;
+    land.crater(x, z, r);
+    terrain(had);
   };
 
-  h.push = (message) => {
-    if (relay.keys) relay.send(R.seal(relay.keys.kH2P, ++relay.sent, JSON.stringify(message)));
+  h.sync = () => {
+    status();
+    if (h.game !== "match" || !h.controller) return;
+    state();
+    terrain(0);
+    turn();
+    options();
+    if (h.yours && h.graded?.turn !== turnKey()) sendPuzzle();
+    if (h.graded) h.push({ type: "graded", ...h.graded });
+    if (h.result) h.push({ type: "result", ...h.result });
   };
-  const status = () => h.push({ type: "status", ...(h.message ? { message: h.message } : {}) });
-  h.sync = () => status();
-  /** The PC has something new to ask of the player ("" for nothing). */
-  h.say = (message) => {
-    h.message = message;
+
+  h.setGame = (game, controller = h.controller) => {
+    h.game = game;
+    h.controller = controller;
     status();
   };
 
-  function hello(frame) {
+  /** Starts the next turn; odd turns are the phone team's. */
+  h.nextTurn = () => {
+    h.turnNo++;
+    h.yours = h.turnNo % 2 === 1;
+    h.phase = h.yours ? "ordering" : "waiting";
+    h.turnStarted = now();
+    turn();
+    if (h.yours) {
+      options();
+      sendPuzzle();
+    }
+  };
+
+  function hello(frame, p) {
     const m = JSON.parse(frame.subarray(1).toString("utf8"));
     h.hellos.push(m);
-    const refuse = (error) => relay.send(R.helloFrame({ v: 1, error }));
+    const refuse = (error) => p.send(R.helloFrame({ v: 1, error }));
     if (m.v !== 1) return refuse("version");
     const device = R.unb64(m.device), eph = R.unb64(m.eph), nonce = R.unb64(m.nonce);
     if (!devices.has(m.device)) {
@@ -46,30 +148,89 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
       log("paired a phone");
     }
     const mine = R.keypair(), myNonce = R.random(16);
-    relay.keys = R.deriveKeys(R.ecdh(mine, eph), R.ecdh(identity, device), nonce, myNonce);
-    relay.sent = 0;
-    relay.received = 0n;
-    relay.send(R.helloFrame({ v: 1, eph: R.b64(mine.pub), nonce: R.b64(myNonce), confirm: R.b64(R.confirmMac(relay.keys.kH2P, device, eph, mine.pub)) }));
+    p.keys = R.deriveKeys(R.ecdh(mine, eph), R.ecdh(identity, device), nonce, myNonce);
+    p.sent = 0;
+    p.received = 0n;
+    p.send(R.helloFrame({ v: 1, eph: R.b64(mine.pub), nonce: R.b64(myNonce), confirm: R.b64(R.confirmMac(p.keys.kH2P, device, eph, mine.pub)) }));
   }
 
-  h.receive = (frame) => {
+  function ack(id, ok, code, message) {
+    const reply = { type: "ack", re: id, ok, code, message };
+    acks.set(id, reply);
+    if (!h.dropAcks) h.push(reply);
+    return ok;
+  }
+
+  function order(m) {
+    if (h.refuseOrder) {   // a passing refusal, once (the game not ready yet)
+      const code = h.refuseOrder;
+      h.refuseOrder = null;
+      h.refused = (h.refused ?? 0) + 1;
+      return ack(m.id, false, code, "Not yet.");
+    }
+    if (m.turn !== turnKey() && m.turn !== "next") return ack(m.id, false, "stale_turn", "That turn is over.");
+    if ((m.stops?.length ?? 0) > stops) return ack(m.id, false, "bad_request", "Too many stops.");
+    if (m.fire === false) {
+      if (!m.stops?.length) return ack(m.id, false, "bad_request", "Nowhere to go.");
+    } else {
+      const w = OPTIONS.weapons.find((x) => x.id === m.weapon);
+      if (!w) return ack(m.id, false, "bad_weapon", "That weapon is not available.");
+      if (!w.targets.includes(m.target)) return ack(m.id, false, "bad_target", "That target is not available.");
+    }
+    h.orders.push(m);
+    log(`order: ${m.weapon} at worm ${m.target}, walk to ${JSON.stringify(m.dest)}, turn ${m.turn}`);
+    ack(m.id, true, "ok", "Order received.");
+  }
+
+  function answer(m) {
+    if (m.turn !== turnKey()) return ack(m.id, false, "stale_turn", "That turn is over.");
+    if (h.graded?.turn === m.turn) return ack(m.id, false, "duplicate", "");
+    if (!puzzle().moves.includes(m.uci)) return ack(m.id, false, "bad_level", "That move is not possible.");
+    h.answers.push(m);
+    h.orderAtAnswer = h.orders.at(-1);
+    log(`answer: ${m.uci}`);
+    ack(m.id, true, "ok", "Move received.");
+    const level = h.level ?? (["e2e4", "d2d4", "e7e8q"].includes(m.uci) ? 6 : 3);
+    h.graded = { turn: m.turn, level };
+    h.push({ type: "graded", ...h.graded });
+    h.phase = "acting";
+    turn();
+    actTimer = setTimeout(() => {
+      const order = h.orders.at(-1), move = order?.fire === false;
+      h.result = { turn: m.turn, level, arrived: true, fired: !move, weapon: move ? null : order?.weapon ?? "bazooka", reason: order ? "ok" : "no_order",
+        ...(move ? { move } : {}), ...(order?.stops?.length ? { stops: order.stops.map(() => true) } : {}), ...h.loot };
+      h.phase = "done";
+      h.push({ type: "result", ...h.result });
+      turn();
+      h.onResult?.();
+    }, actMs);
+  }
+
+  h.receive = (frame) => receive(frame, relay);
+
+  function receive(frame, p) {
     const buf = Buffer.from(frame);
-    if (buf[0] === 1) return hello(buf);
-    if (!relay.keys) return;
+    if (buf[0] === 1) return hello(buf, p);
+    if (!p.keys) return;
     let got;
-    try { got = R.open(relay.keys.kP2H, buf); } catch { return; }
-    if (got.counter <= relay.received) return;
-    relay.received = got.counter;
+    try { got = R.open(p.keys.kP2H, buf); } catch { return; }
+    if (got.counter <= p.received) return;
+    p.received = got.counter;
     const m = JSON.parse(got.plaintext.toString("utf8"));
     h.received.push(m);
-    if (m.type === "sync") h.sync();
     if (ownJoinDue && rejoin) {
       const j = ownJoinDue;
       ownJoinDue = null;
-      rejoin(j);
+      queueMicrotask(() => rejoin(j));   // after this message is answered
     }
-  };
+    if (m.type === "ping") return pushOn(p, { type: "pong", t: m.t, pc: now() + PC_CLOCK });
+    if (m.type === "sync") return h.sync();
+    if (!m.id) return;
+    if (acks.has(m.id)) return h.dropAcks ? undefined : h.push(acks.get(m.id));
+    if (m.type === "order") order(m);
+    else if (m.type === "answer") answer(m);
+  }
 
-  h.stop = () => {};
+  h.stop = () => clearTimeout(actTimer);
   return h;
 }

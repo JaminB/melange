@@ -87,6 +87,15 @@ bool Relay::SendFrame(const std::string& frame) {
     return ws && ws->SendBinary(frame);
 }
 
+bool Relay::SendControl(const std::string& json) {
+    std::shared_ptr<oasislink::WsClient> ws;
+    {
+        std::lock_guard lk(mx_);
+        if (joined_) ws = ws_;
+    }
+    return ws && ws->Send(json);
+}
+
 void Relay::Tick(uint64_t now) {
     std::shared_ptr<oasislink::WsClient> ws;
     {

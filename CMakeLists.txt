@@ -295,7 +295,8 @@ set(LOG_EXPORT_CORE_SOURCES
 # The local Oasis client (Melange.exe --mcp and --phone), and the phone helper's parts that the self-test drives.
 set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislink/link.cpp)
 set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
-    src/launcher/phone/relay.cpp src/launcher/phone/helper.cpp src/launcher/phone/third_party/qrcodegen.cpp)
+    src/launcher/phone/puzzles.cpp src/launcher/phone/brain.cpp src/launcher/phone/game.cpp src/launcher/phone/relay.cpp
+    src/launcher/phone/helper.cpp src/launcher/phone/third_party/qrcodegen.cpp)
 
 # Melange.exe: the desktop app. The standalone Oasis server plus setup, plugins and the Store, shown in WebView2.
 include(cmake/webview2.cmake)
@@ -322,7 +323,7 @@ target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
     comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)
-# The phone companion (Melange.exe --phone): the addresses built into it.
+# The phone companion (Melange.exe --phone): the addresses built into it, and the puzzle pack embedded when it is there.
 # web/phone/config.json is the one place the addresses are written; -DMELANGE_PHONE_APP_URL / _RELAY_URL override it.
 set(MELANGE_PHONE_APP_URL "" CACHE STRING "The phone web app's address (empty: web/phone/config.json)")
 set(MELANGE_PHONE_RELAY_URL "" CACHE STRING "The phone relay's address (empty: web/phone/config.json)")
@@ -344,6 +345,12 @@ target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_APP_URL="${PHO
 option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its addresses and data folder from the environment" OFF)
 if(MELANGE_PHONE_TEST_HOOKS)
     target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
+endif()
+file(GLOB PHONE_PUZZLE_PACK CONFIGURE_DEPENDS res/puzzles.jsonl)
+if(PHONE_PUZZLE_PACK)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc CONTENT "PHONE_PUZZLES RCDATA \"${CMAKE_SOURCE_DIR}/res/puzzles.jsonl\"\n")
+    set_source_files_properties(${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/res/puzzles.jsonl)
+    target_sources(melange_launcher PRIVATE ${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc)
 endif()
 
 # Melange.exe --mcp: the JSON-RPC server with a fake game behind it, error mapping, discovery order, URL parsing, and a

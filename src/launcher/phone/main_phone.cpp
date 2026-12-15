@@ -7,6 +7,7 @@
 #include "launcher/phone/control.h"
 #include "launcher/phone/helper.h"
 #include "launcher/settings.h"
+#include "launcher/setup/running.h"
 #include "launcher/util.h"
 
 // The addresses built into the helper (CMake: MELANGE_PHONE_APP_URL, MELANGE_PHONE_RELAY_URL).
@@ -16,10 +17,22 @@
 
 namespace melange::launcher::phone {
 namespace {
+// The pack: a file beside Melange.exe or in the game folder, else the one built into this exe.
+std::string LoadPack(const std::wstring& gameDir) {
+    for (const std::wstring& p : {ExeDir() + L"\\res\\puzzles.jsonl", gameDir + L"\\Melange\\puzzles.jsonl"}) {
+        std::string s;
+        if (ReadAll(p, &s, 32u << 20) && !s.empty()) return s;
+    }
+    HRSRC r = FindResourceW(nullptr, L"PHONE_PUZZLES", MAKEINTRESOURCEW(10));
+    HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
+    const void* data = g ? LockResource(g) : nullptr;
+    return data ? std::string(static_cast<const char*>(data), SizeofResource(nullptr, r)) : std::string();
+}
+
 #ifdef MELANGE_PHONE_TEST_HOOKS
 // Test builds only (CMake -DMELANGE_PHONE_TEST_HOOKS=ON; web/phone/test/full-turn.mjs): the addresses and the data folder
-// come from the environment and nothing is written to "start with Windows". Such a build does nothing without all
-// three, so it can never touch a real pairing.
+// come from the environment, nothing is written to "start with Windows" and the game is taken to be running. Such a build
+// does nothing without all three, so it can never touch a real pairing.
 bool ApplyTestHooks(HelperConfig* c) {
     auto env = [](const wchar_t* name) {
         wchar_t b[1024];
@@ -35,6 +48,7 @@ bool ApplyTestHooks(HelperConfig* c) {
     c->names.mutex = L"Local\\Melange-Phone-Test-" + id;
     c->names.quit = L"Local\\Melange-Phone-Test-Quit-" + id;
     c->autostart = [](bool) {};
+    c->gameRunning = [] { return true; };
     return true;
 }
 #endif
@@ -59,8 +73,10 @@ int Main(const std::vector<std::wstring>& args) {
         c.gameDir = FileExists(ExeDir() + L"\\WormsMayhem.exe") ? ExeDir() : s.gameDir;
     }
     c.dataDir = DataDir();
+    c.puzzles = LoadPack(c.gameDir);
     const std::wstring exe = HelperExe(c.gameDir), game = c.gameDir;
     c.autostart = [exe, game](bool on) { SetAutostart(on, exe, game); };
+    c.gameRunning = [game] { return setup::GameRunning(game); };
 #ifdef MELANGE_PHONE_TEST_HOOKS
     if (!ApplyTestHooks(&c)) return 2;
 #endif

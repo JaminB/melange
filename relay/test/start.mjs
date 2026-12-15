@@ -15,11 +15,12 @@ const freePort = () => new Promise((ok) => {
   });
 });
 
-export async function startRelay({ port, host = "127.0.0.1" } = {}) {
+export async function startRelay({ port, host = "127.0.0.1", vars = {} } = {}) {
   port ??= await freePort();
   const state = mkdtempSync(join(tmpdir(), "melange-relay-"));
   const child = spawn(process.execPath, [join(root, "node_modules", "wrangler", "bin", "wrangler.js"), "dev", "--local",
-    "--ip", host, "--port", String(port), "--inspector-port", "0", "--persist-to", state, "--show-interactive-dev-session=false"],
+    "--ip", host, "--port", String(port), "--inspector-port", "0", "--persist-to", state, "--show-interactive-dev-session=false",
+    ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])],
   { cwd: root, env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "true" }, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout.on("data", (d) => (log += d));

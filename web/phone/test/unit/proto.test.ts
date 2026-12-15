@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { movesBetween, pieces, squares, targetsFrom } from "../../src/app/chess";
+import * as M from "../../src/app/messages";
 import { b64, type Bytes, unb64 } from "../../src/proto/bytes";
 import * as C from "../../src/proto/crypto";
 import { parseLink } from "../../src/proto/link";
@@ -60,4 +62,22 @@ test("base64url", () => {
   assert.equal(unb64("AAAAA"), null);
   assert.equal(unb64("AAAA", 2), null);
   assert.equal(hex(unb64(b64(bytes("00ff10fb")))!), "00ff10fb");
+});
+
+test("chess: drawing and grouping only", () => {
+  const p = pieces("8/4P1k1/8/8/8/8/6K1/8 w - - 0 1");
+  assert.deepEqual([...p], [["e7", "P"], ["g7", "k"], ["g2", "K"]]);
+  assert.equal(squares(true)[0], "a8");
+  assert.equal(squares(false)[0], "h1");
+  const moves = ["e7e8q", "e7e8n", "g2f1"];
+  assert.deepEqual([...targetsFrom(moves, "e7")], ["e8"]);
+  assert.equal(movesBetween(moves, "e7", "e8").length, 2);
+});
+
+test("messages from the PC are normalised", () => {
+  const w = M.world({ worms: [{ slot: 3, team: 1, name: "A", pos: { x: 1, y: 2, z: 3 }, health: 9, alive: true }, { id: 4, pos: null }, { id: 6, hp: 0, pos: [0, 0, 0] }, { id: 5, alive: false, pos: [0, 0, 0] }] });
+  assert.deepEqual(w.worms, [{ id: 3, team: 1, name: "A", x: 1, y: 2, z: 3, hp: 9, active: false }]);
+  assert.equal(M.result({ turn: "1:1", weapon: 7 })!.weapon, "7");
+  assert.equal(M.turn({ turn: "1:1", phase: "bogus" }, 0), null);
+  assert.equal(M.puzzle({ turn: "1:1", fen: "x", moves: ["zz"] }, 0), null);
 });

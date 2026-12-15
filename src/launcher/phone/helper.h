@@ -1,7 +1,7 @@
 #pragma once
-// The body of Melange.exe --phone: turns Oasis on in the game's Melange.ini, keeps the relay connected for ever, pairs a
-// phone when asked, and writes what the launcher shows to status.json. One thread owns everything; the relay's receive
-// thread only queues events for it.
+// The body of Melange.exe --phone: turns Oasis on in the game's Melange.ini, keeps the relay and the game connected for
+// ever, pairs a phone when asked, and writes what the launcher shows to status.json. One thread owns everything; the
+// relay's and the game's receive threads only queue events for it.
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -15,10 +15,13 @@ struct HelperConfig {
     std::wstring gameDir;
     std::string appUrl;      // https://..., the phone app
     std::string relayUrl;    // wss://..., the relay
+    std::string puzzles;     // the pack's text
     Names names;
     std::function<void(bool on)> autostart;   // start-with-Windows on or off
+    std::function<bool()> gameRunning;
     int tickMs = 200;
     int pairingMs = 5 * 60 * 1000;
+    int restartHintMs = 20000;   // how long a running game may be silent before "restart the game"
 };
 
 // Turns on what the helper needs in <game>\Melange.ini: [Oasis] Enabled and AutoStart, only where they are off, noting

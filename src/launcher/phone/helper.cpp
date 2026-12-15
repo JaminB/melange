@@ -9,10 +9,14 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <thread>
 #include <vector>
 
+#include "launcher/phone/brain.h"
 #include "launcher/phone/channel.h"
+#include "launcher/phone/game.h"
 #include "launcher/phone/log.h"
+#include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
 #include "launcher/phone/store.h"
 #include "launcher/phone/third_party/qrcodegen.hpp"
@@ -32,7 +36,11 @@ uint64_t UnixMs() {
 }
 
 struct Event {
-    Relay::Event relay;
+    enum class Kind { Relay, Game, GameClosed, Done } kind;
+    Relay::Event relay{};
+    uint64_t gen = 0;
+    std::string channel;
+    json::Value data;
 };
 
 class Queue {
@@ -59,6 +67,65 @@ private:
     std::deque<Event> q_;
 };
 
+// The game is called here, one call at a time and commands first, so that a busy game holds up nothing else.
+class GameThread {
+public:
+    explicit GameThread(std::function<void()> wake) : wake_(std::move(wake)), thread_([this] { Loop(); }) {}
+    ~GameThread() {
+        {
+            std::lock_guard lk(mx_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        thread_.join();
+    }
+    void Submit(Brain::Work work, bool command) {
+        {
+            std::lock_guard lk(mx_);
+            (command ? commands_ : reads_).push_back(std::move(work));
+        }
+        cv_.notify_one();
+    }
+    // What the finished calls left to do, for the helper's own thread.
+    void Drain() {
+        std::vector<std::function<void()>> done;
+        {
+            std::lock_guard lk(mx_);
+            done.swap(done_);
+        }
+        for (auto& d : done)
+            if (d) d();
+    }
+
+private:
+    void Loop() {
+        for (;;) {
+            Brain::Work work;
+            {
+                std::unique_lock lk(mx_);
+                cv_.wait(lk, [this] { return stop_ || !commands_.empty() || !reads_.empty(); });
+                if (stop_) return;
+                auto& q = commands_.empty() ? reads_ : commands_;
+                work = std::move(q.front());
+                q.pop_front();
+            }
+            auto done = work();
+            {
+                std::lock_guard lk(mx_);
+                done_.push_back(std::move(done));
+            }
+            wake_();
+        }
+    }
+    std::function<void()> wake_;
+    std::mutex mx_;
+    std::condition_variable cv_;
+    std::deque<Brain::Work> commands_, reads_;
+    std::vector<std::function<void()>> done_;
+    bool stop_ = false;
+    std::thread thread_;   // last: it uses the rest
+};
+
 std::string QrJson(const std::string& text) {
     try {
         const qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
@@ -76,12 +143,18 @@ std::string QrJson(const std::string& text) {
 
 class Helper {
 public:
-    explicit Helper(const HelperConfig& c) : cfg_(c) {}
+    explicit Helper(const HelperConfig& c)
+        : cfg_(c), brain_(game_, puzzles_, [this](const std::string& m) { SendToPhone(m); }, &Now) {
+        puzzles_.Load(c.puzzles);
+        brain_.SetExecutor([this](Brain::Work w, bool command) { gameThread_.Submit(std::move(w), command); });
+        // The relay tells a phone that is not looking (protocol section 1).
+        brain_.SetNotify([this] { return relay_.SendControl(R"({"t":"notify"})"); });
+    }
 
     int Run(const std::atomic<bool>& stop, HANDLE quit) {
         MakeDirs(cfg_.dataDir);
         SetLogDir(cfg_.dataDir);
-        Log("phone helper starting for " + Narrow(cfg_.gameDir));
+        Log("phone helper starting for " + Narrow(cfg_.gameDir) + ", " + std::to_string(puzzles_.Size()) + " puzzle(s)");
         have_ = LoadKeys(cfg_.dataDir, &keys_);
         if (Paired()) {
             cfg_.autostart(true);
@@ -89,9 +162,11 @@ public:
             StartRelay();
         }
         const uint64_t started = Now();
+        uint64_t slow = 0;
         while (!stop && WaitForSingleObject(quit, 0) != WAIT_OBJECT_0) {
             Event e;
             for (int n = 0; n < 256 && queue_.Pop(&e, n ? 0 : cfg_.tickMs); ++n) Handle(e);
+            gameThread_.Drain();
             const std::string cmd = TakeRequest(cfg_.dataDir);
             if (cmd == "forget") return Forget();
             if (cmd == "pair") StartPairing();
@@ -101,11 +176,19 @@ public:
                 GiveBackJoin(true);
             }
             if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
+            if (now >= slow) {
+                slow = now + 1000;
+                TendGame(now);
+                brain_.Poll();
+            } else if (brain_.PollWanted()) {
+                brain_.Poll();
+            }
             relay_.Tick(now);
             UpdateProblem(now);
             WriteStatus(false);
         }
         relay_.Stop();
+        game_.Disconnect();
         EndPairing();   // a code that was on the screen is not left in status.json
         GiveBackJoin(false);   // the next start lets the phone paired before in again
         // No phone ever paired (the code ran out, or was closed): nothing to keep Oasis on for, and no button to forget.
@@ -130,6 +213,7 @@ private:
                 if (queue_.Pop(&e, 50)) Handle(e);
         }
         relay_.Stop();
+        game_.Disconnect();
         DeleteKeys(cfg_.dataDir);
         RestoreOasis(cfg_.dataDir);
         have_ = false;
@@ -151,7 +235,9 @@ private:
         downSince_ = Now();
         channel_.Reset();
         if (!relay_.Start(cfg_.relayUrl, keys_.room, keys_.host, keys_.join, [this](Relay::Event ev) {
-                queue_.Push(Event{std::move(ev)});
+                Event e{Event::Kind::Relay};
+                e.relay = std::move(ev);
+                queue_.Push(std::move(e));
             }))
             Log("the relay address is not usable");
     }
@@ -182,13 +268,13 @@ private:
             pairError_ = "This copy of Melange isn't set up for phones yet. Update Melange, then try again.";
             return;
         }
-        // Oasis on in the game's Melange.ini, for the game link: a game that is running sees it after a restart.
         bool changed = false;
         std::string why;
         if (!EnableOasis(cfg_.gameDir, cfg_.dataDir, &changed, &why)) {
             pairError_ = why;
             return;
         }
+        if (changed && cfg_.gameRunning()) restartNeeded_ = true;
         if (!have_) {
             if (!NewKeys(&keys_) || !SaveKeys(cfg_.dataDir, keys_)) {
                 pairError_ = "Melange couldn't save the phone's keys on this PC. Restart the PC and try again.";
@@ -264,7 +350,7 @@ private:
             relay_.SendFrame(out);
             if (paired) ownJoinDue_ = true;
         } else if (r == Channel::Result::Message) {
-            OnPhone(out);
+            brain_.OnPhone(out);
             SwitchToOwnJoin();
         }
     }
@@ -277,59 +363,107 @@ private:
         if (OwnJoin()) StartRelay();
     }
 
-    // One app message from the phone (docs/phone-protocol.md section 4). `sync` is answered with `status`; the rest is
-    // not for this version.
-    void OnPhone(const std::string& text) {
-        json::Value m;
-        json::Error e;
-        if (text.size() > 8192 || !json::Parse(text, &m, &e) || !m.IsObject()) return;
-        const json::Value* t = m.Get("type");
-        if (t && t->IsString() && t->string == "sync") SendStatus(true);
-    }
-
-    void SendStatus(bool force) {
-        jm::Obj o;
-        o.Str("type", "status");
-        if (!problem_.empty()) o.Str("message", problem_);
-        std::string msg = o.End();
-        if (!force && msg == statusMsg_) return;
-        statusMsg_ = std::move(msg);
-        SendToPhone(statusMsg_);
-    }
-
     void Handle(const Event& e) {
-        switch (e.relay.kind) {
-            case Relay::Event::Kind::Joined:
-                relayUp_ = true;
-                phoneHere_ = e.relay.peer;
-                relayError_.clear();
+        switch (e.kind) {
+            case Event::Kind::Relay:
+                switch (e.relay.kind) {
+                    case Relay::Event::Kind::Joined:
+                        relayUp_ = true;
+                        phoneHere_ = e.relay.peer;
+                        relayError_.clear();
+                        break;
+                    case Relay::Event::Kind::Peer:
+                        phoneHere_ = e.relay.peer;
+                        // Whoever is there now starts with its own hello.
+                        channel_.Reset();
+                        if (!e.relay.peer) SwitchToOwnJoin();
+                        break;
+                    case Relay::Event::Kind::Frame:
+                        phoneHere_ = true;
+                        OnFrame(e.relay.data);
+                        break;
+                    case Relay::Event::Kind::Error:
+                        relayError_ = e.relay.data;
+                        break;
+                    case Relay::Event::Kind::Down:
+                        if (relayUp_) downSince_ = Now();
+                        relayUp_ = phoneHere_ = false;
+                        channel_.Reset();
+                        break;
+                }
                 break;
-            case Relay::Event::Kind::Peer:
-                phoneHere_ = e.relay.peer;
-                // Whoever is there now starts with its own hello.
-                channel_.Reset();
-                if (!e.relay.peer) SwitchToOwnJoin();
+            case Event::Kind::Game:
+                if (e.gen != game_.Generation()) break;
+                if (e.channel == "state") brain_.OnGameState(e.data);
+                else if (e.channel == "mod.mentat.remote") brain_.OnRemoteEvent(e.data);
+                else if (e.channel == "entities") brain_.OnEntities(e.data);
+                else if (e.channel == "explosions") brain_.OnExplosions(e.data);
                 break;
-            case Relay::Event::Kind::Frame:
-                phoneHere_ = true;
-                OnFrame(e.relay.data);
+            case Event::Kind::GameClosed:
+                if (e.gen != game_.Generation()) break;
+                game_.Disconnect();
+                brain_.SetConnected(false);
                 break;
-            case Relay::Event::Kind::Error:
-                relayError_ = e.relay.data;
-                break;
-            case Relay::Event::Kind::Down:
-                if (relayUp_) downSince_ = Now();
-                relayUp_ = phoneHere_ = false;
-                channel_.Reset();
-                break;
+            case Event::Kind::Done:
+                break;   // only to wake the loop
+        }
+    }
+
+    void TendGame(uint64_t now) {
+        const bool running = cfg_.gameRunning();
+        if (!running) {
+            runningSince_ = 0;
+            restartNeeded_ = false;
+        } else if (!runningSince_) {
+            runningSince_ = now;
+        }
+        if (game_.Connected()) {
+            restartNeeded_ = false;
+            return;
+        }
+        brain_.SetConnected(false);
+        if (!Paired() && secret_.empty()) return;
+        // Keep Oasis on: a repair or an update may have put a fresh Melange.ini there.
+        bool changed = false;
+        std::string why;
+        iniError_ = EnableOasis(cfg_.gameDir, cfg_.dataDir, &changed, &why) ? std::string() : why;
+        if (changed && running) restartNeeded_ = true;
+        OasisGame::Sink sink;
+        sink.event = [this](uint64_t gen, const std::string& ch, const json::Value& d) {
+            Event e{Event::Kind::Game};
+            e.gen = gen;
+            e.channel = ch;
+            e.data = d;
+            queue_.Push(std::move(e));
+        };
+        sink.closed = [this](uint64_t gen) {
+            Event e{Event::Kind::GameClosed};
+            e.gen = gen;
+            queue_.Push(std::move(e));
+        };
+        why.clear();
+        if (running && game_.Connect(cfg_.gameDir, sink, &why)) {
+            Log("connected to the game");
+            brain_.SetConnected(true);
+        } else if (running && why != gameError_) {
+            gameError_ = why;
+            Log("not connected to the game: " + why);
         }
     }
 
     void UpdateProblem(uint64_t now) {
-        const std::string p = pairError_;
+        std::string p;
+        if (!pairError_.empty()) p = pairError_;
+        else if (!iniError_.empty()) p = iniError_;
+        else if (!game_.Connected() && runningSince_ && (restartNeeded_ || now - runningSince_ >= static_cast<uint64_t>(cfg_.restartHintMs)))
+            p = "Close the game and start it again so your phone can connect.";
+        else if (brain_.MentatMissing())
+            p = "Turn on the Mentat plugin in Melange on your PC, then restart the game.";
+        else if (puzzles_.Empty())
+            p = "This copy of Melange has no puzzles. Update Melange on your PC.";
         if (p != problem_) {
             problem_ = p;
-            SendStatus(false);
+            brain_.SetProblem(p);
         }
         // What only the PC can show: the phone cannot be told about a line that is down.
         pcProblem_ = p;
@@ -347,6 +481,7 @@ private:
             .Bool("justPaired", justPaired_)
             .Bool("online", relayUp_)
             .Bool("phoneOnline", phoneHere_ && channel_.Up())
+            .Str("game", brain_.Game())
             .Str("message", pcProblem_)
             .Str("gameDir", Narrow(cfg_.gameDir));
         if (!link_.empty()) o.Str("link", link_).Raw("qr", qr_).UInt("expiresAt", expiresUnix_);
@@ -357,14 +492,18 @@ private:
 
     HelperConfig cfg_;
     Queue queue_;
+    OasisGame game_;
+    GameThread gameThread_{[this] { queue_.Push(Event{Event::Kind::Done}); }};   // after game_, which it calls
+    Puzzles puzzles_;
     Relay relay_;
     Channel channel_;
+    Brain brain_;
     Keys keys_;
-    bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false;
-    uint64_t expires_ = 0, expiresUnix_ = 0, downSince_ = 0;
+    bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false, restartNeeded_ = false;
+    uint64_t expires_ = 0, expiresUnix_ = 0, runningSince_ = 0, downSince_ = 0;
     std::string oldJoin_;   // the paired phone's join token while a code for a different phone is up
     bool ownJoinDue_ = false;   // a phone was just paired with the link's J (SwitchToOwnJoin)
-    std::string secret_, link_, qr_, status_, statusMsg_, problem_, pcProblem_, pairError_, relayError_;
+    std::string secret_, link_, qr_, status_, problem_, pcProblem_, pairError_, iniError_, gameError_, relayError_;
 };
 }  // namespace
 

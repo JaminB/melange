@@ -10,3 +10,7 @@ class_name = "Room"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+# Who the push services may contact about "your turn" notifications.
+[vars]
+VAPID_SUBJECT = "https://melange-phone.jaminb.workers.dev"

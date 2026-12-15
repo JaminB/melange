@@ -1,10 +1,12 @@
-// The app: pairing, the secure session over a transport, and the messages of section 4.
+// The app: pairing, the secure session over a transport, the messages of section 4, resync and command re-sending.
 // No DOM here, so node --test drives it whole.
 import { b64, type Bytes, unb64 } from "../proto/bytes";
 import { type ChannelEvent, SecureChannel } from "../proto/channel";
 import { generateKeyPair, pairedJoin } from "../proto/crypto";
 import { parseLink } from "../proto/link";
+import * as M from "./messages";
 import type { Saved, Store } from "./store";
+import { type Terrain, terrain } from "./terrain";
 import * as T from "./text";
 import type { Transport, TransportProblem } from "./transport";
 
@@ -15,6 +17,18 @@ export interface Problem {
   action: "scan" | "use-here" | "reload" | "none";
 }
 
+export interface Command {
+  id: string;
+  message: Record<string, unknown>;
+  /** null until the PC answers. */
+  ok: boolean | null;
+  text: string;
+  /** The ack's code, once there is one. */
+  code?: string;
+  /** An order for "next": the turn of this phone's own that it was given to, once that turn has started. */
+  for?: string;
+}
+
 export interface View {
   loaded: boolean;
   /** There is a PC to talk to: paired, or a code waiting to be confirmed. */
@@ -22,14 +36,33 @@ export interface View {
   link: Link;
   problem: Problem | null;
   /** `message`: something the player should do on the PC, in the PC's words. */
-  status: { message: string } | null;
+  status: { game: M.Game; controller: boolean; message: string } | null;
+  world: M.World | null;
+  things: M.Thing[];
+  /** The relay can send "your turn" notifications: subscribe with this. */
+  pushKey: string | null;
+  /** The latest explosions; old ones are dropped as new ones come. */
+  booms: M.Boom[];
+  /** The land, once the PC has mapped it. */
+  terrain: Terrain | null;
+  turn: M.Turn | null;
+  options: M.Options | null;
+  puzzle: M.Puzzle | null;
+  graded: { turn: string; level: number } | null;
+  result: M.Result | null;
+  order: Command | null;
+  answer: Command | null;
 }
 
 export interface SessionOptions {
   store: Store;
   transport(room: string, joinToken: string): Transport;
   app: string;
+  now?(): number;
   helloRetryMs?: number;
+  resendMs?: number;
+  /** How often the PC's clock is asked for. */
+  pingMs?: number;
   /** How long a scanned code may stay unanswered before the app goes back to the PC it was paired with. */
   pendingMs?: number;
 }
@@ -37,7 +70,10 @@ export interface SessionOptions {
 /** Longer than a code lives on the PC (five minutes): a code still unanswered by then never will be. */
 const PENDING_MS = 6 * 60_000;
 
-const EMPTY: View = { loaded: false, paired: false, link: "offline", problem: null, status: null };
+const EMPTY: View = {
+  loaded: false, paired: false, link: "offline", problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
+  options: null, puzzle: null, graded: null, result: null, order: null, answer: null,
+};
 
 export class Session {
   view: View = EMPTY;
@@ -49,9 +85,16 @@ export class Session {
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
   /** Why a new code was given up, said again when the PC fallen back to answers (its `ready` clears problems). */
   private kept: Problem | null = null;
+  private resendTimer: ReturnType<typeof setInterval> | undefined;
   private generation = 0;
   /** The join token the current transport was made with. */
   private joinUsed = "";
+  private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private clock: { trip: number; offset: number }[] = [];   // what the last pings said of the PC's clock
+  private pingedAt = 0;
+  private boomed = 0;
+  private pushTo: string | null | undefined;   // this phone's push endpoint; undefined until known
+  private visible = true;
 
   constructor(private readonly o: SessionOptions) {}
 
@@ -63,6 +106,10 @@ export class Session {
   private set(patch: Partial<View>) {
     this.view = { ...this.view, ...patch };
     for (const f of this.listeners) f();
+  }
+
+  now() {
+    return this.o.now?.() ?? Date.now();
   }
 
   /** `link` is what the app was opened with, if it was opened from a code. */
@@ -101,12 +148,15 @@ export class Session {
 
   wake() {
     this.transport?.wake();
+    this.tick();
   }
 
   stop() {
     this.generation++;
+    clearInterval(this.pingTimer);
     clearTimeout(this.helloTimer);
     clearTimeout(this.pendingTimer);
+    clearInterval(this.resendTimer);
     this.transport?.stop();
     this.transport = null;
     this.channel = null;
@@ -138,6 +188,12 @@ export class Session {
     this.channel = channel;
     this.set({ link: "offline" });
     transport.start({
+      joined: (pushKey) => {
+        if (!current()) return;
+        this.set({ pushKey });
+        this.setVisible(this.visible);
+        if (this.pushTo !== undefined) this.setPush(this.pushTo);
+      },
       up: () => {
         if (!current()) return;
         if (this.view.problem?.action === "none") this.set({ problem: null });
@@ -154,6 +210,45 @@ export class Session {
       frame: (f) => { if (current()) void channel.receive(f); },
       problem: (code) => { if (current()) this.transportProblem(code); },
     });
+    this.resendTimer = setInterval(() => this.resend(), this.o.resendMs ?? 5000);
+    this.pingTimer = setInterval(() => this.tick(), this.o.pingMs ?? 2000);
+  }
+
+  /** Where "your turn" goes: an endpoint, or nowhere. */
+  setPush(endpoint: string | null) {
+    this.pushTo = endpoint;
+    if (this.view.pushKey) this.transport?.control?.({ t: "push", sub: endpoint === null ? null : { endpoint } });
+  }
+
+  /** The app is on the screen, or not: nothing is pushed to one that is. */
+  setVisible(on: boolean) {
+    this.visible = on;
+    if (this.view.pushKey) this.transport?.control?.({ t: "visible", on });
+  }
+
+  private tick() {
+    if (this.clock.length < 5 || this.now() - this.pingedAt >= 5 * (this.o.pingMs ?? 2000)) this.ping();
+  }
+
+  // ---------------------------------------------------------------- the PC's clock (section 4, "Deadline and delivery")
+
+  private ping() {
+    const channel = this.channel;
+    if (!channel?.ready) return;
+    this.pingedAt = this.now();
+    void channel.send({ type: "ping", t: this.pingedAt });
+  }
+
+  private pong(m: Record<string, unknown>) {
+    const now = this.now();
+    if (typeof m.t !== "number" || typeof m.pc !== "number" || !(now >= m.t)) return;
+    this.clock = [...this.clock.slice(-7), { trip: now - m.t, offset: m.pc - (m.t + now) / 2 }];
+  }
+
+  /** `time` on the PC's clock, by the quickest of the last pings; null before the first answer. */
+  private onPc(time: number): number | null {
+    if (!this.clock.length) return null;
+    return Math.round(time + this.clock.reduce((a, b) => (b.trip < a.trip ? b : a)).offset);
   }
 
   private hello(attempt: number) {
@@ -205,11 +300,14 @@ export class Session {
         this.saved = { identity: this.saved.identity, paired };
         await this.o.store.save(this.saved);
       }
-      // Full resync: the PC says again how it is. A new code that was just given up is still said, once.
+      this.clock = [];   // perhaps another run of the PC's clock
+      // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null });
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null });
       void this.channel?.send({ type: "sync", app: this.o.app });
+      this.ping();
+      this.resend();
       return;
     }
     this.message(e.message);
@@ -240,6 +338,132 @@ export class Session {
   }
 
   private message(m: Record<string, unknown>) {
-    if (m.type === "status") this.set({ status: { message: typeof m.message === "string" ? m.message : "" } });
+    const v = this.view;
+    switch (m.type) {
+      case "status": {
+        const game = m.game as M.Game;
+        if (!["closed", "menu", "lobby", "match"].includes(game)) return;
+        const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
+        if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, result: null, order: null, answer: null });
+        this.set(patch);
+        return;
+      }
+      case "pong":
+        return this.pong(m);
+      case "state":
+        this.set({ world: M.world(m) });
+        return;
+      case "things":
+        this.set({ things: M.things(m) });
+        return;
+      case "boom": {
+        const now = this.now(), b = M.boom(m, ++this.boomed, now);
+        if (b) this.set({ booms: [...v.booms.filter((x) => now - x.at < 2000), b] });
+        return;
+      }
+      case "terrain":
+        this.set({ terrain: terrain(v.terrain, m) });
+        return;
+      case "turn": {
+        const turn = M.turn(m, this.now());
+        if (!turn) return;
+        const patch: Partial<View> = { turn };
+        if (v.turn && v.turn.turn !== turn.turn) {
+          patch.puzzle = v.puzzle?.turn === turn.turn ? v.puzzle : null;
+          // The PC only has weapons for this phone's own turn. The last ones stay, to order the next turn with.
+          if (turn.yours && v.options?.turn !== turn.turn) patch.options = null;
+          if (v.graded && v.graded.turn !== turn.turn) patch.graded = null;
+          if (v.answer && v.answer.message.turn !== turn.turn) patch.answer = null;
+          // An order given for "next" waits through other teams' turns (it is still resent until acked), and belongs to
+          // the first turn of this phone's own that starts; once that turn is over it is gone too.
+          if (v.order && v.order.message.turn !== turn.turn) {
+            if (v.order.message.turn !== "next" || (v.order.for && v.order.for !== turn.turn)) patch.order = null;
+            else if (turn.yours && !v.order.for) patch.order = { ...v.order, for: turn.turn };
+          }
+          if (turn.yours) patch.result = null;
+        }
+        this.set(patch);
+        return;
+      }
+      case "options":
+        this.set({ options: M.options(m) });
+        return;
+      case "puzzle":
+        this.set({ puzzle: M.puzzle(m, this.now()) });
+        return;
+      case "graded":
+        if (typeof m.turn === "string" && typeof m.level === "number") this.set({ graded: { turn: m.turn, level: m.level } });
+        return;
+      case "result":
+        this.set({ result: M.result(m) });
+        return;
+      case "ack": {
+        const done = (c: Command | null): Command | null => {
+          if (!c || c.id !== m.re) return c;
+          const ok = m.ok === true || m.code === "duplicate";
+          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : T.ackText(String(m.code ?? ""), String(m.message ?? "")) };
+        };
+        this.set({ order: done(v.order), answer: done(v.answer) });
+      }
+    }
+  }
+
+  private command(message: Record<string, unknown>): Command {
+    const id = b64(crypto.getRandomValues(new Uint8Array(12)));
+    const command: Command = { id, message: { ...message, id }, ok: null, text: "" };
+    void this.channel?.send(command.message);
+    return command;
+  }
+
+  private resend() {
+    const channel = this.channel;
+    if (!channel?.ready) return;
+    for (const c of [this.view.order, this.view.answer]) if (c && c.ok === null) void channel.send(c.message);
+  }
+
+  /** The turn an order given now is for, or null if none can be given. */
+  orderTurn(): string | null {
+    const { turn, options } = this.view;
+    if (!turn || !options || !options.weapons.length) return null;
+    if (turn.yours && turn.phase === "ordering") return options.turn === turn.turn ? turn.turn : null;
+    if (turn.yours && turn.phase === "acting") return null;
+    return "next";
+  }
+
+  /** Only a weapon and target pair found in `options` is ever sent. */
+  sendOrder(dest: [number, number, number] | null, weapon: M.Id, target: M.Id): boolean {
+    const turn = this.orderTurn();
+    const w = this.view.options?.weapons.find((x) => M.same(x.id, weapon));
+    const t = w?.targets.find((x) => M.same(x, target));
+    if (turn === null || !w || t === undefined) return false;
+    this.set({ order: this.command({ type: "order", turn, dest, weapon: w.id, target: t }) });
+    return true;
+  }
+
+  /** Stops walked in order, and then a shot; with no weapon, a move only, which shoots nothing. For a PC that knows stops. */
+  sendStops(stops: [number, number, number][], shot: { weapon: M.Id; target: M.Id } | null): boolean {
+    const turn = this.orderTurn(), options = this.view.options;
+    if (turn === null || !options || stops.length > options.stops || !options.stops) return false;
+    if (!shot) {
+      if (!stops.length) return false;
+      this.set({ order: this.command({ type: "order", turn, dest: null, stops, weapon: null, target: null, fire: false }) });
+      return true;
+    }
+    const w = options.weapons.find((x) => M.same(x.id, shot.weapon));
+    const t = w?.targets.find((x) => M.same(x, shot.target));
+    if (!w || t === undefined) return false;
+    this.set({ order: this.command({ type: "order", turn, dest: null, stops, weapon: w.id, target: t }) });
+    return true;
+  }
+
+  /** `tappedAt`: when the player played it, by `now()`, if it is sent later than that. */
+  sendAnswer(uci: string, tappedAt?: number): boolean {
+    const { puzzle, answer, graded } = this.view;
+    if (!puzzle || !puzzle.moves.includes(uci)) return false;
+    if (graded?.turn === puzzle.turn || (answer && answer.message.turn === puzzle.turn && answer.ok !== false)) return false;
+    // When the player tapped, in the PC's time: the move is judged by that, not by when it gets there.
+    const at = this.onPc(tappedAt ?? this.now());
+    this.set({ answer: this.command({ type: "answer", turn: puzzle.turn, uci, ...(at === null ? {} : { at }) }) });
+    return true;
   }
 }

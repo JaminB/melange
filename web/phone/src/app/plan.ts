@@ -1,0 +1,107 @@
+// The turn's plan, worked out without the DOM so node --test drives it: sensible defaults, the target list, which map
+// labels fit, and which graded level belongs to which turn.
+import { type Id, type Options, same, type Team, type Weapon, type World, type Worm } from "./messages";
+
+/** A weapon that can be used now: ammo left (or endless) and somebody alive in reach. */
+export function usable(w: Weapon, world: World | null): boolean {
+  if (w.ammo === 0) return false;
+  return w.targets.some((t) => !world || world.worms.some((x) => same(x.id, t)));
+}
+
+/** Whether the weapon has a shot from where the worm stands at this target (or at anyone alive); null while unknown. */
+export function clearShot(w: Weapon, world: World | null, target?: Id | null): boolean | null {
+  if (!w.here) return null;
+  return w.here.some((t) => (target === undefined || same(t, target)) && (!world || world.worms.some((x) => same(x.id, t))));
+}
+
+/**
+ * The weapon a turn starts with: one with a shot from here before one without, and of those the last one used this match,
+ * else the Bazooka (the list is in name order, and its first may only reach whom it can touch), else the first.
+ */
+export function defaultWeapon(options: Options, last: Id | null, world: World | null): Id | null {
+  const ok = options.weapons.filter((w) => usable(w, world));
+  const clear = ok.filter((w) => clearShot(w, world));
+  const from = clear.length ? clear : ok;
+  return (from.find((w) => same(w.id, last)) ?? from.find((w) => /bazooka$/i.test(String(w.id))) ?? from[0])?.id ?? null;
+}
+
+const teamOf = (world: World, worm: Worm): Team | undefined => world.teams.find((t) => same(t.id, worm.team));
+const isOurs = (world: World, worm: Worm) => !!teamOf(world, worm)?.yours;
+
+/** The nearest living enemy with a shot from here, else the nearest; a worm of ours only when there is nobody else. */
+export function defaultTarget(weapon: Weapon, world: World | null, me: Id | null): Id | null {
+  if (!world) return weapon.targets[0] ?? null;
+  const from = world.worms.find((w) => same(w.id, me));
+  const alive = weapon.targets.map((t) => world.worms.find((w) => same(w.id, t))).filter((w): w is Worm => !!w);
+  if (!alive.length) return null;
+  const d = (w: Worm) => (from ? Math.hypot(w.x - from.x, w.z - from.z) : 0);
+  const walk = (w: Worm) => Number(!weapon.here?.some((t) => same(t, w.id)));
+  const sorted = [...alive].sort((a, b) => Number(isOurs(world, a)) - Number(isOurs(world, b)) || walk(a) - walk(b) || d(a) - d(b) || String(a.id).localeCompare(String(b.id)));
+  return sorted[0]!.id;
+}
+
+export interface TargetRow { id: Id; name: string; hp: number; colour: number; dist: number; near: boolean }
+/** What the plan's shot needs, in plain words; "" when there is nothing to say. `clear`: from clearShot. */
+export function shotWords(clear: boolean | null, stops: number, anyClear: boolean): { text: string; walk: boolean } {
+  if (stops) return { text: "Shoots after the walk, if it can see the target from there. If not, it skips the turn.", walk: false };
+  if (clear === null) return { text: "Checking for a clear shot from here…", walk: false };
+  if (clear) return { text: "Clear shot from here.", walk: false };
+  return { text: anyClear ? "No clear shot from here: walk closer, or pick another. As it is, it skips the shot."
+    : "Nothing has a clear shot from here: tap the map to walk closer first.", walk: true };
+}
+export interface TargetGroup { name: string; colour: number; ours: boolean; rows: TargetRow[] }
+
+/** Enemies first, a team at a time (nearest team first), each sorted by distance; our own worms last. Deterministic. */
+export function targetGroups(targets: Id[], world: World | null, me: Id | null): TargetGroup[] {
+  if (!world) return [{ name: "Targets", colour: 0, ours: false, rows: targets.map((id) => ({ id, name: `Worm ${id}`, hp: 0, colour: 0, dist: 0, near: false })) }];
+  const from = world.worms.find((w) => same(w.id, me));
+  // "Near": within a third of the widest gap between two worms on this map.
+  let widest = 1;
+  for (const a of world.worms) for (const b of world.worms) widest = Math.max(widest, Math.hypot(a.x - b.x, a.z - b.z));
+  const groups = new Map<string, TargetGroup>();
+  for (const id of targets) {
+    const w = world.worms.find((x) => same(x.id, id));
+    if (!w) continue;
+    const team = teamOf(world, w);
+    const key = String(w.team);
+    const dist = from ? Math.hypot(w.x - from.x, w.z - from.z) : 0;
+    const g = groups.get(key) ?? { name: team?.name ?? `Team ${key}`, colour: team?.colour ?? (Number(w.team) || 0) & 3, ours: !!team?.yours, rows: [] };
+    g.rows.push({ id: w.id, name: w.name, hp: w.hp, colour: g.colour, dist, near: !!from && dist <= widest / 3 });
+    groups.set(key, g);
+  }
+  const all = [...groups.values()];
+  for (const g of all) g.rows.sort((a, b) => a.dist - b.dist || String(a.id).localeCompare(String(b.id)));
+  return all.sort((a, b) => Number(a.ours) - Number(b.ours) || a.rows[0]!.dist - b.rows[0]!.dist || a.name.localeCompare(b.name));
+}
+
+/** A text label on the map: its box, and how much it matters (higher wins). */
+export interface Label { id: string; x: number; y: number; w: number; h: number; priority: number }
+
+/** The labels that can be drawn without any two overlapping: the more important one stays. */
+export function declutter(labels: Label[]): Set<string> {
+  const kept: Label[] = [];
+  for (const l of [...labels].sort((a, b) => b.priority - a.priority)) {
+    const hits = kept.some((k) => l.x < k.x + k.w && k.x < l.x + l.w && l.y < k.y + k.h && k.y < l.y + l.h);
+    if (!hits) kept.push(l);
+  }
+  return new Set(kept.map((l) => l.id));
+}
+
+/** The level graded for `turn`, or null: a level is never shown for another turn than the one it belongs to. */
+export function gradedFor(graded: { turn: string; level: number } | null, turn: string | null | undefined): number | null {
+  return graded && turn && graded.turn === turn ? graded.level : null;
+}
+
+/** How long a map hint stays up when nothing else clears it. */
+export const HINT_MS = 3000;
+
+/** The view box for a map element of `aspect` (width / height) that holds `box` with an 8% margin, centred. */
+export function fitBox(box: [number, number, number, number], aspect: number): [number, number, number, number] {
+  const [x0, z0, x1, z1] = box;
+  let w = Math.max(1, x1 - x0) * 1.08, h = Math.max(1, z1 - z0) * 1.08;
+  const a = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+  if (w / h > a) h = w / a;
+  else w = h * a;
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  return [cx - w / 2, cz - h / 2, w, h];
+}

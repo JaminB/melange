@@ -5,10 +5,11 @@ import { RelayTransport } from "../../src/app/relay";
 import { Session } from "../../src/app/session";
 import { memoryStore } from "../../src/app/store";
 import * as T from "../../src/app/text";
+import { heightAt, landBox, picture, snap, terrain, underCover } from "../../src/app/terrain";
 import type { Transport, TransportEvents } from "../../src/app/transport";
 import type { Bytes } from "../../src/proto/bytes";
 // @ts-ignore: plain JavaScript test helpers
-import { createHelper } from "../helper-core.mjs";
+import { createHelper, PC_CLOCK } from "../helper-core.mjs";
 // @ts-ignore
 import * as R from "../../../../tests/fixtures/phone/reference.mjs";
 
@@ -24,7 +25,7 @@ async function until(what: () => unknown, label = "condition") {
 function world(options: Record<string, unknown> = {}) {
   let events: TransportEvents | null = null;
   const sent: Bytes[] = [];
-  const helper = createHelper({ ...options, send: (f: Buffer) => queueMicrotask(() => events?.frame(new Uint8Array(f) as Bytes)) });
+  const helper = createHelper({ actMs: 5, ...options, send: (f: Buffer) => queueMicrotask(() => events?.frame(new Uint8Array(f) as Bytes)) });
   const net = { up: true };
   const transport = (): Transport => ({
     start: (e) => { events = e; queueMicrotask(() => (net.up ? e.up() : e.down(true))); },
@@ -33,12 +34,12 @@ function world(options: Record<string, unknown> = {}) {
     stop: () => {},
   });
   const store = memoryStore();
-  const make = () => new Session({ store, transport, app: "test", helloRetryMs: 50 });
+  const make = () => new Session({ store, transport, app: "test", resendMs: 20, helloRetryMs: 50 });
   const link = `https://app.example/#p=1&r=${R.b64(R.random(16))}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(R.random(16))}`;
   return { helper, store, make, link, sent, net, transport, events: () => events! };
 }
 
-const ready = (s: Session) => until(() => s.view.link === "ready" && s.view.status, "a synced session");
+const ready = (s: Session) => until(() => s.view.link === "ready" && s.view.puzzle, "a synced session");
 
 async function paired(options?: Record<string, unknown>) {
   const w = world(options);
@@ -48,15 +49,48 @@ async function paired(options?: Record<string, unknown>) {
   return { ...w, s };
 }
 
-test("pairing and a full sync", async () => {
+test("pairing, full sync, order, answer, grade and result", async () => {
   const { s, helper, store } = await paired();
   assert.ok(store.value.paired);
   assert.equal(store.value.pending, undefined);
   assert.equal("s" in store.value.paired!, false, "the one-time secret is not kept");
-  assert.equal(s.view.paired, true);
-  assert.deepEqual(s.view.status, { message: "" });
-  assert.equal(helper.received[0].type, "sync");
-  assert.equal(helper.received[0].app, "test");
+  assert.equal(s.view.status!.game, "match");
+  assert.equal(s.view.world!.worms.length, 5);
+  assert.equal(s.orderTurn(), "1:1");
+  assert.equal(s.sendOrder(null, "holy", 4), false, "a pair not in options is never sent");
+  assert.equal(s.sendOrder(null, "shotgun", 1), false, "our own worm is not among the targets here");
+  assert.ok(s.sendOrder([1, 2, 3], "bazooka", 5));
+  await until(() => s.view.order?.ok, "the order ack");
+  assert.deepEqual(helper.orders[0].dest, [1, 2, 3]);
+  assert.equal(s.sendAnswer("e2e5"), false);
+  assert.ok(s.sendAnswer("e2e4"));
+  assert.equal(s.sendAnswer("d2d4"), false, "one answer per turn");
+  await until(() => s.view.result, "the result");
+  assert.equal(s.view.graded!.level, 6);
+  assert.equal(helper.answers.length, 1);
+  s.stop();
+});
+
+test("an answer says when it was tapped, in the PC's clock, and keeps saying it when re-sent", async () => {
+  const { s, helper } = await paired();
+  await new Promise((r) => setTimeout(r, 50));   // the ping and its answer
+  helper.dropAcks = true;
+  const tapped = Date.now();
+  assert.ok(s.sendAnswer("e2e4"));
+  await until(() => helper.received.filter((m: { type: string }) => m.type === "answer").length >= 3, "re-sends");
+  const sent = helper.received.filter((m: { type: string }) => m.type === "answer");
+  assert.ok(Math.abs(sent[0].at - (tapped + PC_CLOCK)) < 250, `${sent[0].at - tapped - PC_CLOCK} ms off`);
+  assert.ok(sent.every((m: { at: number }) => m.at === sent[0].at), "the first tap's time");
+  s.stop();
+});
+
+test("an ack that is taken back says so", async () => {
+  const { s, helper } = await paired();
+  s.sendOrder(null, "bazooka", 4);
+  await until(() => s.view.order?.ok, "the ack");
+  helper.push({ type: "ack", re: s.view.order!.id, ok: false, code: "too_late", message: "Too late for this turn." });
+  await until(() => s.view.order?.ok === false, "the second ack");
+  assert.equal(s.view.order!.text, "Too late for this turn.");
   s.stop();
 });
 
@@ -115,13 +149,102 @@ test("a used code is refused at the relay: it has run out, and the PC paired bef
   s2.stop();
 });
 
-test("the PC's words about what to do reach the app", async () => {
+test("a lost ack is recovered by re-sending the same id, with one effect", async () => {
   const { s, helper } = await paired();
-  helper.say("Melange isn't installed in your game folder. Open Melange and press Install.");
-  await until(() => s.view.status?.message, "the PC's words");
-  assert.match(s.view.status!.message, /press Install/);
-  helper.say("");
-  await until(() => s.view.status?.message === "", "nothing to do");
+  helper.dropAcks = true;
+  s.sendOrder(null, "bazooka", 4);
+  await until(() => helper.received.filter((m: { type: string }) => m.type === "order").length >= 2, "a re-send");
+  assert.equal(s.view.order!.ok, null);
+  helper.dropAcks = false;
+  await until(() => s.view.order?.ok, "the ack");
+  assert.equal(helper.orders.length, 1);
+  s.stop();
+});
+
+test("an order given while the PC is away is delivered after resync", async () => {
+  const { s, helper, net, events } = await paired();
+  net.up = false;
+  s.sendOrder(null, "bazooka", 4);
+  events().down(true);
+  assert.equal(s.view.link, "no-pc");
+  net.up = true;
+  events().up();
+  await until(() => s.view.order?.ok, "the ack after reconnecting");
+  assert.equal(helper.orders.length, 1);
+  s.stop();
+});
+
+test("out of turn an order goes to the next turn; a new turn clears the old puzzle", async () => {
+  const { s, helper } = await paired();
+  helper.nextTurn();
+  await until(() => s.view.turn?.turn === "1:2", "turn 2");
+  assert.equal(s.view.puzzle, null);
+  assert.equal(s.view.options!.turn, "1:1", "the last weapons stay for the next turn's order");
+  assert.equal(s.orderTurn(), "next");
+  s.sendOrder(null, "bazooka", 4);
+  await until(() => s.view.order?.ok, "ack");
+  assert.equal(helper.orders[0].turn, "next");
+  helper.nextTurn();
+  await until(() => s.view.puzzle?.turn === "1:3", "turn 3");
+  assert.ok(s.view.order, "the next-turn order belongs to this turn");
+  s.stop();
+});
+
+test("an order for next waits through other teams' turns, unacked or not, and goes with the turn it was for", async () => {
+  const { s, helper } = await paired();
+  helper.nextTurn();
+  await until(() => s.view.turn?.turn === "1:2", "turn 2");
+  helper.dropAcks = true;
+  assert.ok(s.sendOrder(null, "bazooka", 4));
+  const id = s.view.order!.id;
+  helper.push({ type: "turn", turn: "1:5", phase: "ordering", yours: false, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:5", "a third team's turn");
+  assert.equal(s.view.order?.id, id, "still there");
+  const sent = helper.received.filter((m: { type: string }) => m.type === "order").length;
+  await until(() => helper.received.filter((m: { type: string }) => m.type === "order").length > sent, "still re-sent");
+  helper.dropAcks = false;
+  await until(() => s.view.order?.ok === true, "acked late");
+  helper.push({ type: "turn", turn: "1:6", phase: "ordering", yours: true, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:6", "ours");
+  assert.equal(s.view.order?.id, id, "it belongs to this turn");
+  helper.push({ type: "turn", turn: "1:7", phase: "ordering", yours: false, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:7", "after ours");
+  assert.equal(s.view.order, null, "and is gone with it");
+  s.stop();
+});
+
+test("an answer sent later than tapped says when it was tapped", async () => {
+  const { s, helper } = await paired();
+  await new Promise((r) => setTimeout(r, 50));
+  const tapped = s.now() - 2500;
+  assert.ok(s.sendAnswer("e2e4", tapped));
+  await until(() => helper.received.some((m: { type: string }) => m.type === "answer"), "the answer");
+  const sent = helper.received.find((m: { type: string }) => m.type === "answer");
+  assert.ok(Math.abs(sent.at - (tapped + PC_CLOCK)) < 250, `${sent.at - tapped - PC_CLOCK} ms off`);
+  s.stop();
+});
+
+test("a next-turn order needs no options of this turn, a current one does", async () => {
+  const { s, helper } = await paired();
+  helper.nextTurn();
+  await until(() => s.view.turn?.turn === "1:2", "turn 2");
+  helper.push({ type: "turn", turn: "1:3", phase: "ordering", yours: true, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:3", "turn 3");
+  assert.equal(s.view.options, null, "old weapons are not offered for a new turn of ours");
+  assert.equal(s.orderTurn(), null);
+  s.stop();
+});
+
+test("the PC's words about what to do reach the app; a match's end forgets its result", async () => {
+  const { s, helper } = await paired();
+  helper.push({ type: "result", turn: "1:1", level: 6, arrived: true, fired: true, weapon: "kWeaponBazooka", reason: "ok" });
+  await until(() => s.view.result, "a result");
+  helper.push({ type: "status", game: "closed", controller: false, message: "Close the game and start it again so your phone can connect." });
+  await until(() => s.view.status?.game === "closed", "closed");
+  assert.match(s.view.status!.message, /start it again/);
+  assert.equal(s.view.result, null);
+  assert.equal(T.weaponWords("kWeaponHolyHandGrenade"), "Holy Hand Grenade");
+  assert.equal(T.reasonText("something_new"), "");
   s.stop();
 });
 
@@ -286,3 +409,82 @@ test("relay transport: joins, backs off, and stops when replaced", async () => {
 });
 
 
+test("the land arrives whole, then by rows, and follows a crater", async () => {
+  const { s, helper } = await paired();
+  await until(() => s.view.terrain, "the land");
+  const before = s.view.terrain!;
+  assert.equal(before.data.length, 120 * 120);
+  const h = heightAt(before, 61, 62)!;
+  helper.crater(before.x0 + 61.5 * before.cell, before.z0 + 62.5 * before.cell, 6);
+  await until(() => s.view.terrain!.rev === 2, "the crater");
+  assert.ok(heightAt(s.view.terrain!, 61, 62)! < h - 4);
+  assert.equal(heightAt(s.view.terrain!, 20, 20), heightAt(before, 20, 20));
+  helper.setGame("menu");
+  await until(() => s.view.terrain === null, "the land to go with the match");
+  s.stop();
+});
+
+test("things and explosions on the map; a match's end clears them", async () => {
+  const { s, helper } = await paired();
+  helper.push({ type: "things", items: [{ id: 1, kind: "crate", pos: [1, 2, 3] }, { id: 2, kind: "drum", pos: [1, 2, 3] }, { id: 3, kind: "shot", pos: [1] }] });
+  await until(() => s.view.things.length, "the crate");
+  assert.deepEqual(s.view.things, [{ id: 1, kind: "crate", x: 1, y: 2, z: 3 }]);
+  helper.push({ type: "boom", pos: [4, 5, 6], radius: 50 });
+  await until(() => s.view.booms.length, "the explosion");
+  assert.deepEqual([s.view.booms[0].x, s.view.booms[0].z, s.view.booms[0].r], [4, 6, 50]);
+  helper.setGame("menu");
+  await until(() => !s.view.things.length && !s.view.booms.length, "them to go");
+  s.stop();
+});
+
+test("terrain that does not add up is left alone; destinations go on the ground", () => {
+  // 6 x 3 cells of 10 units; heights -10 + (v - 1): water at 0 is v = 11.
+  const rows = [[0, 0, 0, 0, 0, 0], [0, 41, 41, 5, 0, 0], [0, 41, 41, 5, 0, 101]];
+  const data = Buffer.from(rows.flat()).toString("base64url");
+  const m = { type: "terrain", map: "1:1", rev: 1, cols: 6, rows: 3, cell: 10, x0: 0, z0: 0, base: -10, step: 1, from: 0, data };
+  const t = terrain(null, m)!;
+  assert.equal(heightAt(t, 1, 1), 30);
+  assert.equal(heightAt(t, 0, 0), null);
+  for (const bad of [{ data: data.slice(4) }, { data: "!!!!" }, { cols: 7 }, { rows: 1000 }, { from: 1 }, { cell: 0 }, { x0: "1" }])
+    assert.equal(terrain(null, { ...m, ...bad }), null, JSON.stringify(bad));
+  assert.equal(terrain(t, { ...m, map: "2:1", from: 2, data: data.slice(16) }), t, "part of another map");
+  assert.equal(heightAt(terrain(t, { ...m, rev: 2, from: 2, data: Buffer.from([0, 0, 0, 0, 0, 0]).toString("base64url") })!, 1, 2), null);
+
+  assert.deepEqual(snap(t, 0, [], 14, 16), [14, 30, 16], "on land: that point, at the surface");
+  assert.deepEqual(snap(t, 0, [], 36, 16), [25, 30, 15], "in water: the nearest land");
+  assert.equal(snap({ ...t, data: new Uint8Array(18) }, 0, [], 14, 16), null);
+  assert.deepEqual(landBox(t, 0), [10, 10, 60, 30]);
+  const worm = { id: 1, team: 0, name: "w", x: 15, y: -40, z: 15, hp: 1, active: true };
+  const all = { ...t, data: new Uint8Array(18).fill(41) };
+  assert.equal(underCover(all, worm), true);
+  assert.equal(underCover(all, { ...worm, y: 30 }), false);
+  assert.deepEqual(snap(all, 0, [worm], 18, 18), [18, -40, 18], "beside a worm under cover: its height");
+  const p = picture(t, 0);
+  assert.equal(p.rgba.length, p.width * p.height * 4);
+  // A cell with no surface is sea, also with the water below the lowest land (base -10).
+  assert.deepEqual([...picture(t, -20).rgba.slice(0, 3)], [36, 110, 186]);
+});
+
+test("stops and a move only are sent only to a PC that knows them", async () => {
+  const w = await paired();
+  const s = w.s;
+  await until(() => s.view.options?.ready === true);
+  assert.equal(s.view.options!.stops, 3);
+  assert.equal(s.sendStops([], null), false, "a move only needs somewhere to go");
+  assert.equal(s.sendStops([[1, 2, 3], [1, 2, 3], [1, 2, 3], [1, 2, 3]], null), false);
+  assert.equal(s.sendStops([[1, 2, 3]], { weapon: "holy", target: 4 }), false, "a pair not in options is never sent");
+  assert.ok(s.sendStops([[1, 2, 3], [4, 5, 6]], null));
+  await until(() => s.view.order?.ok === true);
+  const move = w.helper.orders.at(-1);
+  assert.deepEqual([move.stops, move.fire, move.weapon, move.target, move.dest], [[[1, 2, 3], [4, 5, 6]], false, null, null, null]);
+  assert.ok(s.sendStops([[1, 2, 3]], { weapon: "bazooka", target: 5 }));
+  await until(() => s.view.order?.ok === true);
+  assert.equal(w.helper.orders.at(-1).fire, undefined);
+  s.stop();
+
+  const old = await paired({ stops: 0 });
+  await until(() => old.s.view.options?.ready === true);
+  assert.equal(old.s.view.options!.stops, 0);
+  assert.equal(old.s.sendStops([[1, 2, 3]], null), false);
+  old.s.stop();
+});

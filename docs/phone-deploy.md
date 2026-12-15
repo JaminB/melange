@@ -53,6 +53,39 @@ cd ..
 Check the address that wrangler prints against `relayUrl`. Opening `https://melange-relay.<you>.workers.dev/` in a
 browser should say `Not found`.
 
+### "Your turn" notifications
+
+The relay sends them, and needs a key pair of its own (VAPID) to do so. Without one everything else works and the app
+never mentions notifications. Make the pair once, after the first deploy:
+
+```powershell
+cd relay
+npm run keys
+npx wrangler secret put VAPID_PUBLIC_KEY     # paste the value of the first line
+npx wrangler secret put VAPID_PRIVATE_KEY    # paste the value of the second
+cd ..
+```
+
+`npm run keys` prints the two values and keeps nothing. The private key is a secret: keep it only in Cloudflare (and, if
+you want a copy, your password manager), never in the repository. Also set `VAPID_SUBJECT` to an address the push
+services may use to reach you, normally your app's: add this to `relay\wrangler.toml`, with your `appUrl`, and deploy
+again.
+
+```toml
+[vars]
+VAPID_SUBJECT = "https://melange-phone.<you>.workers.dev"
+```
+
+Changing the keys later is harmless: each phone subscribes again with the new one the next time it is opened.
+
+**Locally:** `npm run keys -- --dev` writes a throwaway pair to `relay\.dev.vars` (ignored by git), which `wrangler dev`
+reads. A real browser on `http://127.0.0.1` can then subscribe and receive; the browser's push service is on the
+internet, so this needs a connection.
+
+**On phones:** the player is asked once, in the app. On iPhone and iPad notifications reach only the app added to the
+Home Screen (iOS 16.4 or later), which is how the app is used there anyway. A player who refused in the phone's own
+dialog can change that in the phone's settings for Melange.
+
 ## 4. Build and deploy the app
 
 ```powershell
@@ -68,7 +101,7 @@ Check the address against `appUrl`, then open it on your phone: it should show *
 Tag the release as usual. The release build takes the addresses from the committed `config.json`. For a local build,
 configure again (`cmake --preset x86-release`) and build `melange_launcher`.
 
-Then try it end to end once: **Connect phone** on the PC, scan, and see the phone say it is connected.
+Then try it end to end once: **Connect phone** on the PC, scan, play a turn.
 
 ## Updating
 
@@ -91,7 +124,7 @@ before the first public release.
   request graph; if it is abused, a custom domain lets you add Cloudflare rate-limiting rules.
 - Every paired PC keeps a connection open whenever it is on, so idle players use some allowance too. Check the current
   Durable Objects limits on Cloudflare's pricing page as the player count grows.
-- A room's record (two hashes) is kept until you delete the Worker's storage.
+- A room's record (two hashes, and for notifications the phone's push address) is kept until you delete the Worker's storage.
 - The relay writes no logs of its own and never stores messages.
 
 ## Turning it off
