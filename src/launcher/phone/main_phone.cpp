@@ -5,6 +5,7 @@
 
 #include <atomic>
 
+#include "launcher/app.h"
 #include "launcher/phone/control.h"
 #ifdef MELANGE_PHONE_DIRECT
 #include "launcher/phone/direct_rtc.h"
@@ -43,6 +44,9 @@ std::string LoadPack(const std::wstring& gameDir) {
 std::string StartForPhone(const std::wstring& game) {
     if (!FileExists(game + L"\\WormsMayhem.exe")) return "The game isn't in its folder any more. Open Melange on your PC.";
     if (setup::GameRunning(game)) return {};
+    // Melange.exe on this PC is writing the game folder (an install, a Store job, a plugin): its own Play waits for that,
+    // and so does this.
+    if (app::TxHeldAnywhere()) return "Melange is changing files in your game folder. Try again in a moment.";
     setup::Context ctx;
     ctx.gameDir = game;
     ctx.payloadDir = ExeDir();

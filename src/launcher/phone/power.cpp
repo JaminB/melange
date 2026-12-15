@@ -42,12 +42,14 @@ void Power::BeginLaunch() {
 
 void Power::Finish(const std::string& failed) {
     op_ = Op::None;
-    endedAt_ = clock_();
+    endedAt_ = failedAt_ = clock_();
     failed_ = failed;
+    failedRunning_ = probedRunning_;
 }
 
 void Power::Advance(const GameProbe& p, const Seen& seen) {
     const uint64_t now = clock_(), since = now - opAt_;
+    probedRunning_ = p.running;
     switch (op_) {
         case Op::None:
             break;
@@ -104,7 +106,6 @@ void Power::Tick(const Seen& seen) {
             runningSince_ = now;
             hadWindow_ = false;
             noWindowSince_ = hungSince_ = windowSince_ = 0;
-            if (op_ == Op::None) failed_.clear();
         }
         if (p.window) {
             hadWindow_ = true;
@@ -121,6 +122,10 @@ void Power::Tick(const Seen& seen) {
         match_ = online_ = demo_ = false;
     }
     wasRunning_ = p.running;
+    // Why the last command failed is said only while it is still true: not once the game has started or closed since
+    // (by someone at the PC, say), nor for ever over a game that kept running.
+    if (!failed_.empty() && op_ == Op::None && (p.running != failedRunning_ || (p.running && now - failedAt_ >= kFailedNoteMs)))
+        failed_.clear();
     if (seen.connected) {
         match_ = seen.match;
         online_ = seen.match && seen.online;

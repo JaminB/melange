@@ -589,11 +589,12 @@ export class Session {
     }
   }
 
-  /** Start or restart the game. A restart has been confirmed by the player by the time this is called. */
-  sendGame(action: "start" | "restart"): boolean {
+  /** Start or restart the game. A restart has been confirmed by the player by the time this is called. `rev`: the `game`
+   *  the player decided about (when the question was put), so the PC refuses with "changed" if it is no longer so. */
+  sendGame(action: "start" | "restart", rev?: number): boolean {
     const { game, power } = this.view;
     if (!game || !(action === "start" ? game.canStart : game.canRestart) || power?.ok === null || !this.current()?.ready) return false;
-    this.set({ power: { ...this.command({ type: "game", action, rev: game.rev, ...(action === "restart" ? { confirm: true } : {}) }), sent: this.now() } });
+    this.set({ power: { ...this.command({ type: "game", action, rev: rev ?? game.rev, ...(action === "restart" ? { confirm: true } : {}) }), sent: this.now() } });
     return true;
   }
 

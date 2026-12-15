@@ -849,6 +849,21 @@ void TestPower() {
         Expect(r.pc.kills == 1, "then ended");
         const json::Value m = r.Pass(11000);
         Expect(Has(S(m, "note"), "couldn't close") && r.pc.launches == 0 && B(m, "canRestart"), "one that will not die: said, and nothing started over it");
+        r.pc.Set(false);
+        const json::Value closed = r.Tick();
+        Expect(S(closed, "state") == "closed" && S(closed, "note").empty(), "closed at the PC: the note asking for that is gone: " + S(closed, "note"));
+    }
+    {   // the same, and the game is left running and comes back
+        PowerRig r;
+        r.pc.Set(true, true, true);
+        r.Pass(20000);
+        r.Do(true);
+        Expect(Has(S(r.Pass(32000), "note"), "couldn't close"), "the kill failed");
+        r.pc.Set(true);
+        r.seen.connected = true;
+        Expect(Has(S(r.Tick(), "note"), "couldn't close"), "said for a while");
+        const json::Value later = r.Pass(61000);
+        Expect(S(later, "state") == "running" && !Has(S(later, "note"), "couldn't close"), "but not for ever: " + S(later, "note"));
     }
     {   // Steam's side
         PowerRig r;

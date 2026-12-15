@@ -15,14 +15,16 @@ export const gameTitle = (state: Power["state"]) => TITLE[state];
 
 /** `quiet`: a small link under a match in progress, not the screen's one button. */
 export function GameControl({ session, view, quiet }: { session: Session; view: View; quiet?: boolean }) {
-  const [asking, setAsking] = useState(false);
+  // The `game` rev the question was put with (null: not asking): the answer is about that one.
+  const [askedAt, setAsking] = useState<number | null>(null);
+  const asking = askedAt !== null;
   const game = view.game!;
   const question = useRef<HTMLDivElement>(null);
   const sent = view.power;
   const restart = game.state === "running" || game.state === "unresponsive";
   const allowed = restart ? game.canRestart : game.canStart;
   const waiting = sent?.ok === null;
-  useEffect(() => { if (!game.canRestart) setAsking(false); }, [game.canRestart]);
+  useEffect(() => { if (!game.canRestart) setAsking(null); }, [game.canRestart]);
   // Under a match the link is below the orders: the question it opens must be seen, also when its wording grows.
   const warning = T.restartWarning(game.online);
   useEffect(() => { if (asking) question.current?.scrollIntoView({ block: "end" }); }, [asking, warning]);
@@ -32,8 +34,8 @@ export function GameControl({ session, view, quiet }: { session: Session; view: 
       <div ref={question} class={quiet ? "card center" : "center"} data-screen="confirm-restart" role="alertdialog">
         <h2>Restart the game on your PC?</h2>
         <p class="big-note">{warning}</p>
-        <button class="primary" data-action="confirm-restart" onClick={() => { setAsking(false); session.sendGame("restart"); }}>Yes, restart it</button>
-        <button data-action="cancel-restart" onClick={() => setAsking(false)}>No, leave it</button>
+        <button class="primary" data-action="confirm-restart" onClick={() => { setAsking(null); session.sendGame("restart", askedAt); }}>Yes, restart it</button>
+        <button data-action="cancel-restart" onClick={() => setAsking(null)}>No, leave it</button>
       </div>
     );
   }
@@ -42,7 +44,7 @@ export function GameControl({ session, view, quiet }: { session: Session; view: 
     <div class="center">
       {sent?.ok === false && <p data-power="refused" role="alert">{sent.text}</p>}
       <button class={quiet ? "quiet" : "primary"} data-action="game-power" disabled={!allowed || waiting}
-        onClick={() => (restart ? setAsking(true) : session.sendGame("start"))}>{label}</button>
+        onClick={() => (restart ? setAsking(game.rev) : session.sendGame("start"))}>{label}</button>
     </div>
   );
 }

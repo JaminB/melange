@@ -78,6 +78,9 @@ private:
     std::deque<uint64_t> attempts_;
     uint32_t rev_;
     std::string state_, body_, message_, failed_;
+    static constexpr uint64_t kFailedNoteMs = 60000;
+    uint64_t failedAt_ = 0;
+    bool failedRunning_ = false, probedRunning_ = false;   // whether the game ran when the command failed; at the last probe
     uint64_t runningSince_ = 0, windowSince_ = 0, noWindowSince_ = 0, hungSince_ = 0, goneAt_ = 0;
     bool wasRunning_ = false, hadWindow_ = false, seenProcess_ = false, updating_ = false;
     bool match_ = false, online_ = false, demo_ = false;

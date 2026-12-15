@@ -35,7 +35,20 @@ std::vector<std::wstring> PendingDeletes();
 setup::Context MakeContext();                      // for the current folder
 std::string WriteGate();                           // "" when writes to the current folder are allowed now
 std::string CachedGate();                          // the last poll's WriteGate (cheap)
-std::mutex& Tx();                                  // one setup transaction at a time
+// One setup transaction at a time. Whoever holds it is writing the game folder (setup, a Store job, plugin writes,
+// the 4 GB patch), and that is also seen from other processes: the phone helper does not start the game meanwhile.
+class TxMutex {
+public:
+    void lock();
+    bool try_lock();
+    void unlock();
+
+private:
+    std::mutex m_;
+};
+TxMutex& Tx();
+// True while any Melange process holds its Tx() (a named event, set while held).
+bool TxHeldAnywhere();
 
 void StartChannel();                               // the "setup" channel and its 2 s poll
 void PublishStatus();                              // push the status now (after a change)
