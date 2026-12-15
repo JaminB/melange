@@ -215,3 +215,61 @@ export function chat(m: Raw): Chat {
   }
   return { table: str(m.table).slice(0, 64), peers: Math.max(0, Math.floor(num(m.peers))), items };
 }
+
+// ---------------------------------------------------------------- setting up the lobby with AI (section 13)
+export interface AiChange { label: string; from: string; to: string; names: string }
+/** A proposal of rules. `id` and `rev` name exactly what is shown: a decision carries both. */
+export interface AiItem {
+  id: number;
+  rev: string;
+  status: "waiting" | "inuse";
+  /** "claude": the host asked, here or on the PC. "assistant": one connected to the game by itself. */
+  from: "claude" | "assistant";
+  title: string;
+  summary: string;
+  changes: AiChange[];
+  /** Changes left out of `changes`. */
+  more: number;
+  stale: boolean;
+  live: boolean;
+  undo: boolean;
+}
+export interface Ai {
+  can: "ok" | "setup" | "checking";
+  job: { n: number; steps: string[] } | null;
+  item: AiItem | null;
+  said: string;
+  error: string;
+}
+
+/** Words to or from the AI: control characters become spaces, the bidi controls go; trimmed and cut at `max` characters. */
+export function words(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  const text = v.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\u0000-\u0020\u007f-\u009f]+/g, " ").trim();
+  return [...text].slice(0, max).join("").trim();
+}
+const count = (v: unknown) => Math.max(0, Math.floor(num(v)));
+
+function aiItem(i: Raw): AiItem | null {
+  const n = num(i.id), rev = str(i.rev);
+  if (!(n >= 1) || !rev || rev.length > 128) return null;
+  if ((i.status !== "waiting" && i.status !== "inuse") || (i.from !== "claude" && i.from !== "assistant")) return null;
+  const rows = list(i.changes).map((c) => ({ label: words(c.label, 80), from: words(c.from, 40), to: words(c.to, 40), names: words(c.names, 160) })).filter((c) => c.label);
+  return {
+    id: n, rev, status: i.status, from: i.from, title: words(i.title, 80), summary: words(i.summary, 600), changes: rows.slice(0, 40),
+    more: count(i.more) + Math.max(0, rows.length - 40), stale: i.stale === true, live: i.live === true, undo: i.undo === true,
+  };
+}
+
+/** null: nothing to show. */
+export function ai(m: Raw): Ai | null {
+  if (m.can !== "ok" && m.can !== "setup" && m.can !== "checking") return null;
+  const job = m.job && typeof m.job === "object" ? (m.job as Raw) : null;
+  return {
+    can: m.can,
+    job: job && { n: count(job.n), steps: (Array.isArray(job.steps) ? job.steps : []).slice(-12).map((s) => words(s, 80)).filter(Boolean) },
+    item: aiItem(obj(m.item)),
+    said: words(m.said, 300),
+    error: /^[a-z_-]{1,24}$/.test(str(m.error)) ? str(m.error) : "",
+  };
+}

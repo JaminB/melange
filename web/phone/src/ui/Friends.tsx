@@ -4,9 +4,10 @@ import { useEffect, useState } from "preact/hooks";
 import { type Inbox, inviteKey, type InboxView } from "../app/inbox";
 import type { Invite } from "../app/invite";
 import { allow, notifyState } from "../app/push";
-import type { Session, View } from "../app/session";
+import { isAi, type Session, type View } from "../app/session";
 import { INVITE_STATE } from "../app/text";
 import { Picture } from "../juice/Art";
+import { LobbyAi } from "./LobbyAi";
 import { teamShape } from "./MapToken";
 import { TableTalk } from "./TableTalk";
 
@@ -69,6 +70,12 @@ export function Invites({ session, view, inbox }: { session: Session; view: View
   );
 }
 
+/** Why the last lobby or friend command was refused, if it was. */
+function refusal(view: View): string {
+  const last = view.asks.filter((c) => !isAi(c)).at(-1);
+  return last?.ok === false ? last.text : "";
+}
+
 const HOW = "Once you and a Steam friend have both turned this on, and had the game open at the same time, they show up here.";
 /** Invites that hold a seat while they are answered. */
 const HOLDING = ["sent", "accepted", "starting", "pc_off"];
@@ -80,7 +87,7 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
   // Home shows this instead of its tiles whenever there is a lobby: the controls are there also before the friends are.
   const social = view.social ?? { on: false, friends: [] };
   const state = lobby.state;
-  const refused = view.asks.at(-1)?.ok === false ? view.asks.at(-1)!.text : "";
+  const refused = refusal(view);
   const nameOf = (id: number) => social.friends.find((f) => f.id === id)?.name ?? "A friend";
   const full = lobby.members.length >= lobby.max;
   // The host's own "ready" is what starts the match, so it is not waited for.
@@ -134,6 +141,7 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
         {lobby.host && <button class="primary" data-action="start" disabled={!everyone} onClick={() => session.startMatch()}>Start the match</button>}
         {lobby.host && !everyone && <p class="note-line center" data-why>{reason}</p>}
       </section>
+      {lobby.host && state === "hosting" && <LobbyAi session={session} view={view} />}
       <TableTalk session={session} view={view} mood="lobby" />
       {lobby.host && social.on && (
         <section class="card" data-card="invite-friends">
@@ -176,7 +184,7 @@ export function Friends({ session, view }: { session: Session; view: View }) {
   const { social, lobby } = view;
   const [managing, setManaging] = useState(false);
   if (!social || (lobby && !lobby.available)) return null;
-  const refused = view.asks.at(-1)?.ok === false ? view.asks.at(-1)!.text : "";
+  const refused = refusal(view);
   const turnOn = () => {
     session.friendsOn(true);
     // From this tap, the browser will ask its own question about notifications.
