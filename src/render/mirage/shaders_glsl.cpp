@@ -507,6 +507,7 @@ void SyncContext() {
     if (g_glContext) {
         LOG_INFO("[shaders] new GL context: %zu GLSL programs will be relinked", g_linked.size());
         g_linked.clear();
+        for (auto& [p, prog] : g_progs) prog.linkedOk = false;
         g_active = nullptr;
         g_used = 0;
         g_cur[0] = g_cur[1] = nullptr;
