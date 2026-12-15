@@ -95,7 +95,10 @@ public:
             if (cmd == "forget") return Forget();
             if (cmd == "pair") StartPairing();
             const uint64_t now = Now();
-            if (!secret_.empty() && now >= expires_) EndPairing();
+            if (!secret_.empty() && now >= expires_) {
+                EndPairing();
+                GiveBackJoin(true);
+            }
             if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
             relay_.Tick(now);
             UpdateProblem(now);
@@ -103,6 +106,7 @@ public:
         }
         relay_.Stop();
         EndPairing();   // a code that was on the screen is not left in status.json
+        GiveBackJoin(false);   // the next start lets the phone paired before in again
         // No phone ever paired (the code ran out, or was closed): nothing to keep Oasis on for, and no button to forget.
         if (!Paired()) RestoreOasis(cfg_.dataDir);
         running_ = false;
@@ -129,6 +133,7 @@ private:
         RestoreOasis(cfg_.dataDir);
         have_ = false;
         keys_ = {};
+        oldJoin_.clear();
         secret_.clear();
         link_.clear();
         channel_.Reset();
@@ -184,9 +189,12 @@ private:
         expires_ = Now() + static_cast<uint64_t>(cfg_.pairingMs);
         expiresUnix_ = UnixMs() + static_cast<uint64_t>(cfg_.pairingMs);
         // "Connect a different phone": the phone paired now must not keep getting into the room (and knocking the
-        // new one off as the newer socket), so its join token is revoked before the code is shown.
-        if (Paired()) NewJoin();
-        else if (!relay_.Running()) StartRelay();
+        // new one off as the newer socket), so its join token is revoked before the code is shown. It is kept, and given
+        // back if the code is not used (GiveBackJoin).
+        if (Paired()) {
+            if (oldJoin_.empty()) oldJoin_ = keys_.join;
+            NewJoin();
+        } else if (!relay_.Running()) StartRelay();
         link_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + "#p=1&r=" + crypto::B64(keys_.room) + "&h=" + crypto::B64(keys_.helper.pub) + "&s=" + crypto::B64(secret_) +
                 "&j=" + crypto::B64(keys_.join);
         qr_ = QrJson(link_);
@@ -197,6 +205,17 @@ private:
         secret_.clear();
         link_.clear();
         qr_.clear();
+    }
+
+    // A code for a different phone ended unused (it ran out, or the helper quit): the phone paired before is still the
+    // paired one, so its join token is the room's again. restart: tell the relay now.
+    void GiveBackJoin(bool restart) {
+        if (oldJoin_.empty() || !Paired()) return;
+        keys_.join = std::move(oldJoin_);
+        oldJoin_.clear();
+        if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the join token given back");
+        if (restart) StartRelay();
+        Log("the code was not used: the paired phone is let in again");
     }
 
     // App messages go over the relay.
@@ -219,6 +238,7 @@ private:
         if (r == Channel::Result::Hello || r == Channel::Result::Refused) {
             if (paired) {
                 keys_.device = id.device;
+                oldJoin_.clear();   // the code was used: its join token is the room's now
                 if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the paired phone");
                 EndPairing();
                 justPaired_ = true;
@@ -316,6 +336,7 @@ private:
     Keys keys_;
     bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false;
     uint64_t expires_ = 0, expiresUnix_ = 0, downSince_ = 0;
+    std::string oldJoin_;   // the paired phone's join token while a code for a different phone is up
     std::string secret_, link_, qr_, status_, statusMsg_, problem_, pcProblem_, pairError_, relayError_;
 };
 }  // namespace

@@ -517,12 +517,34 @@ void TestHelper(const std::wstring& dir) {
         next.ws.Close();
     }
 
-    ph::WriteRequest(data, "forget");
+    // Nobody scans it: the phone paired before gets its way in back, when the helper quits with the code up...
+    Expect(ph::StopHelper(cfg.names), "asked to quit with a code for a different phone up");
     again.join();
+    cfg.pairingMs = 1500;
+    std::thread third([&] { rc = ph::RunHelper(cfg, stop); });
+    Expect(WaitFor([&] {
+               const json::Value s = status();
+               return B(s, "running") && B(s, "online") && B(s, "paired");
+           }),
+           "back after the unused code");
+    Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "the paired phone is let in again after an unused code");
+    phone.ws.Close();
+    // ...and when the code runs out.
+    ph::WriteRequest(data, "pair");
+    std::string url3;
+    Expect(WaitFor([&] { return !(url3 = S(status(), "link")).empty(); }), "another code for a different phone");
+    Expect(WaitFor([&] { return S(status(), "link").empty(); }), "the code runs out");
+    Expect(WaitFor([&] { return B(status(), "online"); }), "back on the relay after the code ran out");
+    Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "the paired phone is let in again after a code ran out");
+    phone.ws.Close();
+    cfg.pairingMs = 5 * 60 * 1000;
+
+    ph::WriteRequest(data, "forget");
+    third.join();
     {
         FakePhone forgotten;
         cr::Generate(&forgotten.key);
-        Expect(!forgotten.Join(cfg.relayUrl, room, j2), "a forgotten phone is turned away at the relay");
+        Expect(!forgotten.Join(cfg.relayUrl, room, j), "a forgotten phone is turned away at the relay");
     }
     ph::Keys k;
     Expect(!ph::LoadKeys(data, &k) && autostart == 0 && !B(status(), "paired"), "forget removes the pairing and the autostart");

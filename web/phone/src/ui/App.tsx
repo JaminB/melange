@@ -45,6 +45,7 @@ export function App({ session }: { session: Session }) {
         <section class="card" data-screen="problem">
           <p class="big-note" role="alert">{problem.text}</p>
           {problem.action === "scan" && <button class="primary" onClick={() => setConnecting(true)}>Scan a new code</button>}
+          {problem.action === "scan" && view.link === "ready" && <button class="quiet" data-action="dismiss" onClick={() => session.dismiss()}>OK</button>}
           {problem.action === "use-here" && <button class="primary" data-action="use-here" onClick={() => session.useHere()}>Use it here</button>}
           {problem.action === "reload" && <button class="primary" onClick={() => location.reload()}>Update now</button>}
         </section>

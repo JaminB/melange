@@ -133,6 +133,30 @@ test("a refused new code is still said once the working PC answers", async () =>
   await until(() => t.view.link === "ready", "ready");
   assert.equal(t.view.problem?.text, T.EXPIRED, "the refusal is not wiped by the old PC's ready");
   assert.equal(good.store.value.pending, undefined);
+  // The note does not hold the connected screen hostage: OK takes the player back to the PC that works.
+  t.dismiss();
+  assert.equal(t.view.problem, null);
+  assert.equal(t.view.link, "ready");
+  t.stop();
+});
+
+test("a new code that works is not given up when the scan's time runs out", async () => {
+  const good = await paired();
+  good.s.stop();
+  const other = world();
+  const t = new Session({
+    store: good.store, app: "t", helloRetryMs: 50, pendingMs: 150,
+    transport: (room, j) => (room === roomOf(other.link) ? other.transport : good.transport)(room, j),
+  });
+  await t.start();
+  await ready(t);
+  await t.pair(other.link);
+  await until(() => !good.store.value.pending && t.view.link === "ready", "paired with the new PC");
+  assert.equal(good.store.value.paired?.r, roomOf(other.link));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(t.view.problem, null, "no 'code ran out' after it worked");
+  assert.equal(t.view.link, "ready");
+  assert.equal(good.store.value.paired?.r, roomOf(other.link));
   t.stop();
 });
 

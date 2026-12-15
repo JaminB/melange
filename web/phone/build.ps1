@@ -9,8 +9,12 @@ $root = Split-Path (Split-Path $here -Parent) -Parent
 if (-not $Out) { $Out = Join-Path $here "dist" }
 if (-not $Tools) { $Tools = Join-Path $root "tools" }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out).TrimEnd('\', '/')
-# <Out> is deleted first: never the sources or a folder holding them.
+# <Out> is deleted first: never the sources or a folder holding them. Inside the app's folder only the two generated
+# ones may be used: dist\ and the tests' test\out\.
 if (("$here\").StartsWith("$Out\", [StringComparison]::OrdinalIgnoreCase)) { throw "-Out '$Out' holds the app's sources; pick an empty folder" }
+$inside = ("$Out\").StartsWith("$here\", [StringComparison]::OrdinalIgnoreCase)
+$generated = @("$here\dist\", "$here\test\out\") | Where-Object { ("$Out\").StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }
+if ($inside -and -not $generated) { throw "-Out '$Out' is inside the app's sources; use $here\dist or a folder outside it" }
 $node = Join-Path $Tools "node\node.exe"
 $esbuild = Join-Path $Tools "esbuild\esbuild.exe"
 foreach ($f in @($node, $esbuild, (Join-Path $here "node_modules\preact\package.json"))) {

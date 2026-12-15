@@ -92,6 +92,11 @@ export class Session {
     this.connect();
   }
 
+  /** "OK" on a note that leaves the app connected (a new code given up for the PC that works): back to the PC. */
+  dismiss() {
+    if (this.view.link === "ready" && this.view.problem?.action === "scan") this.set({ problem: null });
+  }
+
   wake() {
     this.transport?.wake();
   }
@@ -169,6 +174,7 @@ export class Session {
     if (e.type === "ready") {
       clearTimeout(this.helloTimer);
       if (this.saved.pending) {
+        clearTimeout(this.pendingTimer);   // the code worked: nothing to give up
         const { s: _used, ...paired } = this.saved.pending;
         this.saved = { identity: this.saved.identity, paired };
         await this.o.store.save(this.saved);
@@ -198,6 +204,7 @@ export class Session {
 
   /** The new code failed: fall back to the PC that already works, if any. */
   private async giveUpPending(problem: Problem) {
+    if (!this.saved.pending) return;   // confirmed meanwhile
     this.saved = { identity: this.saved.identity, paired: this.saved.paired };
     await this.o.store.save(this.saved);
     this.kept = this.saved.paired ? problem : null;
