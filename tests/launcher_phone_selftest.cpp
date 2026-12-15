@@ -1396,10 +1396,17 @@ void TestSocial(const std::wstring& dir) {
     run(3000);
     ben.inMatch = true;
     anna.Send("lobby.invite", "\"friend\":" + benId);
-    Expect(ben.Join(ben.Item()) == "in_match", "social: not while in a match");
+    const std::string notNow = ben.Item();
+    Expect(ben.Join(notNow) == "in_match", "social: not while in a match");
     run(3000);
     Expect(anna.InviteState() == "in_match", "social: and the host is told");
     ben.inMatch = false;
+    // Not final: out of the match, the same card's Join is taken up, and the host hears of that, not the old answer.
+    Expect(ben.Join(notNow) == "ok", "social: a Join after 'in a match' is taken up once free");
+    run(4000);
+    Expect(anna.InviteState() == "joined", "social: and the host hears it: " + anna.InviteState());
+    ben.Send("lobby.leave");
+    run(3000);
 
     // Host cancel.
     now += 30000;
@@ -1407,6 +1414,19 @@ void TestSocial(const std::wstring& dir) {
     const std::string invite = ben.Item();
     Expect(anna.Send("lobby.leave") == "ok" && steam.lobbies.empty(), "social: the host closes the lobby");
     Expect(ben.Join(invite) == "cancelled", "social: a cancelled invite cannot be joined");
+    // An invite answered "not now" is still open: closing the lobby takes it back too.
+    run(2000);
+    anna.Send("lobby.host");
+    run(3000);
+    now += 30000;
+    ben.inMatch = true;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    const std::string later = ben.Item();
+    Expect(ben.Join(later) == "in_match", "social: in a match again");
+    run(3000);
+    ben.inMatch = false;
+    Expect(anna.Send("lobby.leave") == "ok", "social: the host closes the lobby after a 'not now'");
+    Expect(ben.Join(later) == "cancelled", "social: and the invite answered 'not now' is taken back");
 
     // Expiry.
     run(2000);
@@ -1444,10 +1464,22 @@ void TestSocial(const std::wstring& dir) {
     ben.up = true;
     run(5000);
     Expect(anna.InviteState() == "full" && Has(S(ben.Lobby(), "note"), "full"), "social: a full lobby is said at both ends");
-
-    // Kept across a restart, mute, block, unfriend, off, forget.
     for (auto& [id, l] : steam.lobbies) l.members.erase("somebody");
     steam.names.erase("somebody");
+
+    // The lobby closes while the friend's game is starting: the join finds it gone, and says so (not "full").
+    now += 30000;
+    ben.up = false;
+    anna.Send("lobby.invite", "\"friend\":" + benId);
+    Expect(ben.Join(ben.Item()) == "ok", "social: accepted, the game starting");
+    Expect(anna.Send("lobby.leave") == "ok", "social: the host closes the lobby meanwhile");
+    ben.up = true;
+    run(5000);
+    Expect(Has(S(ben.Lobby(), "note"), "closed") && !Has(S(ben.Lobby(), "note"), "full"), "social: the lobby is gone: " + S(ben.Lobby(), "note"));
+    anna.Send("lobby.host", "\"max\":2");
+    run(3000);
+
+    // Kept across a restart, mute, block, unfriend, off, forget.
     run(2000);
     ben.Start();
     Expect(ben.Friends().size() == 1, "social: links survive a restart");
@@ -1502,6 +1534,19 @@ void TestSocial(const std::wstring& dir) {
     Expect(mail.boxes.count(malls), "social: the box is still there meanwhile");
     run(3000);
     Expect(!mail.boxes.count(malls), "social: and is deleted once the relay is back");
+    // "Forget phone" with no helper running: every link goes at once, and the box is left for a helper to delete (one
+    // with no phone paired does only that).
+    const std::string cleos = cleo.Box();
+    Expect(!cleos.empty() && mail.boxes.count(cleos), "social: a box to forget");
+    cleo.social.reset();
+    Expect(ph::ForgetFriendsOffline(dir + L"\\cleo"), "social: forgotten with no helper, the box is left to delete");
+    cleo.Start();
+    Expect(cleo.Box().empty() && cleo.Friends().empty() && cleo.social->DropsPending(), "social: and nothing else is kept");
+    for (int i = 0; i < 10 && mail.boxes.count(cleos); ++i) {
+        now += 500;
+        cleo.social->TickDrops();
+    }
+    Expect(!mail.boxes.count(cleos) && !cleo.social->DropsPending(), "social: a helper with no phone deletes it");
 
     // Steam does not make a new lobby friends-only: it is not kept as the phone's table.
     mallory.friendsOnlyFails = true;

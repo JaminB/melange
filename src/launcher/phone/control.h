@@ -28,8 +28,9 @@ bool Paired(const std::wstring& dataDir);
 void EnsureRunning(const std::wstring& gameDir);
 // Melange's window is closing. With no phone paired the code on it is cancelled and Oasis put back.
 void CloseUnpaired(const std::wstring& dataDir = DataDir(), const Names& n = {});
-// The player removed Melange: no helper, no pairing, no start with Windows.
-void ForgetPhone();
+// "Forget phone" with no helper running, or the player removed Melange: no helper, no pairing, no friends' links, no start
+// with Windows. `gameDir`: where a helper can be started to delete the friends' mailbox at the relay (empty: none is).
+void ForgetPhone(const std::wstring& gameDir = {});
 
 // Stops the helper while Melange's files are being replaced or removed (it runs from the game folder), and starts it
 // again afterwards.

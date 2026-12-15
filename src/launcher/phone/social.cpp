@@ -31,7 +31,10 @@ bool Token(const std::string& s) {
     return s.size() >= 16 && s.size() <= 64 && crypto::UnB64(s, &raw);
 }
 std::string HashOf(const std::string& token) { return crypto::B64(crypto::Sha256(token)); }
-bool Waiting(const std::string& s) { return s == "sent" || s == "pc_off" || s == "starting" || s == "accepted"; }
+// Still open: answered "not now" (busy, in_match) included, since the friend's card stays and they may join once free.
+bool Waiting(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match" || s == "starting" || s == "accepted"; }
+// Not taken up yet: these run out with the invite.
+bool Unanswered(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match"; }
 }  // namespace
 
 Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io_(std::move(io)), dir_(std::move(dataDir)), t_(times) { Load(); }
@@ -116,6 +119,24 @@ void Social::RetryDrops() {
     drops_.erase(std::remove_if(drops_.begin(), drops_.end(), [&](const auto& d) { return Gone(io_.mail("DELETE", d.first, d.second, {}, &reply)); }),
                  drops_.end());
     if (drops_.size() != had) Save();
+}
+
+void Social::TickDrops() {
+    const uint64_t now = Now();
+    if (!drops_.empty() && now >= dropAt_) {
+        dropAt_ = now + static_cast<uint64_t>(t_.mailMs);
+        RetryDrops();
+    }
+}
+
+bool ForgetFriendsOffline(const std::wstring& dataDir) {
+    SocialIo io;
+    io.mail = [](const char*, const std::string&, const std::string&, const std::string&, std::string*) { return 0; };
+    io.clock = [] { return static_cast<uint64_t>(GetTickCount64()); };
+    io.log = [](const std::string&) {};
+    Social s(std::move(io), dataDir);
+    s.Forget();
+    return s.DropsPending();
 }
 
 void Social::Forget() {
@@ -364,6 +385,28 @@ void Social::EndGoal(const char* reply, const std::string& note) {
     note_ = note;
 }
 
+// The host takes its invites back when its lobby closes (or its match starts): a join that fails after that found the
+// lobby gone. The game cannot say which (full, closed and gone are one failure to it), so the mailbox is asked.
+bool Social::TakenBack(const std::string& sid, const std::string& inv) {
+    const Friend* f = Find(sid);
+    std::string text;
+    json::Value v;
+    json::Error e;
+    if (!f || !f->Linked() || box_.empty() || io_.mail("GET", box_, owner_, {}, &text) != 200 || !json::Parse(text, &v, &e, 1u << 20)) return false;
+    const json::Value* items = v.Get("items");
+    if (!items || !items->IsArray()) return false;
+    for (const json::Value& i : items->items) {
+        json::Value m;
+        if (Str(i, "from") == HashOf(f->token) && Unseal(*f, Str(i, "data", 4096), &m) && Str(m, "t") == "cancel" && Str(m, "inv") == inv) return true;
+    }
+    return false;
+}
+
+void Social::FailJoin(const std::string& note) {
+    if (TakenBack(goal_.sid, goal_.inv)) return EndGoal("gone", "That lobby has closed.");
+    EndGoal("failed", note);
+}
+
 // The game takes one lobby request at a time, and can still be finishing the join when the player taps Ready.
 void Social::Ready() {
     if (!readyUntil_) return;
@@ -384,7 +427,10 @@ void Social::Advance() {
     if (goal_.kind == Goal::Kind::None) return;
     const uint64_t now = Now();
     const bool join = goal_.kind == Goal::Kind::Join;
-    if (now >= goal_.deadline) return EndGoal("failed", "Your game didn't get ready in time. Look at your PC, then try again.");
+    if (now >= goal_.deadline) {
+        const std::string late = "Your game didn't get ready in time. Look at your PC, then try again.";
+        return join ? FailJoin(late) : EndGoal("failed", late);
+    }
     if (!io_.gameUp() || !lobbyKnown_) return;
     // A lobby is there before the game's own operation is done: it may still be making it friends-only, or finishing
     // the join, and either can still fail.
@@ -413,14 +459,13 @@ void Social::Advance() {
         if (op_.seq == goal_.seq && goal_.seq >= 0) {   // the game is working on it, or says how it went
             if (op_.pending) return;
             if (op_.error == "wrong_menu") return EndGoal("failed", "Go to the main menu on your PC, then try again.");
-            if (!op_.error.empty())
-                return EndGoal("failed", join ? "Couldn't join: that lobby is full or has closed." : "Couldn't open a lobby. Look at your PC.");
+            if (!op_.error.empty()) return join ? FailJoin("Couldn't join: that lobby is full or has closed.") : EndGoal("failed", "Couldn't open a lobby. Look at your PC.");
         }
         if (now - goal_.asked < static_cast<uint64_t>(t_.joinMs)) return;
-        return EndGoal("failed", join ? "Couldn't join that lobby." : "Couldn't open a lobby. Look at your PC.");
+        return join ? FailJoin("Couldn't join that lobby.") : EndGoal("failed", "Couldn't open a lobby. Look at your PC.");
     }
     if (goal_.tried && now - goal_.tried >= static_cast<uint64_t>(t_.joinMs))
-        return EndGoal("failed", join ? "Couldn't join that lobby." : "Couldn't open a lobby. Look at your PC.");
+        return join ? FailJoin("Couldn't join that lobby.") : EndGoal("failed", "Couldn't open a lobby. Look at your PC.");
     // Asked again each time round while the game is still on its way to its menus.
     if (!goal_.tried) goal_.tried = now;
     goal_.seq = -1;
@@ -670,10 +715,7 @@ void Social::Tick() {
             emptySince_ = 0;   // an empty list from this run of the game says nothing about the next
         }
     }
-    if (!drops_.empty() && now >= dropAt_) {
-        dropAt_ = now + static_cast<uint64_t>(t_.mailMs);
-        RetryDrops();
-    }
+    TickDrops();
     if (up && on_ && now >= friendsAt_) {
         friendsAt_ = now + static_cast<uint64_t>(t_.friendsMs);
         if (ReadFriends()) {
@@ -712,7 +754,7 @@ void Social::Tick() {
     bool open = false;
     for (Sent& s : sent_) {
         const uint64_t age = now - s.at;
-        if ((s.state == "sent" || s.state == "pc_off") && age >= static_cast<uint64_t>(t_.inviteTtlMs)) s.state = "expired";
+        if (Unanswered(s.state) && age >= static_cast<uint64_t>(t_.inviteTtlMs)) s.state = "expired";
         else if (Waiting(s.state) && age >= static_cast<uint64_t>(t_.inviteTtlMs) + static_cast<uint64_t>(t_.startMs)) s.state = "failed";
         open = open || Waiting(s.state);
     }

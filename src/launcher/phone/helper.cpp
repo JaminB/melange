@@ -32,6 +32,8 @@ namespace ini = melange::oasis::standalone::ini;
 namespace {
 
 uint64_t Now() { return GetTickCount64(); }
+// How long a helper with no phone stays to delete a forgotten mailbox at the relay.
+constexpr uint64_t kDropsMs = 10 * 60 * 1000;
 uint64_t UnixMs() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
@@ -158,6 +160,8 @@ public:
         cv_.notify_one();
     }
     void SetActive(bool on) { active_ = on; }   // a phone is paired
+    // Mailboxes a Forget could not delete at the relay yet (friends.bin keeps them): they are tried with no phone too.
+    bool DropsPending() const { return drops_; }
     void Stop() {
         {
             std::lock_guard lk(mx_);
@@ -170,6 +174,7 @@ public:
 private:
     void Loop(const SocialIo& io, const std::wstring& dataDir, const SocialTimes& times, int tickMs) {
         Social social(io, dataDir, times);
+        drops_ = social.DropsPending();
         for (;;) {
             std::deque<std::function<void(Social&)>> work;
             bool stop;
@@ -180,15 +185,18 @@ private:
                 stop = stop_;
             }
             for (auto& f : work) f(social);   // what was posted before Stop still runs (Forget)
+            drops_ = social.DropsPending();
             if (stop) return;
             if (active_) social.Tick();
+            else social.TickDrops();
+            drops_ = social.DropsPending();
         }
     }
     std::mutex mx_;
     std::condition_variable cv_;
     std::deque<std::function<void(Social&)>> q_;
     bool stop_ = false;
-    std::atomic<bool> active_{false};
+    std::atomic<bool> active_{false}, drops_{false};
     std::thread thread_;   // last: it uses the rest
 };
 
@@ -264,7 +272,9 @@ public:
             TendVideo(now);
             TendPower(now);
             TendSocial();
-            if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
+            // A mailbox still to delete keeps a helper with no phone for a while; autostart tries again at the next login.
+            const bool dropping = social_->DropsPending() && now - started < kDropsMs;
+            if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_ && !dropping) break;   // nothing to do
             if (now >= slow) {
                 slow = now + 1000;
                 TendGame(now);
@@ -284,6 +294,7 @@ public:
         GiveBackJoin(false);   // the next start lets the phone paired before in again
         // No phone ever paired (the code ran out, or was closed): nothing to keep Oasis on for, and no button to forget.
         if (!Paired()) RestoreOasis(cfg_.dataDir);
+        if (!Paired() && dropsSeen_) cfg_.autostart(social_->DropsPending());
         running_ = false;
         WriteStatus(true);
         Log("phone helper exits");
@@ -308,6 +319,7 @@ private:
         game_.Disconnect();
         social_->Post([](Social& s) { s.Forget(); });
         social_->Stop();
+        const bool dropsLeft = social_->DropsPending();   // the relay out of reach: deleted by the next helper
         DeleteKeys(cfg_.dataDir);
         RestoreOasis(cfg_.dataDir);
         have_ = false;
@@ -316,7 +328,7 @@ private:
         secret_.clear();
         link_.clear();
         channel_.Reset();
-        cfg_.autostart(false);
+        cfg_.autostart(dropsLeft);
         running_ = false;
         justPaired_ = false;
         WriteStatus(true);
@@ -416,6 +428,7 @@ private:
 
     void TendSocial() {
         social_->SetActive(Paired());
+        dropsSeen_ |= social_->DropsPending();
         const bool here = (phoneHere_ && channel_.Up()) || directActive_;
         if (here != socialHere_) {
             socialHere_ = here;
@@ -666,8 +679,9 @@ private:
         const Channel::Result r = channel_.OnFrame(frame, id, Now(), &out, &paired);
         if (r == Channel::Result::Hello || r == Channel::Result::Refused) {
             if (paired) {
-                // Another phone: the old one holds the mailbox and the friends' keys, so both start over (section 11).
-                if (!keys_.device.empty() && keys_.device != id.device) social_->Post([](Social& s) { s.Forget(); });
+                // Another phone: the old one holds the mailbox and the friends' keys, so both start over (section 11). So
+                // does a phone paired where none was: one forgotten without this helper may have left them behind.
+                if (keys_.device != id.device) social_->Post([](Social& s) { s.Forget(); });
                 keys_.device = id.device;
                 oldJoin_.clear();   // the code was used: its join token is the room's now
                 if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the paired phone");
@@ -874,6 +888,7 @@ private:
     uint64_t expires_ = 0, expiresUnix_ = 0, runningSince_ = 0, downSince_ = 0;
     std::string oldJoin_;   // the paired phone's join token while a code for a different phone is up
     bool ownJoinDue_ = false;   // a phone was just paired with the link's J (SwitchToOwnJoin)
+    bool dropsSeen_ = false;   // friends.bin had a mailbox to delete while this helper ran
     std::string secret_, link_, qr_, status_, problem_, pcProblem_, pairError_, iniError_, gameError_, relayError_;
 };
 }  // namespace

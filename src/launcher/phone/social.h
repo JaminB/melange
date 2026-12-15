@@ -51,6 +51,9 @@ public:
     void SetPhoneHere(bool here) { phoneHere_ = here; }
     void Tick();
     void Forget();                                   // the mailbox and every link
+    // Only the boxes a Forget could not delete at the relay yet: what a helper with no phone paired still does.
+    void TickDrops();
+    bool DropsPending() const { return !drops_.empty(); }
 
 private:
     struct Friend {
@@ -107,6 +110,8 @@ private:
     void Advance();
     void Ready();
     void EndGoal(const char* reply, const std::string& note);
+    void FailJoin(const std::string& note);
+    bool TakenBack(const std::string& sid, const std::string& inv);
     std::string Command(const std::string& type, const json::Value& m);
     std::string Host(int max);
     std::string Invite(int friendId);
@@ -152,6 +157,10 @@ private:
     std::map<std::string, std::string> acks_;
     std::deque<std::string> ackOrder_;
 };
+
+// Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
+// kept there for the next helper to delete at the relay (nothing is sent from here). True: a box is left to delete.
+bool ForgetFriendsOffline(const std::wstring& dataDir);
 
 // The relay's mailbox over WinHTTP. `relayUrl`: wss://host (ws:// on this PC only).
 int MailRequest(const std::string& relayUrl, const char* method, const std::string& box, const std::string& bearer,

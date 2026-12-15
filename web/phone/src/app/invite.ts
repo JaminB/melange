@@ -35,6 +35,8 @@ export interface Invite {
   players: number;
   max: number;
   msLeft: number;
+  /** From a muted friend: shown, never notified (section 11). */
+  mute: boolean;
 }
 
 export type Reply = "declined" | "pc_off";
@@ -92,7 +94,7 @@ export async function liveInvites(mail: Mail, box: Box): Promise<Invite[]> {
     else if (m.t === "invite") {
       found.set(id, {
         inv: m.inv, item: item.id, friend: friend.id, name: friend.name,
-        players: Number(m.players) || 1, max: Number(m.max) || 4, msLeft: item.exp - box.now,
+        players: Number(m.players) || 1, max: Number(m.max) || 4, msLeft: item.exp - box.now, mute: friend.mute,
       });
     }
   }
@@ -104,7 +106,7 @@ export async function liveInvites(mail: Mail, box: Box): Promise<Invite[]> {
 export async function cancelledLately(mail: Mail, box: Box, ms = 60_000): Promise<boolean> {
   for (const item of box.items) {
     const friend = mail.friends.find((f) => f.hash === item.from);
-    if (!friend || !(box.now - item.at < ms)) continue;
+    if (!friend || friend.mute || !(box.now - item.at < ms)) continue;   // a muted friend's invite was never told
     const m = await open(friend.key, friend.box, mail.box, item.data);
     if (m?.t === "cancel") return true;
   }

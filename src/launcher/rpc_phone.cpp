@@ -122,7 +122,7 @@ void Connect(const Call&, Result& r, void*) {
 
 void Forget(const Call&, Result& r, void*) {
     if (phone::HelperRunning()) phone::WriteRequest(phone::DataDir(), "forget");
-    else phone::ForgetPhone();
+    else phone::ForgetPhone(app::GameDir());
     r.json = "{}";
 }
 }  // namespace

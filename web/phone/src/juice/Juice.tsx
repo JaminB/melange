@@ -65,6 +65,7 @@ function start(session: Session, inbox?: Inbox) {
     for (const i of inbox.view.invites) {
       if (rung.has(i.item)) continue;
       rung.add(i.item);
+      if (i.mute) continue;   // shown, never notified
       play("horn"); buzz([80, 60, 80, 60, 200]);
       line("invite", "good", `${i.name} wants to play!`, 5);
     }

@@ -637,7 +637,10 @@ The relay cannot check a Steam id (there is no publisher key), so it is never gi
   whose id is no longer in `friends.list` is deleted and its token revoked, the next time the game runs.
 - **Mute**: their invites arrive but never notify. **Block**: their token is revoked at the relay, their link and key
   are deleted, their cards are ignored; unblocking lets the two link again. **Switch off**, **Forget phone** or pairing
-  a different phone: the mailbox and every link are deleted.
+  a different phone: the mailbox and every link are deleted. The links go at once; a mailbox the relay could not be
+  told about then (it was out of reach, or no helper was running) is deleted by the next helper, which stays for up to
+  10 minutes with no phone for that and starts again at the next login until it is done. A phone paired after a Forget
+  starts with no links.
 
 ### Mailbox (relay)
 
@@ -698,7 +701,8 @@ Helper to phone, on `sync` and when changed:
 | `lobby` | `available`, `state` `"none"\|"starting"\|"hosting"\|"joined"\|"ingame"`, `host` bool, `max`, `ready` bool, `members` `[{"name","ready","you"}]`, `invites` `[{"friend","state"}]` (`state`: `sent`, `expired`, `cancelled` or a reply's `r`), `note` (plain words) |
 
 `invite.accept` is judged by the PC, which reads its own mailbox: `expired`, `cancelled`, `in_match`, `busy` (already in
-another lobby, or starting one), `duplicate` (already accepted: `ok`, nothing is done twice). Other codes: `off`,
+another lobby, or starting one; both are replied to the host, and are not final: the invite stays open on both sides, so
+a later Join is still taken up), `duplicate` (already accepted: `ok`, nothing is done twice). Other codes: `off`,
 `no_friend`, `full`, `rate`, `not_hosting`, `no_lobby`, `no_game`.
 
 - **Starting the game**: a host or join request with the game closed asks the helper to start it (section 10) and waits

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "launcher/phone/helper.h"
+#include "launcher/phone/social.h"
 #include "launcher/phone/store.h"
 #include "launcher/util.h"
 #include "tools/json_mini.h"
@@ -122,13 +123,22 @@ void CloseUnpaired(const std::wstring& dataDir, const Names& n) {
     RestoreOasis(dataDir);
 }
 
-void ForgetPhone() {
+void ForgetPhone(const std::wstring& gameDir) {
     StopHelper();
-    SetAutostart(false, {}, {});
+    // The friends' side too (section 11): no link is kept for a phone paired later. The mailbox is deleted at the relay
+    // by a helper: started now when there is one to start, and again at each login until it is gone.
+    const bool boxLeft = ForgetFriendsOffline(DataDir());
     DeleteKeys(DataDir());
     RestoreOasis(DataDir());
     DeleteFileW((DataDir() + L"\\status.json").c_str());
     DeleteFileW((DataDir() + L"\\request.json").c_str());
+    const std::wstring exe = HelperExe(gameDir);
+    if (boxLeft && !gameDir.empty() && FileExists(exe)) {
+        SetAutostart(true, exe, gameDir);
+        SpawnHelper(exe, gameDir);
+    } else {
+        SetAutostart(false, {}, {});
+    }
 }
 
 Paused::Paused(std::wstring gameDir) : game_(std::move(gameDir)) { StopHelper(); }

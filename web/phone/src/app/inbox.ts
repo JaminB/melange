@@ -21,6 +21,10 @@ export interface InboxView {
 }
 
 export const inviteKey = (i: Invite) => `${i.friend}:${i.inv}`;
+/** The invite a push tells of: the newest one not answered nor told yet. A muted friend's invites arrive but never notify:
+ *  the relay does not ring for them, and nor does a push that came for something else. */
+export const toTell = (live: Invite[], s: Pick<Stored, "done" | "told">) =>
+  live.filter((i) => !i.mute && !s.done.includes(inviteKey(i)) && !s.told.includes(inviteKey(i))).at(-1);
 
 /** Two lists of invite keys as one, oldest first, the last 50. */
 export const union = (a: string[], b: string[]) => [...a, ...b.filter((k) => !a.includes(k))].slice(-50);

@@ -1,7 +1,7 @@
 // Invites on the phone (protocol section 11): what is sealed, which invites are live, and Join held until the PC answers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Inbox, type Stored } from "../../src/app/inbox";
+import { Inbox, type Stored, toTell } from "../../src/app/inbox";
 import { cancelledLately, liveInvites, type Mail, open, seal } from "../../src/app/invite";
 import { memoryValue } from "../../src/app/kv";
 import { lobby, social } from "../../src/app/messages";
@@ -55,6 +55,20 @@ test("live invites: a friend's, unexpired, not cancelled, named from this phone'
   await r.add("i5", invite("d"), "h-anna", -1);
   const live = await liveInvites(mail, { now: r.now, items: r.items });
   assert.deepEqual(live.map((i) => [i.inv, i.name, i.item]), [["a", "Anna", "i1"]]);
+});
+
+test("a muted friend's invite is there, and never told", async () => {
+  const r = relay();
+  const mail: Mail = { url: "http://relay", box: PC.mail.box, owner: PC.mail.owner, friends: [{ ...PC.friends[0], mute: true, key: await key() }] };
+  await r.add("i1", invite("a"));
+  await r.add("i2", { t: "cancel", inv: "z" });
+  const live = await liveInvites(mail, { now: r.now, items: r.items });
+  assert.deepEqual(live.map((i) => [i.inv, i.mute]), [["a", true]], "shown in the app");
+  assert.equal(toTell(live, { done: [], told: [] }), undefined, "a push about something else does not tell it");
+  assert.equal(await cancelledLately(mail, { now: r.now, items: r.items }), false, "nor its taking back");
+  const unmuted = await liveInvites({ ...mail, friends: [{ ...mail.friends[0]!, mute: false }] }, { now: r.now, items: r.items });
+  assert.equal(toTell(unmuted, { done: [], told: [] })?.inv, "a");
+  assert.equal(toTell(unmuted, { done: [], told: ["1:a"] }), undefined, "told once");
 });
 
 test("the inbox: join is kept until the PC answers, decline tells the friend, off forgets", async () => {
