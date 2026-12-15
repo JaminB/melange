@@ -94,9 +94,10 @@ export function TableTalk({ session, view, mood }: { session: Session; view: Vie
             ))}
           </div>
           {senders.map(([from, name]) => (
-            <button key={from} data-action="talk-mute" data-friend={name} aria-pressed={table.muted.has(from)}
+            // A friend muted in Friends stays muted whatever is pressed here: said so, not offered.
+            <button key={from} data-action="talk-mute" data-friend={name} aria-pressed={muted(from)} disabled={friendMuted(from)}
               onClick={() => { table.muted.has(from) ? table.muted.delete(from) : table.muted.add(from); redraw((n) => n + 1); }}>
-              {table.muted.has(from) ? `Unmute ${name}` : `Mute ${name} for this match`}
+              {friendMuted(from) ? `${name} is muted in Friends` : table.muted.has(from) ? `Unmute ${name}` : `Mute ${name} for this match`}
             </button>
           ))}
         </div>
