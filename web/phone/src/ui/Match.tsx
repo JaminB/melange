@@ -13,6 +13,7 @@ import { NotifyOffer } from "./Notify";
 import { WorldMap } from "./Orders";
 import { planWords, PlanView, usePlanner } from "./Plan";
 import { Postcard, useSnapshot } from "./Postcard";
+import { GameControl } from "./Power";
 import { PuzzleBoard } from "./Puzzle";
 import { rememberTeam } from "./Home";
 
@@ -23,7 +24,7 @@ const firstMatch = () => { try { return localStorage.getItem(FIRST) !== "done"; 
 const PLAN_WAIT_MS = 3000;
 
 export function Match({ session, view }: { session: Session; view: View }) {
-  const { status, turn, puzzle } = view;
+  const { status, turn, puzzle, game } = view;
   const [step, setStep] = useState<Step>("walk");
   const [ahead, setAhead] = useState(false);
   const [hints, setHints] = useState(firstMatch);
@@ -122,6 +123,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
           {offer}
         </>
       )}
+      {game && !brain && <GameControl session={session} view={view} quiet />}
     </div>
   );
 }

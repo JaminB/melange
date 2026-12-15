@@ -63,6 +63,12 @@ public:
     // Once a turn of the phone's own. `turnBegan` returns false when the word did not leave this PC (the relay is
     // down): it is asked again at the next poll of the same turn.
     void SetNotify(std::function<bool()> turnBegan) { notify_ = std::move(turnBegan); }
+    // Start or restart the game (section 10): returns the ack code. Left out: the helper cannot.
+    using GameCommand = std::function<std::string(bool restart, double rev)>;
+    void SetGameCommand(GameCommand run) { gameCommand_ = std::move(run); }
+    void SetGameMessage(const std::string& message);   // the `game` message, sent when it changes and on `sync`
+    bool Online() const { return online_; }           // the match being played has other players
+    bool Demo() const { return demo_; }               // the menu's attract demo is running
 
     void SetConnected(bool connected);                 // the Oasis link
     void SetProblem(const std::string& words);         // something the player should do, or ""
@@ -152,6 +158,9 @@ private:
     std::vector<Weapon> weapons_;
     Terrain terrain_;
     std::function<bool()> notify_;
+    GameCommand gameCommand_;
+    std::string gameMsg_;
+    bool online_ = false, demo_ = false;
     std::string notified_;   // the turn it was last called for
     std::string thingsMsg_, pendingThings_;   // "" until there has been one
     double water_ = -1e30;

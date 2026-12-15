@@ -296,13 +296,15 @@ set(LOG_EXPORT_CORE_SOURCES
 set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislink/link.cpp)
 set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
     src/launcher/phone/puzzles.cpp src/launcher/phone/brain.cpp src/launcher/phone/game.cpp src/launcher/phone/relay.cpp
-    src/launcher/phone/helper.cpp src/launcher/phone/third_party/qrcodegen.cpp)
+    src/launcher/phone/helper.cpp src/launcher/phone/third_party/qrcodegen.cpp src/launcher/phone/power.cpp
+    src/launcher/phone/pc_game.cpp src/launcher/setup/running.cpp
+    src/oasis/standalone/game_lock.cpp)
 
 # Melange.exe: the desktop app. The standalone Oasis server plus setup, plugins and the Store, shown in WebView2.
 include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
-    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp
+    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp src/launcher/launch.cpp
     src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/bridge.cpp
     ${OASISLINK_SOURCES} ${PHONE_SOURCES} src/launcher/phone/control.cpp src/launcher/phone/main_phone.cpp src/launcher/rpc_phone.cpp
     ${LAUNCHER_CORE_SOURCES}
@@ -390,7 +392,10 @@ target_include_directories(launcher_phone_selftest PRIVATE src src/sdk)
 target_compile_definitions(launcher_phone_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(launcher_phone_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
-target_link_libraries(launcher_phone_selftest PRIVATE oasis_core civetweb winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32 ws2_32)
+target_link_libraries(launcher_phone_selftest PRIVATE oasis_core civetweb winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32 ws2_32 user32)
+# The stand-in game it starts, closes and ends, as <a folder of its own>\WormsMayhem.exe.
+add_dependencies(launcher_phone_selftest phone_test_window)
+target_compile_definitions(launcher_phone_selftest PRIVATE MELANGE_TEST_GAME="$<TARGET_FILE:phone_test_window>")
 
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)

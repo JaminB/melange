@@ -1,16 +1,46 @@
-// A stand-in game window for the phone's live video tests (web/phone/test/full-turn.mjs and video-bench.mjs copy it to
+// A stand-in game window for the phone's tests of live video and of starting and restarting the game (web/phone/test/full-turn.mjs and video-bench.mjs copy it to
 // <scratch game folder>\WormsMayhem.exe). The top quarter is the wall clock in milliseconds as 32 black or white blocks
 // (most significant first), so a viewer on this PC can read each decoded frame's age; below it, moving bars. With --cover
 // a red topmost window of the same size sits over the middle: it must not show up in the capture.
 // Usage: phone_test_window [--seconds n] [--width w] [--height h] [--cover]
+// Started as a stand-in game it gets no arguments: a file fake-game.txt beside it says how it behaves, in words:
+// ignore-close (WM_CLOSE does nothing), hang (stops answering after a second), crash (ends like an access violation after
+// two). Each start adds a line to fake-game.log there.
 #include <windows.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 namespace {
 int g_width = 1280, g_height = 720;
+bool g_ignoreClose = false, g_hang = false, g_crash = false;
+
+std::wstring Beside(const wchar_t* name) {
+    wchar_t path[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    std::wstring s(path, n);
+    return s.substr(0, s.find_last_of(L'\\') + 1) + name;
+}
+
+void Behave() {
+    FILE* f = nullptr;
+    if (!_wfopen_s(&f, Beside(L"fake-game.txt").c_str(), L"rb") && f) {
+        char text[256] = {};
+        const size_t n = fread(text, 1, sizeof text - 1, f);
+        fclose(f);
+        const std::string words(text, n);
+        g_ignoreClose = words.find("ignore-close") != std::string::npos;
+        g_hang = words.find("hang") != std::string::npos;
+        g_crash = words.find("crash") != std::string::npos;
+    }
+    if (!_wfopen_s(&f, Beside(L"fake-game.log").c_str(), L"ab") && f) {
+        fputs("start\n", f);
+        fclose(f);
+    }
+}
 
 uint32_t UnixMs() {
     FILETIME ft;
@@ -46,6 +76,7 @@ void Draw(HWND w) {
 
 LRESULT CALLBACK Proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_DESTROY) PostQuitMessage(0);
+    if (m == WM_CLOSE && g_ignoreClose) return 0;
     return DefWindowProcW(w, m, wp, lp);
 }
 }  // namespace
@@ -59,6 +90,7 @@ int main(int argc, char** argv) {
         else if (i + 1 < argc && !std::strcmp(argv[i], "--width")) g_width = std::atoi(argv[++i]);
         else if (i + 1 < argc && !std::strcmp(argv[i], "--height")) g_height = std::atoi(argv[++i]);
     }
+    Behave();
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     WNDCLASSW wc{};
     wc.lpfnWndProc = Proc;
@@ -84,7 +116,10 @@ int main(int argc, char** argv) {
     const ULONGLONG until = GetTickCount64() + static_cast<ULONGLONG>(seconds) * 1000;
     const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     MSG m{};
+    const ULONGLONG started = GetTickCount64();
     while (GetTickCount64() < until) {
+        if (g_crash && GetTickCount64() - started >= 2000) ExitProcess(0xC0000005);   // no Windows error box
+        if (g_hang && GetTickCount64() - started >= 1000) Sleep(INFINITE);
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
             if (m.message == WM_QUIT) return 0;
             DispatchMessageW(&m);

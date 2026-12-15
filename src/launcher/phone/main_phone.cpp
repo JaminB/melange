@@ -1,17 +1,24 @@
 #include "launcher/phone/main_phone.h"
 
 #include <windows.h>
+#include <objbase.h>
 
 #include <atomic>
 
+#include "launcher/app.h"
 #include "launcher/phone/control.h"
 #ifdef MELANGE_PHONE_DIRECT
 #include "launcher/phone/direct_rtc.h"
 #include "launcher/phone/firewall.h"
 #endif
 #include "launcher/phone/helper.h"
+#include "launcher/phone/pc_game.h"
+#include "launcher/launch.h"
 #include "launcher/settings.h"
+#include "launcher/setup/detect.h"
 #include "launcher/setup/running.h"
+#include "oasis/standalone/register.h"
+#include "version.h"
 #include "launcher/util.h"
 
 // The addresses built into the helper (CMake: MELANGE_PHONE_APP_URL, MELANGE_PHONE_RELAY_URL).
@@ -33,7 +40,52 @@ std::string LoadPack(const std::wstring& gameDir) {
     return data ? std::string(static_cast<const char*>(data), SizeofResource(nullptr, r)) : std::string();
 }
 
+constexpr ULONGLONG kTxWaitMs = 150000;
+
+// launcher.launch for the phone (protocol section 10). "" once asked for, else plain words. No argument comes from the phone.
+// `quit`: the helper's quit event, which ends a wait (setup stops the helper while it holds the folder).
+std::string StartForPhone(const std::wstring& game, const std::wstring& quit) {
+    if (!FileExists(game + L"\\WormsMayhem.exe")) return "The game isn't in its folder any more. Open Melange on your PC.";
+    if (setup::GameRunning(game)) return {};
+    // Melange.exe on this PC is writing the game folder (an install, a Store job, a plugin, the checks after the game
+    // closed): its own Play waits for that, and so does this. It runs on its own thread, and the phone is shown
+    // "starting" meanwhile; the wait is shorter than Power's for a process (startMs), so a refusal is said, not a
+    // "didn't start". A restart has closed the game by now: giving up at once would leave it closed.
+    for (const ULONGLONG until = GetTickCount64() + kTxWaitMs; app::TxHeldAnywhere();) {
+        HANDLE q = OpenEventW(SYNCHRONIZE, FALSE, quit.c_str());
+        const bool quitting = q && WaitForSingleObject(q, 0) == WAIT_OBJECT_0;
+        if (q) CloseHandle(q);
+        if (quitting || GetTickCount64() > until) return "Melange is still changing files in your game folder. Try again once it has finished.";
+        Sleep(250);
+    }
+    setup::Context ctx;
+    ctx.gameDir = game;
+    ctx.payloadDir = ExeDir();
+    ctx.selfExe = ExePath();
+    ctx.version = MELANGE_VERSION;
+    ctx.logsDir = oasis::standalone::LogsDir(game);
+    ctx.storeOf = [](const std::wstring& dir) { return setup::StoreOf(dir, setup::SystemRegistry()); };
+    ApplyLaa(ctx);
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);   // ShellExecute may need it
+    std::string how, error;
+    StartGameProcess(nullptr, game, &how, &error);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return error;
+}
+
 #ifdef MELANGE_PHONE_TEST_HOOKS
+// Stands in for Steam in test builds: the stand-in exe the test put in its own game folder, and nothing else.
+std::string StartStandIn(const std::wstring& game) {
+    std::wstring cmd = L"\"" + game + L"\\WormsMayhem.exe\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, game.c_str(), &si, &pi)) return "no stand-in game";
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return {};
+}
+
 // Test builds only (CMake -DMELANGE_PHONE_TEST_HOOKS=ON; web/phone/test/full-turn.mjs): the addresses and the data folder
 // come from the environment, the direct connection is off unless MELANGE_PHONE_TEST_DIRECT=1 and then stays on this PC
 // (127.0.0.1, no STUN, so no firewall prompt), nothing is written to "start with Windows" and the game is taken to be running. Such a build
@@ -54,6 +106,20 @@ bool ApplyTestHooks(HelperConfig* c) {
     c->names.quit = L"Local\\Melange-Phone-Test-Quit-" + id;
     c->autostart = [](bool) {};
     c->gameRunning = [] { return true; };
+    // Never Steam and never the launcher's own start in a test build. MELANGE_PHONE_TEST_GAME=1: the phone may start and
+    // restart the stand-in game of the test's folder, with short waits.
+    c->pc.reset();
+    if (env(L"MELANGE_PHONE_TEST_GAME") == L"1") {
+        const std::wstring game = c->gameDir;
+        c->pc = std::make_shared<WinGame>(game, [game] { return StartStandIn(game); }, WinGame::SteamFn{});
+        c->gameRunning = [game] { return setup::GameRunning(game); };
+        c->powerTimes.probeMs = 300;
+        c->powerTimes.hungMs = 2000;
+        c->powerTimes.settledMs = 1000;
+        c->powerTimes.closeMs = 4000;
+        c->powerTimes.cooldownMs = 3000;
+        c->powerTimes.attempts = 20;
+    }
     c->direct = {};
     c->video = {};
 #ifdef MELANGE_PHONE_DIRECT
@@ -102,6 +168,7 @@ int Main(const std::vector<std::wstring>& args) {
     const std::wstring exe = HelperExe(c.gameDir), game = c.gameDir;
     c.autostart = [exe, game](bool on) { SetAutostart(on, exe, game); };
     c.gameRunning = [game] { return setup::GameRunning(game); };
+    if (!game.empty()) c.pc = std::make_shared<WinGame>(game, [game, quit = c.names.quit] { return StartForPhone(game, quit); }, [game] { return ReadSteam(game); });
 #ifdef MELANGE_PHONE_DIRECT
     // Only where the player has let this program through Windows Firewall (protocol section 8): no prompt can appear.
     if (FirewallState(ExePath()) == Firewall::Allowed) {

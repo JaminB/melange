@@ -85,6 +85,13 @@ try {
   helper.setGame("menu");
   await see('[data-screen="status"]');
   await shot("07-home", 800);
+  helper.push({ type: "game", state: "closed", rev: 1, canStart: true, canRestart: false, match: false, online: false });
+  await see('[data-game="closed"]');
+  await shot("07b-home-closed");
+  helper.push({ type: "game", state: "running", rev: 2, canStart: false, canRestart: true, match: false, online: false,
+    note: "The game is playing its demo because nobody has touched it. Press any key on your PC to get the menu back." });
+  await see("text=playing its demo");
+  await shot("07c-home-demo");
   await tap('[data-action="open-shelf"]');
   await see('[data-screen="trophies"]');
   await shot("09-shelf");

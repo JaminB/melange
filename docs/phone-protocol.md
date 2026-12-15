@@ -166,6 +166,7 @@ Phone to helper:
 | `sync` | `app` (app version). Answered by `status`, `state`, `turn`, `options`, then `puzzle` or `graded`, then `result`, as they apply, and the whole `terrain` when there is one. |
 | `order` | `id`, `turn`, `dest` `[x,y,z]` or null, `weapon`, `target` (worm id); with `stops` in `options` also `stops` `[[x,y,z], …]` (at most 3) and `fire` (below) |
 | `answer` | `id`, `turn`, `uci`, `at` (when the player tapped, in the PC's clock; left out while the phone does not know it) |
+| `game` | `id`, `action` `"start"\|"restart"`, `rev` (from the last `game`); `restart` also `"confirm": true` (section 10) |
 | `ping` | `t` (the phone's clock, ms). Answered by `pong`. No `id`, no `ack`. |
 
 Helper to phone:
@@ -173,6 +174,7 @@ Helper to phone:
 | Type | Fields |
 | --- | --- |
 | `status` | `game` `"closed"\|"menu"\|"lobby"\|"match"` (the helper sends no `lobby` yet), `controller` bool (this match has a phone team here), `message` (only when the player should do something on the PC; plain words, shown as they are) |
+| `game` | `state` `"closed"\|"starting"\|"running"\|"unresponsive"\|"crashed"`, `rev`, `canStart`, `canRestart`, `match`, `online`, `note` (section 10) |
 | `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `water`, `wind` `{"speed","dir"}` (below) |
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
 | `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (below; both `here` and `stops` may be left out) |
@@ -316,7 +318,8 @@ nearest land within 6 cells, and is ignored when there is none.
 `ack.code`: `ok`, `stale_turn`, `not_your_turn`, `bad_weapon`, `bad_target`, `bad_level`, `duplicate`,
 `too_late` (all from section 5), and from the helper itself `bad_move` (not a legal move of the puzzle),
 `not_ready` (no weapons known yet), `no_game` (the game cannot be reached), `no_mentat` (the plugin is off),
-`bad_request` (a malformed command) and `refused` (a code the helper does not know). `ok` is true only for `ok`.
+`bad_request` (a malformed command) and `refused` (a code the helper does not know); for `game` also `changed`,
+`busy`, `not_now` and `too_soon` (section 10). `ok` is true only for `ok`.
 
 `options` exist for the phone's own turns only. The helper keeps the last ones and the phone uses them to
 order the next turn (`turn` = `"next"`) while another team plays; before the phone's first turn of a match
@@ -509,3 +512,68 @@ still picture, stops nothing: the estimate only measures what arrives. `no_windo
 (the game has no window yet, or it closed) is tried again while the phone still wants video. `failed` (capture or
 encoding does not work on this PC) is tried once per connection.
 
+## 10. Starting and restarting the game
+
+The paired phone can start the game on its PC and restart it. Nothing else: it cannot close it, choose a match,
+press keys or name a program.
+
+**The helper outlives the game.** Once a phone is paired the helper is in the player's `Run` key (`MelangePhone`), so
+it starts when Windows does, and it stays when the game closes or crashes and when Melange's window is closed or was
+never opened. It is stopped only while an install or update replaces its files, and started again afterwards. A PC that
+is off, asleep or signed out cannot be woken from the phone: the app says it is waiting for the PC.
+
+**`game` message** (helper to phone): sent when anything in it changes, and on `sync`. A helper that sends none cannot
+start the game, and the app offers nothing.
+
+| `state` | Means |
+| --- | --- |
+| `closed` | No process of `<game>\WormsMayhem.exe`, and the last one the helper saw ended normally. |
+| `starting` | Asked for and not up yet, or closing on the way to a restart. |
+| `running` | The process is there and answering Windows. |
+| `unresponsive` | Its window has not answered for 15 s, or it has had no window for 15 s since it had one (3 minutes for a process that never had one). |
+| `crashed` | The last process ended with an exception code (`>= 0x80000000`) or `abort` (3). |
+
+- Only a process whose image is exactly `<game>\WormsMayhem.exe`, for the game folder the helper serves, counts.
+- `canStart`: `closed` or `crashed`. `canRestart`: `running` or `unresponsive`. Neither while an action is under way.
+- `match` (a match is being played; the menu's demo is not one) and `online` (with other players) are as last seen:
+  they are kept when a hung game stops answering.
+- `note`: plain words, shown as they are, or left out. What Steam is doing, why the last attempt failed, the demo, and
+  what still has to be done at the PC.
+- `rev`: changes whenever anything else in the message does. It starts at a random number.
+
+**Commands.** `game` with `action` and the `rev` of the last `game` message, answered by `ack`. A `restart` without
+`"confirm": true` is `bad_request`. The app asks first, saying that a match in progress is abandoned and, when
+`online`, that other players are in it.
+
+| `ack.code` | Why |
+| --- | --- |
+| `ok` | Accepted. What happens next is told by `game` messages. |
+| `changed` | `rev` is not the current one: the player decided about something that is no longer so. |
+| `busy` | A start or restart is already under way. |
+| `not_now` | `start` while it runs, or `restart` while it does not. |
+| `too_soon` | Less than 30 s since the last attempt ended, or 4 attempts in the last 15 minutes. |
+
+`rev` makes a command good only for what the player saw: one delayed by a bad link, re-sent after the helper restarted
+or replayed does nothing. The app re-sends an unanswered one for 20 s at most. A repeated `id` gets the same `ack`.
+Commands are accepted only on the authenticated channel of section 3, and no field of one reaches a command line or a
+file name.
+
+**Start** is the launcher's own (`launcher.launch`, shared code): the 4 GB setting is applied, then
+`steam://rungameid/70600` for a Steam copy, else `<game>\WormsMayhem.exe`. (Map packs are not built first: Melange.exe
+builds them when it is opened.) Then:
+
+- Steam not running: it is asked all the same, which starts it; the note says so. Not signed in, or a question on the
+  PC's screen, ends in the time limit, with a note saying to look at the PC.
+- Steam updating the game (its registry key or `appmanifest_70600.acf`): the note says so and the helper waits, up to
+  30 minutes.
+- No process within 3 minutes: the attempt is over, `closed`, with a note.
+- The process ends before the game is up: `crashed` or `closed`, with a note.
+
+**Restart.** The helper posts `WM_CLOSE` to the game's windows and waits 20 s. A process of the configured game folder
+that is still there is then ended (`TerminateProcess`, after its image path is checked again on the very handle that
+ends it); no other process is ever closed or ended. When it is gone, and Steam has noticed (at most 15 s), the game is
+started as above. A game that cannot be ended (run as administrator, for one) gives up after 10 s with a note.
+
+**Menus and the demo.** Left alone at its main menu the game plays a demo match. It counts as `running`, not as a
+match; the note says to press a key on the PC. Setting up a match or a lobby is not possible from the phone: the note
+at the menu says to start one on the PC with a team that plays from the phone.

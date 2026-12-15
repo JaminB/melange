@@ -8,6 +8,14 @@ export const UPDATE_PC = "Melange on your PC is out of date. Update Melange on y
 export const REPLACED = "Melange is now open in another window or on another phone.";
 export const NO_ROOM = "Can't find your PC yet. Keep Melange open on your PC. If this stays, press Connect phone and scan again.";
 
+export const NO_REPLY = "Your PC didn't answer. Look at what the game is doing, then try again.";
+
+/** What a restart costs, said before it is done. */
+export const restartWarning = (online: boolean) =>
+  online
+    ? "A match in progress is abandoned, and the other players in it are left without you."
+    : "If a match is in progress, it is abandoned.";
+
 const ACK: Record<string, string> = {
   stale_turn: "That turn is over.",
   not_your_turn: "It is not your turn.",

@@ -5,10 +5,12 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "launcher/phone/control.h"
 #include "launcher/phone/direct.h"
+#include "launcher/phone/power.h"
 #include "launcher/phone/video.h"
 
 namespace melange::launcher::phone {
@@ -30,6 +32,8 @@ struct HelperConfig {
     VideoFactory video;          // empty: no live video (it needs the direct connection)
     int videoRetryMs = 3000;     // the wait before looking for the game's window again
     int videoSlowMs = 10000;     // a line this long under kVideoSlowKbps stops the video
+    std::shared_ptr<PcGame> pc;  // empty: the phone cannot start or restart the game
+    PowerTimes powerTimes;
 };
 
 // Turns on what the helper needs in <game>\Melange.ini: [Oasis] Enabled and AutoStart, only where they are off, noting
