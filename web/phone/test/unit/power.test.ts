@@ -57,6 +57,7 @@ test("the game's state, one command at a time, re-sent for a while and no longer
 
   helper.push({ ...game, state: "running", rev: 42, canStart: false, canRestart: true, match: true, online: true });
   await until(() => s.view.game?.rev === 42, "running");
+  assert.equal(s.view.power, null, "an unanswered command is old news once the game has moved on");
   assert.ok(s.sendGame("restart"));
   await until(() => commands().length > sent, "the restart");
   const restart = commands().at(-1);
@@ -69,8 +70,10 @@ test("the game's state, one command at a time, re-sent for a while and no longer
   // The question was put at rev 43; an online match started before "Yes": the answer is about rev 43.
   helper.push({ ...game, state: "running", rev: 43, canStart: false, canRestart: true, match: false, online: false });
   await until(() => s.view.game?.rev === 43, "at the menu");
+  assert.equal(s.view.power?.text, "That has just changed. Look again.", "the change it was refused for does not hide the refusal");
   helper.push({ ...game, state: "running", rev: 44, canStart: false, canRestart: true, match: true, online: true });
   await until(() => s.view.game?.rev === 44, "in an online match");
+  assert.equal(s.view.power, null, "a later change does");
   const before = commands().length;
   assert.ok(s.sendGame("restart", 43));
   await until(() => commands().length > before, "the restart");

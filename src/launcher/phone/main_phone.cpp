@@ -40,13 +40,24 @@ std::string LoadPack(const std::wstring& gameDir) {
     return data ? std::string(static_cast<const char*>(data), SizeofResource(nullptr, r)) : std::string();
 }
 
+constexpr ULONGLONG kTxWaitMs = 150000;
+
 // launcher.launch for the phone (protocol section 10). "" once asked for, else plain words. No argument comes from the phone.
-std::string StartForPhone(const std::wstring& game) {
+// `quit`: the helper's quit event, which ends a wait (setup stops the helper while it holds the folder).
+std::string StartForPhone(const std::wstring& game, const std::wstring& quit) {
     if (!FileExists(game + L"\\WormsMayhem.exe")) return "The game isn't in its folder any more. Open Melange on your PC.";
     if (setup::GameRunning(game)) return {};
-    // Melange.exe on this PC is writing the game folder (an install, a Store job, a plugin): its own Play waits for that,
-    // and so does this.
-    if (app::TxHeldAnywhere()) return "Melange is changing files in your game folder. Try again in a moment.";
+    // Melange.exe on this PC is writing the game folder (an install, a Store job, a plugin, the checks after the game
+    // closed): its own Play waits for that, and so does this. It runs on its own thread, and the phone is shown
+    // "starting" meanwhile; the wait is shorter than Power's for a process (startMs), so a refusal is said, not a
+    // "didn't start". A restart has closed the game by now: giving up at once would leave it closed.
+    for (const ULONGLONG until = GetTickCount64() + kTxWaitMs; app::TxHeldAnywhere();) {
+        HANDLE q = OpenEventW(SYNCHRONIZE, FALSE, quit.c_str());
+        const bool quitting = q && WaitForSingleObject(q, 0) == WAIT_OBJECT_0;
+        if (q) CloseHandle(q);
+        if (quitting || GetTickCount64() > until) return "Melange is still changing files in your game folder. Try again once it has finished.";
+        Sleep(250);
+    }
     setup::Context ctx;
     ctx.gameDir = game;
     ctx.payloadDir = ExeDir();
@@ -157,7 +168,7 @@ int Main(const std::vector<std::wstring>& args) {
     const std::wstring exe = HelperExe(c.gameDir), game = c.gameDir;
     c.autostart = [exe, game](bool on) { SetAutostart(on, exe, game); };
     c.gameRunning = [game] { return setup::GameRunning(game); };
-    if (!game.empty()) c.pc = std::make_shared<WinGame>(game, [game] { return StartForPhone(game); }, [game] { return ReadSteam(game); });
+    if (!game.empty()) c.pc = std::make_shared<WinGame>(game, [game, quit = c.names.quit] { return StartForPhone(game, quit); }, [game] { return ReadSteam(game); });
 #ifdef MELANGE_PHONE_DIRECT
     // Only where the player has let this program through Windows Firewall (protocol section 8): no prompt can appear.
     if (FirewallState(ExePath()) == Firewall::Allowed) {

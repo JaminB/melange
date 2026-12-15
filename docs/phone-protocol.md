@@ -530,7 +530,7 @@ start the game, and the app offers nothing.
 | `closed` | No process of `<game>\WormsMayhem.exe`, and the last one the helper saw ended normally. |
 | `starting` | Asked for and not up yet, or closing on the way to a restart. |
 | `running` | The process is there and answering Windows. |
-| `unresponsive` | Its window has not answered for 15 s, or it has had no window for 3 minutes. |
+| `unresponsive` | Its window has not answered for 15 s, or it has had no window for 15 s since it had one (3 minutes for a process that never had one). |
 | `crashed` | The last process ended with an exception code (`>= 0x80000000`) or `abort` (3). |
 
 - Only a process whose image is exactly `<game>\WormsMayhem.exe`, for the game folder the helper serves, counts.

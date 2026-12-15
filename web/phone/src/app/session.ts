@@ -59,7 +59,8 @@ export interface View {
   answer: Command | null;
   /** The game on the PC; null until the PC says, or for good with a PC that cannot start it. */
   game: M.Power | null;
-  power: (Command & { sent: number }) | null;
+  /** `about`, once refused or unanswered: the `game` rev the refusal is about. A later one makes it old news. */
+  power: (Command & { sent: number; about?: number }) | null;
 }
 
 export interface SessionOptions {
@@ -440,7 +441,8 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null });
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null,
+        power: this.view.power?.ok === false ? null : this.view.power });
       void this.channel?.send({ type: "sync", app: this.o.app });
       this.ping();
       this.resend();
@@ -503,9 +505,13 @@ export class Session {
         this.tryDirect();
         return;
       }
-      case "game":
-        this.set({ game: M.power(m) });
+      case "game": {
+        const game = M.power(m);
+        // A refusal is about the state it was given in: once the game has moved on, it says nothing true.
+        const old = v.power?.ok === false && !!game && game.rev > (v.power.about ?? Infinity);
+        this.set(old ? { game, power: null } : { game });
         return;
+      }
       case "pong":
         return this.pong(m);
       case "video":
@@ -566,7 +572,11 @@ export class Session {
           return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : T.ackText(String(m.code ?? ""), String(m.message ?? "")) };
         };
         const power = done(v.power);
-        this.set({ order: done(v.order), answer: done(v.answer), power: power && { ...power, sent: v.power!.sent } });
+        this.set({
+          order: done(v.order), answer: done(v.answer),
+          // "changed": the PC's rev has already moved on from the command's, by one at least.
+          power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
+        });
       }
     }
   }
@@ -585,8 +595,14 @@ export class Session {
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
-      else this.set({ power: { ...power, ok: false, text: T.NO_REPLY } });
+      else this.set({ power: { ...power, ok: false, text: T.NO_REPLY, about: this.about(power, 0) } });
     }
+  }
+
+  /** The `game` rev a refused or unanswered command is about: its own, moved on by `ahead`, or the newest known. */
+  private about(c: Command, ahead: number): number {
+    const rev = typeof c.message.rev === "number" ? c.message.rev + ahead : 0;
+    return Math.max(rev, this.view.game?.rev ?? 0);
   }
 
   /** Start or restart the game. A restart has been confirmed by the player by the time this is called. `rev`: the `game`
