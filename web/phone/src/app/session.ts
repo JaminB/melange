@@ -23,6 +23,10 @@ export interface Command {
   /** null until the PC answers. */
   ok: boolean | null;
   text: string;
+  /** The ack's code, once there is one. */
+  code?: string;
+  /** An order for "next": the turn of this phone's own that it was given to, once that turn has started. */
+  for?: string;
 }
 
 export interface View {
@@ -104,7 +108,7 @@ export class Session {
     for (const f of this.listeners) f();
   }
 
-  private now() {
+  now() {
     return this.o.now?.() ?? Date.now();
   }
 
@@ -370,8 +374,12 @@ export class Session {
           if (turn.yours && v.options?.turn !== turn.turn) patch.options = null;
           if (v.graded && v.graded.turn !== turn.turn) patch.graded = null;
           if (v.answer && v.answer.message.turn !== turn.turn) patch.answer = null;
-          // An order given for "next" belongs to the turn that has just started.
-          if (v.order && v.order.message.turn !== turn.turn && !(v.order.message.turn === "next" && turn.yours)) patch.order = null;
+          // An order given for "next" waits through other teams' turns (it is still resent until acked), and belongs to
+          // the first turn of this phone's own that starts; once that turn is over it is gone too.
+          if (v.order && v.order.message.turn !== turn.turn) {
+            if (v.order.message.turn !== "next" || (v.order.for && v.order.for !== turn.turn)) patch.order = null;
+            else if (turn.yours && !v.order.for) patch.order = { ...v.order, for: turn.turn };
+          }
           if (turn.yours) patch.result = null;
         }
         this.set(patch);
@@ -393,7 +401,7 @@ export class Session {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
           const ok = m.ok === true || m.code === "duplicate";
-          return { ...c, ok, text: ok ? String(m.message ?? "") : T.ackText(String(m.code ?? ""), String(m.message ?? "")) };
+          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : T.ackText(String(m.code ?? ""), String(m.message ?? "")) };
         };
         this.set({ order: done(v.order), answer: done(v.answer) });
       }
@@ -448,12 +456,13 @@ export class Session {
     return true;
   }
 
-  sendAnswer(uci: string): boolean {
+  /** `tappedAt`: when the player played it, by `now()`, if it is sent later than that. */
+  sendAnswer(uci: string, tappedAt?: number): boolean {
     const { puzzle, answer, graded } = this.view;
     if (!puzzle || !puzzle.moves.includes(uci)) return false;
     if (graded?.turn === puzzle.turn || (answer && answer.message.turn === puzzle.turn && answer.ok !== false)) return false;
     // When the player tapped, in the PC's time: the move is judged by that, not by when it gets there.
-    const at = this.onPc(this.now());
+    const at = this.onPc(tappedAt ?? this.now());
     this.set({ answer: this.command({ type: "answer", turn: puzzle.turn, uci, ...(at === null ? {} : { at }) }) });
     return true;
   }

@@ -190,6 +190,40 @@ test("out of turn an order goes to the next turn; a new turn clears the old puzz
   s.stop();
 });
 
+test("an order for next waits through other teams' turns, unacked or not, and goes with the turn it was for", async () => {
+  const { s, helper } = await paired();
+  helper.nextTurn();
+  await until(() => s.view.turn?.turn === "1:2", "turn 2");
+  helper.dropAcks = true;
+  assert.ok(s.sendOrder(null, "bazooka", 4));
+  const id = s.view.order!.id;
+  helper.push({ type: "turn", turn: "1:5", phase: "ordering", yours: false, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:5", "a third team's turn");
+  assert.equal(s.view.order?.id, id, "still there");
+  const sent = helper.received.filter((m: { type: string }) => m.type === "order").length;
+  await until(() => helper.received.filter((m: { type: string }) => m.type === "order").length > sent, "still re-sent");
+  helper.dropAcks = false;
+  await until(() => s.view.order?.ok === true, "acked late");
+  helper.push({ type: "turn", turn: "1:6", phase: "ordering", yours: true, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:6", "ours");
+  assert.equal(s.view.order?.id, id, "it belongs to this turn");
+  helper.push({ type: "turn", turn: "1:7", phase: "ordering", yours: false, msLeft: 60000 });
+  await until(() => s.view.turn?.turn === "1:7", "after ours");
+  assert.equal(s.view.order, null, "and is gone with it");
+  s.stop();
+});
+
+test("an answer sent later than tapped says when it was tapped", async () => {
+  const { s, helper } = await paired();
+  await new Promise((r) => setTimeout(r, 50));
+  const tapped = s.now() - 2500;
+  assert.ok(s.sendAnswer("e2e4", tapped));
+  await until(() => helper.received.some((m: { type: string }) => m.type === "answer"), "the answer");
+  const sent = helper.received.find((m: { type: string }) => m.type === "answer");
+  assert.ok(Math.abs(sent.at - (tapped + PC_CLOCK)) < 250, `${sent.at - tapped - PC_CLOCK} ms off`);
+  s.stop();
+});
+
 test("a next-turn order needs no options of this turn, a current one does", async () => {
   const { s, helper } = await paired();
   helper.nextTurn();

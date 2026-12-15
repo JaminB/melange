@@ -10,6 +10,7 @@
 // and, for notifications, only when they are set up:
 //   pushKey, testOrigin          the VAPID public key; the tests' stand-in push service
 //   sub()/saveSub(s|null), pushedAt()/savePushedAt(ms)   stored (async)
+//   pinged(conn) -> ms           optional: when the runtime last answered a "ping" by itself
 //   push(endpoint) -> Promise<"ok"|"gone"|"failed">
 
 import { allowedEndpoint } from "./push.mjs";
@@ -22,6 +23,9 @@ export const LIMITS = {
   perSecond: 30,     // refill
   maxUnjoined: 8,
   pushGapMs: 20_000,
+  // A phone pings every 20 s: one not heard from for longer has perhaps lost its network with the app open, and its
+  // last "visible" is no longer believed.
+  heardMs: 45_000,
 };
 
 const CLOSE = 1008;
@@ -129,7 +133,9 @@ async function said(io, conn, role, data) {
     return;
   }
   if (role !== "host" || m?.t !== "notify") return;
-  if (peers(io, "phone").some((p) => live(io, p).visible)) return;   // they can see for themselves
+  // They can see for themselves, if that socket is still alive. Pings answered by the runtime are not messages here.
+  const heard = (p) => Math.max(live(io, p).seen ?? 0, io.pinged?.(p) ?? 0);
+  if (peers(io, "phone").some((p) => live(io, p).visible && io.now() - heard(p) < LIMITS.heardMs)) return;
   const sub = await io.sub(), last = await io.pushedAt();
   if (!sub || (last && io.now() - last < LIMITS.pushGapMs)) return;
   await io.savePushedAt(io.now());

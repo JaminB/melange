@@ -15,6 +15,10 @@ const EMPTY: PlanState = { marks: [], move: false, weapon: null, target: null, s
 const STORE = "melange.plan";
 const DEBOUNCE_MS = 400;
 const RETRY_MS = 1000;
+/** A plan the PC could not take just then (no game link, weapons not read yet) is sent again, a few times. */
+const AGAIN_MS = 2000;
+const AGAIN_TIMES = 5;
+const PASSING = ["no_game", "not_ready", "refused"];
 
 /** `turn`: the turn the plan was made in. */
 interface Kept { match: string; turn?: string; plan: PlanState; sent: string; last: Id | null }
@@ -56,12 +60,14 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
   const { options, world } = view;
   const set = (patch: Partial<PlanState>) => setPlan((p) => ({ ...p, ...patch }));
 
-  // Last turn's markers must not ride along into the next order; what is chosen for "next" stays when that turn starts.
+  // Last turn's markers must not ride along into the next order; what is chosen for "next" stays until that turn starts
+  // (other teams' turns may come first), and so does a plan for "next" still being made.
   const turnKey = view.turn?.turn;
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    if (!view.turn?.yours) setPlan((p) => ({ ...p, marks: [], move: false, target: null, stay: false, picked: false }));
+    const forNext = ahead || sentKey.current.includes('"turn":"next"');
+    if (!view.turn?.yours && !forNext) setPlan((p) => ({ ...p, marks: [], move: false, target: null, stay: false, picked: false }));
   }, [turnKey]);
   // A new match: nothing of the last one is kept. The same turn after a reload: the plan comes back, already saved (and a
   // plan saved for "next" comes back for the turn it was made for). A later turn of the same match keeps only the weapon.
@@ -146,6 +152,19 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
   useEffect(() => { if (match) keep({ match, turn: turnKey, plan, sent: sentKey.current, last: last.current }); }, [plan, match, turnKey]);
 
   const mine = view.order && view.order.id === sentId.current ? view.order : null;
+  const again = useRef({ key: "", times: 0 });
+  useEffect(() => {
+    if (mine?.ok !== false || !PASSING.includes(mine.code ?? "")) return;
+    if (again.current.key !== sentKey.current) again.current = { key: sentKey.current, times: 0 };
+    if (again.current.times >= AGAIN_TIMES) return;
+    const t = setTimeout(() => {
+      if (sentId.current !== mine.id) return;
+      again.current.times++;
+      sentKey.current = "";   // the same plan, sent again
+      latest.current();
+    }, AGAIN_MS);
+    return () => clearTimeout(t);
+  }, [mine?.id, mine?.ok]);
   // After a reload the PC's last ack is not known again: what was saved before it counts as saved.
   const reloaded = !sentId.current && !!key && key === sentKey.current;
   return {

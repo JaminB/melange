@@ -43,6 +43,8 @@ export class Room extends DurableObject {
         return btoa(String.fromCharCode(...d)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       },
       now: () => Date.now(),
+      // The last "ping" the runtime answered on its own (it does not wake the object), in ms; 0 for none.
+      pinged: (ws) => ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0,
       setAlarm: (at) => {
         ctx.waitUntil((async () => {
           const set = await ctx.storage.getAlarm();

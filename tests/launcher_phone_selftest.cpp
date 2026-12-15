@@ -362,12 +362,14 @@ void TestTurns() {
     {
         Rig r;
         r.Start();
+        const std::string first = r.Last("puzzle");
         r.brain.SetConnected(false);
         r.brain.SetConnected(true);
         r.brain.OnGameState(P(kSnapshot));
         r.out.clear();
         r.brain.Poll();
-        Expect(r.Last("puzzle").empty(), "a lost connection buys no second puzzle");
+        Expect(r.Last("puzzle").substr(0, first.rfind(",\"msLeft\"")) == first.substr(0, first.rfind(",\"msLeft\"")),
+               "a lost connection buys no second puzzle, only the same one again: " + r.Last("puzzle"));
         r.now += 66600;
         const json::Value a = r.Send(R"({"type":"answer","id":"late","turn":"3:7","uci":"e2e4"})");
         Expect(S(a, "code") == "too_late" && r.game.calls.empty(), "too late");
@@ -621,7 +623,11 @@ void TestThings() {
 void TestNotify() {
     Rig r;
     int told = 0;
-    r.brain.SetNotify([&] { ++told; });
+    bool relayUp = true;
+    r.brain.SetNotify([&] {
+        if (relayUp) ++told;
+        return relayUp;
+    });
     r.Start();
     auto state = [&](const char* turn, const char* phase, bool yours) {
         r.game.state = Mentat(turn, phase, yours, 60000);
@@ -639,6 +645,48 @@ void TestNotify() {
     Expect(told == 1, "not for another team's turn");
     state("7:3", "ordering", true);
     Expect(told == 2, "again for the next");
+    relayUp = false;
+    state("7:5", "ordering", true);
+    Expect(told == 2, "the relay is down: nothing left");
+    relayUp = true;
+    state("7:5", "ordering", true);
+    Expect(told == 3, "told once the relay is back, the same turn: " + std::to_string(told));
+    state("7:5", "ordering", true);
+    Expect(told == 3, "and only once");
+}
+
+// The game link drops and comes back within the same turn: the phone dropped its puzzle (game "closed"), so it is
+// sent again, and the grade once there is one; never a second puzzle.
+void TestReconnectRound() {
+    Rig r;
+    r.Start();
+    const std::string first = r.Last("puzzle");
+    Expect(!first.empty(), "a puzzle");
+    r.brain.SetConnected(false);
+    r.out.clear();
+    r.brain.SetConnected(true);
+    r.brain.OnGameState(P(kSnapshot));
+    r.now += 500;
+    r.brain.Poll();
+    const std::string again = r.Last("puzzle");
+    Expect(S(P(again), "puzzle") == S(P(first), "puzzle") && S(P(again), "turn") == "3:7", "the same puzzle again: " + again);
+    r.out.clear();
+    r.now += 500;
+    r.brain.Poll();
+    Expect(r.Last("puzzle").empty(), "once");
+
+    r.game.state = jm::Obj().Int("v", 1).Str("turn", "3:7").Str("phase", "ordering").Bool("yours", true).Int("msLeft", 80000).Int("team", 1)
+                       .Int("worm", 2).Raw("order", "null").Int("level", 4).Raw("result", "null").End();
+    r.now += 500;
+    r.brain.Poll();
+    Expect(N(P(r.Last("graded")), "level") == 4, "graded");
+    r.brain.SetConnected(false);
+    r.out.clear();
+    r.brain.SetConnected(true);
+    r.brain.OnGameState(P(kSnapshot));
+    r.now += 500;
+    r.brain.Poll();
+    Expect(N(P(r.Last("graded")), "level") == 4 && r.Last("puzzle").empty(), "the grade again, and no puzzle");
 }
 
 void TestTerrain() {
@@ -1210,6 +1258,7 @@ int main() {
     TestTerrain();
     TestThings();
     TestNotify();
+    TestReconnectRound();
     TestIni(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);

@@ -127,7 +127,9 @@ void Brain::SetConnected(bool connected) {
         ++epoch_;
         polling_ = readingOptions_ = readingTerrain_ = false;
         for (auto& [turn, r] : rounds_) r.sending = false;
-        // The rounds are kept: a lost connection must not buy a second puzzle for the same turn.
+        // The rounds are kept: a lost connection must not buy a second puzzle for the same turn. The phone hears the
+        // game "closed" and drops what it showed, so the round is sent again once the same turn is back.
+        reoffer_ = true;
         inMatch_ = mentatMissing_ = false;
         team_.clear();
         turn_.clear();
@@ -332,10 +334,7 @@ void Brain::OnMentat(const json::Value& s) {
         msLeft_ = ms;
         msLeftAt_ = clock_();
         if (news) SendTurn();
-        if (yours_ && phase_ == "ordering" && notified_ != turn_) {
-            notified_ = turn_;
-            if (notify_) notify_();
-        }
+        if (yours_ && phase_ == "ordering" && notified_ != turn_ && (!notify_ || notify_())) notified_ = turn_;
 
         const json::Value* level = s.Get("level");
         hasLevel_ = level && level->IsNumber() && level->number >= 1 && level->number <= 6;
@@ -350,6 +349,10 @@ void Brain::OnMentat(const json::Value& s) {
                 r.pending = 0;
                 SendGraded(turn_, r.level);
             }
+        }
+        if (reoffer_) {
+            reoffer_ = false;
+            ResendRound();
         }
     }
     if (const json::Value* r = s.Get("result"); r && r->IsObject()) OnResult(*r, turn_);
@@ -656,12 +659,16 @@ void Brain::Resync() {
     if (!terrain_.rows.empty()) send_(TerrainMsg(0, terrain_.rows.size()));
     if (!turnMsg_.empty() && !turn_.empty()) SendTurn();
     if (!optionsMsg_.empty() && (optionsTurn_ == turn_ || !yours_)) send_(optionsMsg_);
+    ResendRound();
+    // An earlier turn's result must not cover the turn that is being ordered now.
+    if (!resultMsg_.empty() && (resultTurn_ == turn_ || !yours_)) send_(resultMsg_);
+}
+
+void Brain::ResendRound() {
     if (auto it = rounds_.find(turn_); it != rounds_.end()) {
         if (it->second.level) SendGraded(turn_, it->second.level);
         else if (it->second.has && !it->second.closed && TurnMsLeft() > Reserve() && phase_ == "ordering") SendPuzzle(it->second);
     }
-    // An earlier turn's result must not cover the turn that is being ordered now.
-    if (!resultMsg_.empty() && (resultTurn_ == turn_ || !yours_)) send_(resultMsg_);
 }
 
 bool Brain::Order(const json::Value& m, const std::string& id, std::string* code) {

@@ -42,16 +42,18 @@ export function Match({ session, view }: { session: Session; view: View }) {
     try { localStorage.setItem(FIRST, "done"); } catch { /* shown again, then */ }
   }, [ordering]);
 
-  // "Play it!" sends the move only after the latest plan was sent: the PC takes them in that order.
-  const [pending, setPending] = useState<string | null>(null);
+  // "Play it!" sends the move only after the latest plan was sent: the PC takes them in that order. The move still says
+  // when it was tapped: it is judged by that, not by how long it waited here.
+  const [pending, setPending] = useState<{ uci: string; at: number } | null>(null);
   const play = (uci: string) => {
+    const at = session.now();
     planner.flush();
-    if (session.view.order?.ok === null) setPending(uci);
-    else session.sendAnswer(uci);
+    if (session.view.order?.ok === null) setPending({ uci, at });
+    else session.sendAnswer(uci, at);
   };
   useEffect(() => {
     if (!pending) return;
-    const go = () => { session.sendAnswer(pending); setPending(null); };
+    const go = () => { session.sendAnswer(pending.uci, pending.at); setPending(null); };
     if (view.order?.ok !== null) return go();
     const t = setTimeout(go, PLAN_WAIT_MS);
     return () => clearTimeout(t);

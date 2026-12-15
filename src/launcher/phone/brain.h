@@ -60,7 +60,9 @@ public:
     using Executor = std::function<void(Work, bool command)>;
     Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock);
     void SetExecutor(Executor run) { run_ = std::move(run); }   // left out: at once, on the caller
-    void SetNotify(std::function<void()> turnBegan) { notify_ = std::move(turnBegan); }   // once a turn of the phone's own
+    // Once a turn of the phone's own. `turnBegan` returns false when the word did not leave this PC (the relay is
+    // down): it is asked again at the next poll of the same turn.
+    void SetNotify(std::function<bool()> turnBegan) { notify_ = std::move(turnBegan); }
 
     void SetConnected(bool connected);                 // the Oasis link
     void SetProblem(const std::string& words);         // something the player should do, or ""
@@ -106,6 +108,7 @@ private:
     void SendPuzzle(const Round& r);
     void SendGraded(const std::string& turn, int level);
     void Resync();
+    void ResendRound();   // this turn's puzzle or grade, again
     void OnMentat(const json::Value& s);
     void ReadOptions();
     void ReadTerrain();
@@ -135,6 +138,7 @@ private:
     bool polling_ = false, readingOptions_ = false, readingTerrain_ = false;
     std::set<std::string> inFlight_;   // ids of commands whose ack waits for the game
     bool connected_ = false, inMatch_ = false, mentatMissing_ = false, wantPoll_ = false;
+    bool reoffer_ = false;   // the game link was lost: the phone dropped the puzzle, which goes again when the turn is back
     long long matchSerial_ = -1;
     std::string problem_, statusMsg_, stateMsg_, turnMsg_, optionsMsg_, resultMsg_;
     std::string turn_, phase_, team_;
@@ -145,7 +149,7 @@ private:
     std::string pendingState_, optionsTurn_, resultTurn_;
     std::vector<Weapon> weapons_;
     Terrain terrain_;
-    std::function<void()> notify_;
+    std::function<bool()> notify_;
     std::string notified_;   // the turn it was last called for
     std::string thingsMsg_, pendingThings_;   // "" until there has been one
     double water_ = -1e30;

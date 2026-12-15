@@ -227,6 +227,25 @@ test("push: not while the app is on the screen, not from a phone, not after 'no'
   assert.deepEqual(r.pushes, []);
 });
 
+test("push: a phone that said it was visible and then went silent is notified", async () => {
+  const { r, host, phone } = await pushing();
+  await r.say(phone, { t: "visible", on: true });
+  r.advance(room.LIMITS.heardMs - 1000);
+  await r.say(host, { t: "notify" });
+  assert.deepEqual(r.pushes, [], "still heard from lately");
+  r.advance(2000);
+  await r.say(host, { t: "notify" });
+  assert.deepEqual(r.pushes, [EP], "its network went with the app open: the visible flag is stale");
+  r.advance(room.LIMITS.pushGapMs);
+  await r.say(phone, "ping");
+  await r.say(host, { t: "notify" });
+  assert.equal(r.pushes.length, 1, "heard again: believed again");
+  r.advance(room.LIMITS.heardMs + 1000);
+  r.io.pinged = () => r.io.now() - 1000;   // pings the runtime answered by itself count too
+  await r.say(host, { t: "notify" });
+  assert.equal(r.pushes.length, 1);
+});
+
 test("push: a gone subscription and a revoked pairing are forgotten", async () => {
   const { r, host } = await pushing();
   r.answerPush("gone");

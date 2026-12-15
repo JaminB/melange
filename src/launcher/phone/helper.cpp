@@ -148,7 +148,7 @@ public:
         puzzles_.Load(c.puzzles);
         brain_.SetExecutor([this](Brain::Work w, bool command) { gameThread_.Submit(std::move(w), command); });
         // The relay tells a phone that is not looking (protocol section 1).
-        brain_.SetNotify([this] { relay_.SendControl(R"({"t":"notify"})"); });
+        brain_.SetNotify([this] { return relay_.SendControl(R"({"t":"notify"})"); });
     }
 
     int Run(const std::atomic<bool>& stop, HANDLE quit) {
