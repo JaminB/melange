@@ -413,6 +413,12 @@ try {
   page = watch(await quiet.newPage());
   await page.goto(helper3.link);
   await see('[data-screen="match"]');
+  // The PC turns the plan away for now: going on to play sends it again first, not after the move.
+  await see('[data-action="to-brain"][data-order="ok"]');
+  helper3.refuseOrder = "not_ready";
+  await page.locator('[data-weapon="shotgun"]').tap();
+  for (let i = 0; i < 50 && !helper3.refused; i++) await page.waitForTimeout(100);
+  check("orders: the PC turned the plan away for now", helper3.refused === 1);
   await page.locator('[data-action="to-brain"]').tap();
   await page.locator('[data-square="e2"]').tap();
   await page.locator('[data-square="e4"]').tap();
@@ -421,6 +427,8 @@ try {
   check("reduced motion: the level is said at once, with no particles or wobble", await page.evaluate(() =>
     !document.querySelector("canvas.fx") && document.getAnimations().length === 0));
   await shot("juice-reduced-motion");
+  check("orders: a plan turned away for now is sent again before the move",
+    helper3.orderAtAnswer?.weapon === "shotgun" && helper3.orderAtAnswer?.turn === "1:1", JSON.stringify(helper3.orderAtAnswer));
   helper3.stop();
   helper2.stop();
   app2.close();

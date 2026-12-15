@@ -62,6 +62,14 @@ export const weaponWords = (id: string) => id.replace(/^k[A-Z][a-z]+/, "").repla
 export const ANSWER_RESERVE_MS = 25_000;
 /** Also taken off what is shown: a move played as the clock runs out still has to reach the game. */
 export const ANSWER_TRAVEL_MS = 5_000;
+type Clock = { turn: string; msLeft: number; at: number };
+/** The time a player who is ordering is shown. The puzzle's own clock when there is one: the PC took the reserve and the
+ * travel off (protocol section 4). Else the turn's, less the same reserve: half the turn when it is shorter than 50 s. */
+export function answerClock(turn: Clock, puzzle: Clock | null): { ms: number; at: number } {
+  if (puzzle?.turn === turn.turn) return { ms: puzzle.msLeft, at: puzzle.at };
+  const reserve = turn.msLeft < 2 * ANSWER_RESERVE_MS ? turn.msLeft / 2 : ANSWER_RESERVE_MS;
+  return { ms: turn.msLeft - reserve - ANSWER_TRAVEL_MS, at: turn.at };
+}
 /** The one table of level names: puzzle, reveal, postcard and shelf all say a level this way. */
 export const LEVELS = ["Sleepy", "Wobbly", "Steady", "Sharp", "Ace", "Legend"] as const;
 const clampLevel = (level: number) => Math.max(1, Math.min(6, Math.round(level) || 1));

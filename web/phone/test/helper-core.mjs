@@ -162,6 +162,12 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   }
 
   function order(m) {
+    if (h.refuseOrder) {   // a passing refusal, once (the game not ready yet)
+      const code = h.refuseOrder;
+      h.refuseOrder = null;
+      h.refused = (h.refused ?? 0) + 1;
+      return ack(m.id, false, code, "Not yet.");
+    }
     if (m.turn !== turnKey() && m.turn !== "next") return ack(m.id, false, "stale_turn", "That turn is over.");
     if ((m.stops?.length ?? 0) > stops) return ack(m.id, false, "bad_request", "Too many stops.");
     if (m.fire === false) {
@@ -181,6 +187,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     if (h.graded?.turn === m.turn) return ack(m.id, false, "duplicate", "");
     if (!puzzle().moves.includes(m.uci)) return ack(m.id, false, "bad_level", "That move is not possible.");
     h.answers.push(m);
+    h.orderAtAnswer = h.orders.at(-1);
     log(`answer: ${m.uci}`);
     ack(m.id, true, "ok", "Move received.");
     const level = h.level ?? (["e2e4", "d2d4", "e7e8q"].includes(m.uci) ? 6 : 3);

@@ -79,6 +79,8 @@ export class MatchLog {
     }
     const r = this.record;
     if (r && this.recordOpen && t?.turn === r.turn) {
+      // The turn comes before its options: the worm is learnt from them once they are here.
+      if (r.worm === null && view.options?.turn === r.turn) r.worm = view.options.worm;
       const order = view.order;
       if (order?.ok && (order.message.turn === r.turn || order.message.turn === "next")) {
         const stops = Array.isArray(order.message.stops) ? order.message.stops as number[][] : order.message.dest ? [order.message.dest as number[]] : [];

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MatchLog } from "../app/match";
 import { gradedFor } from "../app/plan";
 import type { Session, View } from "../app/session";
-import { ANSWER_RESERVE_MS, ANSWER_TRAVEL_MS, levelName } from "../app/text";
+import { answerClock, levelName } from "../app/text";
 import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
 import { Countdown } from "./Countdown";
 import { teamShape } from "./MapToken";
@@ -79,7 +79,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
         {other && now && !now.yours && <svg class={`shape team${now.colour}`} viewBox="-12 -12 24 24" width="26" height="26" aria-hidden="true"><path d={teamShape(now.colour, 8)} /></svg>}
         <span class="grow">{banner}</span>
         {turn?.yours && level !== null && !planAhead && <span class="level-chip" data-graded={level}>{levelName(level)}</span>}
-        {ordering && turn && <Countdown ms={turn.msLeft - ANSWER_RESERVE_MS - ANSWER_TRAVEL_MS} at={turn.at} nudge />}
+        {ordering && turn && <Countdown {...answerClock(turn, puzzle)} nudge />}
       </div>
       {status?.message && <p class="card big-note" role="alert">{status.message}</p>}
       {ordering && (

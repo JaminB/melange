@@ -7,7 +7,7 @@ import { moveWords } from "../../src/app/chess";
 import { MatchLog } from "../../src/app/match";
 import type { Options, World } from "../../src/app/messages";
 import { declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, shotWords, targetGroups, usable } from "../../src/app/plan";
-import { cpuName, levelMeaning, levelName, LEVELS } from "../../src/app/text";
+import { answerClock, cpuName, levelMeaning, levelName, LEVELS } from "../../src/app/text";
 import { Director, LINE_MAX_MS } from "../../src/juice/director";
 import { burstPath } from "../../src/juice/Art";
 import { LINES } from "../../src/juice/lines";
@@ -180,6 +180,35 @@ test("the match log learns the turn order, each team's health and the player's o
   assert.equal(them.hp, 120);
   assert.equal(them.max, 145);
   assert.ok(s.feed.length <= 3);
+});
+
+test("the match log's own turn: the worm is learnt from options that come after the turn", () => {
+  const log = new MatchLog();
+  const w = world();
+  const at = (x: number) => w.worms.map((y) => (y.id === 0 ? { ...y, x } : y));
+  const view = (phase: string, options: unknown, worms = w.worms) => ({
+    link: "ready", status: { game: "match", controller: true }, world: { ...w, worms },
+    turn: { turn: "1:1", phase, yours: true, msLeft: 60_000, at: 0 }, options, things: [], booms: [], result: null,
+  } as never);
+  const opts = { turn: "1:1", worm: 0, ready: true, stops: 3, weapons: [] };
+  // As the PC sends them: the turn first (options not there yet), then the options.
+  log.update(view("ordering", null), 100);
+  let s = log.update(view("ordering", opts), 200);
+  assert.equal(s.last?.worm, 0, "the worm, from the options");
+  assert.ok(s.last?.start, "and where it started");
+  s = log.update(view("acting", opts, at(w.worms[0]!.x + 5)), 300);
+  s = log.update(view("acting", opts, at(w.worms[0]!.x + 10)), 400);
+  assert.ok(s.last!.trail.length >= 2, "the walk is drawn");
+});
+
+test("the turn's clock keeps back what the PC keeps back", () => {
+  // A 30 s turn: half of it is kept back, not 25 s, so there is still something to show.
+  assert.equal(answerClock({ turn: "1:1", msLeft: 30_000, at: 7 }, null).ms, 10_000);
+  assert.equal(answerClock({ turn: "1:1", msLeft: 45_000, at: 7 }, null).ms, 17_500);
+  assert.deepEqual(answerClock({ turn: "1:1", msLeft: 120_000, at: 7 }, null), { ms: 90_000, at: 7 });
+  // The puzzle's own clock, for its turn only.
+  assert.deepEqual(answerClock({ turn: "1:1", msLeft: 30_000, at: 7 }, { turn: "1:1", msLeft: 9_000, at: 9 }), { ms: 9_000, at: 9 });
+  assert.equal(answerClock({ turn: "1:2", msLeft: 120_000, at: 7 }, { turn: "1:1", msLeft: 9_000, at: 9 }).ms, 90_000);
 });
 
 test("the art is props, not characters: map tokens and bursts", () => {

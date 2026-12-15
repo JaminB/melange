@@ -149,10 +149,11 @@ player). A repeated `id` gets the same ack and no second effect.
 `turn` below is the turn key `"<matchSerial>:<turnsStarted>"`.
 
 `msLeft` in `turn` is what is left of the game's turn (the whole turn length until play starts). The worm
-needs the end of it to walk and shoot: **the phone takes 25 s off** before showing a player who is ordering how
-long they have. `msLeft` in `puzzle` already has it taken off (half the turn length, when the turn is shorter
-than 50 s, as Mentat does). Both then take 5 s more off for the answer's travel: a move played as the shown
-clock runs out must still reach the game before Mentat stops waiting.
+needs the end of it to walk and shoot: **the phone takes 25 s off** (half the turn length, when the turn is
+shorter than 50 s, as Mentat does) before showing a player who is ordering how long they have, and 5 s more for
+the answer's travel: a move played as the shown clock runs out must still reach the game before Mentat stops
+waiting. `msLeft` in `puzzle` already has both taken off, so while there is a puzzle for the turn the phone shows
+that.
 
 `ack` means the PC has the command. It does not wait for the game where it need not: see `answer` under "Deadline
 and delivery" below. An `ack` for an `id` may be followed by a second one that takes it back (`ok` false); the

@@ -42,7 +42,7 @@ export interface Planner {
   saved: boolean;
   sending: boolean;
   refused: string;
-  /** Send now what is waiting for the debounce. */
+  /** Send now what is waiting: for the debounce, or to be sent again after a passing refusal. */
   flush(): void;
   orderTurn: string | null;
 }
@@ -153,17 +153,27 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
 
   const mine = view.order && view.order.id === sentId.current ? view.order : null;
   const again = useRef({ key: "", times: 0 });
+  // The plan to send again, while it waits: flush() sends it at once, so "Play it!" still goes after it.
+  const sendAgain = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (mine?.ok !== false || !PASSING.includes(mine.code ?? "")) return;
     if (again.current.key !== sentKey.current) again.current = { key: sentKey.current, times: 0 };
     if (again.current.times >= AGAIN_TIMES) return;
-    const t = setTimeout(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const fire = () => {
+      clearTimeout(t);
+      if (sendAgain.current === fire) sendAgain.current = null;
       if (sentId.current !== mine.id) return;
       again.current.times++;
       sentKey.current = "";   // the same plan, sent again
       latest.current();
-    }, AGAIN_MS);
-    return () => clearTimeout(t);
+    };
+    t = setTimeout(fire, AGAIN_MS);
+    sendAgain.current = fire;
+    return () => {
+      clearTimeout(t);
+      if (sendAgain.current === fire) sendAgain.current = null;
+    };
   }, [mine?.id, mine?.ok]);
   // After a reload the PC's last ack is not known again: what was saved before it counts as saved.
   const reloaded = !sentId.current && !!key && key === sentKey.current;
@@ -172,7 +182,7 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
     saved: !!key && key === sentKey.current && !timer.current && (mine?.ok === true || reloaded),
     sending: !!timer.current || mine?.ok === null,
     refused: mine?.ok === false ? mine.text : "",
-    flush: () => { if (timer.current) latest.current(); },
+    flush: () => { if (timer.current) latest.current(); else sendAgain.current?.(); },
   };
 }
 
