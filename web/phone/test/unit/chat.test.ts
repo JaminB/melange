@@ -78,7 +78,7 @@ test("what is shown: unknown lines dropped, quick-lines-only hides typed words, 
   assert.equal(unseen(items, 0, (f) => f === 3), 1);
 });
 
-function world() {
+function world(late = { ms: 0 }) {
   let events: TransportEvents | null = null;
   const helper = createHelper({ actMs: 5, send: (f: Buffer) => queueMicrotask(() => events?.frame(new Uint8Array(f) as Bytes)) });
   const transport = (): Transport => ({
@@ -87,7 +87,7 @@ function world() {
     wake: () => {},
     stop: () => {},
   });
-  const s = new Session({ store: memoryStore(), transport, app: "test", resendMs: 20, helloRetryMs: 50 });
+  const s = new Session({ store: memoryStore(), transport, app: "test", resendMs: 20, helloRetryMs: 50, now: () => Date.now() + late.ms });
   const link = `https://app.example/#p=1&r=${R.b64(R.random(16))}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(R.random(16))}`;
   return { helper, s, link };
 }
@@ -98,6 +98,38 @@ const until = async (what: () => unknown, label: string) => {
   }
   assert.fail(`timed out waiting for ${label}`);
 };
+
+test("session: lines not yet answered are all re-sent, a late refusal is said, and none outlives its moment or table", async () => {
+  const late = { ms: 0 };
+  const { helper, s, link } = world(late);
+  await s.start(link);
+  await until(() => s.view.link === "ready" && s.view.status, "a synced session");
+  helper.chatFrom(7, "Ben", { k: "line", l: "ready" });
+  await until(() => s.view.chat?.peers === 1, "a friend at the table");
+  helper.dropAcks = true;
+  assert.ok(s.say({ text: "typed first" }));
+  const typed = s.view.talk!.id;
+  assert.ok(s.say({ line: "tea" }));
+  const sent = (id: string) => helper.received.filter((m: { id: string }) => m.id === id).length;
+  await until(() => sent(typed) >= 3, "the first, re-sent though a second came after it");
+  helper.dropAcks = false;
+  await until(() => s.view.talk?.ok === true, "both answered");
+  // A refusal of the earlier one, after the later one was taken: it is on the screen.
+  helper.dropAcks = true;
+  assert.ok(s.say({ text: "again" }));
+  const again = s.view.talk!.id;
+  assert.ok(s.say({ line: "gg" }));
+  helper.push({ type: "ack", re: again, ok: false, code: "nobody", message: "" });
+  await until(() => s.view.talk?.id === again && s.view.talk.ok === false, "the earlier refusal said");
+  // Much later (the phone was away): not sent any more, and the one on the screen says it did not go.
+  assert.ok(s.say({ line: "nice" }));
+  late.ms = 60_000;
+  await until(() => s.view.talk?.ok === false, "given up");
+  const count = helper.received.filter((m: { type: string }) => m.type === "chat.send").length;
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(helper.received.filter((m: { type: string }) => m.type === "chat.send").length, count, "and not re-sent");
+  s.stop();
+});
 
 test("session: nothing to say with nobody at the table; lines and text go as chat.send; refusals in plain words; a resync has no duplicates", async () => {
   const { helper, s, link } = world();

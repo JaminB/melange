@@ -8,13 +8,15 @@ import { Tracker } from "../juice/events";
 import { teamShape } from "./MapToken";
 
 // Kept for this table only, in memory: who is muted for the match, a half-typed line, what was last sent.
-const table = { muted: new Set<number>(), draft: "", last: null as string | null, open: false };
+// `unsent`: typed text sent and not yet answered (by the id of its command), given back if the PC refuses it.
+const table = { muted: new Set<number>(), draft: "", last: null as string | null, open: false, unsent: null as { id: string; text: string } | null };
 /** A new table (or none): the match mutes and the draft go. */
 export function leaveTable() {
   table.muted.clear();
   table.draft = "";
   table.last = null;
   table.open = false;
+  table.unsent = null;
 }
 
 /** Muted for this match here, or the friend's Mute (section 11). */
@@ -49,6 +51,16 @@ export function TableTalk({ session, view, mood }: { session: Session; view: Vie
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { table.draft = draft; }, [draft]);
   useEffect(() => { table.open = writing; if (writing) input.current?.focus(); }, [writing]);
+  // What was typed is given back when the PC refuses it (the limit, nobody left to hear): it is not lost with a note.
+  useEffect(() => {
+    const t = view.talk, u = table.unsent;
+    if (!t || !u || t.id !== u.id || t.ok === null) return;
+    table.unsent = null;
+    if (t.ok === false && !table.draft) {
+      setDraft(u.text);
+      setWriting(true);
+    }
+  }, [view.talk?.id, view.talk?.ok]);
   const chat = view.chat;
   if (!chat || chat.peers < 1) return null;
 
@@ -73,6 +85,7 @@ export function TableTalk({ session, view, mood }: { session: Session; view: Vie
     e.preventDefault();
     if (tooLong || !draft.trim()) return;
     if (session.say({ text: draft })) {
+      table.unsent = { id: session.view.talk?.id ?? "", text: draft };
       setDraft("");
       setWriting(false);
     }

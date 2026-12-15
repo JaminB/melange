@@ -78,9 +78,11 @@ export function App({ session, inbox }: { session: Session; inbox: Inbox }) {
 
 function Connected({ session, view }: { session: Session; view: View }) {
   const { status, game } = view;
-  // Away from the table, what was kept for it goes (match mutes, a half-typed line).
+  // Away from the table, what was kept for it goes (match mutes, a half-typed line). Only once the PC has said so: after
+  // a reconnect the lobby is not known again for a moment, and that is not leaving.
   const atTable = !!view.chat?.peers || ["hosting", "joined", "ingame"].includes(view.lobby?.state ?? "");
-  useEffect(() => { if (!atTable) leaveTable(); }, [atTable]);
+  const known = view.lobby !== null;
+  useEffect(() => { if (known && !atTable) leaveTable(); }, [atTable, known]);
   // Not up and answering, or no match to play from this phone: the clubhouse.
   if (game && game.state !== "running") return <Home session={session} view={view} />;
   if (!status) return <section class="card center"><div class="spinner" /><p>Getting the game…</p></section>;

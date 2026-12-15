@@ -138,7 +138,10 @@ bool Social::SendChat(const Friend& f, const char* k, const std::string& l, cons
     const std::string card = jm::Obj().Str("m", "melange-chat").Int("v", 1).Str("box", box_).Str("d", d).End();
     if (d.empty() || card.size() > kMaxCard) return false;
     json::Value r;
-    return io_.game("friends.send", jm::Obj().Str("id", f.sid).Str("data", card).End(), &r) == GameApi::Status::Ok;
+    if (io_.game("friends.send", jm::Obj().Str("id", f.sid).Str("data", card).End(), &r) != GameApi::Status::Ok) return false;
+    // The game's own refusal (its per-friend rate, not a friend, Steam could not send) comes as a reply too.
+    const json::Value* ok = r.IsObject() ? r.Get("ok") : nullptr;
+    return !(ok && ok->IsBool() && !ok->boolean);
 }
 
 void Social::OnChat(const std::string& from, const json::Value& c) {

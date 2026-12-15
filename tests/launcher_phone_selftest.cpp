@@ -1161,7 +1161,7 @@ struct SocialPc {
     std::string sid;
     FakeSteam& steam;
     uint64_t& now;
-    bool up = true, inMatch = false, lobbies = true, friendsOnlyFails = false;
+    bool up = true, inMatch = false, lobbies = true, friendsOnlyFails = false, sendRefused = false;
     int startRequests = 0, busyReady = 0;              // lobby.ready answers "busy" this many more times
     std::vector<std::string> out;                      // to the phone
     std::deque<std::pair<std::string, std::string>>* wire;   // friends.send: to, message
@@ -1229,6 +1229,8 @@ struct SocialPc {
             for (auto& [id, name] : steam.names)
                 if (steam.AreFriends(sid, id)) list.Raw(jm::Obj().Str("id", id).Str("name", name).Bool("online", true).Bool("inGame", true).End());
             r = jm::Obj().Raw("friends", list.End()).End();
+        } else if (method == "friends.send" && sendRefused) {
+            r = R"({"ok":false,"code":"rate"})";   // the game's own per-friend limit
         } else if (method == "friends.send") {
             // Steam delivers between friends; the game publishes nothing from anyone else.
             if (steam.AreFriends(sid, S(p, "id")) && S(p, "data").size() <= 1000)
@@ -1681,6 +1683,13 @@ void TestChat(const std::wstring& dir) {
     run(500);
     now += 11000;
     Expect(say(anna, R"("k":"line","l":"nice")") == "ok", "chat: and allowed again after");
+    // The game refuses the send (its own limit per friend): not "ok", and not shown as said.
+    now += 11000;
+    run(500);
+    const size_t mine = items(anna).size();
+    anna.sendRefused = true;
+    Expect(say(anna, R"("k":"line","l":"nice")") == "rate" && items(anna).size() == mine, "chat: a send the game refused is not taken as sent");
+    anna.sendRefused = false;
 
     // What the receiver drops: replays, another lobby, a stranger, a forged sender, junk.
     run(500);

@@ -120,6 +120,8 @@ const EMPTY: View = {
 const POWER_RESEND_MS = 20_000;
 /** Lobby and friend commands too: one that reaches the PC much later is no longer what the player wants. */
 const ASK_RESEND_MS = 20_000;
+/** Table talk is of the moment, and of one table: re-sent only briefly. */
+const TALK_RESEND_MS = 10_000;
 
 export class Session {
   view: View = EMPTY;
@@ -150,6 +152,8 @@ export class Session {
   private pushTo: string | null | undefined;   // this phone's push endpoint; undefined until known
   private visible = true;
   private said: number[] = [];          // when this player last said something (Table talk's limit)
+  /** Table talk sent and not yet answered, oldest first (`view.talk` is only the latest, for the screen). */
+  private talks: Command[] = [];
 
   constructor(private readonly o: SessionOptions) {}
 
@@ -183,6 +187,7 @@ export class Session {
       return false;
     }
     this.kept = null;
+    this.talks = [];
     this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link, pendingAt: Date.now() };
     await this.o.store.save(this.saved);
     this.set({ ...EMPTY, loaded: true, paired: true });
@@ -586,9 +591,13 @@ export class Session {
       case "social":
         this.set({ social: M.social(m) });
         return;
-      case "lobby":
-        this.set({ lobby: M.lobby(m) });
+      case "lobby": {
+        const lobby = M.lobby(m);
+        // Away from the table: what was still to be said there is not said at the next one.
+        if (lobby && !["hosting", "joined", "ingame"].includes(lobby.state)) this.dropTalks();
+        this.set({ lobby });
         return;
+      }
       case "chat":
         this.set({ chat: M.chat(m) });
         return;
@@ -602,8 +611,13 @@ export class Session {
           return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why };
         };
         const power = done(v.power);
+        // An earlier line than the one on the screen can be refused too: that is said, not lost.
+        const said = this.talks.find((c) => c.id === m.re);
+        this.talks = this.talks.filter((c) => c !== said);
+        const answered = said && done(said);
+        const talk = answered && answered.ok === false && v.talk?.id !== said.id ? answered : done(v.talk);
         this.set({
-          order: done(v.order), answer: done(v.answer), join: done(v.join), talk: done(v.talk), asks: v.asks.map((c) => done(c)!),
+          order: done(v.order), answer: done(v.answer), join: done(v.join), talk, asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
         });
@@ -621,7 +635,10 @@ export class Session {
   private resend() {
     const channel = this.current();
     if (!channel?.ready) return;
-    for (const c of [this.view.order, this.view.answer, this.view.join, this.view.talk]) if (c && c.ok === null) void channel.send(c.message);
+    for (const c of [this.view.order, this.view.answer, this.view.join]) if (c && c.ok === null) void channel.send(c.message);
+    const late = this.talks.filter((c) => this.now() - (c.sent ?? 0) >= TALK_RESEND_MS);
+    if (late.length) this.dropTalks(late);
+    for (const c of this.talks) void channel.send(c.message);
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
     if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY } : c)) });
@@ -661,6 +678,20 @@ export class Session {
   startMatch() { this.ask({ type: "lobby.start" }); }
   leaveLobby() { this.ask({ type: "lobby.leave" }); }
 
+  /** Table talk not answered in time, or for a table that is gone: given up, and said if it is the one on the screen. */
+  private dropTalks(which = this.talks) {
+    if (!which.length) return;
+    this.talks = this.talks.filter((c) => !which.includes(c));
+    const t = this.view.talk;
+    if (t && t.ok === null && which.some((c) => c.id === t.id)) this.set({ talk: { ...t, ok: false, code: "bad_request", text: TALK_TEXT.bad_request! } });
+  }
+
+  private talkNow(message: Record<string, unknown>) {
+    const c = { ...this.command(message), sent: this.now() };
+    this.talks = [...this.talks.slice(-7), c];
+    this.set({ talk: c });
+  }
+
   /** Table talk: a quick line by its id, or typed text. Checked here as the PC and the friend's phone check it again. */
   say(what: { line: string } | { text: string }): boolean {
     if (!this.current()?.ready || !this.view.chat?.peers) return false;
@@ -674,13 +705,13 @@ export class Session {
     if ("line" in what) {
       if (!/^[a-z0-9-]{1,24}$/.test(what.line)) return false;
       this.said.push(now);
-      this.set({ talk: this.command({ type: "chat.send", k: "line", l: what.line }) });
+      this.talkNow({ type: "chat.send", k: "line", l: what.line });
       return true;
     }
     const x = M.cleanText(what.text);
     if (!x) return false;
     this.said.push(now);
-    this.set({ talk: this.command({ type: "chat.send", k: "text", x }) });
+    this.talkNow({ type: "chat.send", k: "text", x });
     return true;
   }
 
