@@ -2303,6 +2303,11 @@ void TestVideo(FakePhone& phone, const std::string& helperPub, std::vector<std::
                return w->units.size() == 2 && w->units[1] == "frame 2";
            }),
            "video: the units go out on the track");
+    c->Emit({ph::VideoSource::Event::Kind::Minimised, "1", 0});
+    const json::Value min = P(d->Next("video"));
+    Expect(B(min, "on") && S(min, "why") == "minimised", "video: a minimised game is said");
+    c->Emit({ph::VideoSource::Event::Kind::Minimised, "0", 0});
+    Expect(S(P(d->Next("video")), "why") == "ok", "video: and that it is back");
     const int keys = c->Read([](FakeCapture& x) { return x.keys; });
     w->Emit({ph::DirectPeer::Event::Kind::Keyframe, {}, {}});
     Expect(WaitFor([&] { return c->Read([](FakeCapture& x) { return x.keys; }) == keys + 1; }), "video: the phone's key frame request is passed on");

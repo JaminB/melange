@@ -489,6 +489,9 @@ private:
         if (directActive_) SendToPhone(jm::Obj().Str("type", "video").Bool("on", on).Str("why", why).End());
     }
 
+    // Pictures are going out; of a minimised game they are the last one, over and over.
+    void TellVideoOn() { TellVideo(true, videoMinimised_ ? "minimised" : "ok"); }
+
     void OnVideoWanted(bool wanted) {
         videoWanted_ = wanted;
         if (!wanted) {
@@ -500,7 +503,7 @@ private:
             TellVideo(false, "off");
         } else if (video_) {
             video_->Keyframe();
-            if (videoLive_) TellVideo(true, "ok");
+            if (videoLive_) TellVideoOn();
         } else {
             videoNext_ = 1;   // at the next turn of the loop
         }
@@ -509,6 +512,7 @@ private:
     void StartVideo() {
         videoNext_ = 0;
         videoLive_ = false;
+        videoMinimised_ = false;
         videoLow_ = 0;
         videoKbps_ = kVideoStartKbps;
         video_ = cfg_.video();
@@ -546,7 +550,11 @@ private:
                 videoLive_ = true;
                 Log("video: sending");
                 video_->Keyframe();   // the first may have gone before the phone was listening
-                TellVideo(true, "ok");
+                TellVideoOn();
+                break;
+            case VideoSource::Event::Kind::Minimised:
+                videoMinimised_ = e.data == "1";
+                if (videoLive_) TellVideoOn();
                 break;
             case VideoSource::Event::Kind::Note:
                 Log("video: " + e.data.substr(0, 200));
@@ -873,7 +881,7 @@ private:
     std::unique_ptr<VideoSource> video_;   // after peer_, which it sends on: destroyed first
     bool socialHere_ = false;
     std::unique_ptr<SocialThread> social_;   // after queue_ and game_, which it uses: destroyed first
-    bool videoWanted_ = false, videoDead_ = false, videoLive_ = false;
+    bool videoWanted_ = false, videoDead_ = false, videoLive_ = false, videoMinimised_ = false;
     int videoKbps_ = 0, videoEstimate_ = 0;
     std::shared_ptr<std::atomic<uint64_t>> videoBytes_;   // sent on the track, counted on the source's thread
     uint64_t videoLowFrom_ = 0;                           // that count when the estimate went low

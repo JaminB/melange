@@ -14,6 +14,7 @@ constexpr int kVideoStartKbps = 2500, kVideoMinKbps = 600, kVideoMaxKbps = 4000,
 
 // The child's output: a stream of records, each a 13 byte header (payload size, type, time in microseconds; all
 // little-endian) and the payload. 'F': one access unit, Annex B. 'S': a line of plain text for the log.
+// 'M': the game's window was minimised ("1") or restored ("0").
 // 'X': it is stopping, payload "no_window", "failed" (no video on this PC) or "next": this encoder does not work, so a new
 // process should try the next one (an encoder that stalls can leave its driver unusable in the process that opened it).
 constexpr size_t kVideoHeader = 13;
@@ -22,8 +23,8 @@ constexpr uint32_t kVideoMaxUnit = 4u << 20;
 class VideoSource {
 public:
     struct Event {
-        enum class Kind { Unit, Note, Stopped } kind;
-        std::string data;     // Unit: the access unit; Note: the line; Stopped: "no_window" or "failed"
+        enum class Kind { Unit, Note, Stopped, Minimised } kind;
+        std::string data;     // Unit: the access unit; Note: the line; Stopped: "no_window" or "failed"; Minimised: "1" or "0"
         uint64_t ptsUs = 0;
     };
     using Sink = std::function<void(Event)>;   // on the source's own thread

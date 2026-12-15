@@ -168,6 +168,7 @@ private:
                 }
                 if (type == 'F') sink_({Event::Kind::Unit, std::move(payload), pts});
                 else if (type == 'S') sink_({Event::Kind::Note, std::move(payload), 0});
+                else if (type == 'M') sink_({Event::Kind::Minimised, std::move(payload), 0});
                 else if (type == 'X') why = payload;
             }
         }

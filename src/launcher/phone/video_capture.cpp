@@ -552,10 +552,16 @@ int Run(HWND window, int kbps, bool softwareOnly, size_t which, Commands* comman
     uint64_t sent = 0, opened = 0;
     const uint64_t started = Micros();
     bool fresh = false;
+    bool minimised = false;
 
     const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     while (!commands->stop) {
         if (!IsWindow(window)) return End("no_window", 0);
+        // A minimised game gives no new pictures: the phone is told, so that it does not take the last one for now.
+        if (const bool iconic = IsIconic(window) != 0; iconic != minimised) {
+            minimised = iconic;
+            Write('M', 0, minimised ? "1" : "0", 1);
+        }
 
         wgc::Direct3D11CaptureFrame frame{nullptr};
         while (auto f = pool.TryGetNextFrame()) frame = f;
