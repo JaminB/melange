@@ -1456,6 +1456,15 @@ void TestHelper(const std::wstring& dir) {
         Expect(phone.Join(cfg.relayUrl, room, j2) && phone.Hello(helperPub, s2).empty(), "the paired phone takes the new code itself");
         Expect(WaitFor([&] { return S(status(), "link").empty() && B(status(), "paired"); }), "and the code is used");
         j = j2;
+        // Its first message, and the new code's J is shut out of the room like the first one: its own J lets it in.
+        phone.Send(R"({"type":"sync","app":"0.1.0"})");
+        Expect(WaitFor([&] {
+                   std::lock_guard lk(relay.mx);
+                   return relay.joinHash == cr::B64(cr::Sha256(jOwn));
+               }),
+               "then the helper joins with the phone's own J again");
+        phone.ws.Close();
+        Expect(phone.Join(cfg.relayUrl, room, jOwn), "and the phone comes back with it");
     }
     const size_t attempts = wires.size();
 
