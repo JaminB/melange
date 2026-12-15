@@ -6,6 +6,7 @@ import { Invites } from "./Friends";
 import { Home } from "./Home";
 import { Match } from "./Match";
 import { Connect } from "./Scan";
+import { atTable } from "./TableTalk";
 
 function useView(session: Session): View {
   const [view, setView] = useState(session.view);
@@ -77,6 +78,10 @@ export function App({ session, inbox }: { session: Session; inbox: Inbox }) {
 
 function Connected({ session, view }: { session: Session; view: View }) {
   const { status, game } = view;
+  // At another table, or none, what was kept for the last goes (match mutes, a half-typed line). The PC names the table:
+  // after a reconnect it is not known for a moment (that is not leaving), and a table changed meanwhile is told apart.
+  const table = view.chat?.table;
+  useEffect(() => { if (table !== undefined) atTable(table); }, [table]);
   // Not up and answering, or no match to play from this phone: the clubhouse.
   if (game && game.state !== "running") return <Home session={session} view={view} />;
   if (!status) return <section class="card center"><div class="spinner" /><p>Getting the game…</p></section>;

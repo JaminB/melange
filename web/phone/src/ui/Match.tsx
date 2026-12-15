@@ -14,6 +14,8 @@ import { WorldMap } from "./Orders";
 import { planWords, PlanView, usePlanner } from "./Plan";
 import { Postcard, useSnapshot } from "./Postcard";
 import { GameControl } from "./Power";
+import { isMuted, TableTalk, useMood } from "./TableTalk";
+import { unseen } from "../app/chat";
 import { PuzzleBoard } from "./Puzzle";
 import { rememberTeam } from "./Home";
 
@@ -36,6 +38,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
   // The brain bit has no picture: the PC is not asked for one while it is in front.
   const live = useLive(session, view, !(puzzle && step === "brain" && ordering), ordering);
   const snapshot = useSnapshot(view);
+  const mood = useMood(view);
   useEffect(() => rememberTeam(view), [view.world]);
 
   // A new turn starts at the first step; the plan for "next" closes when the player's own turn comes.
@@ -77,6 +80,12 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const planning = ordering || (ahead && orderTurn === "next");
   const offer = view.pushKey && !(turn?.yours && turn.phase !== "done") && <NotifyOffer changed={() => dispatchEvent(new Event("melange-notify"))} />;
   const brain = puzzle && step === "brain" && ordering;
+  // Table talk waits while the player is busy: only a count on the banner, no sound, no movement, nothing covered.
+  const items = view.chat?.items ?? [];
+  const newest = items.at(-1)?.n ?? 0;
+  const [seen, setSeen] = useState(newest);   // opened mid-turn: what was there already is not new
+  useEffect(() => { if (!planning) setSeen(newest); }, [planning, newest]);
+  const waiting = planning && view.chat && view.chat.peers > 0 ? unseen(items, seen, (from) => isMuted(view, from)) : 0;
 
   return (
     <div data-screen="match" data-busy={planning || undefined}>
@@ -84,6 +93,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
         {other && now && !now.yours && <svg class={`shape team${now.colour}`} viewBox="-12 -12 24 24" width="26" height="26" aria-hidden="true"><path d={teamShape(now.colour, 8)} /></svg>}
         <span class="grow">{banner}</span>
         {turn?.yours && level !== null && !planAhead && <span class="level-chip" data-graded={level}>{levelName(level)}</span>}
+        {waiting > 0 && <span class="talk-count" data-talk-count={waiting} aria-label={`${waiting} new in Table talk`}>{waiting}</span>}
         {ordering && turn && <Countdown {...answerClock(turn, puzzle)} nudge />}
       </div>
       {status?.message && <p class="card big-note" role="alert">{status.message}</p>}
@@ -119,6 +129,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
             </div>
           </div>
           <Feed log={log} />
+          <TableTalk session={session} view={view} mood={mood} />
           {orderTurn === "next" && <PlanAheadCard open={() => setAhead(true)} />}
           {offer}
         </>

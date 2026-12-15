@@ -8,6 +8,7 @@ import type { Session, View } from "../app/session";
 import { INVITE_STATE } from "../app/text";
 import { Picture } from "../juice/Art";
 import { teamShape } from "./MapToken";
+import { TableTalk } from "./TableTalk";
 
 export function useInbox(inbox: Inbox): InboxView {
   const [view, setView] = useState(inbox.view);
@@ -88,7 +89,14 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
   // The PC's note says what it waits for ("Start the game on your PC") or why it gave up: in every state, not only at a table.
   const note = lobby.note && <p class="card big-note" data-lobby-note role="status">{lobby.note}</p>;
   if (state === "starting") return <>{note}<section class="card center" data-lobby="starting"><div class="spinner" /><p>Getting your game ready…</p></section></>;
-  if (state === "ingame") return <section class="card center" data-lobby="ingame"><Picture kind="party" word="GO!" size={96} /><h1>Match on!</h1></section>;
+  if (state === "ingame") {
+    return (
+      <>
+        <section class="card center" data-lobby="ingame"><Picture kind="party" word="GO!" size={96} /><h1>Match on!</h1></section>
+        <TableTalk session={session} view={view} mood="idle" />
+      </>
+    );
+  }
   if (state !== "hosting" && state !== "joined") return refused ? <p class="card" role="alert" data-result="refused">{refused}</p> : note || null;
   const waiting = lobby.invites.filter((i) => HOLDING.includes(i.state)).slice(0, Math.max(0, lobby.max - lobby.members.length));
   const empty = Math.max(0, lobby.max - lobby.members.length - waiting.length);
@@ -126,6 +134,7 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
         {lobby.host && <button class="primary" data-action="start" disabled={!everyone} onClick={() => session.startMatch()}>Start the match</button>}
         {lobby.host && !everyone && <p class="note-line center" data-why>{reason}</p>}
       </section>
+      <TableTalk session={session} view={view} mood="lobby" />
       {lobby.host && social.on && (
         <section class="card" data-card="invite-friends">
           <h2>Invite a friend</h2>

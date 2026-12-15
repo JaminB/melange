@@ -15,6 +15,10 @@
   theirs (docs/phone-protocol.md sections 10 and 11).
 - A player who hosts or joins from the phone plays their own team from it, with nothing to set up on the PC
   (`teams.ai[i].seat`, docs/rules.md "AI teams").
+- Table talk: linked friends at the same table, in the lobby and through the match, send each other quick lines (one
+  tap) and short text, PC to PC over `friends.send`, sealed with the link's key; the relay never sees it and nothing is
+  kept beyond the table. Hidden while the player is ordering, with a count on the banner. Mute for the match, Block,
+  and a switch for everything, quick lines only or off (docs/phone-protocol.md section 11, "Table talk").
 
 ### Seat takeover (core-takeover)
 

@@ -131,6 +131,41 @@ try {
   await anna.see('[data-invite-state="joined"]');
   check("join: both see the lobby", (await ben.page.locator("[data-member]").count()) === 2 && (await anna.page.locator("[data-member]").count()) === 2);
   await ben.gone("[data-invite]");
+
+  // -------- Table talk at the picnic table: phone to PC, PC to PC over Steam P2P, PC to phone (protocol section 11)
+  const talk = (h) => h.page.locator('[data-card="table-talk"]');
+  await anna.see('[data-card="table-talk"]');
+  await ben.see('[data-card="table-talk"]');
+  check("talk: both linked friends at the table get Table talk", true);
+  const pushesBefore = pushes.got.length;
+  await talk(anna).locator('[data-line="ready"]').tap();
+  await ben.see('[data-talk-item="Anna"]');
+  check("talk: a quick line reaches the friend's phone, named from their own records",
+    /Anna:\s*Ready when you are!/.test(await ben.page.locator('[data-talk-item="Anna"]').first().innerText()));
+  await anna.see('[data-talk-item="you"]');
+  await talk(ben).locator('[data-action="talk-write"]').tap();
+  await talk(ben).locator(".talk-write input").fill("<b>tea first?</b> \u202e");
+  await talk(ben).locator('[data-action="talk-send"]').tap();
+  await anna.see('[data-talk-item="Ben"]');
+  check("talk: typed text arrives as plain text", (await talk(anna).locator("b", { hasText: "tea first" }).count()) === 0
+    && /Ben:\s*<b>tea first\?<\/b>/.test(await anna.page.locator('[data-talk-item="Ben"]').first().innerText()));
+  await anna.shot("08-talk-lobby");
+  // Five in ten seconds, then a plain word and no more.
+  for (let i = 0; i < 5; i++) {
+    await talk(ben).locator("[data-line]").first().tap();
+    await sleep(60);
+  }
+  await ben.see("[data-talk-note]", 10_000);
+  check("talk: the sixth in ten seconds is refused in plain words", /Give it a second/.test(await ben.page.locator("[data-talk-note]").innerText()));
+  // Mute for this match: folded behind a line that can be opened.
+  await talk(anna).locator('[data-action="talk-menu"]').tap();
+  await talk(anna).locator('[data-action="talk-mute"][data-friend="Ben"]').tap();
+  await anna.see('[data-action="talk-unfold"]');
+  check("talk: muting Ben folds what he says", (await talk(anna).innerText()).includes("Ben said something"));
+  await talk(anna).locator('[data-action="talk-mute"][data-friend="Ben"]').tap();
+  await talk(anna).locator('[data-action="talk-menu"]').tap();
+  check("talk: no push and no mailbox post for chat", pushes.got.length === pushesBefore);
+
   check("start: not before everyone is ready", await anna.page.locator('[data-action="start"]').isDisabled());
   check("start: the host has nothing to ready", (await anna.page.locator('[data-action="ready"]').count()) === 0);
   await ben.tap('[data-action="ready"]');
@@ -141,7 +176,17 @@ try {
   await anna.see("text=Match on!");
   await ben.see("text=Match on!");
   check("start: the host starts the match for both", [...steam.lobbies.values()][0]?.started === true);
+  // In the match the table is the same.
+  await sleep(10_500);   // Ben's rate limit from the lobby has passed
+  await ben.see('[data-card="table-talk"]');
+  const said = await talk(ben).locator("[data-line]").first().innerText();
+  await talk(ben).locator("[data-line]").first().tap();
+  await until(async () => (await talk(anna).innerText()).includes(`Ben: ${said}`), "Ben's line in the match", 15_000);
+  check("talk: carries on into the match", true);
+  check("privacy: the helpers' logs hold no words of it", ![anna, ben].some((h) => /tea first|Ready when|7656119/.test(h.log())));
   steam.reset();
+  await anna.gone('[data-card="table-talk"]');
+  check("talk: leaving the table hides it", true);
 
   // -------- the friend's PC is off and the app closed: the push, the service worker, then Join
   await ben.stopHelper();
@@ -194,6 +239,10 @@ try {
   await ben.see('[data-lobby="joined"]', 60_000);
   await anna.see('[data-invite-state="joined"]');
   check("start the game: the accepted invite joins once the game is up", true);
+  // A new table: Anna's helper ran on through the last one, and none of it is here.
+  await anna.see('[data-card="table-talk"]', 20_000);
+  const left = await anna.page.locator('[data-talk-item]').allInnerTexts();
+  check("talk: the next table starts empty", left.length === 0 && !left.some((t) => t.includes(said)), JSON.stringify(left));
 
   // -------- decline, cancel, block
   await ben.tap('[data-action="leave"]');

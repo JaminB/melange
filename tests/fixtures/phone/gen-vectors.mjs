@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { createCipheriv } from "node:crypto";
 import * as R from "./reference.mjs";
 
 const file = join(dirname(fileURLToPath(import.meta.url)), "vectors.json");
@@ -92,6 +93,23 @@ vectors.reject = [
   { session: "first-pairing", dir: "p2h", lastAccepted: "1", why: "replay: counter not above the last accepted", frame: hex(good) },
   { session: "first-pairing", dir: "h2p", lastAccepted: "0", why: "frame of the other direction", frame: hex(good) },
 ];
+
+// Table talk between two PCs (protocol section 11): AES-256-GCM under the link's pair key, AAD naming sender then receiver.
+{
+  const pairKey = fixed("chat pair key", 32), iv = fixed("chat iv", 12);
+  const from = R.b64(fixed("chat sender box", 16)), to = R.b64(fixed("chat receiver box", 16));
+  const plaintext = `{"sid":"${R.b64(fixed("chat sid", 16))}","n":3,"lobby":"109775241234567890","k":"text","x":"Gr\u00fc\u00dfe! <b>hi</b>"}`;
+  const c = createCipheriv("aes-256-gcm", pairKey, iv);
+  c.setAAD(Buffer.from(`melange-chat-v1|${from}|${to}`));
+  const sealed = Buffer.concat([c.update(plaintext), c.final(), c.getAuthTag()]);
+  const data = R.b64(Buffer.concat([iv, sealed]));
+  vectors.chat = {
+    pairKey: hex(pairKey), from, to, aad: `melange-chat-v1|${from}|${to}`, plaintext, data,
+    card: `{"m":"melange-chat","v":1,"box":"${from}","d":"${data}"}`,
+    // Opened the other way round (receiver's box first) it must fail: a packet cannot be turned round.
+    reject: [{ why: "turned round", from: to, to: from, data }],
+  };
+}
 
 const out = JSON.stringify(vectors, null, 2) + "\n";
 if (process.argv.includes("--check")) {

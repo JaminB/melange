@@ -5,6 +5,7 @@ import { type ChannelEvent, SecureChannel } from "../proto/channel";
 import { generateKeyPair, pairedJoin } from "../proto/crypto";
 import { parseLink } from "../proto/link";
 import type { Peer, Signal } from "./direct";
+import { TALK_TEXT } from "./chat";
 import * as M from "./messages";
 import type { Saved, Store } from "./store";
 import { type Terrain, terrain } from "./terrain";
@@ -70,6 +71,10 @@ export interface View {
   asks: Command[];
   /** "Join" of an invite: kept, and re-sent, until the PC answers. */
   join: Command | null;
+  /** Table talk at this table, as the PC holds it (memory only); null until the PC says. */
+  chat: M.Chat | null;
+  /** The last thing this player said, until the PC answers. */
+  talk: Command | null;
 }
 
 export interface SessionOptions {
@@ -108,14 +113,14 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
-  social: null, lobby: null, asks: [], join: null,
+  social: null, lobby: null, asks: [], join: null, chat: null, talk: null,
 };
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
 const POWER_RESEND_MS = 20_000;
 /** Lobby and friend commands too: one that reaches the PC much later is no longer what the player wants. */
 const ASK_RESEND_MS = 20_000;
-
+/** Table talk is of the moment, and of one table: re-sent only briefly. */
 export class Session {
   view: View = EMPTY;
   private saved: Saved = {};
@@ -144,6 +149,9 @@ export class Session {
   private boomed = 0;
   private pushTo: string | null | undefined;   // this phone's push endpoint; undefined until known
   private visible = true;
+  private said: number[] = [];          // when this player last said something (Table talk's limit)
+  /** Table talk sent and not yet answered, oldest first (`view.talk` is only the latest, for the screen). */
+  private talks: Command[] = [];
 
   constructor(private readonly o: SessionOptions) {}
 
@@ -177,6 +185,7 @@ export class Session {
       return false;
     }
     this.kept = null;
+    this.talks = [];
     this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link, pendingAt: Date.now() };
     await this.o.store.save(this.saved);
     this.set({ ...EMPTY, loaded: true, paired: true });
@@ -453,7 +462,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null,
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null,
         power: this.view.power?.ok === false ? null : this.view.power });
       void this.channel?.send({ type: "sync", app: this.o.app });
       this.ping();
@@ -580,20 +589,30 @@ export class Session {
       case "social":
         this.set({ social: M.social(m) });
         return;
-      case "lobby":
+      case "lobby": {
         this.set({ lobby: M.lobby(m) });
+        return;
+      }
+      case "chat":
+        this.set({ chat: M.chat(m) });
         return;
       case "ack": {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
           const ok = m.ok === true || m.code === "duplicate";
           const friendly = c.message.type === "invite.accept" || /^(lobby\.|friend|invites\.)/.test(String(c.message.type));
-          const why = friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
+          const why = c.message.type === "chat.send" ? TALK_TEXT[String(m.code)] ?? TALK_TEXT.bad_request!
+            : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
           return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why };
         };
         const power = done(v.power);
+        // An earlier line than the one on the screen can be refused too: that is said, not lost.
+        const said = this.talks.find((c) => c.id === m.re);
+        this.talks = this.talks.filter((c) => c !== said);
+        const answered = said && done(said);
+        const talk = answered && answered.ok === false && v.talk?.id !== said.id ? answered : done(v.talk);
         this.set({
-          order: done(v.order), answer: done(v.answer), join: done(v.join), asks: v.asks.map((c) => done(c)!),
+          order: done(v.order), answer: done(v.answer), join: done(v.join), talk, asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
         });
@@ -612,6 +631,9 @@ export class Session {
     const channel = this.current();
     if (!channel?.ready) return;
     for (const c of [this.view.order, this.view.answer, this.view.join]) if (c && c.ok === null) void channel.send(c.message);
+    // Re-sent until the PC answers: it answers a line it has taken again as it did, and refuses one named for a table it
+    // has left ("moved"), so none is lost, said twice or said at the next table.
+    for (const c of this.talks) void channel.send(c.message);
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
     if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY } : c)) });
@@ -650,6 +672,35 @@ export class Session {
   ready(ready: boolean) { this.ask({ type: "lobby.ready", ready }); }
   startMatch() { this.ask({ type: "lobby.start" }); }
   leaveLobby() { this.ask({ type: "lobby.leave" }); }
+
+  private talkNow(message: Record<string, unknown>) {
+    const c = { ...this.command(message), sent: this.now() };
+    this.talks = [...this.talks.slice(-7), c];
+    this.set({ talk: c });
+  }
+
+  /** Table talk: a quick line by its id, or typed text. Checked here as the PC and the friend's phone check it again. */
+  say(what: { line: string } | { text: string }): boolean {
+    if (!this.current()?.ready || !this.view.chat?.peers) return false;
+    // The first of the four checks of the limit: 5 in any 10 s.
+    const now = this.now();
+    this.said = this.said.filter((t) => now - t < 10_000);
+    if (this.said.length >= 5) {
+      this.set({ talk: { id: "", message: { type: "chat.send" }, ok: false, code: "rate", text: TALK_TEXT.rate! } });
+      return false;
+    }
+    if ("line" in what) {
+      if (!/^[a-z0-9-]{1,24}$/.test(what.line)) return false;
+      this.said.push(now);
+      this.talkNow({ type: "chat.send", table: this.view.chat.table, k: "line", l: what.line });
+      return true;
+    }
+    const x = M.cleanText(what.text);
+    if (!x) return false;
+    this.said.push(now);
+    this.talkNow({ type: "chat.send", table: this.view.chat.table, k: "text", x });
+    return true;
+  }
 
   /** Join the invite in this mailbox item. With the PC off it waits, and goes when the PC is reached. */
   join(item: string) {
