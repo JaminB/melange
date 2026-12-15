@@ -19,14 +19,19 @@ function Qr({ rows }: { rows: string[] }) {
   );
 }
 
+/** Long enough for a helper to start and try (it answers within a second or two). */
+const ANSWER_MS = 5000;
+
 export function Phone({ client }: { client: Client }) {
   const [status, setStatus] = useState<PhoneStatus>();
   const [error, setError] = useState<string>();
   const [waiting, setWaiting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
-  // What the helper said when "Connect phone" was pressed: only a code or a new message ends the wait.
+  // What the helper said when "Connect phone" was pressed, and when: a code or a new message ends the wait, and so
+  // does the same message again once the helper has had time to answer (a retry that fails for the same reason).
   const said = useRef<string | undefined>(undefined);
+  const pressed = useRef(0);
 
   useEffect(() => {
     let dead = false;
@@ -34,7 +39,7 @@ export function Phone({ client }: { client: Client }) {
       if (dead) return;
       const s = phoneStatusOf(r);
       setStatus(s);
-      if (s.link || (s.message && s.message !== said.current)) setWaiting(false);
+      if (s.link || (s.message && (s.message !== said.current || Date.now() - pressed.current > ANSWER_MS))) setWaiting(false);
     }).catch(() => {});
     read();
     const timer = setInterval(read, 1000);
@@ -45,7 +50,7 @@ export function Phone({ client }: { client: Client }) {
     setError(undefined);
     client.call(method).catch((e) => { setWaiting(false); setError(errorText(e)); });
   };
-  const connect = () => { said.current = status?.message; setWaiting(true); setCopied(false); call("launcher.phone.connect"); };
+  const connect = () => { said.current = status?.message; pressed.current = Date.now(); setWaiting(true); setCopied(false); call("launcher.phone.connect"); };
   const forget = () => { setConfirmForget(false); call("launcher.phone.forget"); };
   const copy = (link: string) => { navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); };
 

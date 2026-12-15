@@ -30,7 +30,12 @@ export interface SessionOptions {
   transport(room: string, joinToken: string): Transport;
   app: string;
   helloRetryMs?: number;
+  /** How long a scanned code may stay unanswered before the app goes back to the PC it was paired with. */
+  pendingMs?: number;
 }
+
+/** Longer than a code lives on the PC (five minutes): a code still unanswered by then never will be. */
+const PENDING_MS = 6 * 60_000;
 
 const EMPTY: View = { loaded: false, paired: false, link: "offline", problem: null, status: null };
 
@@ -41,6 +46,9 @@ export class Session {
   private channel: SecureChannel | null = null;
   private listeners = new Set<() => void>();
   private helloTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Why a new code was given up, said again when the PC fallen back to answers (its `ready` clears problems). */
+  private kept: Problem | null = null;
   private generation = 0;
 
   constructor(private readonly o: SessionOptions) {}
@@ -70,7 +78,8 @@ export class Session {
       this.set({ problem: { text: parsed.why === "newer" ? T.NEWER : T.NOT_A_CODE, action: "scan" } });
       return false;
     }
-    this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link };
+    this.kept = null;
+    this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link, pendingAt: Date.now() };
     await this.o.store.save(this.saved);
     this.set({ ...EMPTY, loaded: true, paired: true });
     this.connect();
@@ -90,6 +99,7 @@ export class Session {
   stop() {
     this.generation++;
     clearTimeout(this.helloTimer);
+    clearTimeout(this.pendingTimer);
     this.transport?.stop();
     this.transport = null;
     this.channel = null;
@@ -97,6 +107,13 @@ export class Session {
 
   private connect() {
     this.stop();
+    if (this.saved.pending && this.saved.paired) {
+      // A code that no helper answers (its window closed, or it ran out) must not hold the app off the working PC.
+      const left = (this.saved.pendingAt ?? 0) + (this.o.pendingMs ?? PENDING_MS) - Date.now();
+      if (left <= 0) return void this.giveUpPending({ text: T.EXPIRED, action: "scan" });
+      const gen = this.generation;
+      this.pendingTimer = setTimeout(() => { if (gen === this.generation) void this.giveUpPending({ text: T.EXPIRED, action: "scan" }); }, left);
+    }
     const target = this.saved.pending ?? this.saved.paired;
     const identity = this.saved.identity;
     if (!target || !identity) return;
@@ -156,8 +173,10 @@ export class Session {
         this.saved = { identity: this.saved.identity, paired };
         await this.o.store.save(this.saved);
       }
-      // Full resync: the PC says again how it is.
-      this.set({ link: "ready", paired: true, problem: null, status: null });
+      // Full resync: the PC says again how it is. A new code that was just given up is still said, once.
+      const problem = this.kept;
+      this.kept = null;
+      this.set({ link: "ready", paired: true, problem, status: null });
       void this.channel?.send({ type: "sync", app: this.o.app });
       return;
     }
@@ -171,17 +190,20 @@ export class Session {
       return;
     }
     const problem: Problem = { text: code === "expired" ? T.EXPIRED : T.UNPAIRED, action: "scan" };
-    if (this.saved.pending) {   // the new code failed: fall back to the PC that already works, if any
-      this.saved = { identity: this.saved.identity, paired: this.saved.paired };
-      await this.o.store.save(this.saved);
-      if (this.saved.paired) this.connect();
-      else this.stop();
-      this.set({ problem, paired: !!this.saved.paired });
-      return;
-    }
+    if (this.saved.pending) return this.giveUpPending(problem);
     // Not forgotten: this reply is not authenticated, so keep trying quietly and offer a new scan.
     this.set({ problem });
     this.helloTimer = setTimeout(() => this.hello(3), 30_000);
+  }
+
+  /** The new code failed: fall back to the PC that already works, if any. */
+  private async giveUpPending(problem: Problem) {
+    this.saved = { identity: this.saved.identity, paired: this.saved.paired };
+    await this.o.store.save(this.saved);
+    this.kept = this.saved.paired ? problem : null;
+    if (this.saved.paired) this.connect();
+    else this.stop();
+    this.set({ problem, paired: !!this.saved.paired });
   }
 
   private message(m: Record<string, unknown>) {

@@ -115,6 +115,15 @@ private:
     bool Paired() const { return have_ && !keys_.device.empty(); }
 
     int Forget() {
+        // The relay is told first, so the forgotten phone is turned away there (it hears bad_token) instead of
+        // waiting in the room for a PC that no longer knows it. Best effort: an unreachable relay is not waited for.
+        if (Paired() && relay_.Running()) {
+            NewJoin();
+            const uint64_t until = Now() + 4000;
+            Event e;
+            while (!relayUp_ && Now() < until)
+                if (queue_.Pop(&e, 50)) Handle(e);
+        }
         relay_.Stop();
         DeleteKeys(cfg_.dataDir);
         RestoreOasis(cfg_.dataDir);
@@ -139,6 +148,14 @@ private:
                 queue_.Push(Event{std::move(ev)});
             }))
             Log("the relay address is not usable");
+    }
+
+    // A new join token J: the host's next join carries its hash, and the relay then refuses the old one, so a phone
+    // that held it can no longer get into the room (docs/phone-protocol.md section 1).
+    void NewJoin() {
+        keys_.join = crypto::Random(16);
+        if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the new join token");
+        StartRelay();
     }
 
     void StartPairing() {
@@ -166,10 +183,13 @@ private:
         secret_ = crypto::Random(16);
         expires_ = Now() + static_cast<uint64_t>(cfg_.pairingMs);
         expiresUnix_ = UnixMs() + static_cast<uint64_t>(cfg_.pairingMs);
+        // "Connect a different phone": the phone paired now must not keep getting into the room (and knocking the
+        // new one off as the newer socket), so its join token is revoked before the code is shown.
+        if (Paired()) NewJoin();
+        else if (!relay_.Running()) StartRelay();
         link_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + "#p=1&r=" + crypto::B64(keys_.room) + "&h=" + crypto::B64(keys_.helper.pub) + "&s=" + crypto::B64(secret_) +
                 "&j=" + crypto::B64(keys_.join);
         qr_ = QrJson(link_);
-        if (!relay_.Running()) StartRelay();
         Log("a pairing code was made");
     }
 

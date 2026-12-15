@@ -496,8 +496,34 @@ void TestHelper(const std::wstring& dir) {
     Expect(autostart == 1, "the start-with-Windows entry is refreshed");
     Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "the same phone, after a restart");
     phone.ws.Close();
+
+    // "Connect a different phone": the old phone's join token is revoked before the new code is shown.
+    ph::WriteRequest(data, "pair");
+    std::string url2;
+    Expect(WaitFor([&] { return !(url2 = S(status(), "link")).empty(); }), "a code for a different phone");
+    const size_t jAt = url2.find("&j=");
+    const std::string j2 = jAt == std::string::npos ? std::string() : Str64(url2.substr(jAt + 3));
+    Expect(j2.size() == 16 && j2 != j, "the new code carries a new join token");
+    Expect(WaitFor([&] { return B(status(), "online"); }), "back on the relay with the new join token");
+    {
+        FakePhone old;
+        cr::Generate(&old.key);
+        Expect(!old.Join(cfg.relayUrl, room, j), "the phone paired before is no longer let into the room");
+    }
+    {
+        FakePhone next;
+        cr::Generate(&next.key);
+        Expect(next.Join(cfg.relayUrl, room, j2), "the new code's token is");
+        next.ws.Close();
+    }
+
     ph::WriteRequest(data, "forget");
     again.join();
+    {
+        FakePhone forgotten;
+        cr::Generate(&forgotten.key);
+        Expect(!forgotten.Join(cfg.relayUrl, room, j2), "a forgotten phone is turned away at the relay");
+    }
     ph::Keys k;
     Expect(!ph::LoadKeys(data, &k) && autostart == 0 && !B(status(), "paired"), "forget removes the pairing and the autostart");
     L::ReadAll(game + L"\\Melange.ini", &ini);

@@ -137,9 +137,11 @@ void Apply(const Call& c, Result& r, void*) {
     if (!lk.owns_lock()) return Fail(r, -32002, app::BusyMessage());
     setup::Context ctx = app::MakeContext();
     ctx.progress = [action = rq.action](int step, int of, const std::string& label) { app::PublishProgress(action, step, of, label); };
-    if (rq.action == "uninstall") phone::ForgetPhone();
-    const phone::Paused helper(rq.action == "uninstall" ? std::wstring() : ctx.gameDir);   // it runs from the files being replaced
+    const phone::Paused helper(ctx.gameDir);   // it runs from the files being replaced
     const setup::Outcome o = setup::Apply(ctx, rq, planId);
+    // Only once Melange is really removed: a refused uninstall (game running, stale plan) keeps the phone paired, and
+    // `helper` starts it again.
+    if (o.ok && rq.action == "uninstall") phone::ForgetPhone();
     if (o.ok && rq.action != "uninstall") updatehost::SyncInGameCheck();   // a new Melange.ini has the template's CheckInGame=1
     lk.unlock();
     if (!o.ok) {
@@ -224,6 +226,7 @@ void VanillaApplyMethod(const Call& c, Result& r, void*) {
     setup::VanillaOutcome o = setup::ApplyVanilla(ctx, planId);
     lk.unlock();
     if (!o.outcome.ok) {
+        phone::EnsureRunning(ctx.base.gameDir);   // nothing was changed: the paired phone keeps its helper
         app::PublishStatus();
         return SetError(r, o.outcome);
     }

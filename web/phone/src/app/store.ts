@@ -8,6 +8,8 @@ export interface Saved {
   paired?: Omit<PairingLink, "s">;
   /** A scanned code the PC has not confirmed yet. The paired PC is kept until this one works. */
   pending?: PairingLink;
+  /** When `pending` was scanned (ms since 1970). */
+  pendingAt?: number;
 }
 
 export interface Store {

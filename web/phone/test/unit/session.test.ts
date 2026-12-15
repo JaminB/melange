@@ -35,7 +35,7 @@ function world(options: Record<string, unknown> = {}) {
   const store = memoryStore();
   const make = () => new Session({ store, transport, app: "test", helloRetryMs: 50 });
   const link = `https://app.example/#p=1&r=${R.b64(R.random(16))}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(R.random(16))}`;
-  return { helper, store, make, link, sent, net, events: () => events! };
+  return { helper, store, make, link, sent, net, transport, events: () => events! };
 }
 
 const ready = (s: Session) => until(() => s.view.link === "ready" && s.view.status, "a synced session");
@@ -113,6 +113,49 @@ test("an expired code says so and keeps the working PC", async () => {
   assert.deepEqual(store.value.paired, before);
   t.stop();
   s.stop();
+});
+
+const roomOf = (link: string) => new URLSearchParams(link.split("#")[1]).get("r");
+
+test("a refused new code is still said once the working PC answers", async () => {
+  const good = await paired();
+  good.s.stop();
+  const other = world({ secretLifeMs: -1 });
+  const t = new Session({
+    store: good.store, app: "t", helloRetryMs: 50,
+    transport: (room, j) => (room === roomOf(other.link) ? other.transport : good.transport)(room, j),
+  });
+  await t.start();
+  await ready(t);
+  const readies = good.helper.received.filter((m: { type: string }) => m.type === "sync").length;
+  await t.pair(other.link);
+  await until(() => good.helper.received.filter((m: { type: string }) => m.type === "sync").length > readies, "the working PC again");
+  await until(() => t.view.link === "ready", "ready");
+  assert.equal(t.view.problem?.text, T.EXPIRED, "the refusal is not wiped by the old PC's ready");
+  assert.equal(good.store.value.pending, undefined);
+  t.stop();
+});
+
+test("a scanned code nobody answers gives way to the paired PC", async () => {
+  const good = await paired();
+  good.s.stop();
+  const other = world();
+  other.net.up = false;   // its helper has gone: the room is joined, nobody answers
+  const route = (room: string, j: string) => (room === roomOf(other.link) ? other.transport : good.transport)(room, j);
+  const t = new Session({ store: good.store, app: "t", helloRetryMs: 50, pendingMs: 150, transport: route });
+  await t.start();
+  await ready(t);
+  await t.pair(other.link);
+  assert.ok(good.store.value.pending);
+  await until(() => !good.store.value.pending && t.view.link === "ready", "back on the paired PC");
+  assert.equal(t.view.problem?.text, T.EXPIRED);
+  t.stop();
+  // A restart long after the scan goes straight to the paired PC too.
+  await good.store.save({ ...good.store.value, pending: { r: roomOf(other.link)!, h: "x", s: "x", j: "x" }, pendingAt: Date.now() - 3_600_000 });
+  const late = new Session({ store: good.store, app: "t", helloRetryMs: 50, transport: route });
+  await late.start();
+  await until(() => !good.store.value.pending && late.view.link === "ready", "the paired PC after a restart");
+  late.stop();
 });
 
 test("a code that is not ours says what to do", async () => {
