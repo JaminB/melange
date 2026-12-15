@@ -186,7 +186,7 @@ try {
   check("privacy: the helpers' logs hold no words of it", ![anna, ben].some((h) => /tea first|Ready when|7656119/.test(h.log())));
   steam.reset();
   await anna.gone('[data-card="table-talk"]');
-  check("talk: leaving the table empties it", (await anna.page.locator('[data-talk-item]').count()) === 0);
+  check("talk: leaving the table hides it", true);
 
   // -------- the friend's PC is off and the app closed: the push, the service worker, then Join
   await ben.stopHelper();
@@ -239,6 +239,10 @@ try {
   await ben.see('[data-lobby="joined"]', 60_000);
   await anna.see('[data-invite-state="joined"]');
   check("start the game: the accepted invite joins once the game is up", true);
+  // A new table: Anna's helper ran on through the last one, and none of it is here.
+  await anna.see('[data-card="table-talk"]', 20_000);
+  const left = await anna.page.locator('[data-talk-item]').allInnerTexts();
+  check("talk: the next table starts empty", left.length === 0 && !left.some((t) => t.includes(said)), JSON.stringify(left));
 
   // -------- decline, cancel, block
   await ben.tap('[data-action="leave"]');

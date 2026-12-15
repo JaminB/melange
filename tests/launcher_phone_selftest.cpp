@@ -1203,8 +1203,13 @@ struct SocialPc {
             const auto& l = steam.lobbies[id];
             host = l.host == sid;
             state = l.started ? "ingame" : host ? "hosting" : "joined";
-            for (auto& [m, ready] : l.members)
+            // As the game lists them (lobby_control's ReadMembers): this PC's own player first.
+            auto add = [&](const std::string& m, bool ready) {
                 members.Raw(jm::Obj().Str("id", m).Str("name", steam.names[m]).Bool("ready", ready).Bool("self", m == sid).Bool("host", m == l.host).End());
+            };
+            if (const auto me = l.members.find(sid); me != l.members.end()) add(me->first, me->second);
+            for (auto& [m, ready] : l.members)
+                if (m != sid) add(m, ready);
         }
         jm::Obj r;
         r.Str("state", state).Str("lobbyId", id).Bool("isHost", host).Raw("members", members.End());
@@ -1664,6 +1669,9 @@ void TestChat(const std::wstring& dir) {
     run(500);
     a = items(anna);
     Expect(a.size() == 2 && S(a[1], "x") == "<b>tea?</b>" && S(a[1], "k") == "text", "chat: text arrives cleaned, as it was typed: " + S(a.back(), "x"));
+    b = items(ben);
+    Expect(N(a[0], "seat") == 0 && N(a[1], "seat") == 1 && N(b[0], "seat") == 0 && N(b.back(), "seat") == 1,
+           "chat: a seat is the same on every PC (each lists its own player first)");
     Expect(say(ben, "\"k\":\"text\",\"x\":\"" + std::string(121, 'x') + "\"") == "too_long", "chat: too long is refused at the sender");
     Expect(say(ben, R"("k":"text","x":"   ")") == "bad_request" && say(ben, R"("k":"shout","x":"hi")") == "bad_request" &&
                say(ben, R"("k":"line","l":"<script>")") == "bad_request",
@@ -1737,9 +1745,26 @@ void TestChat(const std::wstring& dir) {
     ben.Send("friend.set", "\"friend\":" + annaId + ",\"block\":false");
 
     // A new table starts empty; nothing was written to disk; the log has no words.
+    const std::string tableA = S(chat(anna), "table");
+    Expect(!tableA.empty() && S(chat(ben), "table").size() == tableA.size(), "chat: the table is named to the phone");
+    now += 11000;
+    Expect(say(anna, "\"table\":\"" + tableA + "\",\"k\":\"line\",\"l\":\"nice\"") == "ok", "chat: a line named for this table");
     steam.lobbies.clear();
     run(2000);
-    Expect(items(anna).empty() && N(chat(anna), "peers") == 0, "chat: leaving the table empties it");
+    Expect(items(anna).empty() && N(chat(anna), "peers") == 0 && S(chat(anna), "table").empty(), "chat: leaving the table empties it");
+    Expect(say(anna, "\"table\":\"" + tableA + "\",\"k\":\"line\",\"l\":\"gg\"") == "moved", "chat: a line for a table left is refused");
+    anna.Send("lobby.host", "\"max\":4");
+    run(2000);
+    steam.lobbies[anna.LobbyOf()].members[Bn] = false;
+    run(3000);
+    const std::string tableB = S(chat(anna), "table");
+    now += 11000;
+    Expect(N(chat(anna), "peers") == 1 && !tableB.empty() && tableB != tableA, "chat: the next table has a new name");
+    Expect(say(anna, "\"table\":\"" + tableA + "\",\"k\":\"line\",\"l\":\"gg\"") == "moved" && items(ben).empty(),
+           "chat: and a line for the last one is not said at it");
+    Expect(say(anna, "\"table\":\"" + tableB + "\",\"k\":\"line\",\"l\":\"gg\"") == "ok", "chat: one for it is");
+    steam.lobbies.clear();
+    run(2000);
     std::string file;
     L::ReadAll(dir + L"\\chat-anna\\friends.bin", &file);
     std::string text;

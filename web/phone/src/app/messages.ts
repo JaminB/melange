@@ -192,7 +192,8 @@ export function lobby(m: Raw): Lobby | null {
 /** One thing said at this table. `from`: the friend's number, 0 for this player. `seat`: place in the lobby, -1 unknown. */
 export interface ChatItem { n: number; from: number; seat: number; name: string; k: "line" | "text"; l: string; x: string }
 /** `peers`: friends at the table who can hear this player. None: no Table talk at all. */
-export interface Chat { peers: number; items: ChatItem[] }
+/** `table`: the PC's name for this table, "" for none; a line is sent naming it. */
+export interface Chat { table: string; peers: number; items: ChatItem[] }
 
 /** Words from another person reach the screen only through here: cleaned and capped again, whatever the PC let by. */
 export function cleanText(v: unknown): string {
@@ -212,5 +213,5 @@ export function chat(m: Raw): Chat {
     if (!l && !x) continue;
     items.push({ n, from, seat: Math.floor(num(i.seat, -1)), name: str(i.name).slice(0, 64) || "A friend", k, l, x });
   }
-  return { peers: Math.max(0, Math.floor(num(m.peers))), items };
+  return { table: str(m.table).slice(0, 64), peers: Math.max(0, Math.floor(num(m.peers))), items };
 }

@@ -9,7 +9,16 @@ import { teamShape } from "./MapToken";
 
 // Kept for this table only, in memory: who is muted for the match, a half-typed line, what was last sent.
 // `unsent`: typed text sent and not yet answered (by the id of its command), given back if the PC refuses it.
-const table = { muted: new Set<number>(), draft: "", last: null as string | null, open: false, unsent: null as { id: string; text: string } | null };
+// `at`: the PC's name for the table these belong to ("" for none).
+const table = { at: "", muted: new Set<number>(), draft: "", last: null as string | null, open: false, unsent: null as { id: string; text: string } | null };
+/** What is kept, for tests. */
+export const kept: Readonly<typeof table> = table;
+/** The PC names the table it is at ("" for none): at a different one, what was kept for the last goes. */
+export function atTable(at: string) {
+  if (at === table.at) return;
+  leaveTable();
+  table.at = at;
+}
 /** A new table (or none): the match mutes and the draft go. */
 export function leaveTable() {
   table.muted.clear();
@@ -56,7 +65,7 @@ export function TableTalk({ session, view, mood }: { session: Session; view: Vie
     const t = view.talk, u = table.unsent;
     if (!t || !u || t.id !== u.id || t.ok === null) return;
     table.unsent = null;
-    if (t.ok === false && !table.draft) {
+    if (t.ok === false && t.code !== "moved" && !table.draft) {
       setDraft(u.text);
       setWriting(true);
     }

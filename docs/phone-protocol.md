@@ -694,7 +694,7 @@ Phone to helper, all with `id` and acked:
 | `lobby.ready` | `ready` |
 | `lobby.start`, `lobby.leave` | |
 | `invite.accept` | `item` (the mailbox item's id) |
-| `chat.send` | `k`, `l` or `x` (Table talk, below) |
+| `chat.send` | `table`, `k`, `l` or `x` (Table talk, below) |
 
 `friend` is a number the helper made up: Steam ids never reach the phone.
 
@@ -769,17 +769,21 @@ from one sender.
 
 | Direction | Type | Fields |
 | --- | --- | --- |
-| phone to helper | `chat.send` | `id`, `k` (`line` or `text`), `l` or `x`. Acked: `ok`, `nobody` (no peer), `rate` (this limit, or Steam's own when no packet could be sent), `too_long`, `bad_request` |
-| helper to phone | `chat` | `peers` (how many), `items`: the last 30 of this table, oldest first, each `{"n","from","seat","name","k","l"\|"x"}` |
+| phone to helper | `chat.send` | `id`, `table` (as the last `chat` named it), `k` (`line` or `text`), `l` or `x`. Acked: `ok`, `moved` (the helper is at another table now, or none), `nobody` (no peer), `rate` (this limit, or Steam's own when no packet could be sent), `too_long`, `bad_request` |
+| helper to phone | `chat` | `table` (the helper's name for this table, new and random for each, `""` for none), `peers` (how many), `items`: the last 30 of this table, oldest first, each `{"n","from","seat","name","k","l"\|"x"}` |
 
 - `chat` is sent on `sync` and whenever it changes. `n` rises through the helper's run, so the phone can tell what it
-  has shown; `from` is the friend's number of section 11, 0 for this player; `seat` is the sender's place in the
-  lobby's member list (it picks the seat token's shape and colour), -1 when not known.
+  has shown; `from` is the friend's number of section 11, 0 for this player; `seat` is the sender's place at the
+  table, the same on every PC (the host 0, then the others in the order of their Steam ids; it picks the seat
+  token's shape and colour), -1 when not known.
 - `name` comes from the receiver's own records (the link's name), never from the packet.
 - Lines travel as ids, never as words: the receiving app draws its own words for the id, so a sender cannot put
   arbitrary words in the announcer's lettering. An unknown id is not shown.
 - The helper keeps the items in memory only, for the life of the lobby id; a new lobby, or none, starts empty. Nothing
   is written to disk, and the log records kinds and counts, never words or names.
+- The phone re-sends a `chat.send` until it is answered (a resend of one taken already gets the same answer; one named
+  for a table the helper has left is refused `moved`), so none is lost, said twice or said at the next table. What the
+  phone keeps for a table (match mutes, a half-typed line) goes when `chat` names another table, or none.
 
 **On the phone.**
 

@@ -57,6 +57,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     graded: null,
     result: null,
     dropAcks: false,   // a test sets this to lose replies
+    deaf: false,       // and this to lose Table talk on its way to the PC
     loot: null,        // what the next walk brings in: {crates, health, gained}
   };
   const turnKey = () => `1:${h.turnNo}`;
@@ -124,11 +125,17 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   const said = [];
   /** A friend at the table says something. */
   h.chatFrom = (from, name, item, seat = 1) => {
-    h.chat ??= { peers: 1, items: [] };
+    h.chat ??= { table: "t1", peers: 1, items: [] };
     h.chat.items = [...h.chat.items, { n: ++h.chatN, from, seat, name, ...item }].slice(-30);
     h.push({ type: "chat", ...h.chat });
   };
+  /** The PC moves to another table, with the same friend at it: it starts empty, under a new name. */
+  h.newTable = () => {
+    h.chat = { table: `t${Number(h.chat?.table.slice(1) ?? 0) + 1}`, peers: 1, items: [] };
+    h.push({ type: "chat", ...h.chat });
+  };
   function chatSend(m) {
+    if (m.table && m.table !== (h.chat?.table ?? "")) return ack(m.id, false, "moved", "");
     if (!h.chat?.peers) return ack(m.id, false, "nobody", "");
     const t = now();
     while (said.length && t - said[0] >= 10_000) said.shift();
@@ -248,6 +255,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     if (got.counter <= p.received) return;
     p.received = got.counter;
     const m = JSON.parse(got.plaintext.toString("utf8"));
+    if (h.deaf && m.type === "chat.send") return;
     h.received.push({ ...m, on: p === relay ? "relay" : "direct" });
     if (p !== relay) active = p;
     if (ownJoinDue && rejoin) {

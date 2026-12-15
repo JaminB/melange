@@ -93,10 +93,18 @@ ChatTextIs CleanChatText(const std::string& in, std::string* out) {
     return ChatTextIs::Ok;
 }
 
+// The same on every PC at the table, as each lists its own player first: the host 0, then the others in the order of
+// their ids.
 int Social::Seat(const std::string& sid) const {
-    for (size_t i = 0; i < members_.size(); ++i)
-        if (members_[i].sid == sid) return static_cast<int>(i);
-    return -1;
+    const auto it = std::find_if(members_.begin(), members_.end(), [&](const Member& m) { return m.sid == sid; });
+    if (sid.empty() || it == members_.end()) return -1;
+    if (it->host) return 0;
+    const auto before = [](const std::string& a, const std::string& b) { return a.size() != b.size() ? a.size() < b.size() : a < b; };
+    const bool hosted = std::any_of(members_.begin(), members_.end(), [](const Member& m) { return m.host; });
+    int seat = hosted ? 1 : 0;
+    for (const Member& m : members_)
+        if (!m.host && !m.sid.empty() && before(m.sid, sid)) ++seat;
+    return seat;
 }
 
 // A friend who can hear and be heard here: linked, at this table, and has said hi to it.
@@ -119,6 +127,7 @@ void Social::ChatAdd(int from, int seat, const std::string& name, const std::str
 
 void Social::ChatClear() {
     chatLobby_.clear();
+    chatTable_.clear();
     chatItems_.clear();
     chatHi_.clear();
     chatHiTries_.clear();
@@ -198,6 +207,8 @@ std::string Social::ChatSend(const json::Value& m) {
     } else {
         return "bad_request";
     }
+    // Said at another table (the phone was away while the player moved on): not said at this one.
+    if (const std::string table = Str(m, "table", 64); !table.empty() && table != TableName()) return "moved";
     std::vector<const Friend*> to;
     if (AtTable())
         for (const Friend& f : friends_)
@@ -208,8 +219,8 @@ std::string Social::ChatSend(const json::Value& m) {
     for (const Friend* f : to) sent += SendChat(*f, k.c_str(), l, x, false);
     if (!sent) return "rate";   // Steam's own limit (4 at once, then one in 2 s), or it could not send
     int self = -1;
-    for (size_t i = 0; i < members_.size(); ++i)
-        if (members_[i].self) self = static_cast<int>(i);
+    for (const Member& mb : members_)
+        if (mb.self) self = Seat(mb.sid);
     ChatAdd(0, self, {}, k, l, x);
     return "ok";
 }
@@ -224,6 +235,7 @@ void Social::ChatTick() {
     if (chatLobby_ != lobbyId_) {
         ChatClear();
         chatLobby_ = lobbyId_;
+        chatTable_ = crypto::B64(crypto::Random(9));
     }
     const uint64_t now = Now();
     for (const Member& mb : members_) {
@@ -251,7 +263,8 @@ void Social::PublishChat(bool force) {
         else o.Str("x", i.x);
         items.Raw(o.End());
     }
-    const std::string chat = jm::Obj().Str("type", "chat").Int("peers", peers).Raw("items", items.End()).End();
+    const std::string table = TableName();
+    const std::string chat = jm::Obj().Str("type", "chat").Str("table", table).Int("peers", peers).Raw("items", items.End()).End();
     if (force || chat != chatMsg_) {
         chatMsg_ = chat;
         io_.phone(chat);

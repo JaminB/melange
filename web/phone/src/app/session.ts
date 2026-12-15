@@ -121,8 +121,6 @@ const POWER_RESEND_MS = 20_000;
 /** Lobby and friend commands too: one that reaches the PC much later is no longer what the player wants. */
 const ASK_RESEND_MS = 20_000;
 /** Table talk is of the moment, and of one table: re-sent only briefly. */
-const TALK_RESEND_MS = 10_000;
-
 export class Session {
   view: View = EMPTY;
   private saved: Saved = {};
@@ -592,10 +590,7 @@ export class Session {
         this.set({ social: M.social(m) });
         return;
       case "lobby": {
-        const lobby = M.lobby(m);
-        // Away from the table: what was still to be said there is not said at the next one.
-        if (lobby && !["hosting", "joined", "ingame"].includes(lobby.state)) this.dropTalks();
-        this.set({ lobby });
+        this.set({ lobby: M.lobby(m) });
         return;
       }
       case "chat":
@@ -636,8 +631,8 @@ export class Session {
     const channel = this.current();
     if (!channel?.ready) return;
     for (const c of [this.view.order, this.view.answer, this.view.join]) if (c && c.ok === null) void channel.send(c.message);
-    const late = this.talks.filter((c) => this.now() - (c.sent ?? 0) >= TALK_RESEND_MS);
-    if (late.length) this.dropTalks(late);
+    // Re-sent until the PC answers: it answers a line it has taken again as it did, and refuses one named for a table it
+    // has left ("moved"), so none is lost, said twice or said at the next table.
     for (const c of this.talks) void channel.send(c.message);
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
@@ -678,14 +673,6 @@ export class Session {
   startMatch() { this.ask({ type: "lobby.start" }); }
   leaveLobby() { this.ask({ type: "lobby.leave" }); }
 
-  /** Table talk not answered in time, or for a table that is gone: given up, and said if it is the one on the screen. */
-  private dropTalks(which = this.talks) {
-    if (!which.length) return;
-    this.talks = this.talks.filter((c) => !which.includes(c));
-    const t = this.view.talk;
-    if (t && t.ok === null && which.some((c) => c.id === t.id)) this.set({ talk: { ...t, ok: false, code: "bad_request", text: TALK_TEXT.bad_request! } });
-  }
-
   private talkNow(message: Record<string, unknown>) {
     const c = { ...this.command(message), sent: this.now() };
     this.talks = [...this.talks.slice(-7), c];
@@ -705,13 +692,13 @@ export class Session {
     if ("line" in what) {
       if (!/^[a-z0-9-]{1,24}$/.test(what.line)) return false;
       this.said.push(now);
-      this.talkNow({ type: "chat.send", k: "line", l: what.line });
+      this.talkNow({ type: "chat.send", table: this.view.chat.table, k: "line", l: what.line });
       return true;
     }
     const x = M.cleanText(what.text);
     if (!x) return false;
     this.said.push(now);
-    this.talkNow({ type: "chat.send", k: "text", x });
+    this.talkNow({ type: "chat.send", table: this.view.chat.table, k: "text", x });
     return true;
   }
 

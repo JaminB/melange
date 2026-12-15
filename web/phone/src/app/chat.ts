@@ -116,4 +116,5 @@ export const TALK_TEXT: Record<string, string> = {
   nobody: "Nobody at the table can hear you yet.",
   too_long: "That's a bit long. 120 letters at most.",
   bad_request: "That couldn't be sent.",
+  moved: "That was for the last table, so it wasn't sent.",
 };

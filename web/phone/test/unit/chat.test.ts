@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chips, LINES, nextMood, shown, unseen } from "../../src/app/chat";
 import { chat, type ChatItem, cleanText } from "../../src/app/messages";
+import { atTable, kept } from "../../src/ui/TableTalk";
 import { Session } from "../../src/app/session";
 import { memoryStore } from "../../src/app/store";
 import type { Transport, TransportEvents } from "../../src/app/transport";
@@ -99,7 +100,7 @@ const until = async (what: () => unknown, label: string) => {
   assert.fail(`timed out waiting for ${label}`);
 };
 
-test("session: lines not yet answered are all re-sent, a late refusal is said, and none outlives its moment or table", async () => {
+test("session: lines not yet answered are all re-sent, a late refusal is said, a late answer is heard, and none is said at another table", async () => {
   const late = { ms: 0 };
   const { helper, s, link } = world(late);
   await s.start(link);
@@ -121,14 +122,48 @@ test("session: lines not yet answered are all re-sent, a late refusal is said, a
   assert.ok(s.say({ line: "gg" }));
   helper.push({ type: "ack", re: again, ok: false, code: "nobody", message: "" });
   await until(() => s.view.talk?.id === again && s.view.talk.ok === false, "the earlier refusal said");
-  // Much later (the phone was away): not sent any more, and the one on the screen says it did not go.
-  assert.ok(s.say({ line: "nice" }));
+  // Said, and the answer lost: much later (the phone was away) it is asked again, and the PC's answer is heard. It is
+  // not called failed, nor said twice.
+  await until(() => s.view.talk?.ok !== null, "the last one answered");
+  assert.ok(s.say({ text: "hello" }));
+  const hello = s.view.talk!.id;
+  await until(() => helper.chat.items.some((i: { x?: string }) => i.x === "hello"), "hello said at the PC");
   late.ms = 60_000;
-  await until(() => s.view.talk?.ok === false, "given up");
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(s.view.talk?.ok, null, "not given up while the PC has not answered");
+  helper.dropAcks = false;
+  await until(() => s.view.talk?.id === hello && s.view.talk.ok === true, "the late answer");
+  assert.equal(helper.chat.items.filter((i: { x?: string }) => i.x === "hello").length, 1, "said once");
+  // Not answered, and the PC has moved to another table meanwhile: refused there, not said to the new table.
+  helper.deaf = true;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(s.say({ text: "for table one" }));
+  const first = s.view.talk!.id;
+  await new Promise((r) => setTimeout(r, 60));
+  helper.newTable();
+  helper.deaf = false;
+  await until(() => s.view.talk?.id === first && s.view.talk.ok === false, "refused at the new table");
+  assert.equal(s.view.talk!.code, "moved");
+  assert.ok(!helper.chat.items.some((i: { x?: string }) => i.x === "for table one"), "not said there");
   const count = helper.received.filter((m: { type: string }) => m.type === "chat.send").length;
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(helper.received.filter((m: { type: string }) => m.type === "chat.send").length, count, "and not re-sent");
+  assert.equal(helper.received.filter((m: { type: string }) => m.type === "chat.send").length, count, "and not re-sent once answered");
   s.stop();
+});
+
+test("what is kept for a table (match mutes, a draft) stays at that table, and goes at another or none", () => {
+  atTable("t1");
+  kept.muted.add(7);
+  (kept as { draft: string }).draft = "half typ";
+  atTable("t1");
+  assert.ok(kept.muted.has(7) && kept.draft === "half typ", "the same table, named again after a reconnect");
+  atTable("t2");
+  assert.ok(!kept.muted.size && !kept.draft, "another table, met straight from the last (the phone was away)");
+  kept.muted.add(7);
+  atTable("");
+  assert.ok(!kept.muted.size, "no table");
+  assert.equal(chat({ table: "t9", peers: 1, items: [] }).table, "t9");
+  assert.equal(chat({ peers: 1, items: [] }).table, "");
 });
 
 test("session: nothing to say with nobody at the table; lines and text go as chat.send; refusals in plain words; a resync has no duplicates", async () => {

@@ -126,6 +126,8 @@ private:
     void Publish(bool force);
     // Table talk (social_chat.cpp)
     bool AtTable() const { return (InLobby() || state_ == "ingame") && !lobbyId_.empty(); }
+    // The table as the phone knows it: "" when there is none, or until Table talk has started this one.
+    std::string TableName() const { return on_ && AtTable() && chatLobby_ == lobbyId_ ? chatTable_ : std::string(); }
     int Seat(const std::string& sid) const;           // the member's place in the lobby's list, -1 when not there
     bool ChatPeer(const Friend& f) const;
     void OnChat(const std::string& from, const json::Value& card);
@@ -179,6 +181,7 @@ private:
     // Table talk: memory only, for the life of one lobby id.
     std::string chatSid_;                                         // this run's, in every packet
     std::string chatLobby_;                                       // the table the items belong to
+    std::string chatTable_;                                       // its name to the phone: new for each table, random
     std::deque<ChatItem> chatItems_;
     uint64_t chatN_ = 0;                                          // items, through the run
     std::map<std::string, uint64_t> chatOut_;                    // friend -> last packet number sent
