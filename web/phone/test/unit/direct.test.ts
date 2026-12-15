@@ -140,3 +140,14 @@ test("direct: a relay that drops and returns leaves a live channel alone", async
   assert.equal(s.view.path, "direct");
   assert.ok(s.view.puzzle, "nothing was cleared");
 });
+
+test("direct: a picture that turns up after the channel is asked for when the screen already watches", async (t) => {
+  const { s, helper, peers, onDirect, sent } = await paired(t);
+  s.watch(true);
+  await onDirect();
+  assert.equal(sent("video", "direct"), 0, "no picture yet: nothing to ask for");
+  peers.at(-1)!.events.video?.({} as MediaStream);
+  await until(() => sent("video", "direct") === 1, "the ask for the picture");
+  assert.ok(s.view.video);
+  assert.equal(helper.received.filter((m: { type: string }) => m.type === "video").length, 1);
+});

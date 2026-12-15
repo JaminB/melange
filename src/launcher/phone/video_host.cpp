@@ -116,12 +116,14 @@ private:
             ++encoder_;
             sink_({Event::Kind::Note, "trying the next encoder", 0});
             std::lock_guard lk(mx_);
+            // Stopping: the destructor ends this child and uses its handles, and the sink is no longer called.
+            if (stop_) return;
             TerminateProcess(process_, 1);
             Close(&in_);
             Close(&out_);
             Close(&process_);
             Close(&job_);
-            if (stop_ || !Spawn()) return sink_({Event::Kind::Stopped, why, 0});
+            if (!Spawn()) return sink_({Event::Kind::Stopped, why, 0});
         }
     }
 

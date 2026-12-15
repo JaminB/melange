@@ -277,8 +277,12 @@ export class Session {
       failed: () => { if (current()) this.leaveDirect(); },
       video: (stream) => {
         if (!current()) return;
-        this.direct!.stream = stream;
-        if (this.direct!.active) this.set({ video: { stream, on: false } });
+        const d = this.direct!;
+        d.stream = stream;
+        if (!d.active) return;
+        this.set({ video: { stream, on: false } });
+        // A picture that turns up after the channel: the PC is asked for it now if the screen is already watching.
+        if (this.watching) void d.channel.send({ type: "video", on: true });
       },
     }, this.videoOffered);
   }

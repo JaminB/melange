@@ -6,6 +6,8 @@
 #include <shellapi.h>
 #include <wrl/client.h>
 
+#include <vector>
+
 #include "launcher/util.h"
 
 namespace melange::launcher::phone {
@@ -71,13 +73,16 @@ bool Add(const std::wstring& program) {
     const ComPtr<INetFwRules> rules = Rules();
     if (!rules) return false;
     // Block rules (left by "Cancel" on a Windows prompt) would win over ours. Rules are only removed by name, which other
-    // programs' rules may share: each is renamed to a name of ours first.
+    // programs' rules may share: each is renamed to a name of ours first. Found first and removed after: the collection is
+    // not changed while it is being walked.
+    std::vector<ComPtr<INetFwRule>> blocks;
     ForProgram(rules.Get(), program, [&](INetFwRule* r) {
         NET_FW_ACTION action = NET_FW_ACTION_ALLOW;
-        if (FAILED(r->get_Action(&action)) || action != NET_FW_ACTION_BLOCK) return;
-        const Bstr old((std::wstring(kRuleName) + L" (old block)").c_str());
-        if (SUCCEEDED(r->put_Name(old.s))) rules->Remove(old.s);
+        if (SUCCEEDED(r->get_Action(&action)) && action == NET_FW_ACTION_BLOCK) blocks.emplace_back(r);
     });
+    const Bstr old((std::wstring(kRuleName) + L" (old block)").c_str());
+    for (const ComPtr<INetFwRule>& r : blocks)
+        if (SUCCEEDED(r->put_Name(old.s))) rules->Remove(old.s);
     const Bstr name(kRuleName), app(program.c_str()), subnet(L"LocalSubnet"),
         about(L"Lets your phone show the game's picture over your home network. Added by Melange when you allowed it.");
     ComPtr<INetFwRule> rule;

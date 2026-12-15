@@ -18,11 +18,12 @@ using oasis::Call;
 using oasis::Result;
 
 #ifdef MELANGE_PHONE_DIRECT
-std::atomic<bool> g_asking{false};   // Windows' prompt is up
+std::atomic<bool> g_asking{false};    // Windows' prompt is up
+std::atomic<ULONGLONG> g_checked{0};  // when the rule was last looked at; 0: look again now
 
 // "asking", "allowed" or "ask": whether the phone may show the game's picture (protocol section 8).
 const char* View(const std::wstring& game) {
-    static std::atomic<ULONGLONG> checked{0};
+    auto& checked = g_checked;
     static std::atomic<bool> allowed{false};
     if (g_asking) return "asking";
     if (const ULONGLONG now = GetTickCount64(); !checked || now - checked > 3000) {
@@ -41,6 +42,7 @@ void SetView(const std::wstring& game, bool on) {
             phone::StopHelper();
             phone::EnsureRunning(game);
         }
+        g_checked = 0;   // the answer is read again, not kept from before the prompt
         g_asking = false;
     }).detach();
 }
