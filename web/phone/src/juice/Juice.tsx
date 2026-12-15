@@ -173,7 +173,8 @@ function start(session: Session, inbox?: Inbox) {
         setAward(e.turn, award);
         const bad = award.id === "own-goal";
         play(e.dealt && !bad ? "yay" : "boing");
-        line("award", bad ? "bad" : e.dealt ? "good" : "calm", `Turn award: ${award.name}!`, 3, 10_000);
+        // Ahead of the trophies: a turn that earns four at once would hold the sign until this is too old to be said.
+        line("award", bad ? "bad" : e.dealt ? "good" : "calm", `Turn award: ${award.name}!`, 4, 10_000);
         const streak = streakName(e.hitStreak);
         if (streak) line("streak", "good", `${streak}! ${e.hitStreak} turns running with a hit.`, 2, 10_000);
         break;
