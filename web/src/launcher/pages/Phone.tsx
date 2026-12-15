@@ -98,7 +98,7 @@ export function Phone({ client }: { client: Client }) {
             </>
           ) : (
             <>
-              <p style="margin:0">Want to watch the game on your phone? Windows needs your permission once. Press Allow, then answer Yes. Only devices on your home network can use it.</p>
+              <p style="margin:0">Want to watch the game on your phone? Windows needs your permission once. Press Allow, then answer Yes (Windows may ask for an administrator's password). Until then your phone shows the map. Only devices on your local network can connect in.</p>
               <div class="row"><button class="btn" data-action="phone-view-allow" disabled={s.view === "asking"} onClick={() => call("launcher.phone.allowView")}>{s.view === "asking" ? "Waiting for Windows…" : "Allow"}</button></div>
             </>
           )}
