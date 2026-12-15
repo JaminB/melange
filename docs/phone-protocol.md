@@ -64,8 +64,9 @@ the static ECDH of section 3, which only the PC and that phone can compute. Anyo
 - The helper joins again with `J'` once the newly paired phone has sent its first message (the app has stored the PC by
   then) or has left the room, and at its start when it holds a phone paired by an older helper. A code for a different
   phone has a new random `J` as before; the phone's `J'` is given back when that code goes unused.
-- The app joins with the link's `J` until the PC has confirmed the code. Paired, and refused (`bad_token`) with any
-  token but `J'`, it stores `J'` and joins again at once; refused `J'`, it says so and keeps trying.
+- The app joins with the link's `J` until the PC has confirmed the code; refused (`bad_token`), the code has been used
+  or replaced, and the app says it has run out (and goes back to the PC it was paired with, if any). Paired, and refused
+  with any token but `J'`, it stores `J'` and joins again at once; refused `J'`, it says so and keeps trying.
 
 ## 2. Pairing
 

@@ -96,6 +96,25 @@ test("paired and refused the code's J, the app joins at once with its own; refus
   again.stop();
 });
 
+test("a used code is refused at the relay: it has run out, and the PC paired before is kept", async () => {
+  const w = world();
+  const s = w.make();
+  await s.start(w.link);
+  w.events().problem("bad_token");
+  await until(() => s.view.problem?.text === T.EXPIRED, "run out");
+  assert.equal(s.view.paired, false);
+  assert.equal(w.store.value.pending, undefined);
+  s.stop();
+  const { s: s2, store, link, events } = await paired();
+  const before = store.value.paired;
+  await s2.pair(link.replace(/r=[^&]+/, `r=${R.b64(R.random(16))}`));
+  events().problem("bad_token");
+  await until(() => s2.view.problem?.text === T.EXPIRED, "run out");
+  assert.deepEqual(store.value.paired, before);
+  assert.equal(store.value.pending, undefined);
+  s2.stop();
+});
+
 test("the PC's words about what to do reach the app", async () => {
   const { s, helper } = await paired();
   helper.say("Melange isn't installed in your game folder. Open Melange and press Install.");

@@ -164,7 +164,9 @@ export class Session {
   }
 
   private transportProblem(code: TransportProblem) {
-    if (code === "bad_token" && this.saved.paired && !this.saved.pending) return void this.refusedJoin();
+    // A code's J is let in only until a phone has paired with it: refused, the code was used (or replaced).
+    if (code === "bad_token" && this.saved.pending) return void this.giveUpPending({ text: T.EXPIRED, action: "scan" });
+    if (code === "bad_token" && this.saved.paired) return void this.refusedJoin();
     this.sayTransportProblem(code);
   }
 
