@@ -74,8 +74,10 @@ const HOLDING = ["sent", "accepted", "starting", "pc_off"];
 
 /** The lobby, when there is one: a picnic table, a seat per player. */
 export function Lobby({ session, view }: { session: Session; view: View }) {
-  const { social, lobby } = view;
-  if (!lobby || !social) return null;
+  const { lobby } = view;
+  if (!lobby) return null;
+  // Home shows this instead of its tiles whenever there is a lobby: the controls are there also before the friends are.
+  const social = view.social ?? { on: false, friends: [] };
   const state = lobby.state;
   const refused = view.asks.at(-1)?.ok === false ? view.asks.at(-1)!.text : "";
   const nameOf = (id: number) => social.friends.find((f) => f.id === id)?.name ?? "A friend";

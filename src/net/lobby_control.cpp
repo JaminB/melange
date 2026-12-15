@@ -87,16 +87,21 @@ std::string TextVar(const char* name) {
     return fe::GetString(name, &s) ? s : std::string();
 }
 
-// Ready as the lobby screen shows it: the orange grenade beside a player's row, "WXNET.Team<n>.Ready".
+// Ready as the lobby screen shows it: the orange grenade beside a player's row, "WXNET.Team<n>.Ready". The rows only
+// carry names, which need not be unique: a name on several rows is ready only when all of them are, so a player who has
+// not readied is never reported ready. A name not known yet matches no row.
 bool ReadyByName(const std::string& name) {
+    if (name.empty()) return false;
+    bool found = false;
     for (int i = 1; i <= 4; ++i) {
         char k[64];
         std::snprintf(k, sizeof k, "WXNET.Lobby.Player%d.Name", i);
         if (TextVar(k) != name) continue;
         std::snprintf(k, sizeof k, "WXNET.Team%d.Ready", i);
-        return IntVar(k, 0) != 0;
+        if (IntVar(k, 0) == 0) return false;
+        found = true;
     }
-    return false;
+    return found;
 }
 
 std::vector<Member> ReadMembers() {
@@ -126,7 +131,7 @@ enum class Kind : uint8_t { Idle, Host, Join, Leave, Ready, Start };
 struct Job {
     Kind kind = Kind::Idle;
     int step = 0;
-    ULONGLONG stepAt = 0, deadline = 0;
+    ULONGLONG stepAt = 0, deadline = 0, firstTryAt = 0;
     int maxPlayers = 4;
     bool friendsOnly = false, ready = true;
     uint64_t lobby = 0;
@@ -252,8 +257,12 @@ void StepHost() {
     }
     case 3:
         if (!lobby::Current()) return;
-        if (g_job.friendsOnly && !SetFriendsOnly(lobby::Current()))
+        if (g_job.friendsOnly && !SetFriendsOnly(lobby::Current())) {
+            // Steam can refuse while the new lobby is still settling: asked again for a few seconds first.
+            if (!g_job.firstTryAt) g_job.firstTryAt = GetTickCount64();
+            if (GetTickCount64() - g_job.firstTryAt < 3000) return;
             return Finish("friends_only_failed", "the lobby is up, but it is still public");
+        }
         Next(4);
         break;
     default:  // the lobby screen is up and our own row is in it
@@ -263,8 +272,14 @@ void StepHost() {
 }
 
 // The game's own "+connect_lobby <id>" (and Steam invite) path: the pending join that the front end picks up at its menu.
-void AskJoin(uint64_t id) {
-    reinterpret_cast<void(__cdecl*)(uint64_t)>(0x4d4350)(id);
+// Guarded like RawPost: a fault in the game's code fails the join instead of taking the game down.
+bool AskJoin(uint64_t id) {
+    __try {
+        reinterpret_cast<void(__cdecl*)(uint64_t)>(0x4d4350)(id);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 bool InviteAsksForTeam() {
@@ -284,7 +299,7 @@ void StepJoin() {
             return Finish("wrong_menu", "go to the main menu first (the game is at " + menu + ")");
         if (!mem::Expect(0x4d4350, {0x8b, 0x44, 0x24, 0x04, 0x8b, 0x4c, 0x24, 0x08, 0xa3, 0xf8, 0xa0, 0x95, 0x00}))
             return Finish("unsupported_build", "the invite path differs");
-        AskJoin(g_job.lobby);
+        if (!AskJoin(g_job.lobby)) return Finish("join_failed", "the game's invite path faulted");
         Next(2);
         break;
     }
