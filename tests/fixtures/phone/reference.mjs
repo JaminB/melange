@@ -24,6 +24,10 @@ export const ecdh = (pair, pub) => pair.ecdh.computeSecret(pub);
 export const pairMac = (secret, device, eph, nonce) => hmac(secret, Buffer.from("melange-pair-v1"), device, eph, nonce);
 export const confirmMac = (kH2P, device, ephPhone, ephHelper) => hmac(kH2P, Buffer.from("confirm"), device, ephPhone, ephHelper);
 
+/** The paired phone's own join token J' (section 1), from either end's static key and the other's public key. */
+export const pairedJoin = (pair, peerPub) =>
+  Buffer.from(hkdfSync("sha256", ecdh(pair, peerPub), Buffer.from("melange-join-salt"), Buffer.from("melange-join-v1"), 16));
+
 export function deriveKeys(ee, ss, noncePhone, nonceHelper) {
   const okm = Buffer.from(hkdfSync("sha256", Buffer.concat([ee, ss]), Buffer.concat([noncePhone, nonceHelper]),
     Buffer.from("melange-phone-v1"), 64));

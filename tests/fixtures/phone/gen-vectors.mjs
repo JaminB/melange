@@ -18,6 +18,7 @@ function key(label) {
 }
 
 const device = key("phone static"), helper = key("helper static");
+assert.deepEqual(R.pairedJoin(device.k, helper.k.pub), R.pairedJoin(helper.k, device.k.pub));
 const secret = fixed("pairing secret", 16), room = fixed("room", 16), J = fixed("join token J", 16), H = fixed("host token H", 32);
 
 function session(name, { first, counters }) {
@@ -69,6 +70,7 @@ const vectors = {
     room: hex(room), roomB64: R.b64(room),
     J: hex(J), JB64: R.b64(J), joinHashB64: R.b64(R.sha256(J)),
     H: hex(H), HB64: R.b64(H), hostHashB64: R.b64(R.sha256(H)),
+    pairedJoinB64: R.b64(R.pairedJoin(device.k, helper.k.pub)),
     link: `https://app.example/#p=1&r=${R.b64(room)}&h=${helper.json.pubB64}&s=${R.b64(secret)}&j=${R.b64(J)}`,
   },
   sessions: [

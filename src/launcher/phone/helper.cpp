@@ -85,6 +85,7 @@ public:
         have_ = LoadKeys(cfg_.dataDir, &keys_);
         if (Paired()) {
             cfg_.autostart(true);
+            OwnJoin();   // a phone paired by an older helper still has the link's
             StartRelay();
         }
         const uint64_t started = Now();
@@ -155,6 +156,16 @@ private:
             Log("the relay address is not usable");
     }
 
+    // The paired phone's own join token in place of the link's (docs/phone-protocol.md section 1). True: it changed, and
+    // the relay is to be told (StartRelay); the phone, refused the link's J, comes back with its own.
+    bool OwnJoin() {
+        const std::string own = PairedJoin(keys_.helper, keys_.device);
+        if (own.empty() || own == keys_.join) return false;
+        keys_.join = own;
+        if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the phone's own join token");
+        return true;
+    }
+
     // A new join token J: the host's next join carries its hash, and the relay then refuses the old one, so a phone
     // that held it can no longer get into the room (docs/phone-protocol.md section 1).
     void NewJoin() {
@@ -192,6 +203,10 @@ private:
         // new one off as the newer socket), so its join token is revoked before the code is shown. It is kept, and given
         // back if the code is not used (GiveBackJoin).
         if (Paired()) {
+            if (ownJoinDue_) {
+                ownJoinDue_ = false;
+                OwnJoin();   // what is given back is the phone's own J, not the last link's
+            }
             if (oldJoin_.empty()) oldJoin_ = keys_.join;
             NewJoin();
         } else if (!relay_.Running()) StartRelay();
@@ -247,9 +262,19 @@ private:
                 Log("a phone was paired");
             }
             relay_.SendFrame(out);
+            if (paired) ownJoinDue_ = true;
         } else if (r == Channel::Result::Message) {
             OnPhone(out);
+            SwitchToOwnJoin();
         }
+    }
+
+    // After pairing, the link's J is shut out of the room once the phone has shown it is paired (its first message: the
+    // app has stored the PC by then, so being refused the link's J sends it straight back with its own), or has gone.
+    void SwitchToOwnJoin() {
+        if (!ownJoinDue_) return;
+        ownJoinDue_ = false;
+        if (OwnJoin()) StartRelay();
     }
 
     // One app message from the phone (docs/phone-protocol.md section 4). `sync` is answered with `status`; the rest is
@@ -283,6 +308,7 @@ private:
                 phoneHere_ = e.relay.peer;
                 // Whoever is there now starts with its own hello.
                 channel_.Reset();
+                if (!e.relay.peer) SwitchToOwnJoin();
                 break;
             case Relay::Event::Kind::Frame:
                 phoneHere_ = true;
@@ -337,6 +363,7 @@ private:
     bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false;
     uint64_t expires_ = 0, expiresUnix_ = 0, downSince_ = 0;
     std::string oldJoin_;   // the paired phone's join token while a code for a different phone is up
+    bool ownJoinDue_ = false;   // a phone was just paired with the link's J (SwitchToOwnJoin)
     std::string secret_, link_, qr_, status_, statusMsg_, problem_, pcProblem_, pairError_, relayError_;
 };
 }  // namespace

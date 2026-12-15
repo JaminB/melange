@@ -2,12 +2,13 @@
 // it every binary frame. Crypto is the node:crypto reference, not the app's code.
 import * as R from "../../../tests/fixtures/phone/reference.mjs";
 
-export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000 }) {
+export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, rejoin = null }) {
   const identity = R.keypair();
   const secret = R.random(16);
   const born = now();
   const devices = new Set();
   let secretUsed = false;
+  let ownJoinDue = null;   // the phone just paired: its own J, for `rejoin` once it has sent a message (protocol section 1)
   // The secure channel over the relay.
   const relay = { send, keys: null, sent: 0, received: 0n };
 
@@ -41,6 +42,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
       if (secretUsed || now() - born > secretLifeMs) return refuse("expired");
       secretUsed = true;
       devices.add(m.device);
+      ownJoinDue = R.pairedJoin(identity, device);
       log("paired a phone");
     }
     const mine = R.keypair(), myNonce = R.random(16);
@@ -60,7 +62,12 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     relay.received = got.counter;
     const m = JSON.parse(got.plaintext.toString("utf8"));
     h.received.push(m);
-    if (m.type === "sync") return h.sync();
+    if (m.type === "sync") h.sync();
+    if (ownJoinDue && rejoin) {
+      const j = ownJoinDue;
+      ownJoinDue = null;
+      rejoin(j);
+    }
   };
 
   h.stop = () => {};

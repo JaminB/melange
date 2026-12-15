@@ -71,6 +71,31 @@ test("a restarted app reconnects with no code and no pair field", async () => {
   again.stop();
 });
 
+test("paired and refused the code's J, the app joins at once with its own; refused that too, it says so", async () => {
+  const w = world();
+  const tokens: string[] = [];
+  const session = () => new Session({ store: w.store, transport: (_r: string, j: string) => (tokens.push(j), w.transport()), app: "test", helloRetryMs: 50 });
+  const s = session();
+  await s.start(w.link);
+  await ready(s);
+  const own = R.b64(R.pairedJoin(w.helper.identity, R.unb64(w.helper.hellos[0].device)));
+  assert.notEqual(tokens[0], own);
+  w.events().problem("bad_token");
+  await until(() => tokens.length === 2 && w.helper.hellos.length === 2 && s.view.link === "ready", "back with its own J");
+  assert.equal(tokens[1], own);
+  assert.equal(w.store.value.paired!.j, own, "kept for next time");
+  assert.equal(s.view.problem, null);
+  w.events().problem("bad_token");
+  await until(() => s.view.problem?.text === T.UNPAIRED, "refused its own J");
+  assert.equal(tokens.length, 2);
+  s.stop();
+  const again = session();
+  await again.start();
+  await ready(again);
+  assert.equal(tokens.at(-1), own);
+  again.stop();
+});
+
 test("the PC's words about what to do reach the app", async () => {
   const { s, helper } = await paired();
   helper.say("Melange isn't installed in your game folder. Open Melange and press Install.");

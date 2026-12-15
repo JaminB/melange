@@ -1,8 +1,8 @@
 // The app: pairing, the secure session over a transport, and the messages of section 4.
 // No DOM here, so node --test drives it whole.
-import { type Bytes, unb64 } from "../proto/bytes";
+import { b64, type Bytes, unb64 } from "../proto/bytes";
 import { type ChannelEvent, SecureChannel } from "../proto/channel";
-import { generateKeyPair } from "../proto/crypto";
+import { generateKeyPair, pairedJoin } from "../proto/crypto";
 import { parseLink } from "../proto/link";
 import type { Saved, Store } from "./store";
 import * as T from "./text";
@@ -50,6 +50,8 @@ export class Session {
   /** Why a new code was given up, said again when the PC fallen back to answers (its `ready` clears problems). */
   private kept: Problem | null = null;
   private generation = 0;
+  /** The join token the current transport was made with. */
+  private joinUsed = "";
 
   constructor(private readonly o: SessionOptions) {}
 
@@ -124,6 +126,7 @@ export class Session {
     if (!target || !identity) return;
     const gen = this.generation;
     const current = () => gen === this.generation;
+    this.joinUsed = target.j;
     const transport = this.o.transport(target.r, target.j);
     const channel = new SecureChannel({
       identity,
@@ -161,6 +164,27 @@ export class Session {
   }
 
   private transportProblem(code: TransportProblem) {
+    if (code === "bad_token" && this.saved.paired && !this.saved.pending) return void this.refusedJoin();
+    this.sayTransportProblem(code);
+  }
+
+  /** Refused into the room while paired: after pairing, the PC shuts the code's J out and lets in only this phone's own
+   *  (docs/phone-protocol.md section 1). Joined with anything else, switch to it at once. */
+  private async refusedJoin() {
+    const gen = this.generation;
+    const paired = this.saved.paired!;
+    let own = "";
+    try {
+      if (this.saved.identity) own = b64(await pairedJoin(this.saved.identity.privateKey, unb64(paired.h, 65)!));
+    } catch { /* no key to make it with: said as unpaired below */ }
+    if (gen !== this.generation) return;
+    if (!own || own === this.joinUsed) return this.sayTransportProblem("bad_token");
+    this.saved = { ...this.saved, paired: { ...paired, j: own } };
+    await this.o.store.save(this.saved);
+    if (gen === this.generation) this.connect();
+  }
+
+  private sayTransportProblem(code: TransportProblem) {
     const problem: Problem =
       code === "replaced" ? { text: T.REPLACED, action: "use-here" }
       : code === "version" ? { text: T.UPDATE_APP, action: "reload" }

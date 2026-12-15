@@ -33,6 +33,7 @@ test("WebCrypto matches the vectors: MACs, ECDH, HKDF and every frame", async ()
       assert.equal(new TextDecoder().decode(got!.plaintext), f.plaintext);
     }
   }
+  assert.equal(b64(await C.pairedJoin(await priv(v.static.phone), bytes(v.static.helper.pub))), v.pairing.pairedJoinB64, "the paired phone's own J");
 });
 
 test("the vectors' bad frames are refused", async () => {

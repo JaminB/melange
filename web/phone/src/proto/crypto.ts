@@ -21,6 +21,13 @@ export async function ecdh(privateKey: CryptoKey, publicRaw: Bytes): Promise<Byt
   return new Uint8Array(await subtle().deriveBits({ name: "ECDH", public: pub }, privateKey, 256));
 }
 
+/** The paired phone's own relay join token J' (docs/phone-protocol.md section 1): only this phone and its PC can make it. */
+export async function pairedJoin(privateKey: CryptoKey, helperPub: Bytes): Promise<Bytes> {
+  const ikm = await subtle().importKey("raw", await ecdh(privateKey, helperPub), "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await subtle().deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: utf8("melange-join-salt"), info: utf8("melange-join-v1") }, ikm, 128));
+}
+
 async function hmac(key: Bytes, data: Bytes): Promise<Bytes> {
   const k = await subtle().importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await subtle().sign("HMAC", k, data));

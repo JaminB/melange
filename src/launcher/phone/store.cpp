@@ -21,6 +21,12 @@ bool NewKeys(Keys* out) {
     return true;
 }
 
+std::string PairedJoin(const crypto::KeyPair& helper, const std::string& device) {
+    std::string ss;
+    if (device.empty() || !crypto::Ecdh(helper, device, &ss)) return {};
+    return crypto::Hkdf(ss, "melange-join-salt", "melange-join-v1", 16);
+}
+
 bool LoadKeys(const std::wstring& dir, Keys* out) {
     std::string blob, text;
     if (!ReadAll(File(dir), &blob, 16384) || !crypto::Unprotect(blob, &text)) return false;

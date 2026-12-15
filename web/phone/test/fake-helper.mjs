@@ -33,9 +33,11 @@ export function serve(root, port = 0) {
 
 /** A host in the relay: the PC end of the pairing. */
 export async function startFakeHelper({ relay, appUrl, log = () => {}, ...options }) {
-  const room = R.b64(R.random(16)), H = R.b64(R.random(32)), J = R.random(16);
-  let ws = null, stopped = false, delay = 1000, retry;
-  const helper = createHelper({ ...options, log, send: (frame) => { if (ws?.readyState === 1) ws.send(frame); } });
+  const room = R.b64(R.random(16)), H = R.b64(R.random(32)), linkJ = R.random(16);
+  let ws = null, stopped = false, delay = 1000, retry, J = linkJ;
+  // Like the PC: once the paired phone has spoken, the link's J is shut out and the phone's own one joins.
+  const rejoin = (own) => { J = own; log("joining with the phone's own J"); void connect(); };
+  const helper = createHelper({ ...options, log, rejoin, send: (frame) => { if (ws?.readyState === 1) ws.send(frame); } });
 
   const connect = () => new Promise((joined) => {
     clearTimeout(retry);
@@ -64,7 +66,7 @@ export async function startFakeHelper({ relay, appUrl, log = () => {}, ...option
   helper.reconnect = connect;
   const stopCore = helper.stop;
   helper.stop = () => { helper.disconnect(); stopCore(); };
-  helper.link = `${appUrl}/#p=1&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(J)}`;
+  helper.link = `${appUrl}/#p=1&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(linkJ)}`;
   await connect();
   return helper;
 }

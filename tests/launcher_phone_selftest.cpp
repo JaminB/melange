@@ -89,6 +89,8 @@ void TestVectors() {
     const cr::KeyPair helper{H(*st.Get("helper"), "d"), H(*st.Get("helper"), "pub")};
     Expect(cr::B64(phone.pub) == S(*st.Get("phone"), "pubB64") && Str64(S(*st.Get("phone"), "pubB64")) == phone.pub, "base64url both ways");
     Expect(cr::B64(cr::Sha256(H(pr, "J"))) == S(pr, "joinHashB64"), "joinHash");
+    Expect(cr::B64(ph::PairedJoin(helper, phone.pub)) == S(pr, "pairedJoinB64"), "the paired phone's own J");
+    Expect(ph::PairedJoin(helper, "").empty(), "no phone, no J'");
     std::string junk;
     Expect(!cr::UnB64("ab=", &junk) && !cr::UnB64("a+b/", &junk), "padded or standard base64 is refused");
 
@@ -451,6 +453,22 @@ void TestHelper(const std::wstring& dir) {
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
     const json::Value st = P(phone.Next("status"));
     Expect(S(st, "type") == "status" && !st.Get("message"), "sync answers with status");
+
+    // The phone has shown it is paired: the link's J is shut out of the room, and the phone uses one of its own.
+    const std::string jOwn = ph::PairedJoin(phone.key, helperPub);
+    Expect(jOwn.size() == 16 && jOwn != j, "the phone can make its own J");
+    Expect(WaitFor([&] {
+               std::lock_guard lk(relay.mx);
+               return relay.joinHash == cr::B64(cr::Sha256(jOwn));
+           }),
+           "after its first message, the helper joins with the phone's own J");
+    {
+        FakePhone holder;
+        cr::Generate(&holder.key);
+        Expect(!holder.Join(cfg.relayUrl, room, j), "whoever else saw the code is no longer let into the room");
+    }
+    phone.ws.Close();
+    Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "the phone comes back with its own J");
     phone.Send(R"J({"type":"order","id":"o1","turn":"3:7","lua":"os.exit()"})J");
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
     Expect(!phone.Next("status").empty(), "a message this version does not know is dropped, and the next is answered");
@@ -460,7 +478,7 @@ void TestHelper(const std::wstring& dir) {
 
     // The phone goes away and comes back: no code needed.
     phone.ws.Close();
-    Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "reconnect without a code");
+    Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "reconnect without a code");
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
     Expect(!phone.Next("status").empty(), "resynchronised");
 
@@ -475,7 +493,8 @@ void TestHelper(const std::wstring& dir) {
     {
         FakePhone stranger;
         cr::Generate(&stranger.key);
-        Expect(stranger.Join(cfg.relayUrl, room, j) && stranger.Hello(helperPub, secret) == "expired", "the used code works once");
+        // Given the room's token, as if it had leaked too.
+        Expect(stranger.Join(cfg.relayUrl, room, jOwn) && stranger.Hello(helperPub, secret) == "expired", "the used code works once");
         Expect(stranger.Hello(helperPub, "") == "unpaired", "a stranger is turned away");
     }
 
@@ -494,7 +513,7 @@ void TestHelper(const std::wstring& dir) {
            }),
            "back on the relay by itself");
     Expect(autostart == 1, "the start-with-Windows entry is refreshed");
-    Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "the same phone, after a restart");
+    Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "the same phone, after a restart");
     phone.ws.Close();
 
     // "Connect a different phone": the old phone's join token is revoked before the new code is shown.
@@ -503,12 +522,12 @@ void TestHelper(const std::wstring& dir) {
     Expect(WaitFor([&] { return !(url2 = S(status(), "link")).empty(); }), "a code for a different phone");
     const size_t jAt = url2.find("&j=");
     const std::string j2 = jAt == std::string::npos ? std::string() : Str64(url2.substr(jAt + 3));
-    Expect(j2.size() == 16 && j2 != j, "the new code carries a new join token");
+    Expect(j2.size() == 16 && j2 != j && j2 != jOwn, "the new code carries a new join token");
     Expect(WaitFor([&] { return B(status(), "online"); }), "back on the relay with the new join token");
     {
         FakePhone old;
         cr::Generate(&old.key);
-        Expect(!old.Join(cfg.relayUrl, room, j), "the phone paired before is no longer let into the room");
+        Expect(!old.Join(cfg.relayUrl, room, jOwn), "the phone paired before is no longer let into the room");
     }
     {
         FakePhone next;
@@ -527,7 +546,7 @@ void TestHelper(const std::wstring& dir) {
                return B(s, "running") && B(s, "online") && B(s, "paired");
            }),
            "back after the unused code");
-    Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "the paired phone is let in again after an unused code");
+    Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "the paired phone is let in again after an unused code");
     phone.ws.Close();
     // ...and when the code runs out.
     ph::WriteRequest(data, "pair");
@@ -535,7 +554,7 @@ void TestHelper(const std::wstring& dir) {
     Expect(WaitFor([&] { return !(url3 = S(status(), "link")).empty(); }), "another code for a different phone");
     Expect(WaitFor([&] { return S(status(), "link").empty(); }), "the code runs out");
     Expect(WaitFor([&] { return B(status(), "online"); }), "back on the relay after the code ran out");
-    Expect(phone.Join(cfg.relayUrl, room, j) && phone.Hello(helperPub, "").empty(), "the paired phone is let in again after a code ran out");
+    Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "the paired phone is let in again after a code ran out");
     phone.ws.Close();
     cfg.pairingMs = 5 * 60 * 1000;
 
@@ -544,7 +563,7 @@ void TestHelper(const std::wstring& dir) {
     {
         FakePhone forgotten;
         cr::Generate(&forgotten.key);
-        Expect(!forgotten.Join(cfg.relayUrl, room, j), "a forgotten phone is turned away at the relay");
+        Expect(!forgotten.Join(cfg.relayUrl, room, jOwn), "a forgotten phone is turned away at the relay");
     }
     ph::Keys k;
     Expect(!ph::LoadKeys(data, &k) && autostart == 0 && !B(status(), "paired"), "forget removes the pairing and the autostart");
@@ -553,7 +572,7 @@ void TestHelper(const std::wstring& dir) {
     Expect(relay.leaked == 0, "nothing readable crossed the relay");
     std::string log;
     L::ReadAll(data + L"\\phone.log", &log);
-    Expect(!log.empty() && !Has(log, cr::B64(secret)) && !Has(log, cr::B64(j)), "no secrets in the log");
+    Expect(!log.empty() && !Has(log, cr::B64(secret)) && !Has(log, cr::B64(j)) && !Has(log, cr::B64(jOwn)), "no secrets in the log");
 
     // Quit while a code is on the screen: the link must not stay behind in status.json.
     ph::WriteRequest(data, "pair");

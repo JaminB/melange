@@ -55,6 +55,18 @@ Replacement and revocation:
   or `bad_token`. The app stops after `replaced` (it offers "Use it here") and after `version` (it offers an
   update), and keeps retrying after the others.
 
+**The paired phone's own `J`.** The `J` of a pairing link lets a phone in only until the link is used: a QR code is on a
+screen, and a link may have been pasted into a chat or a mail. Once a phone has paired, the helper joins with the hash of
+that phone's own token instead, `J' = HKDF-SHA256(ss, salt "melange-join-salt", info "melange-join-v1", 16 bytes)`, `ss`
+the static ECDH of section 3, which only the PC and that phone can compute. Anyone else who has the link is refused
+(`bad_token`) from then on: it can no longer knock the phone off the relay or see when it is there.
+
+- The helper joins again with `J'` once the newly paired phone has sent its first message (the app has stored the PC by
+  then) or has left the room, and at its start when it holds a phone paired by an older helper. A code for a different
+  phone has a new random `J` as before; the phone's `J'` is given back when that code goes unused.
+- The app joins with the link's `J` until the PC has confirmed the code. Paired, and refused (`bad_token`) with any
+  token but `J'`, it stores `J'` and joins again at once; refused `J'`, it says so and keeps trying.
+
 ## 2. Pairing
 
 The PC shows a QR code and the same string as a copyable link:
