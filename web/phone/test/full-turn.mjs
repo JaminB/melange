@@ -1,9 +1,10 @@
 // The whole phone companion with only the game stood in: the built web app in headless Edge at phone size, the relay in
 // wrangler's local runtime, the real Melange.exe --phone (a test-hooks build, see main_phone.cpp) and fake-oasis.mjs.
 //   .\web\phone\test.ps1 -Full        (builds both and runs this)
-//   node web/phone/test/full-turn.mjs <built app folder> <relay port> <test Melange.exe> [<screenshot folder>]
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+//   node web/phone/test/full-turn.mjs <built app folder> <relay port> <test Melange.exe> [<screenshot folder> [<test window.exe>]]
+// The test window (tests/phone_test_window.cpp) stands in for the game's window in the live video checks.
+import { execFileSync, spawn } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -14,7 +15,7 @@ import { pushStub, setVisible } from "./push-stub.mjs";
 import { startFakeOasis } from "./fake-oasis.mjs";
 import { serve } from "./fake-helper.mjs";
 
-const [dist, port, exe, shots = "web/phone/test/out/full"] = process.argv.slice(2);
+const [dist, port, exe, shots = "web/phone/test/out/full", testWindow = ""] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
 let failed = 0;
 const check = (name, ok, detail = "") => {
@@ -31,6 +32,141 @@ async function until(what, label, ms = 20_000) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${label}`);
     await sleep(100);
   }
+}
+
+// ---------------------------------------------------------------- live video (protocol section 9)
+let windowProcess = null;
+function openWindow(gameDir, args = []) {
+  const at = join(gameDir, "WormsMayhem.exe");
+  copyFileSync(testWindow, at);
+  windowProcess = spawn(at, args, { stdio: "ignore" });
+}
+function closeWindow() {
+  if (windowProcess && windowProcess.exitCode === null) windowProcess.kill();
+}
+/** The helper's capture processes: their ids and CPU seconds. */
+const captures = () => {
+  const out = execFileSync("powershell", ["-NoProfile", "-Command",
+    `@(Get-CimInstance Win32_Process -Filter "ParentProcessId=${helper.pid}" | Where-Object CommandLine -like '*--phone-capture*' | ForEach-Object { "$($_.ProcessId):$(($_.KernelModeTime + $_.UserModeTime) / 1e7)" }) -join ','`]).toString().trim();
+  return out ? out.split(",").map((s) => { const [pid, cpu] = s.split(":"); return { pid: Number(pid), cpu: Number(cpu) }; }) : [];
+};
+const cpuOf = (pid) => Number(execFileSync("powershell", ["-NoProfile", "-Command",
+  `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; ($p.KernelModeTime + $p.UserModeTime) / 1e7`]).toString().trim());
+
+/** Watches decoded frames for `ms`: the test window's clock in each gives its age. */
+const watchFrames = (page, ms) => page.evaluate((ms) => new Promise((done) => {
+  const v = document.querySelector(".live video");
+  const c = document.createElement("canvas");
+  const ages = [];
+  let frames = 0, bad = 0, middle = null;
+  const t0 = performance.now();
+  const next = (_now, meta) => {
+    const shown = Date.now();
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(v, 0, 0);
+    let n = 0;
+    for (let i = 0; i < 32; i++) n = n * 2 + (g.getImageData(Math.floor(((i + 0.5) * c.width) / 32), Math.floor(c.height / 8), 1, 1).data[1] > 128 ? 1 : 0);
+    const age = ((shown % 2 ** 32) - n + 2 ** 32) % 2 ** 32;
+    if (age < 5000) ages.push(age);
+    else bad++;
+    middle = [...g.getImageData(c.width >> 1, c.height >> 1, 1, 1).data].slice(0, 3);
+    frames++;
+    if (performance.now() - t0 < ms) return v.requestVideoFrameCallback(next);
+    ages.sort((a, b) => a - b);
+    const at = (q) => ages[Math.min(ages.length - 1, Math.floor(q * ages.length))];
+    done({ frames, bad, fps: (frames * 1000) / (performance.now() - t0), median: at(0.5), p95: at(0.95), width: c.width, height: c.height, middle });
+  };
+  v.requestVideoFrameCallback(next);
+}), ms);
+
+const rtcStats = (page) => page.evaluate(async () => {
+  const out = { bytes: 0, decoded: 0, decoder: "", lost: 0, at: performance.now() };
+  for (const r of (await window.__pc.getStats()).values()) {
+    if (r.type !== "inbound-rtp" || r.kind !== "video") continue;
+    out.bytes = r.bytesReceived;
+    out.decoded = r.framesDecoded;
+    out.decoder = r.decoderImplementation ?? "";
+    out.lost = r.packetsLost;
+  }
+  return out;
+});
+
+async function videoChecks({ page, gameDir, onPath, freshTurn }) {
+  const playing = (timeout = 30_000) => see('.live[data-live="playing"]', timeout);
+  const gone = () => page.locator('.live[data-live="playing"]').first().waitFor({ state: "detached", timeout: 30_000 });
+  const log = () => readFileSync(join(dataDir, "phone.log"), "utf8");
+  const none = async (label) => { await until(() => captures().length === 0, label, 15_000); };
+
+  await freshTurn();
+  await sleep(2000);
+  const shownMap = () => page.locator(".map").isVisible();
+  const whole = () => page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
+  const screen = (name) => page.screenshot({ path: join(shots, `${name}.png`) });   // what fits, not the whole page
+  check("video: ordering starts on the map, and nothing is captured for it",
+    (await shownMap()) && captures().length === 0 && (await page.locator('[data-view="map"]').getAttribute("aria-pressed")) === "true");
+  await tap('[data-view="game"]');
+  await sleep(2000);
+  check("video: no game window: the map stays", (await page.locator('.live[data-live="playing"]').count()) === 0
+    && (await shownMap()) && (await page.locator('[role="alert"]').count()) === 0);
+
+  openWindow(gameDir, ["--cover"]);
+  await playing();
+  await sleep(2000);
+  const [capture] = captures();
+  const helperCpu = cpuOf(helper.pid), before = await rtcStats(page);
+  const seen = await watchFrames(page, 10_000);
+  const after = await rtcStats(page);
+  const cpu = captures()[0].cpu - capture.cpu, hcpu = cpuOf(helper.pid) - helperCpu, seconds = (after.at - before.at) / 1000;
+  const encoder = [...log().matchAll(/video: (encoder: .*)/g)].at(-1)?.[1] ?? "?";
+  console.log(`     video: ${seen.width}x${seen.height}, ${seen.fps.toFixed(1)} fps presented, ${((after.decoded - before.decoded) / seconds).toFixed(1)} fps decoded, `
+    + `age median ${seen.median} ms p95 ${seen.p95} ms (${seen.bad} unreadable), ${(((after.bytes - before.bytes) * 8) / seconds / 1e6).toFixed(2)} Mbit/s, lost ${after.lost}`);
+  console.log(`     video: ${encoder}; decoder ${after.decoder}; CPU capture ${((cpu / seconds) * 100).toFixed(1)}% of one core, helper ${((hcpu / seconds) * 100).toFixed(1)}%`);
+  check("video: frames of the game window are decoded on the phone", seen.width === 1280 && seen.height === 720 && seen.fps > 20 && seen.bad === 0, JSON.stringify(seen));
+  check("video: a window over the game's is not in the picture", !(seen.middle[0] > 180 && seen.middle[1] < 80 && seen.middle[2] < 80), String(seen.middle));
+  check("video: the game takes the map's place", !(await shownMap()));
+  const view = page.viewportSize();
+  for (const height of [view.height, 763]) {
+    await page.setViewportSize({ width: view.width, height });
+    await sleep(300);
+    const [high, room] = await whole();
+    check(`video: with the game up, orders and weapons fit ${view.width}x${height}`, high <= room, `${high} of ${room}`);
+    await screen(`09a-video-${height}`);
+  }
+  await page.setViewportSize(view);
+
+  await tap('[data-view="map"]');
+  await none("the capture to stop");
+  check("video: choosing the map stops the capture and brings it back", (await page.locator(".live video").count()) === 0 && (await shownMap()));
+  await screen("09b-video-map");
+  await tap('[data-view="game"]');
+  await playing();
+  check("video: choosing the game brings the picture back", captures().length === 1);
+
+  closeWindow();
+  await gone();
+  await none("the capture to stop");
+  check("video: the game window closing gives the map back",
+    (await shownMap()) && (await page.locator("[data-worm]").count()) === 5 && (await page.locator('[role="alert"]').count()) === 0);
+  openWindow(gameDir, ["--width", "1600", "--height", "900"]);   // bigger than 720p, and on a 1080p screen
+  await playing();
+  const big = await watchFrames(page, 3000);
+  check("video: a bigger window is sent at 720p", big.width === 1280 && big.height === 720 && big.bad === 0, JSON.stringify(big));
+  game.nextTurn();
+  await other();
+  await playing();
+  check("video: on another team's turn the game is up without asking", !(await shownMap()));
+
+  await page.evaluate(() => Object.assign(window, { __mute: true }));
+  await onPath("relay");
+  await none("the capture to stop");
+  check("video: the phone leaving the direct path stops the capture", (await page.locator(".live").count()) === 0);
+  await page.evaluate(() => Object.assign(window, { __mute: false }));
+  await onPath("direct", 90_000);
+  await playing();
+  closeWindow();
+  await gone();
 }
 
 // ---------------------------------------------------------------- the PC: a game folder, the fake game, the helper
@@ -56,9 +192,11 @@ const request = (cmd) => {
   renameSync(join(dataDir, "request.tmp"), join(dataDir, "request.json"));
 };
 let helper = null;
-const startHelper = () => {
+// `direct`: the test build's direct connection, which stays on 127.0.0.1 (main_phone.cpp). Off, as released, unless asked.
+const startHelper = ({ direct = false } = {}) => {
   helper = spawn(exe, ["--phone", "--game", gameDir], {
-    env: { ...process.env, MELANGE_PHONE_TEST_DIR: dataDir, MELANGE_PHONE_TEST_APP: app.url, MELANGE_PHONE_TEST_RELAY: relay.url },
+    env: { ...process.env, MELANGE_PHONE_TEST_DIR: dataDir, MELANGE_PHONE_TEST_APP: app.url, MELANGE_PHONE_TEST_RELAY: relay.url,
+      MELANGE_PHONE_TEST_DIRECT: direct ? "1" : "0" },
     stdio: "ignore",
   });
 };
@@ -129,6 +267,23 @@ const PHONE = {
   viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ["camera"],
   userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
 };
+/** The local addresses of the helper's UDP sockets: what Windows Firewall would be asked about. */
+const udpAddresses = () => execFileSync("powershell", ["-NoProfile", "-Command",
+  `@(Get-NetUDPEndpoint -OwningProcess ${helper.pid} -ErrorAction SilentlyContinue | ForEach-Object LocalAddress) -join ','`]).toString().trim();
+/** Lets the test stall the data channel: __mute loses what the phone sends on it, __deaf what it receives. */
+const stallable = () => {
+  window.__channels = 0;
+  const make = RTCPeerConnection.prototype.createDataChannel;
+  RTCPeerConnection.prototype.createDataChannel = function (...args) {
+    const dc = make.apply(this, args);
+    window.__channels++;
+    window.__pc = this;
+    const send = dc.send.bind(dc);
+    dc.send = (d) => { if (!window.__mute) send(d); };
+    dc.addEventListener("message", (e) => { if (window.__deaf) e.stopImmediatePropagation(); });
+    return dc;
+  };
+};
 const standalone = (context, on) => context.addInitScript((v) => Object.defineProperty(navigator, "standalone", { get: () => v }), on);
 
 try {
@@ -142,7 +297,9 @@ try {
   qrVideo(first.qr, video);
   browser = await chromium.launch({
     channel: "msedge", headless: true,
-    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${video}`],
+    // Loopback candidates: the test's direct connection never leaves this PC.
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${video}`,
+      "--allow-loopback-in-peer-connection"],
   });
 
   // -------- iPhone: the Camera app opens the link in Safari
@@ -159,6 +316,7 @@ try {
   // -------- the installed app starts unpaired and scans the same code
   const installed = await browser.newContext(PHONE);
   await standalone(installed, true);
+  await installed.addInitScript(stallable);
   await installed.addInitScript(pushStub, pushes.origin);
   page = watch(await installed.newPage());
   game.startMatch();
@@ -369,6 +527,106 @@ try {
   await see('.banner.yours[data-phase="ordering"]', 40_000);
   check("recovery: the game closed and opened again", true);
 
+  // -------- the direct connection (protocol section 8): everything above ran without it
+  check("direct off: the phone never tries, the helper has no UDP socket",
+    (await page.evaluate(() => window.__channels)) === 0 && (await page.locator('main[data-path="relay"]').count()) === 1 && udpAddresses() === "");
+  const calls = (name) => game.calls.filter((c) => c.startsWith(`mod.mentat.${name} `)).length;
+  const onPath = (path, timeout = 30_000) => see(`main[data-path="${path}"]`, timeout);
+  const set = (flags) => page.evaluate((f) => Object.assign(window, f), flags);
+  // A stop as well, so the plan is sure to change and one order goes out.
+  const sendOrder = async (weapon, worm) => {
+    await pick(weapon);
+    await page.locator(`[data-worm="${worm}"] circle.body`).tap();
+    await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 120 } });
+    await sleep(600);   // past the plan's own short wait before it is sent
+  };
+  const ordered = () => page.locator('[data-order="ok"]').first().waitFor({ state: "attached", timeout: 30_000 });
+  /** A fresh match at the phone's turn, with its puzzle. */
+  const freshTurn = async () => {
+    game.endMatch();
+    await see("text=The game is at its menu");
+    game.startMatch();
+    game.nextTurn({ actMs: 1000 });
+    await see('.banner.yours[data-phase="ordering"]');
+    await saved();
+  };
+
+  await stopHelper();
+  startHelper({ direct: true });
+  await onPath("direct", 60_000);
+  // The helper writes status.json a moment after the phone has moved.
+  await until(() => status().direct === true, "the helper to report the direct path");
+  check("direct: the phone moves to the channel by itself", status().direct === true);
+  const udp = udpAddresses();
+  // ::1 is libjuice's own wake-up socket, bound to "localhost".
+  check("direct: every UDP socket of the helper is on loopback", udp !== "" && udp.split(",").every((a) => a === "127.0.0.1" || a === "::1"), udp);
+
+  await freshTurn();
+  let orders = calls("order"), answers = calls("answer");
+  await sendOrder("kWeaponBazooka", 5);
+  await ordered();
+  await brain();
+  const d1 = await solve();
+  await tap('[data-action="play"]');
+  await see(`[data-graded="${d1.level}"]`);
+  await see('[data-screen="result"]');
+  check("direct: a whole turn goes over the channel, each command once",
+    calls("order") === orders + 1 && calls("answer") === answers + 1 && (await page.locator('main[data-path="direct"]').count()) === 1);
+
+  if (testWindow) await videoChecks({ page, gameDir, onPath, freshTurn });
+
+  // The channel stops carrying the phone's frames as an order is sent.
+  await freshTurn();
+  orders = calls("order");
+  await set({ __mute: true });
+  await sendOrder("kWeaponShotgun", 4);
+  await sleep(500);
+  check("stall: the order is stuck on the channel", calls("order") === orders);
+  await onPath("relay");
+  await ordered();
+  await shot("09-fell-back");
+  check("stall: it falls back and the order arrives exactly once", calls("order") === orders + 1 && (await page.locator('[data-screen="match"]').count()) === 1);
+  await set({ __mute: false });
+  await onPath("direct", 40_000);
+  check("stall: direct is tried again and comes back", calls("order") === orders + 1);
+
+  // The PC's answers stop arriving as the move is played: the PC has acted, the phone does not know.
+  await freshTurn();
+  answers = calls("answer");
+  await brain();
+  const d2 = await solve();
+  await set({ __deaf: true });
+  await tap('[data-action="play"]');
+  await until(() => calls("answer") === answers + 1, "the answer over the channel");
+  await onPath("relay");
+  await see(`[data-graded="${d2.level}"]`);
+  await sleep(6000);   // past the app's re-send
+  check("lost ack: the re-sent answer has no second effect", calls("answer") === answers + 1 && game.answers.at(-1).level === d2.level);
+  await set({ __deaf: false });
+  await onPath("direct", 60_000);
+
+  // The connection is torn down on the phone, which gets no event for it.
+  await freshTurn();
+  orders = calls("order");
+  await page.evaluate(() => window.__pc.close());
+  await sendOrder("kWeaponBazooka", 4);
+  await onPath("relay");
+  await ordered();
+  check("closed: the order given across the switch arrives exactly once", calls("order") === orders + 1);
+
+  // The helper dies on the direct path, and returns without it.
+  await onPath("direct", 90_000);
+  await stopHelper();
+  await see("text=Waiting for your PC", 40_000);
+  startHelper();
+  await see('[data-screen="match"]', 60_000);
+  await onPath("relay");
+  orders = calls("order");
+  await sendOrder("kWeaponShotgun", 4);
+  await until(() => calls("order") === orders + 1, "the order over the relay");
+  await ordered();
+  check("helper gone: back on the relay, and it works", calls("order") === orders + 1);
+
   // -------- a used code, then forgetting the phone
   const another = await browser.newContext(PHONE);
   await standalone(another, true);
@@ -402,6 +660,7 @@ try {
 
 await browser?.close();
 await stopHelper();
+closeWindow();
 game.stop();
 app.close();
 relay.stop();

@@ -109,6 +109,8 @@ void Brain::SendStatus(bool force) {
     jm::Obj o;
     o.Str("type", "status").Str("game", Game()).Bool("controller", Controller());
     if (!problem_.empty()) o.Str("message", problem_);
+    if (directOffered_) o.Bool("direct", true);
+    if (videoOffered_) o.Bool("video", true);
     std::string msg = o.End();
     if (!force && msg == statusMsg_) return;
     statusMsg_ = std::move(msg);
@@ -779,6 +781,6 @@ void Brain::OnPhone(const std::string& text) {
     } else if (type == "answer") {
         if (!Answer(m, id, &code)) Ack(id, code);
     }
-    // Else not a command this version knows.
+    // Else not a command this version knows (rtc.* belongs to the transport).
 }
 }  // namespace melange::launcher::phone

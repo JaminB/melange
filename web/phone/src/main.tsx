@@ -1,5 +1,6 @@
 // Start-up: the session, the events a phone throws at it (foreground, network, a new code), wake lock and updates.
 import { render } from "preact";
+import { rtcPeer } from "./app/direct";
 import { RelayTransport } from "./app/relay";
 import { Session } from "./app/session";
 import { startJuice } from "./juice/Juice";
@@ -12,6 +13,7 @@ const session = new Session({
   store: idbStore(),
   transport: (room, token) => new RelayTransport({ url: __RELAY_URL__, room, token }),
   app: __BUILD__,
+  peer: () => rtcPeer(__STUN__),
 });
 
 /** A pairing code in the address is taken out of it at once, so it does not linger in history. */

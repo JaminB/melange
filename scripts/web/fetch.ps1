@@ -181,10 +181,10 @@ $old = [IO.File]::ReadAllText($path).Replace("`r`n", "`n")
 $sections = @{}
 $media = ""
 foreach ($block in ($old -split '(?m)^(?=## )')) {
-    if ($block -match '^## (minimp3|Ultimate ASI Loader)') { $sections[($block -split "`n")[0].Substring(3)] = $block.TrimEnd() + "`n" }
+    if ($block -match '^## (libdatachannel|libjuice|Mbed TLS|minimp3|plog|Ultimate ASI Loader|usrsctp)') { $sections[($block -split "`n")[0].Substring(3)] = $block.TrimEnd() + "`n" }
     elseif ($block -match '^## Media pack') { $media = $block.TrimEnd() + "`n" }
 }
-if ($sections.Count -ne 2 -or -not $media) { Fail "THIRD_PARTY.md lost a hand-written section (minimp3, Ultimate ASI Loader or Media pack)" }
+if ($sections.Count -ne 7 -or -not $media) { Fail "THIRD_PARTY.md lost a hand-written section (libdatachannel, libjuice, Mbed TLS, minimp3, plog, Ultimate ASI Loader, usrsctp or Media pack)" }
 $qr = [regex]::Match([IO.File]::ReadAllText((Join-Path $root "src\launcher\phone\third_party\qrcodegen.hpp")), '(?s)/\*(.*?)\*/').Groups[1].Value
 if ($qr -notmatch 'Copyright') { Fail "the QR library's notice was not found in qrcodegen.hpp" }
 $qr = (($qr -split "`r?`n" | ForEach-Object { $_ -replace '^\s*\* ?', '' }) -join "`n").Trim()
@@ -204,6 +204,11 @@ foreach ($n in @("node", "esbuild")) { [void]$md.Append("| $(if ($n -eq 'node') 
 [void]$md.Append("| QR Code generator (Project Nayuki, ``src/launcher/phone/third_party``) | 1.8.0 | MIT | ships (Melange.exe) |`n")
 [void]$md.Append("| Lilita One (font, ``web/phone/public/fonts``, ``web/public/app/fonts``) | Google Fonts | OFL-1.1 | ships (phone app, Oasis web app, melange.asi) |`n")
 [void]$md.Append("| Ultimate ASI Loader | x86 | MIT | ships (release zip, ``dinput8.dll``) |`n")
+# Pinned in cmake/libdatachannel.cmake; in a Melange.exe built with MELANGE_PHONE_DIRECT only (off in releases).
+$direct = "only with MELANGE_PHONE_DIRECT (Melange.exe; off in releases)"
+foreach ($row in @("libdatachannel | 0.24.9 | MPL-2.0", "libjuice | 1.7.6 | MPL-2.0", "usrsctp | git 6a768c4 | BSD-3-Clause", "plog | git 94899e0 | MIT", "Mbed TLS | 3.6.8 | Apache-2.0")) {
+    [void]$md.Append("| $row | $direct |`n")
+}
 foreach ($k in ($sections.Keys | Sort-Object)) { [void]$md.Append("`n" + $sections[$k]) }
 [void]$md.Append("`n" + $media)
 [IO.File]::WriteAllText($path, $md.ToString().Replace("`r`n", "`n"))

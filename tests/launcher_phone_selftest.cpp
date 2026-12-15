@@ -896,11 +896,134 @@ struct FakeOasis {
     }
 };
 
+// The direct path without WebRTC (launcher/phone/direct.h): what the helper asked of it, and the phone's end of the channel.
+struct FakeWire {
+    std::mutex mx;
+    std::condition_variable cv;
+    std::deque<std::string> toPhone;
+    ph::DirectPeer::Sink sink;
+    std::string offer, candidate;
+    bool closed = false;
+    std::vector<std::string> units;   // video sent on it
+
+    void Emit(ph::DirectPeer::Event e) {
+        ph::DirectPeer::Sink s;
+        {
+            std::lock_guard lk(mx);
+            s = sink;
+        }
+        if (s) s(std::move(e));
+    }
+    bool Closed() {
+        std::lock_guard lk(mx);
+        return closed;
+    }
+};
+class FakeDirectPeer : public ph::DirectPeer {
+public:
+    explicit FakeDirectPeer(std::shared_ptr<FakeWire> w) : w_(std::move(w)) {}
+    ~FakeDirectPeer() override {
+        std::lock_guard lk(w_->mx);
+        w_->closed = true;   // the sink is kept: a late callback must be ignored by the helper
+    }
+    bool Start(const std::string& sdp, Sink sink) override {
+        {
+            std::lock_guard lk(w_->mx);
+            w_->offer = sdp;
+            w_->sink = std::move(sink);
+        }
+        w_->Emit({Event::Kind::Answer, "answer sdp", {}});
+        return true;
+    }
+    void AddCandidate(const std::string& c, const std::string& mid) override {
+        {
+            std::lock_guard lk(w_->mx);
+            w_->candidate = c + "|" + mid;
+        }
+        w_->Emit({Event::Kind::Candidate, "candidate:pc", "0"});
+    }
+    bool VideoNegotiated() const override {
+        std::lock_guard lk(w_->mx);
+        return Has(w_->offer, "m=video");
+    }
+    bool SendVideo(const std::string& au, uint64_t) override {
+        std::lock_guard lk(w_->mx);
+        w_->units.push_back(au);
+        return true;
+    }
+    bool SendFrame(const std::string& frame) override {
+        std::lock_guard lk(w_->mx);
+        w_->toPhone.push_back(frame);
+        w_->cv.notify_all();
+        return true;
+    }
+
+private:
+    std::shared_ptr<FakeWire> w_;
+};
+
+// The capture process without a window (launcher/phone/video.h): what the helper asked of each one it started.
+struct FakeCapture {
+    std::mutex mx;
+    ph::VideoSource::Sink sink;
+    int kbps = 0, keys = 0;
+    std::vector<int> rates;
+    bool stopped = false;
+
+    void Emit(ph::VideoSource::Event e) {
+        std::lock_guard lk(mx);
+        if (!stopped) sink(std::move(e));
+    }
+    template <class F> auto Read(F f) {
+        std::lock_guard lk(mx);
+        return f(*this);
+    }
+};
+class FakeVideoSource : public ph::VideoSource {
+public:
+    explicit FakeVideoSource(std::shared_ptr<FakeCapture> c) : c_(std::move(c)) {}
+    ~FakeVideoSource() override {
+        std::lock_guard lk(c_->mx);
+        c_->stopped = true;
+    }
+    bool Start(int kbps, Sink sink) override {
+        std::lock_guard lk(c_->mx);
+        c_->kbps = kbps;
+        c_->sink = std::move(sink);
+        return true;
+    }
+    void Keyframe() override {
+        std::lock_guard lk(c_->mx);
+        ++c_->keys;
+    }
+    void Bitrate(int kbps) override {
+        std::lock_guard lk(c_->mx);
+        c_->rates.push_back(kbps);
+    }
+
+private:
+    std::shared_ptr<FakeCapture> c_;
+};
+
 struct FakePhone {
     ol::WsClient ws;
+    std::shared_ptr<FakeWire> wire;   // set: this is the phone's end of a direct channel, not of the relay
+    std::string extra;                // "direct" for the hello, when >= 0
+    long long keep = -1;
 
-    void Put(const std::string& frame) { ws.SendBinary(frame); }
-    bool Get(std::string* msg, std::string* err, bool* binary) { return ws.Receive(msg, err, binary); }
+    void Put(const std::string& frame) {
+        if (wire) wire->Emit({ph::DirectPeer::Event::Kind::Frame, frame, {}});
+        else ws.SendBinary(frame);
+    }
+    bool Get(std::string* msg, std::string* err, bool* binary) {
+        if (!wire) return ws.Receive(msg, err, binary);
+        std::unique_lock lk(wire->mx);
+        if (!wire->cv.wait_for(lk, std::chrono::seconds(8), [&] { return !wire->toPhone.empty(); })) return false;
+        *msg = std::move(wire->toPhone.front());
+        wire->toPhone.pop_front();
+        *binary = true;
+        return true;
+    }
     cr::KeyPair key, eph;
     std::string send, receive;
     uint64_t sent = 0;
@@ -921,6 +1044,7 @@ struct FakePhone {
         jm::Obj o;
         o.Int("v", 1).Str("device", cr::B64(key.pub)).Str("eph", cr::B64(eph.pub)).Str("nonce", cr::B64(nonce));
         if (!secret.empty()) o.Str("pair", cr::B64(cr::Hmac(secret, "melange-pair-v1" + key.pub + eph.pub + nonce)));
+        if (keep >= 0) o.Int("direct", keep);
         Put(std::string(1, 1) + o.End());
         std::string msg, err;
         bool binary = false;
@@ -969,6 +1093,189 @@ bool WaitFor(const std::function<bool()>& what, int ms = 8000) {
     return what();
 }
 
+// The switch to the direct path and back (protocol section 8), against the running helper. `phone` is on the relay.
+void TestDirect(FakePhone& phone, const std::string& helperPub, FakeOasis& oasis, std::vector<std::shared_ptr<FakeWire>>& wires,
+                std::mutex& wiresMx, const std::function<json::Value()>& status) {
+    auto orders = [&] {
+        std::lock_guard lk(oasis.mx);
+        int n = 0;
+        for (const auto& c : oasis.calls) n += c.rfind("mod.mentat.order ", 0) == 0;
+        return n;
+    };
+    auto order = [](const std::string& id) {
+        return R"({"type":"order","id":")" + id + R"(","turn":"3:7","dest":null,"weapon":"Bazooka","target":5})";
+    };
+    auto offer = [&](int n) {
+        phone.Send(R"({"type":"rtc.offer","n":)" + std::to_string(n) + R"(,"sdp":"offer sdp"})");
+        const json::Value a = P(phone.Next("rtc.answer"));
+        Expect(N(a, "n") == n && S(a, "sdp") == "answer sdp", "direct: the offer is answered, attempt " + std::to_string(n));
+        std::lock_guard lk(wiresMx);
+        return wires.back();
+    };
+    auto channel = [&](std::shared_ptr<FakeWire> w) {
+        auto d = std::make_unique<FakePhone>();
+        d->key = phone.key;
+        d->wire = std::move(w);
+        Expect(d->Hello(helperPub, "").empty(), "direct: its own handshake");
+        d->Send(R"({"type":"sync","app":"0.1.0"})");
+        Expect(B(P(d->Next("status")), "direct"), "direct: sync is answered on the channel");
+        Expect(WaitFor([&] { return B(status(), "direct"); }), "direct: in use");
+        return d;
+    };
+
+    phone.Send(R"({"type":"sync","app":"0.1.0"})");
+    Expect(B(P(phone.Next("status")), "direct"), "direct: offered in status");
+    std::shared_ptr<FakeWire> w = offer(1);
+    phone.Send(R"({"type":"rtc.ice","n":1,"candidate":"candidate:phone","mid":"0"})");
+    Expect(S(P(phone.Next("rtc.ice")), "candidate") == "candidate:pc", "direct: candidates both ways");
+    {
+        std::lock_guard lk(w->mx);
+        Expect(w->offer == "offer sdp" && w->candidate == "candidate:phone|0", "direct: the phone's offer and candidate arrive");
+    }
+    Expect(!B(status(), "direct"), "direct: not in use before the channel speaks");
+    auto d = channel(w);
+    d->Send(R"({"type":"ping"})");
+    Expect(!d->Next("pong").empty(), "direct: ping is answered");
+
+    const int before = orders();
+    d->Send(order("d1"));
+    const std::string ack = d->Next("ack");
+    Expect(B(P(ack), "ok") && orders() == before + 1, "direct: an order over the channel reaches the game once");
+
+    // The channel dies under the helper: it says so on the relay, and the re-sent command has no second effect.
+    w->Emit({ph::DirectPeer::Event::Kind::Closed, {}, {}});
+    Expect(N(P(phone.Next("rtc.down")), "n") == 1 && WaitFor([&] { return w->Closed(); }), "direct: closed, said over the relay");
+    phone.Send(order("d1"));
+    Expect(phone.Next("ack") == ack && orders() == before + 1, "direct: the same id on the relay gets the same ack, no second order");
+    d->Send(order("late"));
+    phone.Send(order("d2"));
+    Expect(S(P(phone.Next("ack")), "re") == "d2" && orders() == before + 2, "direct: nothing late from the old channel is acted on");
+
+    // The phone leaves: what it sends next is on the relay, and is answered there.
+    w = offer(2);
+    d = channel(w);
+    phone.Send(R"({"type":"rtc.leave","n":1})");
+    phone.Send(R"({"type":"ping"})");
+    d->Send(order("d3"));
+    Expect(B(P(d->Next("ack")), "ok"), "direct: an old attempt's leave changes nothing");
+    phone.Send(R"({"type":"rtc.leave","n":2})");
+    phone.Send(order("d3"));
+    Expect(S(P(phone.Next("ack")), "re") == "d3" && WaitFor([&] { return w->Closed(); }) && orders() == before + 3,
+           "direct: left, and the re-sent order is not done twice");
+
+    // A new relay session keeps the channel only if it names it.
+    w = offer(3);
+    d = channel(w);
+    phone.keep = 3;
+    Expect(phone.Hello(helperPub, "").empty(), "direct: a new relay session that names the channel");
+    d->Send(R"({"type":"ping"})");
+    Expect(!d->Next("pong").empty() && !w->Closed(), "direct: it is kept");
+    phone.keep = -1;
+    Expect(phone.Hello(helperPub, "").empty() && WaitFor([&] { return w->Closed() && !B(status(), "direct"); }),
+           "direct: a relay session without it closes it");
+    phone.keep = 3;
+    Expect(phone.Hello(helperPub, "").empty() && N(P(phone.Next("rtc.down")), "n") == 3, "direct: a channel the PC no longer has is said to be gone");
+    phone.keep = -1;
+
+    // Silence.
+    w = offer(4);
+    d = channel(w);
+    Expect(N(P(phone.Next("rtc.down")), "n") == 4 && WaitFor([&] { return w->Closed(); }), "direct: a quiet channel is given up");
+}
+
+// Live video (protocol section 9) against the running helper: asked for, sent, adapted, and stopped.
+void TestVideo(FakePhone& phone, const std::string& helperPub, std::vector<std::shared_ptr<FakeWire>>& wires, std::mutex& wiresMx,
+               std::vector<std::shared_ptr<FakeCapture>>& captures) {
+    auto count = [&] {
+        std::lock_guard lk(wiresMx);
+        return captures.size();
+    };
+    auto last = [&] {
+        std::lock_guard lk(wiresMx);
+        return captures.back();
+    };
+    auto connect = [&](int n, const std::string& sdp, std::shared_ptr<FakeWire>* w) {
+        phone.Send(R"({"type":"rtc.offer","n":)" + std::to_string(n) + R"(,"sdp":")" + sdp + R"("})");
+        phone.Next("rtc.answer");
+        {
+            std::lock_guard lk(wiresMx);
+            *w = wires.back();
+        }
+        auto d = std::make_unique<FakePhone>();
+        d->key = phone.key;
+        d->wire = *w;
+        Expect(d->Hello(helperPub, "").empty(), "video: a direct channel");
+        d->Send(R"({"type":"sync","app":"0.1.0"})");
+        Expect(B(P(d->Next("status")), "video"), "video: offered in status");
+        return d;
+    };
+    auto want = [](bool on) { return std::string(R"({"type":"video","on":)") + (on ? "true}" : "false}"); };
+    auto stopped = [](const std::shared_ptr<FakeCapture>& c) { return WaitFor([&] { return c->Read([](FakeCapture& x) { return x.stopped; }); }); };
+    auto unit = [](const std::shared_ptr<FakeCapture>& c, const char* bytes) { c->Emit({ph::VideoSource::Event::Kind::Unit, bytes, 1}); };
+    std::shared_ptr<FakeWire> w;
+
+    Expect(phone.Hello(helperPub, "").empty(), "video: a fresh relay session");
+    auto d = connect(20, "offer without it", &w);
+    d->Send(want(true));
+    Expect(S(P(d->Next("video")), "why") == "off" && count() == 0, "video: not without a track in the offer");
+
+    d = connect(21, "m=video", &w);
+    Expect(count() == 0, "video: nothing is captured before it is asked for");
+    d->Send(want(true));
+    Expect(WaitFor([&] { return count() == 1; }), "video: asked for, the capture starts");
+    auto c = last();
+    Expect(c->Read([](FakeCapture& x) { return x.kbps; }) == ph::kVideoStartKbps, "video: at the starting rate");
+    unit(c, "frame 1");
+    const json::Value on = P(d->Next("video"));
+    Expect(B(on, "on") && S(on, "why") == "ok" && c->Read([](FakeCapture& x) { return x.keys; }) >= 1, "video: said to be on, with a fresh key frame");
+    unit(c, "frame 2");
+    Expect(WaitFor([&] {
+               std::lock_guard lk(w->mx);
+               return w->units.size() == 2 && w->units[1] == "frame 2";
+           }),
+           "video: the units go out on the track");
+    const int keys = c->Read([](FakeCapture& x) { return x.keys; });
+    w->Emit({ph::DirectPeer::Event::Kind::Keyframe, {}, {}});
+    Expect(WaitFor([&] { return c->Read([](FakeCapture& x) { return x.keys; }) == keys + 1; }), "video: the phone's key frame request is passed on");
+    for (const int kbps : {1200, 100, 3000}) w->Emit({ph::DirectPeer::Event::Kind::Bitrate, {}, {}, kbps});
+    Expect(WaitFor([&] { return c->Read([](FakeCapture& x) { return x.rates.size(); }) == 3; }), "video: the rate follows the estimate");
+    Expect(c->Read([](FakeCapture& x) { return x.rates; }) == std::vector<int>{1200, ph::kVideoMinKbps, 690}, "video: down at once, up a step");
+    d->Send(want(false));
+    Expect(stopped(c) && S(P(d->Next("video")), "why") == "off", "video: stopped when the phone stops watching");
+
+    // No window yet: tried again while it is wanted.
+    d->Send(want(true));
+    Expect(WaitFor([&] { return count() == 2; }), "video: started again");
+    last()->Emit({ph::VideoSource::Event::Kind::Stopped, "no_window", 0});
+    Expect(S(P(d->Next("video")), "why") == "no_window" && WaitFor([&] { d->Send(R"({"type":"ping"})"); return count() == 3; }),
+           "video: a missing window is looked for again");
+
+    // A line that stays too slow ends it for this connection.
+    c = last();
+    unit(c, "frame");
+    Expect(B(P(d->Next("video")), "on"), "video: on again");
+    w->Emit({ph::DirectPeer::Event::Kind::Bitrate, {}, {}, 200});
+    // A still picture is next to nothing, and the estimate follows what arrives: that is not a slow line.
+    for (int i = 0; i < 40; ++i) {
+        d->Send(R"({"type":"ping"})");
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    Expect(!c->Read([](FakeCapture& x) { return x.stopped; }), "video: a low estimate with little to send goes on");
+    Expect(WaitFor([&] { unit(c, std::string(20000, 'x').c_str()); d->Send(R"({"type":"ping"})"); return c->Read([](FakeCapture& x) { return x.stopped; }); }) &&
+               S(P(d->Next("video")), "why") == "slow",
+           "video: given up on a slow line");
+    d->Send(want(true));
+    Expect(S(P(d->Next("video")), "why") == "off" && count() == 3, "video: and not started again on this connection");
+
+    // The channel going takes the capture with it.
+    d = connect(22, "m=video", &w);
+    d->Send(want(true));
+    Expect(WaitFor([&] { return count() == 4; }), "video: a new connection may try");
+    c = last();
+    phone.Send(R"({"type":"rtc.leave","n":22})");
+    Expect(stopped(c), "video: stopped when the phone leaves the direct path");
+}
+
 void TestHelper(const std::wstring& dir) {
     FakeRelay relay;
     FakeOasis oasis;
@@ -993,6 +1300,22 @@ void TestHelper(const std::wstring& dir) {
     std::atomic<bool> running{true}, stop{false};
     cfg.gameRunning = [&] { return running.load(); };
     cfg.tickMs = 30;
+    std::mutex wiresMx;
+    std::vector<std::shared_ptr<FakeWire>> wires;
+    cfg.direct = [&]() -> std::unique_ptr<ph::DirectPeer> {
+        std::lock_guard lk(wiresMx);
+        wires.push_back(std::make_shared<FakeWire>());
+        return std::make_unique<FakeDirectPeer>(wires.back());
+    };
+    cfg.directSilenceMs = 2500;
+    std::vector<std::shared_ptr<FakeCapture>> captures;   // guarded by wiresMx
+    cfg.video = [&]() -> std::unique_ptr<ph::VideoSource> {
+        std::lock_guard lk(wiresMx);
+        captures.push_back(std::make_shared<FakeCapture>());
+        return std::make_unique<FakeVideoSource>(captures.back());
+    };
+    cfg.videoRetryMs = 200;
+    cfg.videoSlowMs = 500;
 
     auto status = [&] { return P(ph::ReadStatus(data)); };
     ph::WriteRequest(data, "pair");
@@ -1019,7 +1342,8 @@ void TestHelper(const std::wstring& dir) {
         const size_t from = p + k.size() + 2, end = url.find('&', from);
         return Str64(url.substr(from, end == std::string::npos ? end : end - from));
     };
-    const std::string room = part("r"), helperPub = part("h"), secret = part("s"), j = part("j");
+    const std::string room = part("r"), helperPub = part("h"), secret = part("s");
+    std::string j = part("j");   // the room's join token: a new code changes it
     Expect(url.rfind("https://app.example/#p=1&r=", 0) == 0 && room.size() == 16 && helperPub.size() == 65 && secret.size() == 16 && j.size() == 16,
            "the link: " + url);
 
@@ -1100,6 +1424,49 @@ void TestHelper(const std::wstring& dir) {
     Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "reconnect without a code");
     phone.Send(R"({"type":"sync","app":"0.1.0"})");
     Expect(!phone.Next("result").empty(), "resynchronised");
+    TestDirect(phone, helperPub, oasis, wires, wiresMx, status);
+    TestVideo(phone, helperPub, wires, wiresMx, captures);
+    {
+        // "Connect a different phone" shuts the paired phone's direct channel too, not only its way into the room.
+        phone.Send(R"({"type":"rtc.offer","n":9,"sdp":"offer sdp"})");
+        Expect(N(P(phone.Next("rtc.answer")), "n") == 9, "direct: an offer before a code for a different phone");
+        FakePhone d;
+        d.key = phone.key;
+        {
+            std::lock_guard lk(wiresMx);
+            d.wire = wires.back();
+        }
+        Expect(d.Hello(helperPub, "").empty(), "direct: up before a code for a different phone");
+        d.Send(R"({"type":"sync","app":"0.1.0"})");
+        Expect(!d.Next("status").empty() && WaitFor([&] { return B(status(), "direct"); }), "direct: in use before a code for a different phone");
+        d.Send(R"({"type":"ping"})");   // well within its silence limit: only the code may close it below
+        Expect(!d.Next("pong").empty(), "direct: heard just before the code");
+        ph::WriteRequest(data, "pair");
+        std::string next;
+        Expect(WaitFor([&] { return !(next = S(status(), "link")).empty(); }, 1500), "a code for a different phone, while direct");
+        Expect(WaitFor([&] { return d.wire->Closed() && !B(status(), "direct"); }, 500), "direct: a code for a different phone closes the paired phone's channel");
+        // The same phone takes the code: it stays the paired one, with the new join token.
+        auto field = [&](const std::string& k) {
+            const size_t at = next.find("&" + k + "=");
+            const size_t from = at + k.size() + 2, end = next.find('&', from);
+            return at == std::string::npos ? std::string() : Str64(next.substr(from, end == std::string::npos ? end : end - from));
+        };
+        const std::string j2 = field("j"), s2 = field("s");
+        phone.ws.Close();
+        Expect(phone.Join(cfg.relayUrl, room, j2) && phone.Hello(helperPub, s2).empty(), "the paired phone takes the new code itself");
+        Expect(WaitFor([&] { return S(status(), "link").empty() && B(status(), "paired"); }), "and the code is used");
+        j = j2;
+        // Its first message, and the new code's J is shut out of the room like the first one: its own J lets it in.
+        phone.Send(R"({"type":"sync","app":"0.1.0"})");
+        Expect(WaitFor([&] {
+                   std::lock_guard lk(relay.mx);
+                   return relay.joinHash == cr::B64(cr::Sha256(jOwn));
+               }),
+               "then the helper joins with the phone's own J again");
+        phone.ws.Close();
+        Expect(phone.Join(cfg.relayUrl, room, jOwn), "and the phone comes back with it");
+    }
+    const size_t attempts = wires.size();
 
     // A burst while the helper is busy with a slow game: more than one pass of its loop takes, and none is lost.
     Expect(phone.Hello(helperPub, "").empty(), "a fresh session for the burst");
@@ -1138,6 +1505,7 @@ void TestHelper(const std::wstring& dir) {
     Expect(Has(ini, "AutoStart=1"), "a paired phone keeps Oasis on when the helper quits");
 
     autostart = -1;
+    cfg.direct = {};   // as released: no direct connection
     std::thread again([&] { rc = ph::RunHelper(cfg, stop); });
     Expect(WaitFor([&] {
                const json::Value s = status();
@@ -1146,6 +1514,10 @@ void TestHelper(const std::wstring& dir) {
            "back on the relay by itself");
     Expect(autostart == 1, "the start-with-Windows entry is refreshed");
     Expect(phone.Join(cfg.relayUrl, room, jOwn) && phone.Hello(helperPub, "").empty(), "the same phone, after a restart");
+    phone.Send(R"({"type":"rtc.offer","n":9,"sdp":"offer sdp"})");
+    phone.Send(R"({"type":"sync","app":"0.1.0"})");
+    const std::string plain = phone.Next("status");
+    Expect(!plain.empty() && !Has(plain, "direct") && wires.size() == attempts, "without the direct connection built in, it is neither offered nor tried");
     phone.ws.Close();
 
     // "Connect a different phone": the old phone's join token is revoked before the new code is shown.

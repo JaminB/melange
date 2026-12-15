@@ -1,6 +1,6 @@
 // The top-down map. The game's +Y is up, so seen from above +x is to the right and +z down the screen; the wind blows
 // towards (cos dir, sin dir) in (x, z), a clockwise turn by dir on screen.
-import type { RefObject } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Boom, type Id, same, type Worm } from "../app/messages";
 import type { View } from "../app/session";
@@ -28,9 +28,10 @@ function useSize<T extends Element>(): [RefObject<T>, number, number] {
   return [ref, size[0], size[1]];
 }
 
-export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove, target = null, onWorm, interactive = true }: {
+export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove, target = null, onWorm, corner, interactive = true }: {
   view: View; stops?: Stop[]; numbered?: boolean; onStop?(s: Stop): void; onRemove?(i: number): void; target?: Id | null; onWorm?(w: Worm): boolean;
-  interactive?: boolean;
+  /** Drawn in the frame's top right corner (the Map | Game switch). */
+  corner?: ComponentChildren; interactive?: boolean;
 }) {
   const world = view.world!;
   const land = view.terrain;
@@ -165,6 +166,7 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
             </g>
           ))}
         </svg>
+        {corner && <div class="map-corner">{corner}</div>}
         <div class="map-chips">
           {world.wind && world.wind.speed > 0 && (
             <span class="chip wind">

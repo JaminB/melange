@@ -34,4 +34,13 @@ if ($Purge) {
         }
     }
 }
+# The phone's live view has one firewall rule (docs\phone-protocol.md section 8). Removing it needs administrator rights.
+if (Get-NetFirewallRule -DisplayName "Melange phone video" -ErrorAction SilentlyContinue) {
+    try {
+        Remove-NetFirewallRule -DisplayName "Melange phone video" -ErrorAction Stop
+        Write-Host "Removed the phone's firewall rule"
+    } catch {
+        Write-Host "The firewall rule 'Melange phone video' is still there; run this script as administrator to remove it"
+    }
+}
 Write-Host "Melange removed"

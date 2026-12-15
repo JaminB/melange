@@ -236,9 +236,10 @@ player chooses; leaving out a weapon does not mean it.
 
 A move is judged by when the player tapped it, not by when it arrived.
 
-- **Clock offset.** The phone sends `ping`: five in the first seconds of a session, then every 10 s. For a `pong`
-  received at `t1`, the round trip is `t1 - t` and the offset is `pc - (t + (t1 - t) / 2)`. The phone uses the
-  sample with the shortest round trip of the last eight, and forgets them all with a new session. `answer.at` is the tap's time plus that offset, so a re-sent
+- **Clock offset.** The phone sends `ping` on the path in use: five in the first seconds of a session, then every
+  10 s (every 2 s on the direct path, where it is also the keep-alive). For a `pong` received at `t1`, the round trip
+  is `t1 - t` and the offset is `pc - (t + (t1 - t) / 2)`. The phone uses the sample with the shortest round trip of
+  the last eight, and forgets them all with a new session. `answer.at` is the tap's time plus that offset, so a re-sent
   answer keeps the first tap's time.
 - **Forgiveness is capped by the helper**, which never believes more than it can check: the tap is taken to be `at`,
   but no later than the arrival and no earlier than **3 s before it**. Without `at` it is the arrival. A phone that
@@ -392,7 +393,119 @@ of travel and 1 s to hand it over). An older Mentat does not; a late answer is t
 `loss` holds every legal move: winning-chance points (0..100) given up against the best move, from the
 side to move. Sources are CC0; the engine is used offline only.
 
-## 8. Direct connection
+## 8. Direct connection (the relay stays as fallback)
 
-Not in this version: every message goes through the relay. Section 3 is written so that a second transport (a
-WebRTC data channel with its own hello, keys and counters) can be added here later.
+The phone and helper talk peer to peer over a WebRTC data channel when they can, and through the relay when they
+cannot. The player sees no difference and configures nothing.
+
+**Off by default, twice.** libdatachannel's ICE agent (libjuice) binds a UDP socket to the wildcard address on a
+random port. Release builds are made without it (CMake `MELANGE_PHONE_DIRECT=OFF`), and a build that has it offers it
+only when Windows Firewall already has Melange's rule. Keep the build option off until the rule below has been tried
+on clean PCs.
+
+**The firewall rule.** One inbound allow rule, `Melange phone video`: UDP, only the program `<game>\Melange.exe`,
+only from the local subnet, on every network profile (Windows 11 calls most home Wi-Fi "public"). Connections from
+outside the home network need no rule: the PC sends first, and Windows lets the answers back.
+
+- It is added only when the player asks: a button on the PC's "Connect phone" page, in plain words, then Windows' own
+  administrator prompt (`Melange.exe --phone-firewall add`, run elevated; it names its own path, never one it was
+  given). Block rules for the same program, left by an earlier "Cancel" on a Windows prompt, are removed with it.
+- Removing Melange removes it (`--phone-firewall remove`, elevated, only when the rule is there). A player who says no
+  to that prompt keeps a rule for a program that is gone, which allows nothing.
+- No rule (never asked, refused, deleted, or another product manages the firewall): the helper does not offer the
+  direct connection, no socket is opened, and everything works over the relay.
+
+**TURN (designed, not built).** Where UDP to the PC is blocked there is no direct path. The relay still carries the
+game, so only video is missing. To add TURN without accounts or a secret in any client:
+
+- After `joined`, either side may send the text frame `{"t":"turn"}`. The room has already checked its token, so only a
+  paired PC or phone can ask.
+- The Worker answers `{"t":"turn","ttl":s,"ice":[{"urls":[…],"username":…,"credential":…}]}`. It gets these for this
+  request from the TURN provider (Cloudflare Realtime TURN's `generate-ice-servers`) with a key held in Worker
+  secrets; `ttl` at most 4 hours; at most one request per socket per 10 minutes. With no key configured the list is
+  empty, and an older relay ignores the frame, so clients wait at most 2 s and then carry on with STUN alone.
+- The phone and the helper add the list to their ICE servers for the next attempt. libjuice speaks TURN over UDP only;
+  the phone's browser may also use TCP or TLS to reach the TURN server. TURN traffic costs money per gigabyte
+  (video is about 1 GB an hour), so it needs a budget decision before it is turned on.
+
+The helper offers it with `"direct": true` in `status`. Without that the phone never tries (and contacts no STUN
+server).
+
+Signalling, always over the relay's secure channel. `n` is the phone's attempt number; other attempts are ignored.
+
+| Message | From | Fields |
+| --- | --- | --- |
+| `rtc.offer` | phone | `n`, `sdp` |
+| `rtc.answer` | helper | `n`, `sdp` |
+| `rtc.ice` | both | `n`, `candidate`, `mid` |
+| `rtc.leave` | phone | `n`: I am back on the relay, close it |
+| `rtc.down` | helper | `n`: I am back on the relay, close it |
+
+- One ordered, reliable data channel, label `melange`. It carries the binary frames of section 3, starting with its
+  own hello (never a `pair`), so it has its own keys and counters.
+- STUN only (`stun.cloudflare.com:3478`), no TURN: the relay already covers blocked paths.
+- When the helper's hello arrives on the channel, the phone's messages move to it and it sends `sync`. The helper
+  moves when the first data frame arrives there.
+- The phone sends `{"type":"ping"}` on the channel every 2 s and the helper answers `{"type":"pong"}`. The phone
+  gives up after 6 s of silence, the helper after 8 s; both also give up when ICE or the channel reports
+  disconnected, failed or closed. An attempt that has not come up is dropped (phone 15 s, helper 30 s).
+- Going back: the phone sends `rtc.leave`, then `sync`, then its unacknowledged commands on the relay. The helper
+  closes the channel on `rtc.leave`, so nothing late on it is acted on. A helper that gives up first sends
+  `rtc.down`. Command ids and their acks are the same on both paths: no command is done twice.
+- The relay socket stays open. A new relay session (a reconnect, another window, a new phone) sends a hello there;
+  the helper closes the channel unless that hello says `"direct": n` for the channel it has, which is how a phone
+  keeps it across a relay reconnect. A `direct` the helper does not have is answered with `rtc.down`.
+- While direct, the phone takes only `ack`, `graded`, `result` and `rtc.*` from the relay: anything else there is
+  older than what the channel said.
+- After a failure the phone tries again in 10 s, doubling to 5 min.
+
+## 9. Live video of the game window
+
+The phone shows the PC's game window while a match runs, **in the map's place**: a "Map | Game" switch chooses, so
+that orders and weapons fit the screen without scrolling. The map is where a destination is tapped, and what is there
+whenever there is no video. Nothing about video is ever an error the player has to act on. No sound.
+
+- While the player is ordering, the map is up and the game is shown only if they ask. Otherwise the game is up,
+  unless they chose the map (remembered on the phone).
+- The picture takes the map's place only while frames are arriving. When the player has asked for the game and there
+  are none, the map stays, with a short line saying so.
+
+**Only over the direct connection** (section 8), as a WebRTC media track (DTLS-SRTP) beside the data channel. The
+relay never carries video. The DTLS fingerprints travel in the SDP over the secure channel, so the track is bound to
+the paired phone; the helper starts it only while that phone's secure channel is live on the same connection.
+
+**What is captured.** Only the window of the process `<game>\WormsMayhem.exe`, with Windows.Graphics.Capture on that
+window, cropped to its client area: never the desktop, another window, a window above it, or the mouse pointer. Capture
+and encoding run in a process of their own, `Melange.exe --phone-capture`, a child of the helper: outside the game, and
+a driver that crashes or hangs in the encoder costs the video, not the phone link. It is 32-bit like the rest of
+Melange.exe: graphics vendors install 32-bit hardware encoders, and a second 64-bit program would add nothing.
+It exits when told, when its pipe closes, or when the game window closes.
+
+**Encoding.** H.264 Constrained Baseline through Media Foundation, hardware encoder first, Microsoft's software encoder
+when there is none or it fails. An encoder that fails, crashes or hangs before its first picture is passed over by
+starting the capture process again for the next one: a stalled encoder can leave its driver unusable in that process
+(AMD lists one encoder per graphics adapter, and the wrong adapter's stalls). The one that worked is tried first next
+time. At most 1280×720 (letterboxed), 30 fps, 2.5 Mbit/s to start, low latency, no B
+frames, an IDR every 2 s and when the phone asks (PLI), SPS and PPS with every IDR.
+
+**Offer.** `status` carries `"video": true` when this PC can send it. The phone then adds a receive-only video
+transceiver to the offer of section 8; the helper answers send-only with H.264 (`42e01f`, packetization mode 1) when
+the offer has it, and otherwise answers without video.
+
+**Messages**, on the data channel only:
+
+| Message | From | Fields |
+| --- | --- | --- |
+| `video` | phone | `on` bool: the screen that shows it is in front, and the player is looking at "Game", not "Map" |
+| `video` | helper | `on` bool, `why`: `ok`, `no_window`, `failed`, `slow`, `off` |
+
+The phone sends `on: true` again after each new connection. It shows the picture only once frames are decoded, hides it
+when none have arrived for 2 s, and never waits for it. A minimised game gives no new frames: the last one is repeated.
+
+**Adapting.** The helper follows the phone's bandwidth estimate (REMB) between 600 kbit/s and 4 Mbit/s. When the
+estimate stays under 500 kbit/s for 10 s, and over that time the helper sent more than the estimate (and at least 300
+kbit/s), it stops (`slow`) and does not start again on that connection. A low estimate with little to send, as with a
+still picture, stops nothing: the estimate only measures what arrives. `no_window`
+(the game has no window yet, or it closed) is tried again while the phone still wants video. `failed` (capture or
+encoding does not work on this PC) is tried once per connection.
+

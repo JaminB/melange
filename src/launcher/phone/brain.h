@@ -66,6 +66,8 @@ public:
 
     void SetConnected(bool connected);                 // the Oasis link
     void SetProblem(const std::string& words);         // something the player should do, or ""
+    void SetDirectOffered(bool on) { directOffered_ = on; }   // `status` then says "direct": true
+    void SetVideoOffered(bool on) { videoOffered_ = on; }     // and "video": true
     void OnGameState(const json::Value& snapshot);     // the `state` channel
     void OnRemoteEvent(const json::Value& event);      // the `mod.mentat.remote` channel
     void Poll();                                       // reads mod.mentat.state (and options) while in a match
@@ -137,7 +139,7 @@ private:
     uint64_t epoch_ = 0;
     bool polling_ = false, readingOptions_ = false, readingTerrain_ = false;
     std::set<std::string> inFlight_;   // ids of commands whose ack waits for the game
-    bool connected_ = false, inMatch_ = false, mentatMissing_ = false, wantPoll_ = false;
+    bool connected_ = false, inMatch_ = false, mentatMissing_ = false, wantPoll_ = false, directOffered_ = false, videoOffered_ = false;
     bool reoffer_ = false;   // the game link was lost: the phone dropped the puzzle, which goes again when the turn is back
     long long matchSerial_ = -1;
     std::string problem_, statusMsg_, stateMsg_, turnMsg_, optionsMsg_, resultMsg_;

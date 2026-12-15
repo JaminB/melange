@@ -4,6 +4,7 @@
 #                                        fake helper (needs `npm ci --ignore-scripts` in relay\); screenshots in test\out\shots
 #   .\web\phone\test.ps1 -Full           ...then the same with the real Melange.exe --phone against a fake game: a test-only
 #                                        build in build\phone-e2e (needs the C++ build tools); screenshots in test\out\full.
+#                                        That build has the direct connection (MELANGE_PHONE_DIRECT), kept to 127.0.0.1.
 param([switch]$E2E, [switch]$Full, [string]$Tools = "", [int]$Port = 8799)
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -41,12 +42,12 @@ if ($Full) {
     }
     $bin = Join-Path $root "build\phone-e2e"
     # Never the deployed addresses of config.json in a test build: if a test forgot its own, it reaches nothing.
-    cmake --preset x86-release -S $root -B $bin -DMELANGE_PHONE_TEST_HOOKS=ON `
+    cmake --preset x86-release -S $root -B $bin -DMELANGE_PHONE_TEST_HOOKS=ON -DMELANGE_PHONE_DIRECT=ON `
         -DMELANGE_PHONE_APP_URL=http://127.0.0.1:9/ -DMELANGE_PHONE_RELAY_URL=ws://127.0.0.1:9
     if ($LASTEXITCODE) { throw "cmake configure failed" }
-    cmake --build $bin --target melange_launcher
+    cmake --build $bin --target melange_launcher phone_test_window
     if ($LASTEXITCODE) { throw "cmake build failed" }
-    & $node (Join-Path $here "test\full-turn.mjs") $dist $Port (Join-Path $bin "Melange.exe") (Join-Path $out "full")
+    & $node (Join-Path $here "test\full-turn.mjs") $dist $Port (Join-Path $bin "Melange.exe") (Join-Path $out "full") (Join-Path $bin "phone_test_window.exe")
     if ($LASTEXITCODE) { $fail++ }
 }
 if ($fail) { Write-Host "phone tests: FAILED"; exit 1 }

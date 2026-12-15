@@ -1,8 +1,8 @@
 // The turn postcard: what the player's worm did, slid in at the top of the screens between turns and kept until their
 // next turn. A small map with the way it walked (stops ticked or crossed), the shot's arc to where it went off and the
 // damage, the turn's award as a rubber stamp, and the result in the plain words of text.ts. No OK button: nothing to
-// dismiss.
-import { useEffect, useState } from "preact/hooks";
+// dismiss. With the live picture of the player's own game on, a still of it at the moment the turn ended rides along.
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { MatchSnapshot } from "../app/match";
 import { same } from "../app/messages";
 import { fitBox } from "../app/plan";
@@ -12,7 +12,7 @@ import { cpuName, levelName, pickupText, reasonText, stopsText, weaponWords } fr
 import { awardOf, onAward } from "../juice/bus";
 import { useLandImage } from "./Orders";
 
-export function Postcard({ view, log }: { view: View; log: MatchSnapshot }) {
+export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapshot; snapshot: string | null }) {
   const result = view.result!;
   const [, redraw] = useState(0);
   useEffect(() => onAward(() => redraw((n) => n + 1)), []);
@@ -40,6 +40,7 @@ export function Postcard({ view, log }: { view: View; log: MatchSnapshot }) {
       </div>
       <div class="postcard-pics">
         <MiniMap view={view} log={log} />
+        {snapshot && <img class="snap" src={snapshot} alt="Your game at the end of the turn" />}
       </div>
       <ul class="ticks">{lines.map(([k, t]) => (   // a tick is for what was done: what was not gets a bullet
         <li key={k} data-result={k} data-missed={(k === "stops" && result.stops.length > 0 && !result.stops.every(Boolean)) || (k === "shot" && !result.fired && !result.move) || undefined}>{t}</li>
@@ -89,4 +90,30 @@ function MiniMap({ view, log }: { view: View; log: MatchSnapshot }) {
       )}
     </svg>
   );
+}
+
+/**
+ * A still of the player's own game, taken from the live picture (protocol section 9) as their turn ends, when it is on.
+ * Only ever this player's own game window, never shipped art; kept in memory, never sent anywhere.
+ */
+export function useSnapshot(view: View): string | null {
+  const [shot, setShot] = useState<{ turn: string; url: string } | null>(null);
+  const took = useRef("");
+  const turn = view.result?.turn ?? "";
+  useEffect(() => {
+    if (!turn || took.current === turn) return;
+    took.current = turn;
+    const v = document.querySelector<HTMLVideoElement>('.live[data-live="playing"] video');
+    if (!v || !v.videoWidth) return;
+    try {
+      // The middle of the picture, where the game keeps the worm that is playing.
+      const w = Math.round(v.videoWidth * 0.5), h = Math.round(v.videoHeight * 0.5);
+      const c = document.createElement("canvas");
+      c.width = 320;
+      c.height = Math.round((320 * h) / w);
+      c.getContext("2d")!.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, c.width, c.height);
+      setShot({ turn, url: c.toDataURL("image/jpeg", 0.8) });
+    } catch { /* no picture: the map says it */ }
+  }, [turn]);
+  return shot && shot.turn === turn ? shot.url : null;
 }

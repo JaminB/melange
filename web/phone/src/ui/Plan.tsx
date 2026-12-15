@@ -1,6 +1,7 @@
 // The turn as one sequence of three steps, Walk, Shoot, Brain, with what can be pre-filled already filled in: the last
 // weapon used (or the first with ammo) at the nearest enemy, from where the worm stands. There is no Send button: a
 // complete plan is sent whenever it changes (debounced) and stamped "Plan saved" once the PC has it.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Id, same, type Weapon, type Worm } from "../app/messages";
 import { clearShot, defaultTarget, defaultWeapon, shotWords, targetGroups, usable } from "../app/plan";
@@ -187,8 +188,10 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
 }
 
 /** Walk and Shoot: the map, where to go, the weapon chips and the target. */
-export function PlanView({ view, planner, ahead, onBrain, onDone }: {
+export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
   session: Session; view: View; planner: Planner; ahead: boolean; onBrain(): void; onDone?(): void;
+  /** The live picture of the game (LiveView), which may take the map's place. */
+  live?: { screen: ComponentChildren; shown: boolean; toggle: ComponentChildren };
 }) {
   const { plan, set, most, stops, moveOnly, weapon, target, options } = { ...planner, options: view.options };
   const [full, setFull] = useState(false);
@@ -227,9 +230,11 @@ export function PlanView({ view, planner, ahead, onBrain, onDone }: {
   return (
     <section data-screen="orders" data-busy={sheet || undefined}>
       <div class="stage">
-        <div class="stage-map">
+        {live?.screen}
+        {live?.shown && <div class="map-corner on-video">{live.toggle}</div>}
+        <div class="stage-map" hidden={!!live?.shown}>
           {view.world && worms.length > 0
-            ? <WorldMap view={view} stops={stops} numbered={most > 0} onStop={addStop} onRemove={removeStop} target={moveOnly ? null : target ?? null} onWorm={tapWorm} />
+            ? <WorldMap view={view} stops={stops} numbered={most > 0} onStop={addStop} onRemove={removeStop} target={moveOnly ? null : target ?? null} onWorm={tapWorm} corner={live?.toggle} />
             : <p class="card">Waiting for the map…</p>}
         </div>
       </div>

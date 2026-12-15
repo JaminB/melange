@@ -205,6 +205,7 @@ figcaption { font-weight: 600; }
 .stamp.oops { border-color: var(--danger); color: var(--danger); rotate: -5deg; }
 .postcard-pics { display: flex; gap: 8px; margin: 8px 0 4px; }
 .postcard .mini { flex: 1; min-width: 0; aspect-ratio: 2.3; background: #246eba; border: 3px solid var(--ink); border-radius: 12px; }
+.postcard .snap { width: 38%; object-fit: cover; border: 3px solid var(--ink); border-radius: 12px; }
 .mini .walked { fill: none; stroke: #fff; stroke-linecap: round; }
 .mini .mini-stop circle { fill: #fff; stroke: var(--ink); }
 .mini .mini-stop path { fill: none; stroke: var(--grass-deep); stroke-linecap: round; stroke-linejoin: round; }

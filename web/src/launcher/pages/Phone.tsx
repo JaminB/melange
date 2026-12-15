@@ -89,6 +89,21 @@ export function Phone({ client }: { client: Client }) {
           </div>
         </div>
       )}
+      {s?.view ? (
+        <div class="lc-card la-phone" data-phone-view={s.view}>
+          {s.view === "allowed" ? (
+            <>
+              <p style="margin:0">Your phone can show the game live while it is on the same Wi-Fi as this PC.</p>
+              <div class="row"><button class="btn" data-action="phone-view-stop" onClick={() => call("launcher.phone.stopView")}>Turn off</button></div>
+            </>
+          ) : (
+            <>
+              <p style="margin:0">Want to watch the game on your phone? Windows needs your permission once. Press Allow, then answer Yes. Only devices on your home network can use it.</p>
+              <div class="row"><button class="btn" data-action="phone-view-allow" disabled={s.view === "asking"} onClick={() => call("launcher.phone.allowView")}>{s.view === "asking" ? "Waiting for Windows…" : "Allow"}</button></div>
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

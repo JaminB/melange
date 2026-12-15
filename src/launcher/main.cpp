@@ -115,6 +115,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
     // --phone: the phone companion's background helper. Like --mcp, none of the app around it (and it may run while the
     // window does).
+    // --phone-capture: the helper's video process. --phone-firewall: the one elevated step, adding or removing its rule.
+    if (const int rc = L::phone::SubCommand(args); rc >= 0) {
+        if (argv) LocalFree(argv);
+        return rc;
+    }
     if (L::phone::IsPhoneCommand(args)) {
         if (argv) LocalFree(argv);
         return L::phone::Main(args);
