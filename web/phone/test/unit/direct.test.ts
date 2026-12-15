@@ -54,7 +54,8 @@ async function paired(t: TestContext, { direct = true } = {}) {
     return p;
   };
   const s = new Session({
-    store: memoryStore(), transport, peer, app: "test", resendMs: 1000, helloRetryMs: 500, pingMs: PING, directRetryMs: 150,
+    // resendMs well past the 3 to 4 pings a deaf channel takes to be given up: a resend then goes by the relay.
+    store: memoryStore(), transport, peer, app: "test", resendMs: 2000, helloRetryMs: 500, pingMs: PING, directRetryMs: 150,
   });
   // Also when an assertion fails: a session left running keeps the test runner alive for good.
   t.after(() => s.stop());
