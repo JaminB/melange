@@ -193,7 +193,7 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
 export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
   session: Session; view: View; planner: Planner; ahead: boolean; onBrain(): void; onDone?(): void;
   /** The live picture of the game (LiveView), which may take the map's place. */
-  live?: { screen: ComponentChildren; shown: boolean; toggle: ComponentChildren };
+  live?: { screen: ComponentChildren; shown: boolean; toggle: ComponentChildren; note: ComponentChildren };
 }) {
   const { plan, set, most, stops, moveOnly, weapon, target, options } = { ...planner, options: view.options };
   const [full, setFull] = useState(false);
@@ -240,6 +240,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
             : <p class="card">Waiting for the map…</p>}
         </div>
       </div>
+      {live?.note}
       <div class="row walk">
         <span class={`grow${planner.refused ? " error" : ""}`} data-hint="stops" role={planner.refused ? "alert" : undefined}>{hint}</span>
         <button data-action="stay" aria-pressed={plan.stay && !stops.length}

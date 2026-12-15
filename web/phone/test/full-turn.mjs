@@ -153,15 +153,99 @@ async function videoChecks({ page, gameDir, onPath, freshTurn }) {
   await playing();
   const big = await watchFrames(page, 3000);
   check("video: a bigger window is sent at 720p", big.width === 1280 && big.height === 720 && big.bad === 0, JSON.stringify(big));
+  // A minimised game repeats its last picture: the map comes back and says why.
+  const showWindow = (how) => execFileSync("powershell", ["-NoProfile", "-Command",
+    `Add-Type -Name W -Namespace T -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);'; [T.W]::ShowWindow((Get-Process -Id ${windowProcess.pid}).MainWindowHandle, ${how}) | Out-Null`]);
+  showWindow(6);
+  await gone();
+  await see("text=The game is minimised on your PC");
+  check("video: a minimised game gives the map back and says so", await shownMap());
+  showWindow(9);
+  await playing();
+  check("video: restored, the picture is back", !(await shownMap()));
+
   game.nextTurn();
   await other();
   await playing();
-  check("video: on another team's turn the game is up without asking", !(await shownMap()));
+  check("video: on another team's turn the video is up without asking", !(await shownMap()));
+  const box = await page.locator(".live video").boundingBox();
+  check("video: edge to edge and large", box.width >= view.width - 1 && box.height >= view.width * 0.7 && box.y < view.height / 4, JSON.stringify(box));
+  await screen("09c-video-other-turn");
+  await tap('[data-action="video-size"]');
+  const full = await page.locator(".live video").boundingBox();
+  check("video: full screen turns it to fill the phone", full.height >= view.height * 0.9 && full.width >= view.width * 0.9, JSON.stringify(full));
+  await screen("09d-video-full-screen");
+  await tap('[data-action="video-size"]');
+  await tap('[data-view="map"]');
+  await none("the capture to stop");
+  await sleep(1500);
+  check("video: the map stays for the rest of the turn", (await shownMap()) && captures().length === 0);
+
+  // The player's own turn: the puzzle is left alone, the level is said, then the worm is watched.
+  game.nextTurn({ actMs: 8000 });
+  await see('.banner.yours[data-phase="ordering"]');
+  await none("the capture to stop");
+  check("video: the player's own turn is back to planning, with nothing captured", (await shownMap()) && captures().length === 0);
+  await brain();
+  await see('[data-screen="puzzle"]');
+  const mine = await solve();
+  check("video: nothing is captured while the move is being chosen", captures().length === 0 && (await page.locator(".live video").count()) === 0);
+  await screen("09e-puzzle");
+  await tap('[data-action="play"]');
+  await see('[data-juice="reveal"]');
+  const revealed = Date.now();
+  await playing();
+  const waited = Date.now() - revealed;
+  console.log(`     video: playing ${waited} ms after the level was said`);
+  check("video: the move played, the video is up by itself with the level said", waited < 3000 && (await page.locator('[data-screen="puzzle"]').count()) === 0, `${waited} ms`);
+  await screen("09f-reveal");
+  const strip = await page.locator('[data-juice="reveal"][data-strip] .reveal-card').boundingBox();
+  const picture = await page.locator(".live video").boundingBox();
+  check("video: the level is a strip above the picture, not over it", strip.y + strip.height <= picture.y + 8, JSON.stringify([strip, picture]));
+  await page.locator('[data-juice="reveal"]').waitFor({ state: "detached", timeout: 5000 });
+  const gone_ = Date.now() - revealed;
+  check("video: and it goes by itself in under 4 s", gone_ < 4000, `${gone_} ms`);
+  await screen("09g-own-turn-acting");
+  await see('[data-screen="result"]', 30_000);
+  check("video: the result is under the video, not over it", await page.evaluate(() =>
+    document.querySelector('[data-screen="result"]').getBoundingClientRect().top >= document.querySelector(".live video").getBoundingClientRect().bottom));
+  await screen("09h-result-under-video");
+
+  // The map chosen holds for that turn only.
+  await tap('[data-view="map"]');
+  await none("the capture to stop");
+  game.nextTurn();
+  await other();
+  await playing();
+  check("video: the next turn starts from video again", !(await shownMap()));
+
+  // Turned off, it is only on asking.
+  await tap('[data-action="auto-video"]');
+  await gone();
+  await none("the capture to stop");
+  game.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]');
+  game.nextTurn();
+  await other();
+  await sleep(2000);
+  check("video: with the switch off the map stays", (await shownMap()) && captures().length === 0);
+  await screen("09i-auto-off");
+  await tap('[data-view="game"]');
+  await playing();
+  check("video: and Video still shows it", !(await shownMap()));
+  await tap('[data-view="map"]');
+  await tap('[data-action="auto-video"]');
+  check("video: the map chosen for this turn holds with the switch on again", await shownMap());
+  await tap('[data-view="game"]');
+  await playing();
 
   await page.evaluate(() => Object.assign(window, { __mute: true }));
   await onPath("relay");
   await none("the capture to stop");
   check("video: the phone leaving the direct path stops the capture", (await page.locator(".live").count()) === 0);
+  await see("text=No video without a direct link", 20_000);
+  check("video: with no direct link the map is there and says why", await shownMap());
+  await screen("09j-no-direct-link");
   await page.evaluate(() => Object.assign(window, { __mute: false }));
   await onPath("direct", 90_000);
   await playing();
@@ -511,6 +595,12 @@ try {
   await see('[data-screen="puzzle"]');
   await see('[data-hint="stakes"]');
   check("turn 3: a reload brings the turn and puzzle back, with no code", true);
+  await stopHelper();
+  await see("text=Waiting for your PC", 40_000);
+  startHelper();
+  await see('[data-screen="match"]', 60_000);
+  await see('[data-screen="puzzle"]', 30_000);
+  check("turn 3: a lost connection during the puzzle comes back to the puzzle", (await page.locator('[data-step="brain"][aria-current="step"]').count()) === 1);
   const weak = await solve(true);
   await tap('[data-action="play"]');
   await see(`[data-graded="${weak.level}"]`);

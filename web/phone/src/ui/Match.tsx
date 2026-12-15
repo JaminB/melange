@@ -22,6 +22,14 @@ import { PuzzleBoard } from "./Puzzle";
 import { rememberTeam } from "./Home";
 
 type Step = "walk" | "shoot" | "brain";
+/** The step of the turn, kept outside the screen: a lost connection takes the match off it, and must not lose the puzzle. */
+const AT = "melange.step";
+const stepOf = (turn: string | undefined): Step => {
+  try {
+    const at = JSON.parse(sessionStorage.getItem(AT) ?? "null") as { turn: string; step: Step } | null;
+    return at && at.turn === turn ? at.step : "walk";
+  } catch { return "walk"; }
+};
 const FIRST = "melange.first-match";
 const firstMatch = () => { try { return localStorage.getItem(FIRST) !== "done"; } catch { return false; } };
 /** How long "Play it!" waits for the plan to reach the PC before the move goes anyway. */
@@ -29,7 +37,11 @@ const PLAN_WAIT_MS = 3000;
 
 export function Match({ session, view }: { session: Session; view: View }) {
   const { status, turn, puzzle, game } = view;
-  const [step, setStep] = useState<Step>("walk");
+  const [step, showStep] = useState<Step>(() => stepOf(turn?.turn));
+  const setStep = (next: Step) => {
+    if (turn) try { sessionStorage.setItem(AT, JSON.stringify({ turn: turn.turn, step: next })); } catch { /* this screen only */ }
+    showStep(next);
+  };
   const [ahead, setAhead] = useState(false);
   const [hints, setHints] = useState(firstMatch);
   const planner = usePlanner(session, view, ahead);
@@ -37,14 +49,16 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const log = useMemo(() => logger.current.update(view, Date.now()), [view]);
   const ordering = !!turn?.yours && turn.phase === "ordering";
   const level = gradedFor(view.graded, turn?.turn);
-  // The brain bit has no picture: the PC is not asked for one while it is in front.
-  const live = useLive(session, view, !(puzzle && step === "brain" && ordering), ordering);
+  const planAhead = ahead && !ordering && session.orderTurn() === "next";
+  const locked = !!turn?.yours && (level !== null || (view.answer?.message.turn === turn.turn && view.answer.ok !== false));
+  const live = useLive(session, view, { turn: turn?.turn, planning: ordering || (ahead && session.orderTurn() === "next"), warm: locked,
+    covered: !!puzzle && step === "brain" && ordering });
   const snapshot = useSnapshot(view);
   const mood = useMood(view);
   useEffect(() => rememberTeam(view), [view.world]);
 
   // A new turn starts at the first step; the plan for "next" closes when the player's own turn comes.
-  useEffect(() => { setStep("walk"); }, [turn?.turn]);
+  useEffect(() => { showStep(stepOf(turn?.turn)); }, [turn?.turn]);
   useEffect(() => { if (turn?.yours) setAhead(false); }, [turn?.yours, turn?.turn]);
   useEffect(() => {
     if (!ordering) return;
@@ -73,7 +87,6 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const team = (id: string | null) => log.teams.find((t) => t.id === id);
   const now = team(log.current);
   const other = !!turn && !turn.yours;
-  const planAhead = ahead && !ordering && session.orderTurn() === "next";
   const banner = planAhead ? "Plan your next turn" : !turn ? "Waiting for the first turn…"
     : ordering ? (step === "brain" ? "Brain bit" : "Your turn")
     : turn.yours ? (turn.phase === "acting" ? "Your worm is on the move!" : turn.phase === "done" ? "Turn over" : "Your turn is coming")
@@ -120,22 +133,27 @@ export function Match({ session, view }: { session: Session; view: View }) {
       ) : planning ? (
         <PlanView session={session} view={view} planner={planner} ahead={!ordering} onBrain={() => setStep("brain")} onDone={() => setAhead(false)} live={live} />
       ) : (
-        <>
+        // With video wanted the picture leads the screen. By style, not by moving it: the video keeps playing.
+        <div class="between" data-video={live.wanted || undefined}>
           {view.result && <Postcard view={view} log={log} snapshot={snapshot} />}
           {hints && other && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
           <TurnStrip log={log} />
-          <div class="stage watch">
-            {live.screen}
-            {live.shown && <div class="map-corner on-video">{live.toggle}</div>}
-            <div class="stage-map" hidden={live.shown}>
-              {view.world && view.world.worms.length > 0 ? <WorldMap view={view} interactive={false} corner={live.toggle} /> : <p class="card">Waiting for the map…</p>}
+          <div class="watching">
+            <div class="stage watch">
+              {live.screen}
+              {live.shown && <div class="under-video">{live.toggle}</div>}
+              <div class="stage-map" hidden={live.shown}>
+                {view.world && view.world.worms.length > 0 ? <WorldMap view={view} interactive={false} corner={live.toggle} /> : <p class="card">Waiting for the map…</p>}
+              </div>
             </div>
+            {live.note}
           </div>
           <Feed log={log} />
           <TableTalk session={session} view={view} mood={mood} />
           {orderTurn === "next" && <PlanAheadCard open={() => setAhead(true)} />}
           {offer}
-        </>
+          {live.setting}
+        </div>
       )}
       {game && !brain && <GameControl session={session} view={view} quiet />}
     </div>
