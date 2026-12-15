@@ -36,8 +36,9 @@ namespace router {
 void Configure(const Config& c);
 bool ReadOnly();   // [Oasis] ReadOnly as configured; any thread
 // Server side of one WebSocket connection. Open returns the client id; the client may already be marked for
-// closing (too many clients). `wake` is signalled whenever the client has something to send.
-int Open(void* wake);
+// closing (too many clients). `wake` is signalled whenever the client has something to send. `native`: the upgrade had no
+// Origin header, so it is a program with the launch token and not a web page.
+int Open(void* wake, bool native = false);
 void Text(int id, std::string_view msg);
 // The writer's view: due messages, the wait until the next batch, and a close to perform (code 0 = none).
 // False once the client is gone.

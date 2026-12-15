@@ -1,6 +1,7 @@
 // wum.ai (Melange 0.18): the in-game AI prompt for client mods listed in [AI] ToolMods (default: landsraad). Others get
 // nil, "not-allowed" from every function. The work is done by src/ai (ai.h); this file checks argument types and sizes,
-// and the click that ask() and registerClaude() need (input::gesture, consent-grade, within 2 s, used up on success).
+// and the click that ask() and registerClaude() need (input::gesture, consent-grade, within 2 s, used up on success). For
+// ask() alone a tap on the paired phone counts too (phone_tap.h), inside the mod's phone method and for one attempt.
 // Events go to the calling mod only (melange.ai). No key, token or Oasis URL ever reaches Lua.
 #include <cmath>
 #include <string>
@@ -10,6 +11,7 @@
 #include "ai/logic.h"
 #include "input/gesture.h"
 #include "lua/event_names.h"
+#include "lua/phone_tap.h"
 #include "lua/sandbox_core.h"
 
 namespace melange::sandbox {
@@ -49,7 +51,7 @@ int LStatus(lua_State* L) {
     ModRec* m = Current();
     if (m && CurrentGen() && !ai::ModAllowed(m->id)) return Fail(L, "not-allowed");
     const ai::Status s = ai::GetStatus();
-    lua_createtable(L, 0, 8);
+    lua_createtable(L, 0, 9);
     SetStr(L, "backend", s.backend);
     if (!s.reason.empty()) SetStr(L, "reason", s.reason);
     SetStr(L, "model", s.model);
@@ -62,6 +64,7 @@ int LStatus(lua_State* L) {
     SetStr(L, "apiKey", s.apiKey);
     SetBool(L, "busy", s.busy);
     SetBool(L, "oasis", s.oasis);
+    SetBool(L, "phone", s.phone);
     return 1;
 }
 
@@ -113,7 +116,8 @@ int LAsk(lua_State* L) {
     lua_pop(L, 1);
     if (r.prompt.empty() || logic::Trim(r.prompt).empty() || invalid) return Fail(L, "invalid");
     if (r.prompt.size() > logic::kMaxPrompt || r.system.size() > logic::kMaxSystem) return Fail(L, "too-long");
-    r.gesture = input::gesture::Recent(m->id.c_str(), kGestureMs);
+    const bool tap = phonetap::Take(m->id);   // gone with this attempt, whatever comes of it
+    r.gesture = tap || input::gesture::Recent(m->id.c_str(), kGestureMs);
     std::string why;
     const uint32_t job = ai::Ask(r, &why);
     if (!job) return Fail(L, why.c_str());

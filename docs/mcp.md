@@ -151,6 +151,9 @@ own `--game`, and each reaches its own game.
   is open. Diagnostics go to stderr and `%LOCALAPPDATA%\Melange\mcp.log` (the launch token is masked); stdout carries
   only the protocol.
 
+A proposal an external client makes through Landsraad's tools waits for the host as any other, in the AI tab and, with the
+phone companion, on the host's phone in the lobby (docs/phone-protocol.md section 13).
+
 ## Core test tools (`[Testing] Enabled=1`)
 
 Six core tools let any MCP client (Melange.exe's server, an external Claude Code, a test harness) play and check a

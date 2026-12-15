@@ -28,6 +28,7 @@
 #include "oasis/core/http.h"
 #include "oasis/core/queue.h"
 #include "oasis/core/router.h"
+#include "oasis/phone_client.h"
 #include "oasis/core/server.h"
 #include "oasis/core/ws.h"
 #include "oasis/providers.h"
@@ -230,6 +231,7 @@ void Crash(const oa::Call&, oa::Result&, void*) {
     *p = 1;
 }
 void Throws(const oa::Call&, oa::Result&, void*) { throw 42; }
+void IsPhone(const oa::Call& c, oa::Result& r, void*) { r.json = oa::IsPhoneHelper(c.client) ? "true" : "false"; }
 void Refuse(const oa::Call&, oa::Result& r, void*) {
     r.ok = false;
     r.code = -32000;
@@ -284,6 +286,7 @@ void TestRouter() {
     oa::AddMethod("t.crash", &Crash, nullptr, oa::kRpcServerThread);
     oa::AddMethod("t.throws", &Throws, nullptr, oa::kRpcServerThread);
     oa::AddMethod("t.refuse", &Refuse, nullptr, oa::kRpcServerThread);
+    oa::AddMethod("t.phone", &IsPhone, nullptr, oa::kRpcServerThread);
     oa::AddMethod("t.write", &Echo, nullptr, oa::kRpcServerThread | oa::kRpcMutating);
     oa::AddMethod("t.blobs", &Blobs, nullptr, oa::kRpcServerThread);
     oa::AddMethod("t.blobsmain", &Blobs, nullptr);
@@ -400,6 +403,27 @@ void TestRouter() {
     Expect(out.size() == 1 && Has(out, R"("id":40,"code":-32003)"), "read-only refuses mutating methods");
     cfg.readOnly = false;
     oc::router::Configure(cfg);
+
+    // The phone helper: a native connection that says so in its hello.
+    struct { const char* hello; bool native, phone; const char* what; } who[] = {
+        {R"({"t":"hello","proto":1,"client":"melange-phone"})", true, true, "a native client that says melange-phone"},
+        {R"({"t":"hello","proto":1,"client":"melange-phone"})", false, false, "a web page that says melange-phone"},
+        {R"({"t":"hello","proto":1,"client":"melange-mcp"})", true, false, "another native client"},
+        {R"({"t":"hello","proto":1,"client":["melange-phone"]})", true, false, "a client that is not a string"},
+        {R"({"t":"hello","proto":1})", true, false, "a native client that says nothing"},
+    };
+    for (const auto& w : who) {
+        FakeClient p;
+        p.id = oc::router::Open(p.ev, w.native);
+        Expect(!oa::IsPhoneHelper(p.id), (std::string(w.what) + ": not before its hello").c_str());
+        oc::router::Text(p.id, w.hello);
+        oc::router::Text(p.id, R"({"t":"hello","proto":1,"client":"melange-phone"})");   // a second hello changes nothing
+        Expect(oa::IsPhoneHelper(p.id) == w.phone, w.what);
+        oc::router::Gone(p.id);
+        Expect(!oa::IsPhoneHelper(p.id), (std::string(w.what) + ": not once gone").c_str());
+        oc::router::Release(p.id);
+        Expect(!oa::IsPhoneHelper(p.id), "nor released");
+    }
 
     FakeClient d, e;
     d.id = oc::router::Open(d.ev);
@@ -684,6 +708,16 @@ void TestLive(oc::Files* files) {
         Expect(w.ReadText(&p) == 1 && p.starts_with(R"({"t":"res","id":5,"r":{"frame":)"), "fragmented call reassembled", p);
         w.Text("\xc3\x28");
         Expect(w.CloseCode() == 1007, "bad UTF-8 closes with 1007");
+    }
+    for (const bool page : {false, true}) {
+        WsClient w;
+        w.Open(page ? "Origin: http://localhost:" + std::to_string(g_port) + "\r\n" : "");
+        w.Text(R"({"t":"hello","proto":1,"client":"melange-phone"})");
+        std::string p;
+        w.ReadText(&p);
+        w.Text(R"({"t":"call","id":6,"m":"t.phone"})");
+        w.ReadText(&p);
+        Expect(Has({p}, page ? R"("r":false)" : R"("r":true)"), page ? "a page (with an Origin) is never the phone helper" : "the phone helper, over the socket", p);
     }
     {
         WsClient w;

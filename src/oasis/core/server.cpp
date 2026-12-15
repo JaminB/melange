@@ -257,7 +257,7 @@ void WsReady(mg_connection* conn, void*) {
     auto* w = new WsConn(static_cast<size_t>(g_cfg.maxMessageKB) * 1024);
     w->conn = conn;
     w->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    w->id = router::Open(w->wake);
+    w->id = router::Open(w->wake, BuildRequest(mg_get_request_info(conn)).Header("origin").empty());
     mg_set_user_connection_data(conn, w);
     w->thread = CreateThread(nullptr, 64 * 1024, &Writer, w, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     if (!w->thread) mg_oasis_abort(conn);
