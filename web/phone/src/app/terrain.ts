@@ -106,7 +106,9 @@ const SEA = [36, 110, 186], SHORE = [255, 255, 255];
 export function picture(t: Terrain, water: number | null, scale = 3): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
   const width = t.cols * scale, height = t.rows * scale;
   const sea = water ?? t.base;
-  const at = (i: number, j: number) => heightAt(t, Math.min(t.cols - 1, Math.max(0, i)), Math.min(t.rows - 1, Math.max(0, j))) ?? t.base;
+  // A cell with no surface is never land, even when the water is below the lowest land.
+  const empty = Math.min(t.base, sea - 1);
+  const at = (i: number, j: number) => heightAt(t, Math.min(t.cols - 1, Math.max(0, i)), Math.min(t.rows - 1, Math.max(0, j))) ?? empty;
   let top = sea + 1;
   for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) top = Math.max(top, at(i, j));
   // Heights between cell centres, so the coast and the slopes are not blocks.

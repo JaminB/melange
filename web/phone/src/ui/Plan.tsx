@@ -14,8 +14,10 @@ export interface PlanState { marks: Stop[]; move: boolean; weapon: Id | null; ta
 const EMPTY: PlanState = { marks: [], move: false, weapon: null, target: null, stay: false };
 const STORE = "melange.plan";
 const DEBOUNCE_MS = 400;
+const RETRY_MS = 1000;
 
-interface Kept { match: string; plan: PlanState; sent: string; last: Id | null }
+/** `turn`: the turn the plan was made in. */
+interface Kept { match: string; turn?: string; plan: PlanState; sent: string; last: Id | null }
 const load = (): Kept | null => {
   try { return JSON.parse(sessionStorage.getItem(STORE) ?? "null") as Kept | null; } catch { return null; }
 };
@@ -61,14 +63,16 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
     if (first.current) { first.current = false; return; }
     if (!view.turn?.yours) setPlan((p) => ({ ...p, marks: [], move: false, target: null, stay: false, picked: false }));
   }, [turnKey]);
-  // A new match: nothing of the last one is kept. The same match after a reload: the plan comes back, already saved.
+  // A new match: nothing of the last one is kept. The same turn after a reload: the plan comes back, already saved (and a
+  // plan saved for "next" comes back for the turn it was made for). A later turn of the same match keeps only the weapon.
   const was = useRef("");
   useEffect(() => {
     if (!match || match === was.current) return;
     const kept = was.current ? null : load();
     was.current = match;
-    if (kept?.match === match) { setPlan(kept.plan); last.current = kept.last; sentKey.current = kept.sent; }
-    else { setPlan(EMPTY); last.current = null; sentKey.current = ""; }
+    const sameMatch = kept?.match === match;
+    if (sameMatch && (kept.turn === turnKey || kept.sent.includes('"turn":"next"'))) { setPlan(kept.plan); last.current = kept.last; sentKey.current = kept.sent; }
+    else { setPlan(EMPTY); last.current = sameMatch ? kept.last : null; sentKey.current = ""; }
   }, [match]);
 
   // How many stops this PC takes. Kept while a new turn's weapons are still coming.
@@ -119,11 +123,14 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
     });
     const ok = !most ? session.sendOrder(places[0] ?? null, weapon!.id, target!)
       : session.sendStops(places, moveOnly ? null : { weapon: weapon!.id, target: target! });
-    if (!ok) return;
+    if (!ok) {   // not connected just now: tried again, and shown as still saving meanwhile
+      timer.current = setTimeout(() => latest.current(), RETRY_MS);
+      return redraw((n) => n + 1);
+    }
     sentKey.current = key;
     sentId.current = session.view.order?.id ?? "";
     if (!moveOnly && plan.picked) last.current = weapon!.id;   // a default is not the player's choice
-    keep({ match, plan, sent: key, last: last.current });
+    keep({ match, turn: turnKey, plan, sent: key, last: last.current });
     redraw((n) => n + 1);
   };
   const latest = useRef(send);
@@ -136,7 +143,7 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
     redraw((n) => n + 1);
     return () => clearTimeout(timer.current);
   }, [key]);
-  useEffect(() => { if (match) keep({ match, plan, sent: sentKey.current, last: last.current }); }, [plan, match]);
+  useEffect(() => { if (match) keep({ match, turn: turnKey, plan, sent: sentKey.current, last: last.current }); }, [plan, match, turnKey]);
 
   const mine = view.order && view.order.id === sentId.current ? view.order : null;
   // After a reload the PC's last ack is not known again: what was saved before it counts as saved.

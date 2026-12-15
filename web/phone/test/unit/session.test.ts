@@ -427,6 +427,8 @@ test("terrain that does not add up is left alone; destinations go on the ground"
   assert.deepEqual(snap(all, 0, [worm], 18, 18), [18, -40, 18], "beside a worm under cover: its height");
   const p = picture(t, 0);
   assert.equal(p.rgba.length, p.width * p.height * 4);
+  // A cell with no surface is sea, also with the water below the lowest land (base -10).
+  assert.deepEqual([...picture(t, -20).rgba.slice(0, 3)], [36, 110, 186]);
 });
 
 test("stops and a move only are sent only to a PC that knows them", async () => {

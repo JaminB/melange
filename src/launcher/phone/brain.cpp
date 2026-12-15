@@ -172,6 +172,7 @@ void Brain::ClearMatch() {
     thingsMsg_.clear();
     pendingThings_.clear();
     optionsReady_ = hasLevel_ = yours_ = mentatMissing_ = false;
+    notified_.clear();   // the next match's turn keys can repeat this one's after a restart of the game
 }
 
 void Brain::OnGameState(const json::Value& s) {

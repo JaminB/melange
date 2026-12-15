@@ -33,7 +33,8 @@ export function PuzzleBoard({ view, stakes, onPlay, waiting }: { view: View; sta
     if (from && dots.has(sq)) {
       const found = movesBetween(puzzle.moves, from, sq);
       setTo(sq);
-      setMove(found.length === 1 ? found[0] : null);
+      // The same square again keeps the piece a promotion was given.
+      setMove(found.length === 1 ? found[0] : sq === to && move && found.includes(move) ? move : null);
     } else {
       setFrom(puzzle.moves.some((m) => m.startsWith(sq)) ? sq : null);
       setTo(null);

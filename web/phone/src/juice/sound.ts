@@ -7,6 +7,8 @@ let muted = false;
 try { muted = localStorage.getItem("melange.muted") === "1"; } catch { /* storage off */ }
 
 export const isMuted = () => muted;
+// A suspended context does not move its clock on: what is scheduled meanwhile would all sound at once on resume.
+const live = () => !muted && ctx?.state === "running";
 
 export function setMuted(m: boolean) {
   muted = m;
@@ -36,7 +38,7 @@ export function unlock() {
     }
     if (ctx.state !== "running") void ctx.resume().catch(() => {});
   } catch {
-    ctx = null;   // no audio on this phone: the app works without it
+    ctx = out = noise = null;   // no audio on this phone: the app works without it
   }
 }
 
@@ -123,7 +125,7 @@ const SOUNDS: Record<Sound, () => void> = {
 
 /** The build-up of a reveal: `steps` rising ticks, `gap` seconds apart. */
 export function riser(steps: number, gap: number) {
-  if (muted || !ctx) return;
+  if (!live()) return;
   for (let i = 0; i < steps; i++) {
     tone({ at: i * gap, f: 262 * 2 ** (i * 0.25), dur: gap * 0.8, wave: "square", vol: 0.14 });
     hiss(i * gap, 0.04, 6000, 2000, 0.15);
@@ -131,5 +133,5 @@ export function riser(steps: number, gap: number) {
 }
 
 export function play(sound: Sound) {
-  if (!muted && ctx) SOUNDS[sound]();
+  if (live()) SOUNDS[sound]();
 }

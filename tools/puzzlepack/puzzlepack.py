@@ -438,6 +438,8 @@ def build(args):
     ordered = read_jsonl(args.work / "candidates.jsonl")
     graded = {r["id"]: r for r in read_jsonl(args.work / "graded.jsonl")}
     chosen = select(ordered, graded, args.size)
+    if not graded or not chosen:
+        raise SystemExit(f"nothing to pack: {len(graded)} graded, {len(chosen)} qualify (run sample and grade first)")
     # Fit on every graded position, not only the qualifying ones.
     records = list(graded.values())
     weights, difficulty = difficulty_model(records)
