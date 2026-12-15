@@ -36,6 +36,10 @@ const SETS: Record<Mood, string[]> = {
   over: ["gg", "again", "one-more", "after-tea", "hats-off"],
 };
 
+/** This app's words for a line id, or undefined for an id it does not know (a friend's newer line, or "constructor",
+ *  which is not one of ours either). */
+export const lineWords = (id: string): string | undefined => (Object.hasOwn(LINES, id) ? LINES[id] : undefined);
+
 /** Three lines for the moment, never the one just sent; always three, topped up from the neutral set. */
 export function chips(mood: Mood, lastSent: string | null, seed = 0): string[] {
   const pick = (ids: string[]) => {
@@ -100,7 +104,7 @@ export function shown(items: ChatItem[], mode: Mode, muted: (from: number) => bo
   const out: Shown[] = [];
   for (const i of items) {
     const mine = i.from === 0;
-    const words = i.k === "line" ? LINES[i.l] : mode === "quick" && !mine ? "…" : cleanText(i.x);
+    const words = i.k === "line" ? lineWords(i.l) : mode === "quick" && !mine ? "…" : cleanText(i.x);
     if (!words) continue;
     out.push({ n: i.n, who: mine ? "You" : i.name, seat: i.seat, words, folded: !mine && muted(i.from), mine });
   }
@@ -109,7 +113,7 @@ export function shown(items: ChatItem[], mode: Mode, muted: (from: number) => bo
 
 /** What arrived from others after `seen`: the banner's count while the player is busy. */
 export const unseen = (items: ChatItem[], seen: number, muted: (from: number) => boolean) =>
-  items.filter((i) => i.n > seen && i.from !== 0 && !muted(i.from) && (i.k !== "line" || LINES[i.l])).length;
+  items.filter((i) => i.n > seen && i.from !== 0 && !muted(i.from) && (i.k !== "line" || lineWords(i.l))).length;
 
 export const TALK_TEXT: Record<string, string> = {
   rate: "Easy! Give it a second.",

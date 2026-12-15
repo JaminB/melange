@@ -79,6 +79,17 @@ test("what is shown: unknown lines dropped, quick-lines-only hides typed words, 
   assert.equal(unseen(items, 0, (f) => f === 3), 1);
 });
 
+test("a line id that names something of every object (constructor) is no line of ours; a sender's name is plain text", () => {
+  const items: ChatItem[] = [
+    { n: 1, from: 3, seat: 1, name: "Ben", k: "line", l: "constructor", x: "" },
+    { n: 2, from: 3, seat: 1, name: "Ben", k: "line", l: "tea", x: "" },
+  ];
+  assert.deepEqual(shown(items, "all", () => false).map((s) => s.words), ["One sec, tea."]);
+  assert.equal(unseen(items, 0, () => false), 1);
+  const c = chat({ items: [{ n: 1, from: 3, name: "\u202eBen\u0007", k: "line", l: "tea" }] });
+  assert.equal(c.items[0].name, "Ben");
+});
+
 function world(late = { ms: 0 }) {
   let events: TransportEvents | null = null;
   const helper = createHelper({ actMs: 5, send: (f: Buffer) => queueMicrotask(() => events?.frame(new Uint8Array(f) as Bytes)) });

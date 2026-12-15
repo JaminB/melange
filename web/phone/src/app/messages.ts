@@ -211,7 +211,7 @@ export function chat(m: Raw): Chat {
     const l = k === "line" && typeof i.l === "string" && /^[a-z0-9-]{1,24}$/.test(i.l) ? i.l : "";
     const x = k === "text" ? cleanText(i.x) : "";
     if (!l && !x) continue;
-    items.push({ n, from, seat: Math.floor(num(i.seat, -1)), name: str(i.name).slice(0, 64) || "A friend", k, l, x });
+    items.push({ n, from, seat: Math.floor(num(i.seat, -1)), name: personName(i.name, "A friend"), k, l, x });
   }
   return { table: str(m.table).slice(0, 64), peers: Math.max(0, Math.floor(num(m.peers))), items };
 }
