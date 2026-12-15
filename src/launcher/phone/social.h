@@ -18,7 +18,7 @@
 namespace melange::launcher::phone {
 
 struct SocialIo {
-    // lobby.* and friends.*. NoMentat: the game has no such method.
+    // lobby.*, friends.* and mod.landsraad.ai.*. NoMentat: the game has no such method.
     std::function<GameApi::Status(const char* method, const std::string& params, json::Value* out)> game;
     std::function<bool()> gameUp;   // connected to the game
     // The relay's mailbox: the HTTP status, 0 when it cannot be reached. `method` GET, PUT, POST or DELETE.
@@ -41,6 +41,10 @@ struct SocialTimes {
     int startMs = 300000;        // for the game to start and the lobby to be had
     int joinMs = 30000;          // for the game to be in the lobby once asked
     int emptyMs = 60000;         // an empty friend list is believed once it has stayed empty this long
+    int aiMs = 1000;             // between reads of Landsraad's AI tab while this player hosts (section 13)
+    int aiNoneMs = 5000;         // ... where the game has none
+    int aiAskGapMs = 5000;       // one request to the AI in this long
+    int aiAsksPerHour = 12;
 };
 
 class Social {
@@ -138,6 +142,11 @@ private:
     void ChatClear();
     void ChatTick();
     void PublishChat(bool force);
+    // Setting up the lobby with AI (social_ai.cpp)
+    void AiTick();
+    void ReadAi();
+    std::string AiCommand(const std::string& type, const json::Value& m);
+    void PublishAi(bool force);
     bool InLobby() const { return state_ == "hosting" || state_ == "joined"; }
     uint64_t Now() const { return io_.clock(); }
 
@@ -192,6 +201,12 @@ private:
     std::map<std::string, uint64_t> chatAnswered_;                // friend -> when their hi was last answered
     std::map<std::string, std::deque<uint64_t>> chatRate_;       // sender ("" for this player) -> times taken
     std::string chatMsg_;
+
+    // Setting up the lobby with AI: Landsraad's state as last read, ready for the phone; "" for nothing to show.
+    std::string ai_, aiMsg_;
+    bool aiSetup_ = false;                                        // it only says that Claude is not connected
+    uint64_t aiAt_ = 0;
+    std::deque<uint64_t> aiAsked_;
 };
 
 // Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
@@ -204,6 +219,12 @@ bool OpenChat(std::string_view key, const std::string& fromBox, const std::strin
 // Text as Table talk carries it: control characters and bidi controls removed, spaces trimmed. Ok, or why not.
 enum class ChatTextIs { Ok, Empty, TooLong, Bad };
 ChatTextIs CleanChatText(const std::string& in, std::string* out);
+// One code point of strict UTF-8 at s[*i]; false for anything malformed, overlong, a surrogate or past U+10FFFF.
+bool NextCodePoint(const std::string& s, size_t* i, uint32_t* cp);
+// Text to or from the AI as the phone may see it: control characters become spaces, bidi controls and malformed bytes go,
+// trimmed and cut at `maxChars` characters. *cut says whether anything was cut off.
+std::string CleanWords(const std::string& in, size_t maxChars, bool* cut = nullptr);
+constexpr size_t kAiAskChars = 500;
 constexpr size_t kChatChars = 120, kChatBytes = 400, kChatItems = 30;
 
 // The relay's mailbox over WinHTTP. `relayUrl`: wss://host (ws:// on this PC only).

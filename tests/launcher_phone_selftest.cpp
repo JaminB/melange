@@ -1241,6 +1241,10 @@ struct SocialPc {
     uint64_t& now;
     bool up = true, inMatch = false, lobbies = true, friendsOnlyFails = false, sendRefused = false;
     int startRequests = 0, busyReady = 0;              // lobby.ready answers "busy" this many more times
+    std::string ai, aiReply = R"({"ok":true,"code":"ok"})";   // Landsraad's AI tab; "": the game has no such methods
+    std::vector<std::string> aiCalls;                  // ask, stop and decide, with what they said
+    int aiReads = 0;
+    std::string logged;
     std::vector<std::string> out;                      // to the phone
     std::deque<std::pair<std::string, std::string>>* wire;   // friends.send: to, message
     std::wstring dir;
@@ -1259,7 +1263,7 @@ struct SocialPc {
         io.phone = [this](const std::string& m) { out.push_back(m); };
         io.startGame = [this] { ++startRequests; };
         io.clock = [this] { return now; };
-        io.log = [](const std::string&) {};
+        io.log = [this](const std::string& s) { logged += s + "\n"; };
         ph::SocialTimes times;
         times.emptyMs = 5000;
         social = std::make_unique<ph::Social>(io, dir, times);
@@ -1303,6 +1307,14 @@ struct SocialPc {
     ph::GameApi::Status Game(const std::string& method, const std::string& params, json::Value* o) {
         if (!up) return ph::GameApi::Status::Unreachable;
         if (!lobbies) return ph::GameApi::Status::NoMentat;
+        if (method.rfind("mod.landsraad.ai.", 0) == 0) {
+            const bool read = method == "mod.landsraad.ai.state";
+            if (read) ++aiReads;
+            if (ai.empty()) return ph::GameApi::Status::NoMentat;
+            if (!read) aiCalls.push_back(method.substr(17) + " " + params);
+            *o = P(read ? ai : aiReply);
+            return ph::GameApi::Status::Ok;
+        }
         const json::Value p = P(params);
         const std::string at = LobbyOf();
         std::string r = R"({"ok":true})";
@@ -1666,6 +1678,149 @@ void TestSocial(const std::wstring& dir) {
 }
 
 // Table talk (protocol section 11): linked friends at the same table only, sealed, limited, in memory.
+// Setting up the lobby with AI (protocol section 13): what the helper reads, checks and passes on.
+void TestAi(const std::wstring& dir) {
+    uint64_t now = 1000000;
+    FakeSteam steam;
+    const std::string A = "76561190000000001", Bn = "76561190000000002";
+    steam.names = {{A, "Anna"}, {Bn, "Ben"}};
+    steam.friends = {{A, Bn}};
+    FakeMail mail;
+    mail.now = &now;
+    std::deque<std::pair<std::string, std::string>> wire;
+    SocialPc anna(A, steam, mail, now, &wire, dir + L"\\ai-anna"), ben(Bn, steam, mail, now, &wire, dir + L"\\ai-ben");
+    std::string sent;   // everything the phone was sent
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 500) {
+            now += 500;
+            for (SocialPc* p : {&anna, &ben}) p->social->Tick();
+        }
+    };
+    auto ai = [](SocialPc& p) {
+        p.out.clear();
+        p.social->OnPhone(R"({"type":"sync"})");
+        return p.Last("ai");
+    };
+    auto none = [&](SocialPc& p) { return S(ai(p), "type").empty(); };
+    const std::string idle = R"({"v":1,"can":"ok"})";
+    anna.ai = ben.ai = idle;
+
+    run(2000);
+    Expect(none(anna) && anna.aiReads == 0, "ai: no lobby, nothing asked of the game and nothing shown");
+    Expect(anna.Send("ai.ask", "\"text\":\"x\",\"seen\":0") == "not_host", "ai: no lobby, no request");
+    anna.Send("lobby.host", "\"max\":4");
+    run(3000);
+    Expect(S(ai(anna), "can") == "ok", "ai: the host is offered it");
+    steam.lobbies.begin()->second.members[Bn] = false;
+    run(3000);
+    Expect(none(ben) && ben.aiReads == 0 && ben.Send("ai.ask", "\"text\":\"x\",\"seen\":0") == "not_host" &&
+               ben.Send("ai.decide", "\"do\":\"use\",\"item\":1,\"rev\":\"r\"") == "not_host" && ben.aiCalls.empty(), "ai: a guest gets nothing");
+
+    // Only a change is sent.
+    anna.out.clear();
+    run(5000);
+    Expect(S(anna.Last("ai"), "type").empty(), "ai: the same state is not sent again");
+
+    // The phone's words, cleaned; the limits.
+    const std::string ask = "\"seen\":0,\"text\":";
+    Expect(anna.Send("ai.ask", ask + R"("\u202e only\n\tmelee \u0007 ")") == "ok" && anna.aiCalls.back() == R"(ask {"text":"only melee","seen":0})", "ai: ask: " + (anna.aiCalls.empty() ? "" : anna.aiCalls.back()));
+    Expect(anna.Send("ai.ask", ask + "\"again\"") == "rate" && anna.aiCalls.size() == 1, "ai: not twice in 5 s");
+    now += 5000;
+    Expect(anna.Send("ai.ask", ask + "\" \\u202a \"") == "empty" && anna.Send("ai.ask", "\"seen\":0") == "empty", "ai: nothing to ask");
+    std::string e500, e501;
+    for (int i = 0; i < 500; ++i) e500 += "\xC3\xA9";
+    e501 = e500 + "x";
+    Expect(anna.Send("ai.ask", ask + "\"" + e501 + "\"") == "too_long" && anna.aiCalls.size() == 1, "ai: 501 characters are too many");
+    Expect(anna.Send("ai.ask", ask + "\"" + e500 + "  \"", "same") == "ok" && anna.aiCalls.size() == 2, "ai: 500 are not");
+    Expect(anna.Send("ai.ask", ask + "\"" + e500 + "\"", "same") == "ok" && anna.aiCalls.size() == 2, "ai: a re-sent request is answered, not made again");
+    for (int i = 0; i < 10; ++i) {
+        now += 6000;
+        Expect(anna.Send("ai.ask", ask + "\"x\"") == "ok", "ai: within the hour's twelve");
+    }
+    now += 6000;
+    Expect(anna.Send("ai.ask", ask + "\"x\"") == "rate" && anna.aiCalls.size() == 12, "ai: twelve in an hour");
+    now += 3600000;
+    Expect(anna.Send("ai.ask", R"("text":"more of it","seen":4,"follow":"w-4-ab-7")") == "ok" &&
+               anna.aiCalls.back() == R"(ask {"text":"more of it","seen":4,"follow":"w-4-ab-7"})", "ai: a follow-up names what it is about");
+
+    // Working: the steps. Then the proposal, every field checked and cut.
+    anna.ai = R"({"v":1,"can":"ok","job":{"n":3,"steps":["Looking","Writing\u202e the rules"]},"extra":"secret"})";
+    run(1000);
+    const json::Value job = ai(anna);
+    Expect(job.Get("job") && job.Get("job")->Get("steps")->items.size() == 2 && job.Get("job")->Get("steps")->items[1].string == "Writing the rules" && !job.Get("extra"), "ai: the steps");
+    Expect(anna.Send("ai.stop") == "ok" && anna.aiCalls.back() == "stop {}", "ai: stop");
+    std::string rows;
+    for (int i = 0; i < 45; ++i) rows += std::string(i ? "," : "") + R"({"label":"Row )" + std::to_string(i) + R"(","from":"1","to":"2"})";
+    const std::string item = R"({"id":9,"rev":"w-9-aa-1","status":"waiting","from":"assistant","title":"A\u0000 <b>title</b>","summary":")" + std::string(900, 's') +
+                             R"(","changes":[)" + rows + R"(,{"label":7},"x"],"more":2,"stale":false,"live":false,"undo":false,"doc":{"x":1}})";
+    anna.ai = R"({"v":1,"can":"setup","item":)" + item + "}";
+    run(1000);
+    json::Value a = ai(anna);
+    const json::Value* it = a.Get("item");
+    Expect(S(a, "can") == "setup" && it && S(*it, "from") == "assistant" && S(*it, "title") == "A <b>title</b>" && S(*it, "summary").size() == 600 &&
+               it->Get("changes")->items.size() == 40 && N(*it, "more") == 7 && !it->Get("doc"), "ai: a connected assistant's proposal, also with Claude not connected");
+    now += 6000;
+    const size_t calls = anna.aiCalls.size();
+    Expect(anna.Send("ai.ask", ask + "\"x\"") == "setup" && anna.aiCalls.size() == calls, "ai: nothing to ask without Claude");
+    Expect(anna.Send("ai.decide", R"("do":"use","item":9,"rev":"w-9-aa-1")") == "ok" && anna.aiCalls.back() == R"(decide {"do":"use","item":9,"rev":"w-9-aa-1"})", "ai: the decision names what was shown");
+    for (const char* bad : {R"("do":"use","item":9)", R"("do":"rm","item":9,"rev":"r")", R"("do":"use","item":"9","rev":"r")", R"("do":"use","item":9,"rev":"a b")"})
+        Expect(anna.Send("ai.decide", bad) == "failed", std::string("ai: not a decision: ") + bad);
+    Expect(anna.aiCalls.size() == calls + 1, "ai: and the game never sees those");
+    anna.aiReply = R"({"ok":false,"code":"changed"})";
+    Expect(anna.Send("ai.decide", R"("do":"use","item":9,"rev":"old")") == "changed" && S(anna.Last("ai"), "type") == "ai", "ai: changed underneath: the phone is told what there is now");
+    anna.aiReply = R"({"ok":false,"code":"refused"})";
+    Expect(anna.Send("ai.stop") == "off", "ai: refused by the game");
+    anna.aiReply = R"({"ok":false,"code":"something else <b>"})";
+    Expect(anna.Send("ai.stop") == "failed", "ai: an unknown code");
+    anna.aiReply = R"({"ok":true,"code":"ok"})";
+
+    // What is not a proposal, or not this version, is left out.
+    for (const char* bad : {R"({"id":0,"rev":"r","status":"waiting","from":"claude"})", R"({"id":1,"rev":"","status":"waiting","from":"claude"})",
+                            R"({"id":1,"rev":"r","status":"x","from":"claude"})", R"({"id":1,"rev":"r","status":"waiting","from":"Steam"})", "[]"}) {
+        anna.ai = std::string(R"({"v":1,"can":"ok","item":)") + bad + "}";
+        run(1000);
+        Expect(!ai(anna).Get("item"), std::string("ai: no proposal: ") + bad);
+    }
+    for (const char* bad : {R"({"v":2,"can":"ok"})", R"({"v":1,"can":"off"})", R"({"v":1,"can":"maybe"})", R"({})"}) {
+        anna.ai = idle;
+        run(1000);
+        anna.out.clear();
+        anna.ai = bad;
+        run(1000);
+        Expect(S(anna.Last("ai"), "can") == "off" && none(anna), std::string("ai: taken away: ") + bad);
+        Expect(anna.Send("ai.stop") == "off", "ai: and off to a command");
+    }
+
+    // A game without it is asked less often; nobody looking, not at all.
+    anna.ai.clear();
+    run(6000);
+    anna.aiReads = 0;
+    run(20000);
+    Expect(anna.aiReads >= 3 && anna.aiReads <= 5 && none(anna), "ai: an older game is asked every 5 s: " + std::to_string(anna.aiReads));
+    anna.ai = idle;
+    run(6000);
+    anna.social->SetPhoneHere(false);
+    anna.aiReads = 0;
+    run(5000);
+    Expect(anna.aiReads == 0, "ai: nobody looking");
+    anna.social->SetPhoneHere(true);
+    run(1000);
+
+    // The match starts, or the lobby goes: it goes with it.
+    anna.out.clear();
+    steam.lobbies.begin()->second.started = true;
+    run(2000);
+    Expect(S(anna.Last("ai"), "can") == "off" && anna.Send("ai.ask", ask + "\"x\"") == "in_match", "ai: gone in a match");
+    steam.lobbies.begin()->second.started = false;
+    run(2000);
+    Expect(S(anna.Last("ai"), "can") == "ok" || S(ai(anna), "can") == "ok", "ai: back in the lobby");
+    anna.up = false;
+    run(1000);
+    Expect(anna.Send("ai.stop") == "no_game" && none(anna), "ai: the game has gone");
+    for (const char* w : {"melee", "more of it", "title", "Row", "Looking", "again"}) Expect(!Has(anna.logged, w), std::string("ai: not in the log: ") + w);
+    Expect(Has(anna.logged, "ai: ask from the phone: ok"), "ai: the log says that something was asked");
+}
+
 void TestChat(const std::wstring& dir) {
     std::string clean;
     Expect(ph::CleanChatText("  Hi\x01 there\xE2\x80\xAE!\xE2\x81\xA6  ", &clean) == ph::ChatTextIs::Ok && clean == "Hi there!", "chat text: controls and bidi out, trimmed: " + clean);
@@ -2749,6 +2904,7 @@ int main() {
     TestIni(dir);
     TestSocial(dir);
     TestChat(dir);
+    TestAi(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

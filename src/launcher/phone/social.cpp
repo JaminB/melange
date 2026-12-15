@@ -43,7 +43,8 @@ Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io
 }
 
 bool Social::Handles(const std::string& type) {
-    return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set" || type == "chat.send";
+    return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set" || type == "chat.send" ||
+           type == "ai.ask" || type == "ai.stop" || type == "ai.decide";
 }
 
 // ---------------------------------------------------------------- what is kept
@@ -601,6 +602,7 @@ std::string Social::Accept(const std::string& item) {
 
 std::string Social::Command(const std::string& type, const json::Value& m) {
     if (type == "chat.send") return ChatSend(m);   // says nothing about the lobby
+    if (type.rfind("ai.", 0) == 0) return AiCommand(type, m);
     note_.clear();
     if (type == "invites.set") {
         if (Flag(m, "on")) {
@@ -693,6 +695,7 @@ void Social::OnPhone(const std::string& message) {
     const std::string type = Str(m, "type", 32);
     if (type == "sync") {
         Publish(true);
+        PublishAi(true);
         return PublishChat(true);
     }
     if (!Handles(type)) return;
@@ -711,6 +714,7 @@ void Social::OnPhone(const std::string& message) {
     if (on_ && grantsDirty_ && Now() >= grantsAt_) PutGrants();
     io_.phone(ack);
     Publish(false);
+    PublishAi(false);
     PublishChat(false);
 }
 
@@ -780,7 +784,9 @@ void Social::Tick() {
     }
     if (on_ && grantsDirty_ && now >= grantsAt_) PutGrants();
     ChatTick();
+    AiTick();
     Publish(false);
+    PublishAi(false);
 }
 
 void Social::Publish(bool force) {
