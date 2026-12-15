@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Rendering
+
+- Fixed: after the game replaced its OpenGL context, the GLSL shader replacements kept using the old context's programs,
+  textures and framebuffer, and the engine logged `PCPostProcess.cpp ... GL ERROR` every frame for the rest of the
+  session.
+
 ## 0.20.0
 
 32 worms (4 teams x 8)

@@ -217,11 +217,14 @@ std::string Key(std::string_view file, std::string_view entry) { return src::Low
 GLuint g_lastProg = 0;
 Mirror* g_lastMirror = nullptr;
 
+void SyncContext();
+
 // The engine re-sends most parameters with every draw; only a real change bumps the version that triggers an upload.
 void Store(GLuint prog, GLuint index, GLsizei count, const GLfloat* v) {
     ProfScope ps;
     if (g_prof.on) ++g_prof.stores;
     if (!prog || !v || count <= 0 || index + count > 4096) return;
+    SyncContext();  // before storing: cgGL flushes a program's values ahead of OnBind, and a later reset would drop them
     Mirror& m = prog == g_lastProg ? *g_lastMirror : g_mirror[prog];
     g_lastProg = prog;
     g_lastMirror = &m;
@@ -491,6 +494,35 @@ void BindModTextures(Linked& l) {
         }
     }
     g_gl.ActiveTexture(static_cast<GLenum>(prevUnit));
+}
+
+// The context every GL name held here belongs to.
+HGLRC g_glContext = nullptr;
+
+// The engine can replace its GL context while running. The new one hands out the same numbers again, so everything kept
+// from the old one is dropped, never deleted: glDeleteProgram or a bind would hit whatever owns the number now.
+void SyncContext() {
+    const HGLRC ctx = wglGetCurrentContext();
+    if (!ctx || ctx == g_glContext) return;
+    if (g_glContext) {
+        LOG_INFO("[shaders] new GL context: %zu GLSL programs will be relinked", g_linked.size());
+        g_linked.clear();
+        g_active = nullptr;
+        g_used = 0;
+        g_cur[0] = g_cur[1] = nullptr;
+        g_mirror.clear();
+        g_lastProg = 0;
+        g_lastMirror = nullptr;
+        g_copy = {};
+        g_neutral[0] = g_neutral[1] = 0;
+        g_neutralTried[0] = g_neutralTried[1] = false;
+        g_maxUnits = 0;
+        g_texAniso.clear();
+        g_modTex.clear();
+        ++g_modTexVersion;
+        g_gl = {};
+    }
+    g_glContext = ctx;
 }
 
 int SentRegs(const Binding& b) { return b.type == kFloatMat4 ? 4 * std::min(b.count, 16) : std::min(b.count, 64); }
@@ -965,6 +997,7 @@ void Upload() {
 void ApplyModToggles();
 
 void Update() {
+    SyncContext();
     if (g_modDirty) ApplyModToggles();
     src::CGprogram vp = g_cur[0], fp = g_cur[1];
     auto replaced = [](src::CGprogram p) {
@@ -1166,11 +1199,13 @@ bool SetEnabled(const std::string& file, const std::string& entry, bool on) {
 
 void OnCreate(src::CGprogram p, const std::string& file, const std::string& entry, int stage, const std::wstring& vdir) {
     if (!g_installed) return;
+    SyncContext();
     Forget(p);
     g_progs[p] = {file, entry, stage, vdir, Has(file, entry), false};
 }
 
 void OnBind(src::CGprogram p) {
+    SyncContext();  // before g_cur is set, which a reset in Update() would clear again
     auto it = g_progs.find(p);
     if (it == g_progs.end()) return;
     g_cur[it->second.stage] = p;
@@ -1224,6 +1259,7 @@ melange::shaders::TextureResult SetModTexture(const std::string& owner, const st
             owns = true;
     }
     if (!owns) return R::NotOwner;
+    SyncContext();  // a texture made in a new context must not be dropped by a reset that comes after it
     if (shadertex::Set(g_modTex, {owner, file, entryGlob, sampler, tex})) {
         ++g_modTexVersion;
         LOG_INFO("[shaders] GLSL %s:%s sampler '%s' %s by %s", file.c_str(), entryGlob.c_str(), sampler.c_str(),
