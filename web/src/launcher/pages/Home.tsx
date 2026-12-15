@@ -126,7 +126,7 @@ export function Home({ client, status, update, phone, onFixGame, onOpenPlugins, 
       <div class="lc-grid lc-grid-3">
         <StatusCard id="game" icon={<FolderIcon />} label="The game" tone={gameCard.tone} status={gameCard.text}
                     actionLabel={gameCard.action} onAction={gameCard.onAction}
-                    more={game ? <>{store ? `${store} · ` : ""}build #1077<br /><span class="mono">{game.path}</span></> : undefined} />
+                    more={game ? <>{store ? `${store} · ` : ""}{game.verdict === "ok" ? "build #1077" : game.exe?.build ? `build ${game.exe.build}, not #1077` : "not build #1077"}<br /><span class="mono">{game.path}</span></> : undefined} />
         <StatusCard id="melange" icon={<SparkleIcon />} label="Melange" tone={melangeCard.tone} status={melangeCard.text}
                     actionLabel={melangeCard.action} onAction={onOpenSettings}
                     more={<>

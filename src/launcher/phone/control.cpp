@@ -111,7 +111,7 @@ void EnsureRunning(const std::wstring& gameDir) {
         json::Error e;
         const std::string s = ReadStatus(DataDir());
         const json::Value* g = !s.empty() && json::Parse(s, &v, &e) ? v.Get("gameDir") : nullptr;
-        if (!g || PathKey(Widen(g->string)) == PathKey(gameDir)) return;
+        if (!g || !g->IsString() || PathKey(Widen(g->string)) == PathKey(gameDir)) return;
         if (!StopHelper()) return;
     }
     SpawnHelper(HelperExe(gameDir), gameDir);

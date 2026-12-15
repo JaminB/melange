@@ -35,8 +35,12 @@ void Connect(const Call&, Result& r, void*) {
     if (!FileExists(game + L"\\Melange.ini")) return Fail(r, -32000, "Install Melange first, then connect your phone.");
     phone::WriteRequest(phone::DataDir(), "pair");
     // Starts one, or nothing when one runs already (a second helper exits at once).
-    if (!phone::HelperRunning() && !phone::SpawnHelper(phone::HelperExe(game), game))
-        return Fail(r, -32000, "Windows didn't let Melange start its phone helper: " + Win32Message(GetLastError()));
+    if (!phone::HelperRunning() && !phone::SpawnHelper(phone::HelperExe(game), game)) {
+        const DWORD e = GetLastError();
+        // Not left for a helper started later for another reason: it would show a code nobody asked for.
+        DeleteFileW((phone::DataDir() + L"\\request.json").c_str());
+        return Fail(r, -32000, "Windows didn't let Melange start its phone helper: " + Win32Message(e));
+    }
     r.json = "{}";
 }
 

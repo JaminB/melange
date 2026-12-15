@@ -8,7 +8,9 @@ $here = $PSScriptRoot
 $root = Split-Path (Split-Path $here -Parent) -Parent
 if (-not $Out) { $Out = Join-Path $here "dist" }
 if (-not $Tools) { $Tools = Join-Path $root "tools" }
-$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out).TrimEnd('\', '/')
+# <Out> is deleted first: never the sources or a folder holding them.
+if (("$here\").StartsWith("$Out\", [StringComparison]::OrdinalIgnoreCase)) { throw "-Out '$Out' holds the app's sources; pick an empty folder" }
 $node = Join-Path $Tools "node\node.exe"
 $esbuild = Join-Path $Tools "esbuild\esbuild.exe"
 foreach ($f in @($node, $esbuild, (Join-Path $here "node_modules\preact\package.json"))) {

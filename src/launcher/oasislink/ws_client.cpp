@@ -99,18 +99,19 @@ bool WsClient::Open(const WsUrl& url, int timeoutMs, std::string* err) {
     }
     DWORD status = 0, sz = sizeof status;
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
-    ws_ = status == 101 ? WinHttpWebSocketCompleteUpgrade(req, 0) : nullptr;
+    HINTERNET ws = status == 101 ? WinHttpWebSocketCompleteUpgrade(req, 0) : nullptr;
     WinHttpCloseHandle(req);
-    if (!ws_) {
+    if (!ws) {
         *err = status == 101 ? "the upgrade could not complete" : "the server refused the connection (HTTP " + std::to_string(status) + ": the launch token is wrong or stale)";
         Close();
         return false;
     }
     // After the connect the reads wait as long as the game stays silent; the keep-alive ping notices a dead peer.
     DWORD infinite = 0;
-    WinHttpSetOption(ws_, WINHTTP_OPTION_RECEIVE_TIMEOUT, &infinite, sizeof infinite);
+    WinHttpSetOption(ws, WINHTTP_OPTION_RECEIVE_TIMEOUT, &infinite, sizeof infinite);
     DWORD ka = 20000;
-    WinHttpSetOption(ws_, WINHTTP_OPTION_WEB_SOCKET_KEEPALIVE_INTERVAL, &ka, sizeof ka);
+    WinHttpSetOption(ws, WINHTTP_OPTION_WEB_SOCKET_KEEPALIVE_INTERVAL, &ka, sizeof ka);
+    ws_ = ws;
     return true;
 }
 
@@ -157,12 +158,13 @@ bool WsClient::Receive(std::string* text, std::string* err, bool* binary) {
 
 void WsClient::SetReceiveTimeout(int ms) {
     DWORD t = static_cast<DWORD>(ms);
-    if (ws_) WinHttpSetOption(ws_, WINHTTP_OPTION_RECEIVE_TIMEOUT, &t, sizeof t);
+    if (HINTERNET w = ws_) WinHttpSetOption(w, WINHTTP_OPTION_RECEIVE_TIMEOUT, &t, sizeof t);
 }
 
 void WsClient::Close() {
-    HINTERNET w = ws_, c = conn_, s = session_;
-    ws_ = conn_ = session_ = nullptr;
+    std::lock_guard lk(sendMx_);
+    HINTERNET w = ws_.exchange(nullptr), c = conn_, s = session_;
+    conn_ = session_ = nullptr;
     // Closing the handles also wakes a Receive blocked on another thread (it fails with an abort).
     if (w) WinHttpCloseHandle(w);
     if (c) WinHttpCloseHandle(c);

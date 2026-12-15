@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <atomic>
 #include <mutex>
 #include <string>
 
@@ -37,7 +38,8 @@ public:
     bool IsOpen() const { return ws_ != nullptr; }
 
 private:
-    HINTERNET session_ = nullptr, conn_ = nullptr, ws_ = nullptr;
-    std::mutex sendMx_;
+    HINTERNET session_ = nullptr, conn_ = nullptr;
+    std::atomic<HINTERNET> ws_ = nullptr;   // read by a Receive on another thread
+    std::mutex sendMx_;                      // a Send and Close never overlap: Close does not free a handle mid-send
 };
 }  // namespace melange::launcher::oasislink

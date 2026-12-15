@@ -69,9 +69,12 @@ export function Burst({ word, size = 160, tone = "warm", tilt = -6, cls = "" }: 
 /** A spark: a small yellow star on a lit fuse. */
 export function Spark({ x, y, r }: { x: number; y: number; r: number }) {
   return (
-    <g class="spark" transform={`translate(${f(x)} ${f(y)})`}>
-      <path d={burstPath(0, 0, r, r * 0.42, 8)} fill={ZING} stroke={BOOM} stroke-width={f(r * 0.2)} stroke-linejoin="round" />
-      <circle r={f(r * 0.24)} fill="#fff" />
+    // The flicker animates the inner group: a CSS transform would replace the outer one's translate.
+    <g transform={`translate(${f(x)} ${f(y)})`}>
+      <g class="spark">
+        <path d={burstPath(0, 0, r, r * 0.42, 8)} fill={ZING} stroke={BOOM} stroke-width={f(r * 0.2)} stroke-linejoin="round" />
+        <circle r={f(r * 0.24)} fill="#fff" />
+      </g>
     </g>
   );
 }

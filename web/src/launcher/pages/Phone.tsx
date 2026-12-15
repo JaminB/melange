@@ -1,6 +1,6 @@
 // "Connect phone": one button, one code to scan. The work is done by the phone helper (Melange.exe --phone), which keeps
 // running after this window closes; this page asks for it and shows what it says.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Client } from "../../sdk/client";
 import { errorText } from "../../sdk/hooks";
 import { phoneStatusOf, type PhoneStatus } from "../api";
@@ -25,6 +25,8 @@ export function Phone({ client }: { client: Client }) {
   const [waiting, setWaiting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
+  // What the helper said when "Connect phone" was pressed: only a code or a new message ends the wait.
+  const said = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     let dead = false;
@@ -32,7 +34,7 @@ export function Phone({ client }: { client: Client }) {
       if (dead) return;
       const s = phoneStatusOf(r);
       setStatus(s);
-      if (s.link || s.message) setWaiting(false);
+      if (s.link || (s.message && s.message !== said.current)) setWaiting(false);
     }).catch(() => {});
     read();
     const timer = setInterval(read, 1000);
@@ -43,7 +45,7 @@ export function Phone({ client }: { client: Client }) {
     setError(undefined);
     client.call(method).catch((e) => { setWaiting(false); setError(errorText(e)); });
   };
-  const connect = () => { setWaiting(true); setCopied(false); call("launcher.phone.connect"); };
+  const connect = () => { said.current = status?.message; setWaiting(true); setCopied(false); call("launcher.phone.connect"); };
   const forget = () => { setConfirmForget(false); call("launcher.phone.forget"); };
   const copy = (link: string) => { navigator.clipboard?.writeText(link).then(() => setCopied(true)).catch(() => {}); };
 
