@@ -1,7 +1,7 @@
 // The live view of the game window (protocol section 9). It takes the map's place, never room of its own, and only once
 // frames are really arriving: until then, and whenever they stop, the map is there. While the player is ordering, the
 // map is what they need, so the game is shown only if they ask for it.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { Session, View } from "../app/session";
 
 const CHOICE = "melange-view";
@@ -13,7 +13,9 @@ const stored = () => {
 
 export function useLive(session: Session, view: View, visible: boolean, ordering: boolean) {
   const stream = view.video?.stream ?? null;
-  const video = useRef<HTMLVideoElement>(null);
+  // The element itself, not a ref: `screen` is put in one place or another (the plan, the watch stage), and each place
+  // mounts its own <video>, which must get the stream too.
+  const [el, setEl] = useState<HTMLVideoElement | null>(null);
   const [choice, setChoice] = useState(stored);        // outside the player's own ordering time
   const [peek, setPeek] = useState(false);             // during it
   const [playing, setPlaying] = useState(false);
@@ -35,7 +37,6 @@ export function useLive(session: Session, view: View, visible: boolean, ordering
   }, [session, watching]);
 
   useEffect(() => {
-    const el = video.current;
     setPlaying(false);
     if (!el || !stream || !wanted) return;
     el.muted = true;   // the attribute alone is not enough for autoplay everywhere
@@ -54,7 +55,7 @@ export function useLive(session: Session, view: View, visible: boolean, ordering
       clearInterval(timer);
       el.srcObject = null;
     };
-  }, [stream, wanted]);
+  }, [stream, wanted, el]);
 
   const shown = !!stream && wanted && playing && view.video!.on;
   const pick = (game: boolean) => {
@@ -76,7 +77,7 @@ export function useLive(session: Session, view: View, visible: boolean, ordering
     ),
     screen: stream && (
       <figure class="live" data-live={!wanted ? "off" : shown ? "playing" : "waiting"}>
-        {wanted && <video ref={video} autoplay muted playsinline aria-label="The game on your PC" />}
+        {wanted && <video ref={setEl} autoplay muted playsinline aria-label="The game on your PC" />}
       </figure>
     ),
   };

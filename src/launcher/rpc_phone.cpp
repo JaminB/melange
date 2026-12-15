@@ -35,15 +35,27 @@ const char* View(const std::wstring& game) {
 
 // Asks Windows (its own thread: the prompt waits for the player), then restarts the helper, which reads the rule when it
 // starts.
+// The helper reads the rule when it starts. One with a code up and no phone yet is not stopped (EnsureRunning would not
+// start it again, and the code would be gone): it is restarted once the phone is paired, if it is still running then.
+void RestartForView(const std::wstring& game) {
+    const ULONGLONG until = GetTickCount64() + 6 * 60 * 1000;   // longer than a code lives
+    while (!phone::Paired(phone::DataDir())) {
+        if (!phone::HelperRunning() || GetTickCount64() > until) return;   // the next start reads the rule
+        Sleep(500);
+    }
+    phone::StopHelper();
+    phone::EnsureRunning(game);
+}
+
 void SetView(const std::wstring& game, bool on) {
     if (g_asking.exchange(true)) return;
     std::thread([game, on] {
-        if (phone::AskFirewall(phone::HelperExe(game), on)) {
-            phone::StopHelper();
-            phone::EnsureRunning(game);
-        }
+        const bool changed = phone::AskFirewall(phone::HelperExe(game), on);
+        const bool paired = phone::Paired(phone::DataDir());
+        if (changed && paired) RestartForView(game);
         g_checked = 0;   // the answer is read again, not kept from before the prompt
         g_asking = false;
+        if (changed && !paired) RestartForView(game);
     }).detach();
 }
 #endif
