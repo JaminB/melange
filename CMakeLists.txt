@@ -354,16 +354,19 @@ option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its
 if(MELANGE_PHONE_TEST_HOOKS)
     target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
 endif()
-# The phone's direct connection (docs/phone-protocol.md section 8). Off: libjuice binds a UDP socket and no installer
-# step adds a firewall rule, so a Windows Firewall prompt cannot be ruled out. Do not turn it on for a release.
-option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" OFF)
+# The phone's direct connection and live video (docs/phone-protocol.md sections 8 and 9). On, and in releases: the helper
+# opens no socket for it until the player has allowed Melange's firewall rule, so Windows never prompts by itself. OFF
+# leaves out libdatachannel and its downloads.
+option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" ON)
 if(MELANGE_PHONE_DIRECT)
     include(cmake/libdatachannel.cmake)
     target_sources(melange_launcher PRIVATE src/launcher/phone/direct_rtc.cpp src/launcher/phone/video_host.cpp
         src/launcher/phone/video_capture.cpp src/launcher/phone/firewall.cpp)
     # Delay loaded: a Windows without them (the N editions have no Media Foundation) still runs Melange, without video.
-    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids windowsapp delayimp)
-    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll)
+    # runtimeobject, not windowsapp: that umbrella moves every system import of this exe (the installer too) to API sets.
+    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids runtimeobject oleaut32 delayimp)
+    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll
+        /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll)
     target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_DIRECT)
     target_link_libraries(melange_launcher PRIVATE LibDataChannel::LibDataChannelStatic)
 endif()

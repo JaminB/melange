@@ -9,6 +9,13 @@
 - `friends.send` and the channel `friends.msg`: short messages between Steam friends over Steam P2P, friends only, for
   the phone's invites.
 
+### Phone companion: live video
+
+- Releases now include the direct connection between PC and phone, and with it live video of the game window on the
+  phone (docs/phone-protocol.md sections 8 and 9). Turn it on once with **Allow** under **Connect phone** on the PC:
+  Windows asks for administrator permission to add one firewall rule, `Melange phone video`. Until then, and away from
+  the home network when no direct path can be made, the phone shows the map.
+
 ### Phone companion: the game from the phone, lobbies and invites
 
 - The paired phone can start and restart the game, host a lobby, invite Steam friends who use the companion, and join

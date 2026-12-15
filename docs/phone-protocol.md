@@ -406,10 +406,10 @@ side to move. Sources are CC0; the engine is used offline only.
 The phone and helper talk peer to peer over a WebRTC data channel when they can, and through the relay when they
 cannot. The player sees no difference and configures nothing.
 
-**Off by default, twice.** libdatachannel's ICE agent (libjuice) binds a UDP socket to the wildcard address on a
-random port. Release builds are made without it (CMake `MELANGE_PHONE_DIRECT=OFF`), and a build that has it offers it
-only when Windows Firewall already has Melange's rule. Keep the build option off until the rule below has been tried
-on clean PCs.
+**In releases, off until the player allows it.** libdatachannel's ICE agent (libjuice) binds a UDP socket to the
+wildcard address on a random port. Releases are built with it (CMake `MELANGE_PHONE_DIRECT`, on by default), and the
+helper offers it, and so opens that socket, only when Windows Firewall already has Melange's rule. It looks when it
+starts. The socket exists only while the paired phone is making or holding a direct connection.
 
 **The firewall rule.** One inbound allow rule, `Melange phone video`: UDP, only the program `<game>\Melange.exe`,
 only from the local subnet, on every network profile (Windows 11 calls most home Wi-Fi "public"). Connections from

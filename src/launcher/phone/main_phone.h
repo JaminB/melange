@@ -1,6 +1,7 @@
 #pragma once
 // Melange.exe --phone [--game <dir>]: the background helper for the phone companion (docs/phone-protocol.md). No window,
-// no updater, no launcher.log; only outbound and loopback connections, so Windows never asks about the firewall.
+// no updater, no launcher.log; only outbound and loopback connections until the player has allowed the phone's live video
+// (protocol section 8), so Windows never asks about the firewall by itself.
 #include <string>
 #include <vector>
 

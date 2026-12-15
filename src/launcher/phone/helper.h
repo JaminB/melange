@@ -31,7 +31,7 @@ struct HelperConfig {
     int tickMs = 200;
     int pairingMs = 5 * 60 * 1000;
     int restartHintMs = 20000;   // how long a running game may be silent before "restart the game"
-    DirectFactory direct;        // empty (release builds): the relay only
+    DirectFactory direct;        // empty (no firewall rule, or built without it): the relay only
     int directSilenceMs = 8000;  // a direct channel this quiet is given up
     int directSetupMs = 30000;   // and an attempt that has not come up by then
     VideoFactory video;          // empty: no live video (it needs the direct connection)

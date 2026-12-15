@@ -38,6 +38,10 @@ try {
     $privateDirValue = $cacheLine.Matches[0].Groups[1].Value.Trim()
     if ($privateDirValue) { throw "MELANGE_PRIVATE_DIR is set to '$privateDirValue'; refusing to release a build with private modules configured" }
 
+    # Phone video ships in every release (docs/phone-protocol.md section 8); the test hooks never do.
+    if (-not (Select-String -Quiet -Path $cacheFile -Pattern '^MELANGE_PHONE_DIRECT:BOOL=ON$')) { throw "MELANGE_PHONE_DIRECT is not ON; a release has the phone's live video" }
+    if (-not (Select-String -Quiet -Path $cacheFile -Pattern '^MELANGE_PHONE_TEST_HOOKS:BOOL=OFF$')) { throw "MELANGE_PHONE_TEST_HOOKS is not OFF; refusing to release a test build" }
+
     # The built-in Spotify app (wum.spotify, Melange 0.14): build.ps1 takes it from env MELANGE_SPOTIFY_CLIENT_ID (the
     # release workflow sets it from the repository variable SPOTIFY_CLIENT_ID). Only its last 4 characters are shown. A
     # release without one still works (players set up their own app in the game), so this only warns: forks build too.
