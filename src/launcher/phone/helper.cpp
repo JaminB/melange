@@ -18,6 +18,7 @@
 #include "launcher/phone/log.h"
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
+#include "launcher/phone/social.h"
 #include "launcher/phone/store.h"
 #include "launcher/phone/third_party/qrcodegen.hpp"
 #include "launcher/util.h"
@@ -31,12 +32,14 @@ namespace ini = melange::oasis::standalone::ini;
 namespace {
 
 uint64_t Now() { return GetTickCount64(); }
+// How long a helper with no phone stays to delete a forgotten mailbox at the relay.
+constexpr uint64_t kDropsMs = 10 * 60 * 1000;
 uint64_t UnixMs() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
 struct Event {
-    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done } kind;
+    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done, Social, StartGame } kind;
     Relay::Event relay{};
     DirectPeer::Event direct{};
     VideoSource::Event video{};
@@ -143,6 +146,60 @@ std::string QrJson(const std::string& text) {
     }
 }
 
+// Friends and lobbies (section 11) on a thread of their own: their calls to the game and the relay may block.
+class SocialThread {
+public:
+    SocialThread(SocialIo io, std::wstring dataDir, const SocialTimes& times, int tickMs)
+        : thread_([this, io = std::move(io), dataDir = std::move(dataDir), times, tickMs] { Loop(io, dataDir, times, tickMs); }) {}
+    ~SocialThread() { Stop(); }
+    void Post(std::function<void(Social&)> f) {
+        {
+            std::lock_guard lk(mx_);
+            if (q_.size() < 256) q_.push_back(std::move(f));
+        }
+        cv_.notify_one();
+    }
+    void SetActive(bool on) { active_ = on; }   // a phone is paired
+    // Mailboxes a Forget could not delete at the relay yet (friends.bin keeps them): they are tried with no phone too.
+    bool DropsPending() const { return drops_; }
+    void Stop() {
+        {
+            std::lock_guard lk(mx_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) thread_.join();
+    }
+
+private:
+    void Loop(const SocialIo& io, const std::wstring& dataDir, const SocialTimes& times, int tickMs) {
+        Social social(io, dataDir, times);
+        drops_ = social.DropsPending();
+        for (;;) {
+            std::deque<std::function<void(Social&)>> work;
+            bool stop;
+            {
+                std::unique_lock lk(mx_);
+                cv_.wait_for(lk, std::chrono::milliseconds(tickMs), [this] { return stop_ || !q_.empty(); });
+                work.swap(q_);
+                stop = stop_;
+            }
+            for (auto& f : work) f(social);   // what was posted before Stop still runs (Forget)
+            drops_ = social.DropsPending();
+            if (stop) return;
+            if (active_) social.Tick();
+            else social.TickDrops();
+            drops_ = social.DropsPending();
+        }
+    }
+    std::mutex mx_;
+    std::condition_variable cv_;
+    std::deque<std::function<void(Social&)>> q_;
+    bool stop_ = false;
+    std::atomic<bool> active_{false}, drops_{false};
+    std::thread thread_;   // last: it uses the rest
+};
+
 class Helper {
 public:
     explicit Helper(const HelperConfig& c)
@@ -165,6 +222,22 @@ public:
         }
         // The relay tells a phone that is not looking (protocol section 1).
         brain_.SetNotify([this] { return relay_.SendControl(R"({"t":"notify"})"); });
+
+        SocialIo io;
+        io.game = [this](const char* method, const std::string& params, json::Value* out) { return game_.Social(method, params, out); };
+        io.gameUp = [this] { return game_.Connected(); };
+        io.mail = [url = c.relayUrl](const char* method, const std::string& box, const std::string& bearer, const std::string& body, std::string* reply) {
+            return MailRequest(url, method, box, bearer, body, reply);
+        };
+        io.phone = [this](const std::string& m) {
+            Event e{Event::Kind::Social};
+            e.channel = m;
+            queue_.Push(std::move(e));
+        };
+        if (c.startGame || c.pc) io.startGame = [this] { queue_.Push(Event{Event::Kind::StartGame}); };
+        io.clock = &Now;
+        io.log = [](const std::string& m) { Log(m); };
+        social_ = std::make_unique<SocialThread>(std::move(io), c.dataDir, c.social, c.tickMs);
     }
 
     int Run(const std::atomic<bool>& stop, HANDLE quit) {
@@ -198,7 +271,10 @@ public:
             }
             TendVideo(now);
             TendPower(now);
-            if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_) break;   // nothing to do
+            TendSocial();
+            // A mailbox still to delete keeps a helper with no phone for a while; autostart tries again at the next login.
+            const bool dropping = social_->DropsPending() && now - started < kDropsMs;
+            if (!Paired() && secret_.empty() && now - started > 3000 && !justPaired_ && !dropping) break;   // nothing to do
             if (now >= slow) {
                 slow = now + 1000;
                 TendGame(now);
@@ -212,11 +288,13 @@ public:
         }
         DropDirect(false);
         relay_.Stop();
-        game_.Disconnect();
+        game_.Disconnect();   // first: it wakes a call the social thread is in
+        social_->Stop();
         EndPairing();   // a code that was on the screen is not left in status.json
         GiveBackJoin(false);   // the next start lets the phone paired before in again
         // No phone ever paired (the code ran out, or was closed): nothing to keep Oasis on for, and no button to forget.
         if (!Paired()) RestoreOasis(cfg_.dataDir);
+        if (!Paired() && dropsSeen_) cfg_.autostart(social_->DropsPending());
         running_ = false;
         WriteStatus(true);
         Log("phone helper exits");
@@ -239,6 +317,9 @@ private:
         }
         relay_.Stop();
         game_.Disconnect();
+        social_->Post([](Social& s) { s.Forget(); });
+        social_->Stop();
+        const bool dropsLeft = social_->DropsPending();   // the relay out of reach: deleted by the next helper
         DeleteKeys(cfg_.dataDir);
         RestoreOasis(cfg_.dataDir);
         have_ = false;
@@ -247,7 +328,7 @@ private:
         secret_.clear();
         link_.clear();
         channel_.Reset();
-        cfg_.autostart(false);
+        cfg_.autostart(dropsLeft);
         running_ = false;
         justPaired_ = false;
         WriteStatus(true);
@@ -343,6 +424,26 @@ private:
         if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the join token given back");
         if (restart) StartRelay();
         Log("the code was not used: the paired phone is let in again");
+    }
+
+    void TendSocial() {
+        social_->SetActive(Paired());
+        dropsSeen_ |= social_->DropsPending();
+        const bool here = (phoneHere_ && channel_.Up()) || directActive_;
+        if (here != socialHere_) {
+            socialHere_ = here;
+            social_->Post([here](Social& s) { s.SetPhoneHere(here); });
+        }
+    }
+
+    // An app message: the turn logic's, or the friends' (section 11). `sync` is both's.
+    void OnApp(const std::string& message) {
+        json::Value m;
+        json::Error e;
+        const json::Value* t = json::Parse(message, &m, &e) && m.IsObject() ? m.Get("type") : nullptr;
+        const std::string type = t && t->IsString() ? t->string : std::string();
+        if (Social::Handles(type) || type == "sync") social_->Post([message](Social& s) { s.OnPhone(message); });
+        if (!Social::Handles(type)) brain_.OnPhone(message);
     }
 
     // App messages go the direct way while it is up, else over the relay.
@@ -563,7 +664,7 @@ private:
                     const std::string type = t && t->IsString() ? t->string : std::string();
                     const json::Value* on = type == "video" ? m.Get("on") : nullptr;
                     if (type == "video") OnVideoWanted(on && on->type == json::Type::Bool && on->boolean);
-                    else brain_.OnPhone(out);
+                    else OnApp(out);
                 }
                 break;
             }
@@ -578,6 +679,9 @@ private:
         const Channel::Result r = channel_.OnFrame(frame, id, Now(), &out, &paired);
         if (r == Channel::Result::Hello || r == Channel::Result::Refused) {
             if (paired) {
+                // Another phone: the old one holds the mailbox and the friends' keys, so both start over (section 11). So
+                // does a phone paired where none was: one forgotten without this helper may have left them behind.
+                if (keys_.device != id.device) social_->Post([](Social& s) { s.Forget(); });
                 keys_.device = id.device;
                 oldJoin_.clear();   // the code was used: its join token is the room's now
                 if (!SaveKeys(cfg_.dataDir, keys_)) Log("could not save the paired phone");
@@ -591,7 +695,7 @@ private:
             if (paired) ownJoinDue_ = true;
             if (r == Channel::Result::Hello) OnRelayHello(frame);
         } else if (r == Channel::Result::Message) {
-            if (!OnSignal(out)) brain_.OnPhone(out);
+            if (!OnSignal(out)) OnApp(out);
             SwitchToOwnJoin();
         }
     }
@@ -639,6 +743,7 @@ private:
                 else if (e.channel == "mod.mentat.remote") brain_.OnRemoteEvent(e.data);
                 else if (e.channel == "entities") brain_.OnEntities(e.data);
                 else if (e.channel == "explosions") brain_.OnExplosions(e.data);
+                else if (e.channel == "friends.msg") social_->Post([d = e.data](Social& s) { s.OnFriendMessage(d); });
                 break;
             case Event::Kind::GameClosed:
                 if (e.gen != game_.Generation()) break;
@@ -650,6 +755,17 @@ private:
                 break;
             case Event::Kind::Video:
                 if (video_ && e.gen == videoGen_) OnVideo(e.video);
+                break;
+            case Event::Kind::Social:
+                SendToPhone(e.channel);
+                break;
+            case Event::Kind::StartGame:
+                Log("starting the game for a lobby");
+                if (cfg_.startGame) cfg_.startGame();
+                else if (power_) {
+                    Log("start for a lobby: " + power_->Start());
+                    powerNext_ = 0;
+                }
                 break;
             case Event::Kind::Done:
                 break;   // only to wake the loop
@@ -754,6 +870,8 @@ private:
     Channel channel_, directChannel_;   // the relay's and the direct path's
     std::unique_ptr<DirectPeer> peer_;  // after queue_, which its threads push to
     std::unique_ptr<VideoSource> video_;   // after peer_, which it sends on: destroyed first
+    bool socialHere_ = false;
+    std::unique_ptr<SocialThread> social_;   // after queue_ and game_, which it uses: destroyed first
     bool videoWanted_ = false, videoDead_ = false, videoLive_ = false;
     int videoKbps_ = 0, videoEstimate_ = 0;
     std::shared_ptr<std::atomic<uint64_t>> videoBytes_;   // sent on the track, counted on the source's thread
@@ -770,6 +888,7 @@ private:
     uint64_t expires_ = 0, expiresUnix_ = 0, runningSince_ = 0, downSince_ = 0;
     std::string oldJoin_;   // the paired phone's join token while a code for a different phone is up
     bool ownJoinDue_ = false;   // a phone was just paired with the link's J (SwitchToOwnJoin)
+    bool dropsSeen_ = false;   // friends.bin had a mailbox to delete while this helper ran
     std::string secret_, link_, qr_, status_, problem_, pcProblem_, pairError_, iniError_, gameError_, relayError_;
 };
 }  // namespace

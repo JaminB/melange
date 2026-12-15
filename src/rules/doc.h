@@ -115,8 +115,11 @@ struct AiEntry {
     int64_t seed = 0;      // 0..2^24-1
     int worms = 0;         // 1..8
     int side = 0;          // 1..4; 0 = absent (a side of its own)
+    bool seat = false;     // not a team more: it plays its owner's own team (false resolves to absent)
     const std::string& Brain() const;
 };
+// The AI entries that add a team (a `seat` entry takes its owner's, so it adds none).
+size_t ExtraAiTeams(const std::vector<AiEntry>& ai);
 struct TakeoverSpec {
     bool on = false;       // false resolves to absent
     int level = 3;         // 1..6: the level a taken seat plays at

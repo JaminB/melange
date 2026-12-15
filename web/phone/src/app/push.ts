@@ -53,7 +53,7 @@ export async function endpoint(key: string): Promise<string | null> {
 export async function clearNudges() {
   try {
     const reg = await navigator.serviceWorker.ready;
-    for (const n of await reg.getNotifications({ tag: "turn" })) n.close();
+    for (const tag of ["turn", "invite"]) for (const n of await reg.getNotifications({ tag })) n.close();
   } catch {
     /* not supported */
   }

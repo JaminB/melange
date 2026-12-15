@@ -74,9 +74,10 @@ std::string StartForPhone(const std::wstring& game, const std::wstring& quit) {
 }
 
 #ifdef MELANGE_PHONE_TEST_HOOKS
-// Stands in for Steam in test builds: the stand-in exe the test put in its own game folder, and nothing else.
-std::string StartStandIn(const std::wstring& game) {
-    std::wstring cmd = L"\"" + game + L"\\WormsMayhem.exe\"";
+// Stands in for Steam in test builds: the stand-in exe the test put in its own game folder, or the test's own command
+// (MELANGE_PHONE_TEST_START: a test that runs real game copies starts them its own way).
+std::string StartStandIn(const std::wstring& game, const std::wstring& command) {
+    std::wstring cmd = command.empty() ? L"\"" + game + L"\\WormsMayhem.exe\"" : command;
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
@@ -111,14 +112,24 @@ bool ApplyTestHooks(HelperConfig* c) {
     c->pc.reset();
     if (env(L"MELANGE_PHONE_TEST_GAME") == L"1") {
         const std::wstring game = c->gameDir;
-        c->pc = std::make_shared<WinGame>(game, [game] { return StartStandIn(game); }, WinGame::SteamFn{});
+        const std::wstring start = env(L"MELANGE_PHONE_TEST_START");
+        c->pc = std::make_shared<WinGame>(game, [game, start] { return StartStandIn(game, start); }, WinGame::SteamFn{});
         c->gameRunning = [game] { return setup::GameRunning(game); };
-        c->powerTimes.probeMs = 300;
-        c->powerTimes.hungMs = 2000;
-        c->powerTimes.settledMs = 1000;
-        c->powerTimes.closeMs = 4000;
-        c->powerTimes.cooldownMs = 3000;
-        c->powerTimes.attempts = 20;
+        if (start.empty()) {   // the stand-in is up and gone at once; a real game keeps the real waits
+            c->powerTimes.probeMs = 300;
+            c->powerTimes.hungMs = 2000;
+            c->powerTimes.settledMs = 1000;
+            c->powerTimes.closeMs = 4000;
+            c->powerTimes.cooldownMs = 3000;
+            c->powerTimes.attempts = 20;
+        }
+    }
+    // Without it "starting the game" is a note left for the test, which opens its fake game.
+    else c->startGame = [dir] { WriteAtomic(dir + L"\\start-game", "1"); };
+    if (env(L"MELANGE_PHONE_TEST_FAST") == L"1") {
+        c->social.friendsMs = c->social.cardMs = c->social.cardReplyMs = 500;
+        c->social.inviteGapMs = 1000;
+        c->social.emptyMs = 1000;
     }
     c->direct = {};
     c->video = {};

@@ -1054,6 +1054,20 @@ void TestRoster() {
         bad.stock = bad.only = true;
         Expect(t::ComposeRoster(Start(2), spec, bad).img == r.img, "StockRoster and RosterOnly do nothing online");
     }
+    {   // seats: the AI plays its owner's own team; nothing of the start data changes
+        t::RosterAi one = Ai("Phone 1", "ST:dbba0", 1), two = Ai("Phone 2", "ST:dbba1", 1);
+        one.seat = two.seat = true;
+        const auto g = Start(2);
+        auto r = t::ComposeRoster(g, Doc({one, two}), net);
+        Expect(r.errors.empty() && r.img == g && r.humans == 2 && r.ai[0] >= 0 && r.ai[1] >= 0 && r.ai[0] != r.ai[1] && r.ai[2] == -1,
+               "two seats: the people's own teams, unchanged");
+        Expect(r.ai[0] == (g.t[0].str[t::kIsPlayer] == "ST:dbba0" ? 0 : 1), "each by its owner");
+        r = t::ComposeRoster(g, Doc({one, Ai("Two", "ST:dbba1")}), net);
+        Expect(r.errors.empty() && r.img.n == 3 && r.ai[2] == 1 && r.img.t[0] == g.t[0], "a seat beside an added AI team");
+        t::RosterAi gone = Ai("Phone", "ST:ffff", 1);
+        gone.seat = true;
+        Expect(!t::ComposeRoster(g, Doc({gone}), net).errors.empty(), "a seat whose owner has no team is an error");
+    }
     {   // sides: each person with an AI ally; T2 first in the list
         auto s = Doc({Ai("One", "ST:dbba0", 3, 1), Ai("Two", "ST:dbba1", 3, 2)}, {{"ST:dbba1"}, {"ST:dbba0"}});
         auto r = t::ComposeRoster(Start(2), s, net);

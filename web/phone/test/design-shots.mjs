@@ -90,8 +90,19 @@ try {
   await shot("07b-home-closed");
   helper.push({ type: "game", state: "running", rev: 2, canStart: false, canRestart: true, match: false, online: false,
     note: "The game is playing its demo because nobody has touched it. Press any key on your PC to get the menu back." });
-  await see("text=playing its demo");
+  helper.push({ type: "social", on: true, mail: null, friends: [
+    { id: 1, name: "Sam", online: true, inGame: true }, { id: 2, name: "Alex", online: true }, { id: 3, name: "Rin", online: false }], blocked: [] });
+  helper.push({ type: "lobby", state: "none", available: true, host: false, max: 4, ready: false, members: [], invites: [] });
+  await see('[data-action="host"]');
   await shot("07c-home-demo");
+  helper.push({ type: "lobby", state: "hosting", available: true, host: true, max: 4, ready: false,
+    members: [{ name: "Fremen", you: true, host: true, ready: false }, { name: "Sam", ready: false }], invites: [{ friend: 2, state: "sent" }] });
+  await see('[data-lobby="hosting"]');
+  await shot("08-lobby", 800);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await shot("08-lobby-scrolled", 300);
+  await page.evaluate(() => scrollTo(0, 0));
+  helper.push({ type: "lobby", state: "none", available: true, host: false, max: 4, ready: false, members: [], invites: [] });
   await tap('[data-action="open-shelf"]');
   await see('[data-screen="trophies"]');
   await shot("09-shelf");

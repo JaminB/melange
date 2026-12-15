@@ -164,7 +164,7 @@ void Power::Publish(const GameProbe& p, const Seen& seen) {
         if (!failed_.empty()) note = failed_;
         else if (demo_) note = "The game is playing its demo because nobody has touched it. Press any key on your PC to get the menu back.";
         else if (seen.connected && !match_)
-            note = "Start a match on your PC with a team that plays from this phone. That can't be done from the phone yet.";
+            note = "A team that plays from this phone is set up on your PC.";
     } else {
         state_ = p.crashed ? "crashed" : "closed";
         note = !failed_.empty() ? failed_ : p.crashed ? "The game stopped unexpectedly." : "";

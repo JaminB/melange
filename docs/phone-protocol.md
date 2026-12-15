@@ -333,7 +333,8 @@ sent before it is lost, and the app says so while there is none.
 ## 5. Helper to game (Oasis)
 
 The helper is an ordinary local Oasis client. It sends only: `hello`, `sub state` (`{"hz":5}`), `sub entities` (`{"hz":5,"kinds":["Projectile","Crate"]}`),
-`sub explosions`, `sub mod.mentat.remote`, and `call mod.mentat.state | options | order | answer | terrain`. It builds these from
+`sub explosions`, `sub mod.mentat.remote`, `sub friends.msg`, `call mod.mentat.state | options | order | answer | terrain`, and
+`call lobby.status | host | join | leave | ready | start` and `friends.list | send` (section 11). It builds these from
 validated fields; nothing from the phone is forwarded verbatim.
 
 | Name | Request | Reply |
@@ -577,3 +578,140 @@ started as above. A game that cannot be ended (run as administrator, for one) gi
 **Menus and the demo.** Left alone at its main menu the game plays a demo match. It counts as `running`, not as a
 match; the note says to press a key on the PC. Setting up a match or a lobby is not possible from the phone: the note
 at the menu says to start one on the PC with a team that plays from the phone.
+
+## 11. Playing with friends: lobbies and invites
+
+The player hosts a Steam lobby from the phone and invites Steam friends who use the companion too. The friend's phone
+shows "<name> wants to play"; on Join their PC starts the game if it has to and joins the lobby. Section 10 belongs to
+starting and restarting the game.
+
+### The game side
+
+Local Oasis methods (not `mod.*`), docs/oasis.md "Lobby control". Ids are strings. The changing methods are refused
+with `[Oasis] ReadOnly=1`.
+
+| Name | Request | Reply |
+| --- | --- | --- |
+| `lobby.status` | `{}` | `LobbyStatus`: `{"state":"none"\|"menu"\|"hosting"\|"joined"\|"ingame","lobbyId","isHost","members":[{"id","name","ready","self","host"}],"op":null\|{"seq","pending","error"}}` |
+| `lobby.host` | `{"maxPlayers":2..4,"friendsOnly"}` | `LobbyStatus`, `op` pending until done; a refusal is an Oasis error (`-32002`: busy) |
+| `lobby.join` | `{"lobbyId"}` | the same; a full or closed lobby shows later as `op.error` `join_failed` |
+| `lobby.leave` / `lobby.start` | `{}` | the same. `start`: everyone but the host is ready |
+| `lobby.ready` | `{"ready":bool}` | the same. Ready cannot be taken back, and **readying the host starts the match**, so the helper never sends it for a host |
+| `friends.list` | `{}` | `[{"id","name","online","inGame","inThisGame"}]`. An empty list is believed only after a minute: Steam that is not ready lists nobody |
+| `friends.send` | `{"id","data"}` | any result, or an error. Sends `data` (at most 1000 bytes of text) to that Steam friend over Steam P2P, on channel 8, Melange's own. Refused for an id that is not a friend, and rate limited |
+| channel `friends.msg` | | `{"from","data"}`. `from` is the sender Steam reports, never a field of the packet. Published only when `from` is a friend (`ISteamFriends` relationship), at most 1000 bytes; Melange accepts P2P sessions from friends only, and only while somebody is subscribed (the game's own session handler is not Melange's to change: what a stranger sends on channel 8 is read and dropped) |
+
+Steam rich presence is not used: everything in it is shown to every friend and lobby member, and an invite capability
+has to be private to one friend.
+
+An older game without these answers "unknown method": the app offers no lobby.
+
+### Phone teams in a lobby
+
+The helper sends `"phone": true` with `lobby.host` and `lobby.join`. Until that lobby is left, the game writes the lobby
+member data `mlg.phone` = `1` for this player. While any member has it, the lobby's owner publishes rules (docs/rules.md)
+that give each of those players a `teams.ai` entry with persona `companion` and `seat: true`: the phone plays that
+player's own team, and no team is added. The turn time is made 120 s where the mode lets it.
+
+- The rules are the owner's draft while its rules switch is on, else the host's scheme with nothing changed. Neither the
+  draft nor the switch is written, so there is nothing to restore afterwards.
+- A draft with a `companion` entry for that player keeps it.
+- Every member checks and acknowledges the rules as usual, so all of them need Melange 0.21 and Mentat. When the owner's
+  machine has no Mentat that plays from a phone, no rules are composed and the log says why.
+- Only the player gives their team to a phone: a machine acks `err:seat_refused` for a `seat` naming its own player unless
+  that player joined or hosted this lobby from the phone, and the start is held. An owner cannot take a member's team away.
+- Names (friends', lobby members') are the ones people chose on Steam: the app draws them as text, without control or bidi
+  characters, and at most 64 characters long.
+
+### Friends who can invite each other
+
+The relay cannot check a Steam id (there is no publisher key), so it is never given one. Instead two PCs swap a secret
+**over Steam P2P between friends**, which is what says who is at the other end.
+
+- **A first-time pair must**: each have a phone connected, each tap "Let friends invite me" on their phone once, be
+  friends on Steam, and have the game running at the same time once. Nothing is typed, sent or approved besides. From
+  then on invites work with both games closed.
+- While that switch is on, the helper sends a **card** to each friend who is in the game and not yet linked, every 30 s:
+  `{"m":"melange-invite","v":1,"pub":<P-256 public key of this install, for invites only>,"box":<mailbox id>,"token":<16 bytes, made for this friend alone>,"want":true}`.
+  A helper that takes it answers with its own, `want` false (at most one every 5 s per friend). A helper with the switch
+  off, or that has blocked the sender, says nothing: it cannot be told from a friend without Melange.
+- The pair's key is `HKDF-SHA256(ECDH(own, theirs), "melange-invite-salt", "melange-invite-v1", 32)`.
+- Each helper keeps its links in `<data>\friends.bin` (DPAPI): the friend's Steam id and name (for itself only), the
+  tokens both ways, mailbox, public key, muted, blocked. The friend list itself is never stored or sent anywhere. A link
+  whose id is no longer in `friends.list` is deleted and its token revoked, the next time the game runs.
+- **Mute**: their invites arrive but never notify. **Block**: their token is revoked at the relay, their link and key
+  are deleted, their cards are ignored; unblocking lets the two link again. **Switch off**, **Forget phone** or pairing
+  a different phone: the mailbox and every link are deleted. The links go at once; a mailbox the relay could not be
+  told about then (it was out of reach, or no helper was running) is deleted by the next helper, which stays for up to
+  10 minutes with no phone for that and starts again at the next login until it is done. A phone paired after a Forget
+  starts with no links.
+
+### Mailbox (relay)
+
+Invites must reach a phone whose PC is off, so they wait at the relay: `https://<relay>/m/<box>` (`box` = 16 random
+bytes), one Durable Object each (`relay/src/mail.mjs`), JSON, CORS open, `Authorization: Bearer <token>`.
+
+| Request | By | Does |
+| --- | --- | --- |
+| `PUT /m/<box>` `{"grants"?:[{"h":b64(SHA-256(token)),"mute":bool}],"push"?:{"endpoint"}\|null}` | owner | The first one claims the box. A part left out stays. Items of a grant that is gone are deleted |
+| `GET /m/<box>` | owner | `{"now","items":[{"id","from":<h>,"at","exp","data"}]}` |
+| `DELETE /m/<box>` | owner | Everything |
+| `POST /m/<box>` `{"data","ttl":10..600,"ring":bool}` | a sender's token | Stores `data` for `ttl` s; `ring` notifies the owner's phone |
+
+- **The relay stores**: hashes of the owner's and senders' tokens, a mute flag each, one push endpoint, and sealed items
+  until they expire. No Steam id, name, friend list or lobby id. It can see how many grants a box has and when posts come.
+  An untouched box is deleted after 60 days.
+- **Limits**: 100 grants; `data` 2048 characters; 4 items per sender (the oldest goes), 32 per box; per sender 6 posts a
+  minute and 40 an hour (`429`); a push at most once in 15 s per sender and 20 in 10 minutes per box. A wrong token and
+  a box that does not exist get the same `403` to a `POST`.
+- **Push** is as in section 1, empty, `TTL: 300`, `Topic: invite`. The service worker then reads the box itself and
+  opens what is there with the keys the phone holds: "<name> wants to play", with the name **from the receiver's own
+  records**, so a sender cannot choose it. With nothing new there, it is "It's your turn" as before. Android shows Join
+  and No thanks on the notification; elsewhere a tap opens the app, which shows both.
+
+`data` = b64(IV (12 random bytes) || AES-256-GCM(pair key, JSON)), AAD = `"melange-invite-v1|" <sender's box> "|" <receiver's box>`,
+so an item cannot be turned round or moved to another pair.
+
+| Payload | From | Fields |
+| --- | --- | --- |
+| `invite` | host's helper | `inv` (random id), `lobby`, `players`, `max`; `ttl` 300, `ring` |
+| `cancel` | host's helper | `inv`; `ring` |
+| `reply` | friend's helper or phone | `inv`, `r`: `accepted`, `declined`, `starting`, `pc_off`, `in_match`, `busy`, `full`, `gone`, `failed`, `joined` |
+
+Expiry is by the relay's clock (`exp` against `now`), so no PC or phone clock matters. The host's helper posts at most
+one invite to a friend in 20 s and 10 in an hour.
+
+### App messages
+
+Phone to helper, all with `id` and acked:
+
+| Type | Fields |
+| --- | --- |
+| `invites.set` | `on` |
+| `friend.set` | `friend`, `mute`?, `block`? |
+| `lobby.host` | `max` 2..4 |
+| `lobby.invite` | `friend` |
+| `lobby.ready` | `ready` |
+| `lobby.start`, `lobby.leave` | |
+| `invite.accept` | `item` (the mailbox item's id) |
+
+`friend` is a number the helper made up: Steam ids never reach the phone.
+
+Helper to phone, on `sync` and when changed:
+
+| Type | Fields |
+| --- | --- |
+| `social` | `on`, `mail` `{"box","owner"}`, `friends` `[{"id","name","online","inGame","mute","hash","box","send","key"}]` (linked ones: `hash` of the token they hold, their box, the token they made for us, the pair key), `blocked` `[{"id","name"}]`. The phone stores it (the key non-extractable) to read its mailbox with the PC off |
+| `lobby` | `available`, `state` `"none"\|"starting"\|"hosting"\|"joined"\|"ingame"`, `host` bool, `max`, `ready` bool, `members` `[{"name","ready","you"}]`, `invites` `[{"friend","state"}]` (`state`: `sent`, `expired`, `cancelled` or a reply's `r`), `note` (plain words) |
+
+`invite.accept` is judged by the PC, which reads its own mailbox: `expired`, `cancelled`, `in_match`, `busy` (already in
+another lobby, or starting one; both are replied to the host, and are not final: the invite stays open on both sides, so
+a later Join is still taken up), `duplicate` (already accepted: `ok`, nothing is done twice). Other codes: `off`,
+`no_friend`, `full`, `rate`, `not_hosting`, `no_lobby`, `no_game`.
+
+- **Starting the game**: a host or join request with the game closed asks the helper to start it (section 10) and waits
+  up to 5 minutes; without that it says to start the game on the PC. An accepted invite stays accepted while it waits;
+  if the lobby is gone by then, the answer is `gone`.
+- **Friend's PC off**: the phone shows the invite, "Join" says to turn the PC on, replies `pc_off`, and sends
+  `invite.accept` by itself once the PC is reached, while the invite lasts.
+- **Host leaves or starts**: open invites are cancelled. Invites belong to one lobby; a new lobby starts with none. **Full**: no further invites; a late join fails with "full or has closed".

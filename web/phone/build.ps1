@@ -58,6 +58,10 @@ try {
         "--define:__BUILD__=\`"$build\`"" "--define:__RELAY_URL__=\`"$Relay\`"" "--define:__STUN__=\`"$stun\`"" `
         --entry-names="[name]" --chunk-names="chunks/[name]-[hash]" --outdir="$Out\app" --log-level=warning
     if ($LASTEXITCODE) { throw "esbuild failed" }
+    # The service worker's half of invites (protocol section 11), a plain script that sw.js imports.
+    & $esbuild "src/sw-invite.ts" --bundle --format=iife --minify --target=chrome110,firefox115,safari16 --charset=utf8 `
+        --legal-comments=none --outfile="$Out\invite-sw.js" --log-level=warning
+    if ($LASTEXITCODE) { throw "esbuild (service worker) failed" }
 } finally { Pop-Location }
 Copy-Item (Join-Path $here "public\*") $Out -Recurse -Force
 $lic = Join-Path $here "node_modules\.licenses.txt"
@@ -66,7 +70,7 @@ if (Test-Path $lic) { Copy-Item $lic (Join-Path $Out "app\licenses.txt") }
 # The content security policy may only reach the relay; the service worker gets the list of files to keep.
 $utf8 = New-Object Text.UTF8Encoding($false)
 $index = Join-Path $Out "index.html"
-[IO.File]::WriteAllText($index, [IO.File]::ReadAllText($index).Replace("__RELAY_ORIGIN__", $Relay), $utf8)
+[IO.File]::WriteAllText($index, [IO.File]::ReadAllText($index).Replace("__RELAY_ORIGIN__", $Relay).Replace("__RELAY_HTTP__", ($Relay -replace '^ws', 'http')), $utf8)
 $files = @("./") + @(Get-ChildItem $Out -Recurse -File | Where-Object { $_.Name -ne "sw.js" } |
     ForEach-Object { "./" + ($_.FullName.Substring($Out.Length + 1) -replace '\\', '/') })
 $sw = Join-Path $Out "sw.js"

@@ -60,6 +60,8 @@ public:
     void Tick(const Seen& seen);
     // "ok", or why not: changed, busy, not_now, too_soon. `rev` is the one the player acted on.
     std::string Command(bool restart, double rev);
+    // The same start as the phone's button, for a lobby or an accepted invite (section 11): same checks, same limits.
+    std::string Start() { return Command(false, rev_); }
     const std::string& Message() const { return message_; }   // the `game` message; "" before the first Tick
     bool Starting() const { return state_ == "starting"; }
 

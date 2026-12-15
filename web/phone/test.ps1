@@ -4,6 +4,7 @@
 #                                        fake helper (needs `npm ci --ignore-scripts` in relay\); screenshots in test\out\shots
 #   .\web\phone\test.ps1 -Full           ...then the same with the real Melange.exe --phone against a fake game: a test-only
 #                                        build in build\phone-e2e (needs the C++ build tools); screenshots in test\out\full.
+#                                        Then invites.mjs: two such PCs and two phones (protocol section 11).
 #                                        That build has the direct connection (MELANGE_PHONE_DIRECT), kept to 127.0.0.1.
 param([switch]$E2E, [switch]$Full, [string]$Tools = "", [int]$Port = 8799)
 $ErrorActionPreference = "Stop"
@@ -17,7 +18,7 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 $fail = 0
 & $node (Join-Path $root "tests\fixtures\phone\gen-vectors.mjs") --check
 if ($LASTEXITCODE) { $fail++ }
-& $node --test (Join-Path $root "relay\test\room.test.mjs")
+& $node --test (Join-Path $root "relay\test\room.test.mjs") (Join-Path $root "relay\test\mail.test.mjs")
 if ($LASTEXITCODE) { $fail++ }
 $tests = @(Get-ChildItem (Join-Path $here "test\unit") -Filter *.test.ts | ForEach-Object { $_.FullName })
 & $esbuild @tests --bundle --platform=node --format=esm --target=node22 --outdir="$out\unit" --out-extension:.js=.mjs --log-level=warning
@@ -48,6 +49,9 @@ if ($Full) {
     cmake --build $bin --target melange_launcher phone_test_window
     if ($LASTEXITCODE) { throw "cmake build failed" }
     & $node (Join-Path $here "test\full-turn.mjs") $dist $Port (Join-Path $bin "Melange.exe") (Join-Path $out "full") (Join-Path $bin "phone_test_window.exe")
+    if ($LASTEXITCODE) { $fail++ }
+    # Two PCs and two phones: hosting a lobby and inviting a friend.
+    & $node (Join-Path $here "test\invites.mjs") $dist $Port (Join-Path $bin "Melange.exe") (Join-Path $out "invites")
     if ($LASTEXITCODE) { $fail++ }
 }
 if ($fail) { Write-Host "phone tests: FAILED"; exit 1 }

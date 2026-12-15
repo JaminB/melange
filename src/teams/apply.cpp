@@ -266,6 +266,7 @@ RosterSpec ParseRoster(const std::string* canonical) {
         x.level = a.level;
         x.worms = a.worms;
         x.side = a.side;
+        x.seat = a.seat;
         x.seed = a.seed;
         const rules::AiCatalog* c = reg ? reg->FindAi(x.brain) : nullptr;
         const rules::AiPersonaDecl* p = c ? c->FindPersona(a.persona) : nullptr;
@@ -416,9 +417,10 @@ void FinishRoster(const RosterSpec& spec, const RosterResult& rr) {
                       : "");
     }
     ro.fnv16 = Hex16(FoldRoster(0xcbf29ce484222325ull, ro.n, g, g_vm.p.counts, levels));
+    const int ais = static_cast<int>(std::count_if(ro.slots, ro.slots + std::min(ro.n, kMaxTeams), [](const RosterSlot& s) { return s.ai; }));
     LOG_INFO("[teams] ai: roster %s: %d teams (%d AI), turns start with alliance %d, queues %d/%d/%d/%d", ro.fnv16.c_str(), ro.n,
-             ro.n - rr.humans, g.allyToStart, g.allyTeam[0], g.allyTeam[1], g.allyTeam[2], g.allyTeam[3]);
-    jlog::Rec("teams", jlog::Level::Info, "ai_roster").Str("fnv", ro.fnv16).Int("teams", ro.n).Int("ai", ro.n - rr.humans)
+             ais, g.allyToStart, g.allyTeam[0], g.allyTeam[1], g.allyTeam[2], g.allyTeam[3]);
+    jlog::Rec("teams", jlog::Level::Info, "ai_roster").Str("fnv", ro.fnv16).Int("teams", ro.n).Int("ai", ais)
         .Bool("stock", ro.stock).Bool("only", ro.only);
 }
 
