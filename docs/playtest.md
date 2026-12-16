@@ -607,6 +607,13 @@ field it cannot see on a build is null, with the reason in the row's `nulls`.
   and moves each file to `runs/<lease>/recordings` with an `index.json`. The user's replay folder is never touched.
 - **Collectors**: `hookCensus` / `diffCensus` (installed hooks of a Melange.log) and `addressSpace` /
   `peersAddressSpace` (the free-memory lines).
+- **Arsenal matrix** (`scenarios/mentat-arsenal.mjs`, gt-arsenal): `matrix <a,b> [passes]` plays every panel item of
+  `docs/re/arsenal.json` at two Mentat levels with forced turns (`MENTAT_TEST.exec{weapon=...}`) on a solo lease until each
+  has two effects read from the log (Surrender one; `SKIP=item,...` leaves items out, `SURRK=1` makes the second level's
+  team surrender). `analyze <run dirs>` classifies the saved logs again, `bars <run dirs>` gives God's quality bars, and
+  `net <tag>` plays 8 turns of each single-item family on a LocalNet pair with both owners, then `pt desync`. A `pt desync`
+  `noBundle` FAIL can be a false positive: it matches `desync-*-p<pid>-*.zip` files in the user's replay folder by process id,
+  and a pid is reused.
 
 ## Reference runs
 
