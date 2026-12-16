@@ -32,7 +32,7 @@ target_link_libraries(MbedTLS::MbedCrypto INTERFACE mbedtls mbedx509 mbedcrypto)
 target_link_libraries(MbedTLS::MbedX509 INTERFACE mbedx509 mbedcrypto)
 
 # libdatachannel v0.24.9 and the four of its submodules this build needs, at the commits it names, as source
-# archives checked by SHA-256.
+# archives checked by SHA-256. libsrtp alone is newer than the one it names: 2.8.3 has length checks that 2.8.0 lacks.
 function(melange_direct_source name repo commit sha)
     FetchContent_Declare(${name}
         URL https://github.com/${repo}/archive/${commit}.tar.gz
@@ -53,8 +53,8 @@ melange_direct_source(usrsctp_src paullouisageneau/usrsctp 6a768c4618ca2442cfda2
     ffa7076ee8b93d10a7048af9a45be38bf45f3b05cecfa4334c087120898be1ed SOURCE_DIR ${libdatachannel_SOURCE_DIR}/deps/usrsctp)
 melange_direct_source(plog SergiusTheBest/plog 94899e0b926ac1b0f4750bfbd495167b4a6ae9ef
     92a08bce559b5f28aa88d3fd9071567414b9f43a83fe2a05a6dd14f1da536072 SOURCE_DIR ${libdatachannel_SOURCE_DIR}/deps/plog)
-melange_direct_source(libsrtp_src cisco/libsrtp 24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5
-    063478e368d7cd13d04a908d152a46f90bfa728c4b324be6d413b0b92728207c SOURCE_DIR ${libdatachannel_SOURCE_DIR}/deps/libsrtp)
+melange_direct_source(libsrtp_src cisco/libsrtp 64e5ecf17f546428a3ecd23851489a959a8ba0dd
+    435db275965f7034da941ea633425df0f20b405d36be675e649ae7263b43e0ac SOURCE_DIR ${libdatachannel_SOURCE_DIR}/deps/libsrtp)
 # libsrtp looks for an installed Mbed TLS (libdatachannel's finder): it is given the one built here.
 set(MbedTLS_INCLUDE_DIR ${mbedtls_SOURCE_DIR}/include CACHE PATH "" FORCE)
 foreach(name MbedTLS MbedCrypto MbedX509)

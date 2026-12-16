@@ -206,7 +206,7 @@ foreach ($n in @("node", "esbuild")) { [void]$md.Append("| $(if ($n -eq 'node') 
 [void]$md.Append("| Ultimate ASI Loader | x86 | MIT | ships (release zip, ``dinput8.dll``) |`n")
 # Pinned in cmake/libdatachannel.cmake; in Melange.exe (CMake MELANGE_PHONE_DIRECT, on by default).
 $direct = "ships (Melange.exe)"
-foreach ($row in @("libdatachannel | 0.24.9 | MPL-2.0", "libjuice | 1.7.6 | MPL-2.0", "usrsctp | git 6a768c4 | BSD-3-Clause", "libsrtp | git 24b3bf8 | BSD-3-Clause", "plog | git 94899e0 | MIT", "Mbed TLS | 3.6.8 | Apache-2.0")) {
+foreach ($row in @("libdatachannel | 0.24.9 | MPL-2.0", "libjuice | 1.7.6 | MPL-2.0", "usrsctp | git 6a768c4 | BSD-3-Clause", "libsrtp | 2.8.3 | BSD-3-Clause", "plog | git 94899e0 | MIT", "Mbed TLS | 3.6.8 | Apache-2.0")) {
     [void]$md.Append("| $row | $direct |`n")
 }
 foreach ($k in ($sections.Keys | Sort-Object)) { [void]$md.Append("`n" + $sections[$k]) }
