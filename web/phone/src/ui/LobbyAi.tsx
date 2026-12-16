@@ -77,6 +77,13 @@ export function LobbyAi({ session, view }: { session: Session; view: View }) {
   if (!ai) return null;
   const busy = last?.ok === null;
   const refused = last?.ok === false && <p class="big-note" role="alert" data-ai-note={last.code}>{last.text}</p>;
+  // How the last request ended, when nothing came of it: also next to the rules in use, which it was then about.
+  const outcome = !refused && (
+    <>
+      {ai.error && <p class="big-note" role="status" data-ai-note={ai.error}>{aiError(ai.error)}</p>}
+      {ai.said && <p class="big-note" role="status" data-ai-note="said"><b>Claude:</b> {ai.said}</p>}
+    </>
+  );
 
   if (ai.job) {
     const steps = ai.job.steps.length ? ai.job.steps : ["Getting started"];
@@ -101,6 +108,7 @@ export function LobbyAi({ session, view }: { session: Session; view: View }) {
         {waiting && <Changes item={item} />}
         {!waiting && !item.live && <p class="big-note" data-ai-note="not-live">To play by them, turn on "Use these rules" in Landsraad on your PC.</p>}
         {waiting && item.stale && <p class="big-note" data-ai-note="stale">Your rules changed since this was made, so it can't be used as it is.{ai.can === "ok" ? " You can ask for a change to it." : ""}</p>}
+        {outcome}
         {refused}
         {writing ? (
           <Describe key={writing} session={session} busy={busy} follow={writing === "change" ? item : undefined} onDone={() => setWriting("")}
@@ -124,8 +132,7 @@ export function LobbyAi({ session, view }: { session: Session; view: View }) {
     <section class="card ai" data-card="ai" data-ai="ask" aria-label="Set up the match with Claude">
       <h2>What shall we play?</h2>
       <p class="note-line">Say it in your own words. Claude, on your PC, works out the rules.</p>
-      {ai.error && !refused && <p class="big-note" role="status" data-ai-note={ai.error}>{aiError(ai.error)}</p>}
-      {ai.said && !refused && <p class="big-note" role="status" data-ai-note="said"><b>Claude:</b> {ai.said}</p>}
+      {outcome}
       {refused}
       <Describe session={session} busy={busy} label="Describe your match" go="Ask Claude" />
     </section>

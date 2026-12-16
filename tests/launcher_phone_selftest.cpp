@@ -1726,6 +1726,12 @@ void TestAi(const std::wstring& dir) {
     Expect(anna.Send("ai.ask", ask + R"("\u202e only\n\tmelee \u0007 ")") == "ok" && anna.aiCalls.back() == R"(ask {"text":"only melee","seen":0})", "ai: ask: " + (anna.aiCalls.empty() ? "" : anna.aiCalls.back()));
     Expect(anna.Send("ai.ask", ask + "\"again\"") == "rate" && anna.aiCalls.size() == 1, "ai: not twice in 5 s");
     now += 5000;
+    for (const char* no : {"changed", "busy", "setup", "not_host", "failed"}) {
+        anna.aiReply = std::string(R"({"ok":false,"code":")") + no + "\"}";
+        Expect(anna.Send("ai.ask", ask + "\"x\"") == no, std::string("ai: a request the game turns down is not counted: ") + no);
+    }
+    anna.aiReply = R"({"ok":true,"code":"ok"})";
+    anna.aiCalls.resize(1);
     Expect(anna.Send("ai.ask", ask + "\" \\u202a \"") == "empty" && anna.Send("ai.ask", "\"seen\":0") == "empty", "ai: nothing to ask");
     std::string e500, e501;
     for (int i = 0; i < 500; ++i) e500 += "\xC3\xA9";
@@ -1768,6 +1774,17 @@ void TestAi(const std::wstring& dir) {
     Expect(anna.aiCalls.size() == calls + 1, "ai: and the game never sees those");
     anna.aiReply = R"({"ok":false,"code":"changed"})";
     Expect(anna.Send("ai.decide", R"("do":"use","item":9,"rev":"old")") == "changed" && S(anna.Last("ai"), "type") == "ai", "ai: changed underneath: the phone is told what there is now");
+    {   // the state first, then the refusal: the phone keeps the one only as long as the other stands
+        size_t state = 0, ack = 0;
+        for (size_t i = 0; i < anna.out.size(); ++i) {
+            const std::string type = S(P(anna.out[i]), "type");
+            if (type == "ai") state = i + 1;
+            if (type == "ack") ack = i + 1;
+        }
+        Expect(state && ack && state < ack, "ai: what there is now comes before the refusal");
+    }
+    anna.aiReply = R"({"ok":false,"code":"invalid"})";
+    Expect(anna.Send("ai.decide", R"("do":"use","item":9,"rev":"w-9-aa-1")") == "invalid", "ai: rules that do not pass any more");
     anna.aiReply = R"({"ok":false,"code":"refused"})";
     Expect(anna.Send("ai.stop") == "off", "ai: refused by the game");
     anna.aiReply = R"({"ok":false,"code":"something else <b>"})";

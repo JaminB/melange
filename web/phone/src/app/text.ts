@@ -119,6 +119,7 @@ export const friendsText = (code: string) => FRIENDS[code] ?? "Your PC could not
 const AI: Record<string, string> = {
   changed: "That changed on your PC just now. Here is how it is.",
   conflict: "Your rules changed since this was made, so it can't be used as it is. Ask for a change to it instead.",
+  invalid: "These rules don't work on your PC any more, maybe because a mod is gone. Ask for a change to them, or say no thanks.",
   busy: "Claude is already working on something. Give it a moment.",
   rate: "That's a lot of asking! Give it a little while, then try again.",
   empty: "Say what kind of match you'd like first.",

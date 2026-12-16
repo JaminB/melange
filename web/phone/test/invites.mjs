@@ -219,6 +219,21 @@ try {
   await anna.see('[data-ai="inuse"]');
   check("ai: a decision on the PC shows on the phone", /Your table plays by these rules/.test(await text(anna)));
   await anna.shot("ai-08-in-use");
+  // A request about the rules in use that comes to nothing: they stay, with why, or with what Claude asked.
+  lr.jobMs = 1200;
+  for (const [end, note, words] of [[{ said: "Which weapons do you mean?" }, "said", /Claude: Which weapons/], [{ error: "timeout" }, "timeout", /took too long/]]) {
+    lr.end = end;
+    await anna.tap('[data-action="ai-new"]');
+    await anna.page.fill("#ai-words", "Other weapons");
+    await sleep(5200);
+    await anna.tap('[data-action="ai-ask"]');
+    await anna.see('[data-ai="working"]');
+    await anna.see(`[data-ai="inuse"] [data-ai-note="${note}"]`);
+    check(`ai: next to the rules in use: ${note}`, words.test(await text(anna)) && /Your table plays by these rules/.test(await text(anna)));
+  }
+  await anna.shot("ai-08b-in-use-failed");
+  lr.jobMs = 2500;
+  await sleep(5200);
   lr.edit();
   await anna.see('[data-ai="ask"]');
   lr.end = { error: "budget" };
@@ -231,6 +246,9 @@ try {
   await anna.tap('[data-action="ai-ask"]');
   await anna.see('[data-ai-note="rate"]');
   check("ai: too soon after the last: said in plain words, and the words are kept", (await anna.page.locator("#ai-words").inputValue()) === "Again, at once");
+  lr.error = "auth";   // a request made on the PC ends
+  await anna.see('[data-ai-note="auth"]');
+  check("ai: an old refusal does not hide what the PC says since", (await anna.page.locator('[data-ai-note="rate"]').count()) === 0);
 
   check("ai: the guest gets nothing at all", await nothing(ben));
   await ben.shot("ai-10-guest");

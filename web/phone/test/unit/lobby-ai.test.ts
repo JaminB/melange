@@ -39,7 +39,7 @@ test("the ai message: nothing to show unless the PC says what can be done; a pro
 });
 
 test("every refusal and failure has plain words, also one this app does not know", () => {
-  for (const code of ["changed", "conflict", "busy", "rate", "not_host", "in_match", "setup", "off", "no_game", "failed", "<b>"]) assert.match(aiText(code), /^[A-Z][^<]+[.!]$/);
+  for (const code of ["changed", "conflict", "busy", "rate", "not_host", "in_match", "setup", "off", "no_game", "invalid", "failed", "<b>"]) assert.match(aiText(code), /^[A-Z][^<]+[.!]$/);
   for (const code of ["budget", "auth", "claude-exit"]) assert.match(aiError(code), /^[A-Z][^<]+[.!]$/);
 });
 
@@ -79,6 +79,22 @@ test("session: a command names the proposal on the screen, one at a time; a new 
   helper.push({ type: "ack", re: id, ok: false, code: "busy", message: "" });
   await until(() => s.view.asks.at(-1)?.ok === false, "the refusal");
   assert.equal(s.view.asks.at(-1)!.text, aiText("busy"));
+  const refused = () => s.view.asks.some((c) => c.ok === false);
+  // The refusal stands while the PC shows the same (also its job going on), and goes once that has ended.
+  const push = async (m: object) => { helper.push({ type: "ai", can: "ok", ...m }); await new Promise((r) => setTimeout(r, 30)); };
+  await push({});
+  assert.ok(refused(), "nothing has changed");
+  await push({ error: "auth" });
+  assert.ok(!refused() && s.view.ai!.error === "auth", "what the PC says since is not hidden");
+  await push({ job: { n: 7, steps: ["a"] } });
+  const again = s.aiAsk("again");
+  await until(() => got("ai.ask").some((m: { id: string }) => m.id === again), "the second request");
+  helper.push({ type: "ack", re: again, ok: false, code: "busy", message: "" });
+  await until(refused, "the second refusal");
+  await push({ job: { n: 7, steps: ["a", "b"] } });
+  assert.ok(refused(), "the same job");
+  await push({});
+  assert.ok(!refused(), "the job is over");
   helper.push({ type: "ai", can: "ok", item: ITEM });
   await until(() => s.view.ai?.item, "a proposal");
   const shown = s.view.ai!.item!;
@@ -89,7 +105,7 @@ test("session: a command names the proposal on the screen, one at a time; a new 
   const d = got("ai.decide")[0];
   assert.deepEqual([d.do, d.item, d.rev], ["use", 4, "w-4-ab-7"], "what the player saw, not what came meanwhile");
   helper.push({ type: "ack", re: d.id, ok: false, code: "changed", message: "" });
-  await until(() => s.view.asks.at(-1)?.ok === false, "the refusal");
+  await until(() => s.view.asks.at(-1)?.ok === false, "the decision's refusal");
   const f = s.aiAsk("more health", s.view.ai!.item!);
   await until(() => got("ai.ask").some((m: { id: string }) => m.id === f), "the follow-up");
   const m = got("ai.ask").find((x: { id: string }) => x.id === f);

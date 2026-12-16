@@ -158,7 +158,6 @@ std::string Social::AiCommand(const std::string& type, const json::Value& m) {
         const uint64_t now = Now();
         while (!aiAsked_.empty() && now - aiAsked_.front() >= 3600000) aiAsked_.pop_front();
         if (static_cast<int>(aiAsked_.size()) >= t_.aiAsksPerHour || (!aiAsked_.empty() && now - aiAsked_.back() < static_cast<uint64_t>(t_.aiAskGapMs))) return "rate";
-        aiAsked_.push_back(now);
         jm::Obj p;
         p.Str("text", words).Int("seen", std::max(0ll, Count(m, "seen")));
         if (m.Get("follow")) p.Str("follow", Rev(m, "follow"));
@@ -175,10 +174,14 @@ std::string Social::AiCommand(const std::string& type, const json::Value& m) {
     const GameApi::Status st = io_.game(method, params, &v);
     std::string code = st == GameApi::Status::NoMentat ? "off" : st != GameApi::Status::Ok ? "no_game" : Code(v, "code");
     if (code == "refused") code = "off";   // [AI] Phone=0 or a read-only Oasis
-    if (!OneOf(code, {"ok", "changed", "conflict", "busy", "rate", "empty", "too_long", "not_host", "in_match", "setup", "off", "no_game"})) code = "failed";
+    if (!OneOf(code, {"ok", "changed", "conflict", "busy", "rate", "empty", "too_long", "not_host", "in_match", "setup", "off", "no_game", "invalid"})) code = "failed";
     if (code == "ok" && !Flag(v, "ok")) code = "failed";
+    // Only what may have reached Claude counts: a request the game turned down costs nothing, and is often put right and
+    // sent again at once. No answer at all is counted.
+    if (type == "ai.ask" && (code == "ok" || st == GameApi::Status::Unreachable)) aiAsked_.push_back(Now());
     if (st == GameApi::Status::Ok) ReadAi();
-    if (code == "changed") aiMsg_.clear();   // said again, in case the phone has missed one
+    // Before the ack, so a refusal is read next to the state it was given in; again if the phone seems to have missed one.
+    PublishAi(code == "changed");
     io_.log("ai: " + type.substr(3) + " from the phone: " + code);
     return code;
 }

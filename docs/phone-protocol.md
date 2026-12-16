@@ -865,7 +865,7 @@ Helper to phone, while this player hosts a lobby, when it changes and on `sync`:
 | `can` | `"ok"`: the host may ask. `"setup"`: Landsraad is there and Claude is not connected: one quiet line, and nothing that asks for a key. `"checking"`: the PC is still looking for Claude; nothing is shown. `"off"`: nothing at all |
 | `job` | `{"n","steps":[text,…]}` while Claude works; the last of at most 12 `steps` is the one that runs |
 | `item` | the proposal to show, below; left out when there is none |
-| `said` | Claude's answer when the last request ended without a proposal, at most 300 characters |
+| `said` | Claude's answer when the last request ended without a proposal, at most 300 characters; like `error`, also next to an `item` that was there before that request |
 | `error` | why the last request failed, as a code (`[a-z-]`, at most 24). The app has its own words for each, and general ones for a code it does not know |
 
 `item` is `{"id","rev","status","from","title","summary","changes","more","stale","live","undo"}`:
@@ -873,7 +873,8 @@ Helper to phone, while this player hosts a lobby, when it changes and on `sync`:
 - `id` (a number) and `rev` (text) name exactly what is shown. `rev` changes when the proposal or the rules it is compared
   with change.
 - `status`: `"waiting"` for the host's decision, or `"inuse"`: accepted, or applied at once where the PC's setting says
-  so (Landsraad's `aiApply` `direct`), and still what the host's rules are. Once the host changes the rules it is left out.
+  so (Landsraad's `aiApply` `direct`), and still what the host's rules are. Once the host changes the rules it is left out;
+  Landsraad's own corrections when somebody joins or leaves are not that.
 - `from`: `"claude"` (asked for in the game or on the phone) or `"assistant"` (a connected MCP client).
 - `title` at most 80 characters, `summary` at most 600. `changes` `[{"label","from"?,"to","names"?}]`, at most 40, for
   `waiting`; `more` counts the ones left out.
@@ -891,15 +892,17 @@ Phone to helper, with `id` and acked:
 | `ai.stop` | |
 | `ai.decide` | `do` `"use"\|"no"\|"undo"`, `item` (`item.id`), `rev` (`item.rev`) |
 
-Ack codes: `ok`; `changed` (the proposal on the screen is no longer the one on the PC: nothing was done, and the new `ai`
-follows); `conflict` (the host's rules changed meanwhile, so it cannot be used); `busy`; `rate`; `empty`; `too_long`;
-`not_host`; `in_match`; `setup`; `off`; `no_game`; `failed`.
+Ack codes: `ok`; `changed` (the proposal on the screen is no longer the one on the PC: nothing was done);
+`conflict` (the host's rules changed meanwhile, so it cannot be used); `invalid` (the proposal's rules do not pass on this
+PC any more, such as a mod that is gone); `busy`; `rate`; `empty`; `too_long`;
+`not_host`; `in_match`; `setup`; `off`; `no_game`; `failed`. The helper sends the `ai` of now, if it changed, before the
+ack; the app shows a refusal until the next `ai` that says something else (a job's further steps do not count).
 
 **What the host sees is what is applied.** `ai.decide` names `item` and `rev`, and Landsraad compares both with what it
 holds at that moment. A new `ai.ask` replaces a waiting proposal, so it names the one the phone shows as well.
 
-**Rate.** The helper passes on at most one `ai.ask` in 5 s and 12 in an hour. The limits of the PC (`[AI] MaxBudgetUSD`,
-`MaxTurns`, `TimeoutSec`, one job at a time) hold for every request, wherever it came from.
+**Rate.** The helper passes on at most one `ai.ask` in 5 s and 12 in an hour; one that Landsraad refuses is not
+counted. The limits of the PC (`[AI] MaxBudgetUSD`, `MaxTurns`, `TimeoutSec`, one job at a time) hold for every request, wherever it came from.
 
 **Words.** Prompts, titles, summaries, answers and change rows have control characters and bidi controls (U+202A to U+202E,
 U+2066 to U+2069) removed and are capped in Landsraad, in the helper and again in the app, which puts them in text nodes

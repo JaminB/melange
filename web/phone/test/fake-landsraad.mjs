@@ -9,7 +9,7 @@ const CHANGES = [
 
 /** `jobMs`: how long a job takes. `h.canNow`: ok | setup | checking | off. */
 export function fakeLandsraad({ hosting = () => true, jobMs = 2500 } = {}) {
-  const h = { canNow: "ok", prompts: [], decisions: [], rules: "standard", rev: 1, job: null, pending: null, used: null, undo: null, error: "", said: "", next: 1, jobs: 100, end: null, jobMs };
+  const h = { base: 0, canNow: "ok", prompts: [], decisions: [], rules: "standard", rev: 1, job: null, pending: null, used: null, undo: null, error: "", said: "", next: 1, jobs: 100, end: null, jobMs };
   let timers = [];
   const no = (code) => ({ ok: false, code }), yes = { ok: true, code: "ok" };
   const clear = () => { timers.forEach(clearTimeout); timers = []; };
@@ -42,8 +42,9 @@ export function fakeLandsraad({ hosting = () => true, jobMs = 2500 } = {}) {
         if (status === "waiting") Object.assign(out.item, { stale: it.draftRev !== h.rev, changes: it.changes, more: 0 });
         else out.item.undo = h.undo?.id === it.id;
       }
+      if (it && it.id > h.base) return out;   // a later proposal: not what the last request was about
       if (h.error) out.error = h.error;
-      if (h.said && !it) out.said = h.said;
+      if (h.said) out.said = h.said;
       return out;
     },
     ask(p) {
@@ -55,6 +56,8 @@ export function fakeLandsraad({ hosting = () => true, jobMs = 2500 } = {}) {
       if (p.follow !== undefined && !(it && p.follow === revOf(it, status))) return no("changed");
       h.prompts.push({ text: p.text, about: p.follow === undefined ? null : it.title });
       h.error = h.said = "";
+      h.base = h.next - 1;
+      h.pending = null;   // a new request takes the place of a proposal that waits
       const job = (h.job = { n: ++h.jobs, steps: ["Thinking it over"] });
       ["Looking at your lobby and its rules", "Writing the new rules", "Checking that they work"].forEach((s, i) =>
         timers.push(setTimeout(() => job.steps.push(s), (h.jobMs * (i + 1)) / 5)));

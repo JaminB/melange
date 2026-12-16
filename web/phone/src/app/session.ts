@@ -33,7 +33,11 @@ export interface Command {
   sent?: number;
   /** An order for "next": the turn of this phone's own that it was given to, once that turn has started. */
   for?: string;
+  /** Of an answered `ai.*`: what the PC showed then (`aiState`). */
+  at?: string;
 }
+/** What the PC shows of section 13, less the steps of a job. */
+const aiState = (a: M.Ai | null) => JSON.stringify(a && [a.can, a.job?.n, a.item?.id, a.item?.rev, a.item?.status, a.said, a.error]);
 
 /** A command of section 13: its card says how it went, not the lobby's. */
 export const isAi = (c: Command) => String(c.message.type).startsWith("ai.");
@@ -644,9 +648,12 @@ export class Session {
       case "chat":
         this.set({ chat: M.chat(m) });
         return;
-      case "ai":
-        this.set({ ai: M.ai(m) });
+      case "ai": {
+        // A refusal is about how things were: once the PC has moved on, it would only hide what there is to say now.
+        const ai = M.ai(m), at = aiState(ai);
+        this.set({ ai, asks: v.asks.filter((c) => !(isAi(c) && c.ok === false && c.at !== at)) });
         return;
+      }
       case "ack": {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
@@ -655,7 +662,7 @@ export class Session {
           const why = c.message.type === "chat.send" ? TALK_TEXT[String(m.code)] ?? TALK_TEXT.bad_request!
             : isAi(c) ? T.aiText(String(m.code ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
-          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why };
+          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...(isAi(c) && { at: aiState(v.ai) }) };
         };
         const power = done(v.power);
         // An earlier line than the one on the screen can be refused too: that is said, not lost.
@@ -688,7 +695,7 @@ export class Session {
     for (const c of this.talks) void channel.send(c.message);
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
-    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY } : c)) });
+    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY, ...(isAi(c) && { at: aiState(this.view.ai) }) } : c)) });
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
