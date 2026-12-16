@@ -230,8 +230,8 @@ private:
     struct LocalGoal {                         // a start the phone asked for
         bool on = false;
         uint64_t deadline = 0, asked = 0, tried = 0;
-        double seq = -1;
-        std::string params;
+        double seq = -1, was = -1;             // the game's operation for it; the last one before it
+        std::string params, over;              // over: the match that was on when it was asked for
     } localGoal_;
     double localEnd_ = -1;   // the operation that ends a match, while its answer is awaited
     std::string localNote_, localMsg_, localOptions_, localOptionsMsg_;

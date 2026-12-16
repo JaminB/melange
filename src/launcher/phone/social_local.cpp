@@ -120,6 +120,7 @@ std::string Social::LocalStart(const json::Value& m) {
     p.Int("opponents", opponents).Int("skill", skill).Int("worms", worms).Str("mode", mode).Str("map", map);
     if (!replace.empty()) p.Str("replace", replace);
     g.params = p.End();
+    g.was = local_.seq, g.over = local_.match;
     g.on = true;
     g.deadline = Now() + static_cast<uint64_t>(t_.startMs);
     if (!io_.gameUp()) {
@@ -174,6 +175,18 @@ void Social::LocalAdvance() {
             return;
         }
         if (now - localGoal_.asked >= static_cast<uint64_t>(t_.joinMs)) LocalFailed(WordsFor("failed"));
+        return;
+    }
+    // The game was out of reach for a moment, or its answer was lost: the start may be under way, or its match on already.
+    const bool ours = local_.ours && !local_.online && !local_.match.empty() && local_.match != localGoal_.over;
+    const bool mine = local_.op == "start" && (localGoal_.seq >= 0 ? local_.seq == localGoal_.seq : local_.seq > localGoal_.was);
+    if (mine && (local_.pending || ours)) {
+        localGoal_.asked = now, localGoal_.seq = local_.seq;
+        return;
+    }
+    if (ours) {
+        localGoal_ = {};
+        localNote_.clear();
         return;
     }
     if (local_.state == "none") return;   // on its way to its menus

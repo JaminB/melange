@@ -1257,6 +1257,21 @@ void TestPlay(const std::wstring& dir) {
     Expect(play::PressWhenUp(game, mine, quick, up, [&] { return ++asked > 0; }) == play::Result::TimedOut && GetTickCount64() - t0 >= 5000 && GetTickCount64() - t0 < 15000,
            "Steam updating: waited for longer, not for ever");
 
+    // An update that ends early: the launcher comes only some time after it, later than the first wait.
+    play::Limits slow;
+    slow.waitMs = 7000;
+    const ULONGLONG t1 = GetTickCount64();
+    size_t polls = 0;
+    std::thread later([&] { Sleep(7600); open(game); });
+    const play::Result after = play::PressWhenUp(game, mine, slow, up, [&] { ++polls; return GetTickCount64() - t1 < 1900; });
+    later.join();
+    Expect(after == play::Result::Pressed, "after an update the wait starts again");
+    Expect(polls >= 3 && polls <= 12, "Steam is asked now and then: " + std::to_string(polls));
+    Expect(WaitFor([&] { return pc.Probe().running; }), "and the game starts");
+    pc.Kill();
+    Expect(WaitFor([&] { return !pc.Probe().running && play::Launchers(game) == mine; }), "closed again");
+    DeleteFileW((game + L"\\fake-game.log").c_str());
+
     open(game);
     Expect(play::PressWhenUp(game, mine, {}, up, {}) == play::Result::Pressed, "a new one: Play is pressed, whatever it is called");
     Expect(WaitFor([&] { return pc.Probe().running; }) && presses(game) == 1 && presses(other) == 0, "once, and the game starts");
@@ -1413,6 +1428,7 @@ struct SocialPc {
     int aiReads = 0;
     bool hasLocal = false, localPending = false, localPlayed = false;   // local.*; false: an older game
     std::string localState = "menu", localMatch, localError, localRefuse;
+    bool localLost = false;                            // the next start is made, but its answer does not arrive
     std::vector<std::string> localCalls;
     int localSeq = 0, optionReads = 0;
     std::string localOp;
@@ -1504,6 +1520,10 @@ struct SocialPc {
                 localOp = method.substr(6);
                 ++localSeq;
                 localPending = true;
+                if (localLost) {
+                    localLost = false;
+                    return ph::GameApi::Status::Unreachable;
+                }
             }
             jm::Obj r;
             r.Int("v", 1).Str("state", localState).Str("match", localMatch).Bool("ours", !localMatch.empty()).Bool("online", false).Bool("played", localPlayed);
@@ -2139,6 +2159,38 @@ void TestLocal(const std::wstring& dir) {
     pc.localPending = false, pc.localState = "match", pc.localMatch = "10-1";
     run(1500);
     Expect(S(local(), "state") == "match", "local: on");
+
+    // The helper loses the game for a moment while the phone's own match loads: that match is the one asked for.
+    pc.localState = "menu", pc.localMatch.clear();
+    run(1500);
+    Expect(pc.Send("local.start", pick) == "ok" && pc.localPending, "local: one more");
+    pc.up = false;
+    run(1000);
+    pc.up = true;
+    const size_t before = pc.localCalls.size();
+    pc.localRefuse = "busy";
+    run(40000);
+    Expect(S(local(), "state") == "starting" && pc.localCalls.size() == before, "local: back while it loads: waited for, not asked again");
+    pc.localRefuse = "in_match", pc.localPending = false, pc.localState = "match", pc.localMatch = "10-2";
+    run(1500);
+    Expect(S(local(), "state") == "match" && S(local(), "note").empty(), "local: on, and nothing went wrong: " + S(local(), "note"));
+    pc.localRefuse.clear(), pc.localState = "menu", pc.localMatch.clear();
+    run(1500);
+    pc.Send("local.start", pick);
+    pc.up = false;
+    run(1000);
+    pc.up = true, pc.localRefuse = "in_match", pc.localPending = false, pc.localState = "match", pc.localMatch = "10-3";
+    run(1500);
+    Expect(S(local(), "state") == "match" && S(local(), "note").empty(), "local: back when it is on: " + S(local(), "note"));
+    pc.localRefuse.clear(), pc.localState = "menu", pc.localMatch.clear();
+    run(1500);
+    pc.localLost = true;
+    Expect(pc.Send("local.start", pick) == "ok", "local: the answer is lost");
+    pc.localRefuse = "in_match", pc.localPending = false, pc.localState = "match", pc.localMatch = "10-4";
+    run(3000);
+    Expect(S(local(), "state") == "match" && S(local(), "note").empty(), "local: and the match is on all the same: " + S(local(), "note"));
+    Expect(pc.Send("local.start", pick) == "in_match", "local: a new start over it is still asked about");
+    pc.localRefuse.clear();
 
     pc.up = false, pc.localState = "menu", pc.localMatch.clear();
     run(1000);
