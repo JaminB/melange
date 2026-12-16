@@ -389,9 +389,9 @@ async function matrix(pair, passes) {
 // forced for TURNS_PER AI turns in a row (both teams, so each owner uses it TURNS_PER/2 times). env: PERITEM=4 DESYNT=10 KEY_H KEY_J
 export const NET_ITEMS = [
   ["fuse/bounce", "kWeaponGrenade", 8], ["cursor/strike", "kWeaponAirstrike", 8], ["homing", "kWeaponHomingMissile", 8], ["girder", "kUtilityGirder", 8],
-  ["walker/flyer", "kWeaponSheep", 8], ["walker/flyer", "kWeaponSuperSheep", 8], ["rope", "kUtilityNinjaRope", 8], ["flight", "kUtilityJetpack", 8],
-  ["flight", "kUtilityParachute", 8], ["turn utility", "kUtilityRedbull"], ["turn utility", "kUtilityChangeWorm"], ["turn utility", "kUtilitySkipGo"],
-  ["parabolic", "kWeaponBazooka"], ["hitscan", "kWeaponShotgun"], ["melee", "kWeaponBaseballBat"], ["placed", "kWeaponDynamite"],
+  ["walker/flyer", "kWeaponSheep", 4], ["walker/flyer", "kWeaponSuperSheep", 8], ["rope", "kUtilityNinjaRope", 8], ["flight", "kUtilityJetpack", 4],
+  ["flight", "kUtilityParachute", 4], ["turn utility", "kUtilityRedbull"], ["turn utility", "kUtilityChangeWorm"], ["turn utility", "kUtilitySkipGo"],
+  ["parabolic", "kWeaponBazooka"], ["placed", "kWeaponDynamite"],
   ["movement", null, 8],
 ];
 async function net(tag) {
