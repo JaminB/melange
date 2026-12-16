@@ -20,7 +20,7 @@ export interface Puzzle { turn: string; puzzle: string; fen: string; moves: stri
 /** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
 export interface Result {
   turn: string; level: number; arrived: boolean; fired: boolean; weapon: string; reason: string;
-  move: boolean; stops: boolean[]; crates: number; health: number; gained: { name: string; count: number }[];
+  move: boolean; stops: boolean[]; crates: number; health: number; gained: { id?: string; name: string; count: number }[];
 }
 
 /** The game on the PC (section 10). `rev` goes back with a command: it is good only for what was on the screen. */
@@ -129,7 +129,7 @@ export function result(m: Raw): Result | null {
     stops: (Array.isArray(m.stops) ? m.stops : []).slice(0, 3).map((s) => s === true),
     crates: Math.max(0, num(m.crates)),
     health: Math.max(0, num(m.health)),
-    gained: list(m.gained).slice(0, 8).map((g) => ({ name: str(g.name, "Something"), count: num(g.count, 1) })),
+    gained: list(m.gained).slice(0, 8).map((g) => ({ id: String(id(g.id) ?? ""), name: str(g.name, "Something"), count: num(g.count, 1) })),
   };
 }
 

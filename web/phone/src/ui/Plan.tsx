@@ -2,6 +2,8 @@
 // weapon used (or the first with ammo) at the nearest enemy, from where the worm stands. There is no Send button: a
 // complete plan is sent whenever it changes (debounced) and stamped "Plan saved" once the PC has it.
 import type { ComponentChildren } from "preact";
+import { armName } from "../app/arsenal";
+import { WeaponIcon } from "./WeaponIcon";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Id, same, type Weapon, type Worm } from "../app/messages";
 import { clearShot, defaultTarget, defaultWeapon, shotWords, targetGroups, usable } from "../app/plan";
@@ -250,7 +252,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
               <button key={String(w.id)} class="chip" data-weapon={String(w.id)} aria-pressed={!moveOnly && same(w.id, plan.weapon)} disabled={!usable(w, view.world)}
                 data-here={w.here ? String(!!clearShot(w, view.world)) : undefined}
                 onClick={() => set({ weapon: w.id, move: false, picked: true, target: w.targets.some((x) => same(x, plan.target)) && (!w.here || clearShot(w, view.world, plan.target)) ? plan.target : defaultTarget(w, view.world, options.worm) })}>
-                {w.name}{w.ammo >= 0 && <small> ×{w.ammo}</small>}{w.here && !clearShot(w, view.world) && <small class="far"> walk</small>}
+                <WeaponIcon view={view} id={w.id} />{armName(view.arsenal, w.id, w.name)}{w.ammo >= 0 && <small> ×{w.ammo}</small>}{w.here && !clearShot(w, view.world) && <small class="far"> walk</small>}
               </button>
             ))}
             {most > 0 && <button class="chip walk-only" data-mode="move" aria-pressed={moveOnly} onClick={() => { setFull(false); set({ move: true }); }}>Just walk</button>}
@@ -317,6 +319,6 @@ export function planWords(planner: Planner, view: View): string {
   const walk = stops ? `${stops === 1 ? "1 stop" : `${stops} stops`}` : "stays put";
   if (planner.moveOnly) return `${walk}, no shot`;
   const t = view.world?.worms.find((w) => same(w.id, planner.target));
-  return `${walk}, ${planner.weapon?.name ?? "a weapon"}${t ? ` at ${t.name}` : ""}`;
+  return `${walk}, ${planner.weapon ? armName(view.arsenal, planner.weapon.id, planner.weapon.name) : "a weapon"}${t ? ` at ${t.name}` : ""}`;
 }
 

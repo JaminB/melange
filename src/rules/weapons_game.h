@@ -20,6 +20,10 @@ std::vector<WeaponRow> Rows(std::string_view styleKey);
 enum class AtlasState { Loading, Ready, Failed };
 AtlasState Atlas(unsigned* tex, unsigned* texOff, std::string* why);
 
+// Reads the three "Weapon Panel Icons" sheets of Data\Bundles\Bundl09.xom into slots 0..47. About a second; any
+// thread, no shared state.
+bool LoadSheets(const std::wstring& bundle, IconAtlas* out, std::string* why);
+
 // The atlas slot that shows `name`: a catalog key ("Bazooka"), a container name ("kWeaponBazooka", "kUtilityChangeWorm")
 // or a clone name ("kWeaponAcidSpitter", "AcidSpitter"). -1 when it has no panel icon (crate-only utilities and the
 // mysteries) or is unknown; *why says which. *label gets the name the game shows for it (for the initials fallback).

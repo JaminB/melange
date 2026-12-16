@@ -30,6 +30,12 @@ public:
     virtual Status Options(const std::string& turn, json::Value* out) = 0;
     // What of the mapped land is newer than revision `have` of the grid `map`. A Mentat without terrain answers NoMentat.
     virtual Status Terrain(const std::string& map, long long have, json::Value* out) = 0;
+    // weapons.icons (docs/oasis.md "Weapon icons"): "{}" lists names and picture hashes, {"want":[...]} gives PNGs.
+    // A Melange in the game without it answers NoMentat.
+    virtual Status Weapons(const std::string& params, json::Value* out) {
+        (void)params, (void)out;
+        return Status::NoMentat;
+    }
     // destJson: "null" or "[x,y,z]"; weaponJson and targetJson: the values the game itself offered, "null" for a move only.
     // stopsJson: "" or "[[x,y,z],...]". fire false: a move only, which the game never ends with a shot.
     virtual Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
@@ -77,6 +83,7 @@ public:
     void OnGameState(const json::Value& snapshot);     // the `state` channel
     void OnRemoteEvent(const json::Value& event);      // the `mod.mentat.remote` channel
     void Poll();                                       // reads mod.mentat.state (and options) while in a match
+    void PumpIcons();                                  // sends the pictures the phone asked for, paced; often
     bool PollWanted() const { return wantPoll_; }      // something changed: poll now rather than at the next tick
     void OnPhone(const std::string& message);          // one app message from the phone
     void OnEntities(const json::Value& list);          // the `entities` channel: shells, mines and crates
@@ -120,6 +127,10 @@ private:
     void OnMentat(const json::Value& s);
     void ReadOptions();
     void ReadTerrain();
+    void ReadWeapons();
+    void OnWeapons(const json::Value& w);
+    void OnIcons(const json::Value& reply, const std::vector<std::string>& asked);
+    void WantIcons(const json::Value& m);
     void OnState(GameApi::Status status, const json::Value& s);
     void OnOptions(const json::Value& o);
     void OnTerrain(const json::Value& t);
@@ -157,6 +168,14 @@ private:
     std::string pendingState_, optionsTurn_, resultTurn_;
     std::vector<Weapon> weapons_;
     Terrain terrain_;
+    // Weapon names and pictures (section 12). The pictures are kept by content hash, across matches.
+    std::string weaponsMsg_;
+    std::set<std::string> iconHashes_;                 // the ones the list names: nothing else is asked for
+    std::map<std::string, std::string> iconPng_;       // hash -> base64
+    std::deque<std::string> iconQueue_;                // asked for by the phone, not yet sent
+    bool readingWeapons_ = false, readingIcons_ = false, weaponsReady_ = false, noWeapons_ = false;
+    uint64_t weaponsAt_ = 0, iconTokensAt_ = 0;
+    double iconTokens_ = 0;
     std::function<bool()> notify_;
     GameCommand gameCommand_;
     std::string gameMsg_;

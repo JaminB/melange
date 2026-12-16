@@ -20,6 +20,10 @@
   kept beyond the table. Hidden while the player is ordering, with a count on the banner. Mute for the match, Block,
   and a switch for everything, quick lines only or off (docs/phone-protocol.md section 11, "Table talk").
 
+- Weapon icons: every weapon on the phone shows its panel picture and in-game name, mods' clones and replacements
+  included, read from the player's own game at run time and kept on the phone (`weapons.icons` over Oasis,
+  docs/phone-protocol.md section 12). No game or mod art ships with Melange.
+
 ### Seat takeover (core-takeover)
 
 - With `teams.takeover.on`, a player who leaves an online match no longer surrenders: the host's machine plays that player's teams on,

@@ -1,5 +1,6 @@
 // Start-up: the session, the events a phone throws at it (foreground, network, a new code), wake lock and updates.
 import { render } from "preact";
+import type { Kept } from "./app/arsenal";
 import { rtcPeer } from "./app/direct";
 import { Inbox, type Stored } from "./app/inbox";
 import { relayHttp } from "./app/invite";
@@ -17,6 +18,7 @@ import { Install, needsInstall } from "./ui/Install";
 
 const session = new Session({
   store: idbStore(),
+  icons: idbValue<Kept>("weapon-icons"),
   transport: (room, token) => new RelayTransport({ url: __RELAY_URL__, room, token }),
   app: __BUILD__,
   peer: () => rtcPeer(__STUN__),

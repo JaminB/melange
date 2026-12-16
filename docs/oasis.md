@@ -503,6 +503,25 @@ The five changing methods answer at once with `op.pending` true; poll `lobby.sta
 - `op.error`: `wrong_menu`, `join_failed`, `leave_failed`, `ready_failed`, `cannot_unready`, `friends_only_failed`,
   `already_in_lobby`, `not_in_lobby`, `unsupported_build`, `timeout`.
 
+### Weapon icons
+
+Game only. What the weapons panel of this machine shows, for the phone companion (docs/phone-protocol.md section 12).
+The pictures are read at run time from the player's `Data\Bundles\Bundl09.xom` and installed mods; none ships with
+Melange.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `weapons.icons` | `{}` → `{ready, weapons: [{id, name, icon?}]}` | The 58 catalog weapons by container name, and the clones live in this match. `icon` is the picture's hash: the first 16 bytes of the SHA-256 of its PNG, in hex. |
+| `weapons.icons` | `{want: [hash, …]}` (at most 16) → `{ready, icons: [{hash, png}]}` | `png`: base64 of a 64x64 PNG. A hash it does not hold is left out. |
+
+`ready` is false while the pictures are being read (about a second, on a thread of its own, from the first call):
+names come at once, `icon` follows. A weapon without a panel cell has no picture.
+
+A mod's `weaponText` names and `weaponIcons` pictures count only where the running match has made them live (every
+peer agrees), exactly as the panel does; outside a match the list is the game's own. A clone shows its own
+`panelIcon`, else its base's picture as the panel has it. A replacement's transparent parts show the game's picture
+beneath, as they do on the panel.
+
 ### Erg (the map editor)
 
 See [erg.md](erg.md) for the panel; this is the wire surface it and `xomtool level` use. `level.export`,

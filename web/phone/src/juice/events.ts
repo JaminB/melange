@@ -2,6 +2,7 @@
 // come from real hp changes, a level only from the PC after this phone's answer (or a finished turn without one), and
 // "no damage" only once the next turn has started. No DOM, so node --test drives it.
 import { type Id, same, type World } from "../app/messages";
+import { namedGains } from "../app/arsenal";
 import { pickupText } from "../app/text";
 import type { View } from "../app/session";
 
@@ -34,7 +35,7 @@ export type Happening =
   | { type: "combo"; count: number }
   | { type: "wipe"; won: boolean }
   | { type: "order"; ok: boolean }
-  | { type: "pickup"; turn: string; text: string; health: number }
+  | { type: "pickup"; turn: string; text: string; health: number; gained: string }
   | Summary;
 
 /** After the next turn starts, the last one's tally is closed this much later. */
@@ -158,7 +159,8 @@ export class Tracker {
     const r = view.result;
     if (r && this.live.has(r.turn) && !this.picked.has(r.turn) && pickupText(r)) {
       this.picked.add(r.turn);
-      out.push({ type: "pickup", turn: r.turn, text: pickupText(r), health: r.health });
+      const got = r.gained[0];
+      out.push({ type: "pickup", turn: r.turn, text: pickupText(namedGains(r, view.arsenal ?? [])), health: r.health, gained: got ? got.id || got.name : "" });
     }
     if (r) {
       for (const tally of [this.current, this.closing]) {

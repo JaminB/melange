@@ -8,13 +8,16 @@
 // Change it when those change.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { fakeLand } from "./fake-land.mjs";
 
 // ---------------------------------------------------------------- a small WebSocket server
 function frame(text) {
   const body = Buffer.from(text);
   const n = body.length;
-  const head = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : null;
+  // Real weapon pictures make a reply longer than 16 bits say.
+  const head = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : n < 1 << 20 ? Buffer.from([0x81, 127, 0, 0, 0, 0, 0, n >> 16, (n >> 8) & 255, n & 255]) : null;
   if (!head) throw new Error("message too long for the fake");
   return Buffer.concat([head, body]);
 }
@@ -68,6 +71,41 @@ const TEAMS = [
   { slot: 1, name: "Harkonnen", colour: 2, alliance: 0 },
 ];
 
+// weapons.icons (src/oasis/rpc/weapons.cpp): plain coloured tiles of ours stand for the game's pictures. With
+// MELANGE_ICON_FIXTURE set to a JSON file of the same shape, that is served instead (for screenshots from a real game;
+// such a file holds the game's art and is never part of the repository).
+function tile(r, g, b) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(data.length + 12);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), data.length + 8);
+    return out;
+  };
+  const head = Buffer.alloc(13), rows = Buffer.alloc(64 * (64 * 3 + 1));
+  head.writeUInt32BE(64, 0);
+  head.writeUInt32BE(64, 4);
+  head.set([8, 2], 8);
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 64; x++) rows.set(Math.hypot(x - 32, y - 32) < 20 ? [255, 255, 255] : [r, g, b], y * 193 + 1 + x * 3);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+function defaultArsenal() {
+  const fixture = process.env.MELANGE_ICON_FIXTURE;
+  if (fixture) return JSON.parse(readFileSync(fixture, "utf8"));
+  const weapons = [], icons = {};
+  // The Bazooka is renamed, as a mod would; the Shotgun has no picture.
+  for (const [id, name, colour] of [["kWeaponBazooka", "Ripper", [200, 60, 60]], ["kWeaponShotgun", "Shotgun", null],
+    ["kWeaponHolyHandGrenade", "Holy Hand Grenade", [60, 90, 200]]]) {
+    const png = colour && tile(...colour);
+    const icon = png && createHash("sha256").update(png).digest("hex").slice(0, 32);
+    if (png) icons[icon] = png.toString("base64");
+    weapons.push({ id, name, ...(icon ? { icon } : {}) });
+  }
+  return { weapons, icons };
+}
+
 export async function startFakeOasis({ log = () => {}, steam = null, me = "" } = {}) {
   const clients = new Set();
   const game = {
@@ -78,6 +116,8 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     subs: new Set(),
     mentat: true,      // false: the plugin is off (unknown method)
     terrain: true,     // false: a Mentat that does not map the land (unknown method)
+    icons: true,       // false: a Melange without weapons.icons
+    arsenal: defaultArsenal(),   // { weapons: [{id, name, icon?}], icons: {hash: base64 PNG} }
     answerDelayMs: 0,
     land: null,
   };
@@ -360,6 +400,11 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       game.calls.push(`${m.m} ${JSON.stringify(m.p)}`);
       // lobby.* and friends.*, when this game is on a fake Steam; without one they are unknown, as on an older game.
       if (steam?.has(m.m)) return send(socket, { t: "res", id: m.id, r: lua(steam.call(me, m.m, nils(m.p))) });
+      if (m.m === "weapons.icons" && game.icons) {
+        const { weapons, icons } = game.arsenal, want = nils(m.p).want;
+        const r = Array.isArray(want) ? { ready: true, icons: want.filter((h) => icons[h]).map((hash) => ({ hash, png: icons[hash] })) } : { ready: true, weapons };
+        return send(socket, { t: "res", id: m.id, r });
+      }
       const name = m.m.replace(/^mod\.mentat\./, "");
       if (!game.mentat || (name === "terrain" && !game.terrain) || !Object.hasOwn(methods, name) || !m.m.startsWith("mod.mentat.")) {
         return send(socket, { t: "err", id: m.id, code: -32601, msg: "unknown method" });
