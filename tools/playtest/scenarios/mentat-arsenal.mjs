@@ -303,7 +303,7 @@ async function run(tag) {
             const slots = (JSON.stringify(tl).match(/S(\d+),/g) || []).map((x) => parseInt(x.slice(1)));
             const k = (summary[it]?.[l1]?.tried || 0) <= (summary[it]?.[l2]?.tried || 0) ? 0 : 1;      // whose turn it is to surrender
             sw = `{weapon="kUtilitySkipGo",weaponBy={["${slots[k]}"]="${it}"}}`;
-          } else sw = `{weapon="${it}"${EXTRA[it] || ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](seed0 + n * 10 + 5) : ""}${E.STANCE ? `,stance="${E.STANCE}"` : ""}}`;
+          } else sw = `{weapon="${it}"${EXTRA[it] || ""}${E.SWX || ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](seed0 + n * 10 + 5) : ""}${E.STANCE ? `,stance="${E.STANCE}"` : ""}}`;
           st("switch " + it, lua(`return tostring(MENTAT_TEST.exec${sw})`));
         };
         // forced turns of the current item so far: per level {tried, executed, effect}
@@ -406,7 +406,7 @@ async function net(tag) {
   const st = (n, r) => { log(n, JSON.stringify(r).slice(0, 260)); return r; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const PER = +(E.PERITEM || 4);
-  let L = null, insts = [];
+  let L = null, insts = []; const sdirs = {};
   const verb = (i, v) => pt(["verb", "--lease", L, "--inst", i, v], 60);
   const mlog = (i) => { try { return fs.readFileSync(`${TE}/${i}/Melange/Melange.log`, "utf8"); } catch { return ""; } };
   const alive = () => fs.existsSync(`${TE}/.va/leases/lease-${L}.json`);
@@ -421,7 +421,7 @@ async function net(tag) {
     const [H, J] = insts; log("lease", L, insts.join(), "build", BUILD);
     if (!st("deploy", pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "net", "--mods", ids.map((x) => `${x}=${mods[x]}`).join(","), "--only", ids.join(","), "--exempt", "va-probe",
       "--ini", "Rules.Dir=Melange/rules-gtarsenal", "--ini", "Wormsign.Record=0", "--ini", "LuaConsole.MatchConsoleOnline=1", "--ini", "LocalNet.PeerTimeoutMs=30000", "--ini", "Testing.Enabled=1", "--ini", "CpuTest.StockTrace=0"], 400)).ok) throw Error("deploy");
-    for (const i of insts) { let ok = false; for (let k = 0; k < 4 && !ok; k++) { ok = st("launch " + i, pt(["launch", "--lease", L, "--inst", i, "--ready-sec", "420"], 460)).ok; if (!ok) await sleep(10000); } if (!ok) throw Error("launch"); }
+    for (const i of insts) { let ok = false; for (let k = 0; k < 4 && !ok; k++) { const lr = st("launch " + i, pt(["launch", "--lease", L, "--inst", i, "--ready-sec", "420"], 460)); ok = lr.ok; if (ok) sdirs[i] = lr.sessionDir; if (!ok) await sleep(10000); } if (!ok) throw Error("launch"); }
     const key = { [H]: E.KEY_H || "ST:dbba0", [J]: E.KEY_J || "ST:dbba1" };
     const teams = { ai: [{ name: "House Varkesh", level: 3, persona: "neutral", seed: 917253, worms: 3, owner: key[H] }, { name: "House Morvane", level: 6, persona: "neutral", seed: 55120, worms: 3, owner: key[J] }] };
     const doc = { format: "melange-rules-1", name: "gt-arsenal " + tag, mode: "vanilla/FE.Scheme.Standard", scheme: { TurnTime: 45000, RoundTime: 3600000, WormHealth: 1000 }, weapons: { "*": { ammo: 99, crate: 0, delay: 0 } }, teams };
@@ -451,6 +451,7 @@ async function net(tag) {
     await sleep(1000);
     const d = pt(["desync", "--lease", L, "--turns", E.DESYNT || "10", "--exempt", "va-probe"], 240); fs.writeFileSync(`${OUT}/desync.json`, JSON.stringify(d, null, 1)); log("DESYNC", d.verdict, JSON.stringify(d).slice(0, 400));
     fs.writeFileSync(`${OUT}/plan.json`, JSON.stringify(plan));
+    for (const i of insts) { try { const t = fs.readFileSync(sdirs[i] + "/events.jsonl", "utf8"); fs.writeFileSync(`${OUT}/mentat-${i}.jsonl`, t.split("\n").filter((l) => l.includes("[mentat]") || l.includes("turn_start") || /Weapon\.Fired|Explosion|Worm\.Damaged/.test(l)).join("\n")); } catch (e) { log("events copy", i, e.message); } }
     for (const i of insts) { fs.writeFileSync(`${OUT}/Melange-${i}.log`, mlog(i)); const sd = pt(["logs", "--lease", L, "--inst", i], 60); log("logs", i, JSON.stringify(sd).slice(0, 200)); }
     st("collect", pt(["collect", "--lease", L, "--scenario", "gt-arsenal-" + tag, "--worktree", path.resolve(HERE, "../../..")], 200));
   } catch (e) { log("ERROR", e.message); for (const i of insts) pt(["grab", "--lease", L, "--inst", i, "--label", `gt-arsenal-${tag}-err-${i}`], 60); }
