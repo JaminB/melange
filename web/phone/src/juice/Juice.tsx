@@ -289,13 +289,18 @@ function Layer({ model }: { model: Model }) {
   );
 }
 
+/** Over the video the level is a short strip at the top, gone on one tap: the worm is already moving. */
+export const STRIP_MS = 2500;
+
 /**
  * The reveal as a village-fete high-striker: the puck flies up six rungs and stops at the level; at the top, the bell.
  * Beside it a shell's fuse burns while the puck climbs, then goes off as a burst that says how well it went.
  */
 function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(): void }) {
   const n = reveal.level;
-  const still = calm();
+  // The screen already leads with the video: nothing may cover it, so no climb, no dimming and nothing flying about.
+  const [strip] = useState(() => !!document.querySelector(".between[data-video]"));
+  const still = strip || calm();
   const [landed, setLanded] = useState(still);
   const fired = useRef(false);
   const land = () => {
@@ -305,6 +310,7 @@ function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(
     if (n === 1) { play("trombone"); buzz([200, 80, 300]); }
     else if (n === 6) {
       play("ding"); setTimeout(() => play("fanfare"), 250); buzz([60, 40, 60, 40, 60, 40, 400]);
+      if (strip) return;
       confetti(140); shake(1.2);
       setTimeout(() => confetti(100), 500);
       for (const [i, x] of [0.15, 0.85, 0.5].entries()) setTimeout(() => explode(innerWidth * x, innerHeight * 0.18, 1.2), i * 280);
@@ -316,10 +322,19 @@ function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(
     const t = still ? undefined : setTimeout(land, climbMs(n));
     // A tap skips the climb, and once landed sends the reveal away.
     const tap = () => { if (fired.current) done(); else land(); };
+    const gone = strip ? setTimeout(done, STRIP_MS) : undefined;
     addEventListener("pointerdown", tap, { capture: true, passive: true });
-    return () => { clearTimeout(t); removeEventListener("pointerdown", tap, { capture: true }); };
+    return () => { clearTimeout(t); clearTimeout(gone); removeEventListener("pointerdown", tap, { capture: true }); };
   }, []);
   const [pow, tone] = POW[n - 1]!;
+  if (strip) return (
+    <div class={`reveal strip reveal-${n}`} data-juice="reveal" data-level={n} data-strip aria-live="assertive">
+      <div class="reveal-card">
+        <h1 class="reveal-title">Level {n}! {levelName(n)} <small class="cpu">{cpuName(n)}</small></h1>
+        <p class="quote">“{reveal.line}”</p>
+      </div>
+    </div>
+  );
   return (
     <div class={`reveal reveal-${landed ? n : "building"}`} data-juice="reveal" data-level={landed ? n : undefined} aria-live="assertive">
       {landed && n === 6 && <div class="rays" aria-hidden="true" />}

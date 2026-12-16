@@ -43,7 +43,9 @@ export interface View {
   /** What carries the app messages. The player sees no difference; tests do. */
   path: "relay" | "direct";
   /** Live video of the game window (section 9), only ever over the direct path; `on`: the PC says it is sending. */
-  video: { stream: MediaStream; on: boolean } | null;
+  video: { stream: MediaStream; on: boolean; why?: string } | null;
+  /** The PC says it can send video (`status.video`), whether or not there is a direct connection for it yet. */
+  videoPc: boolean;
   problem: Problem | null;
   /** `message`: something the player should do on the PC, in the PC's words. */
   status: { game: M.Game; controller: boolean; message: string } | null;
@@ -119,7 +121,7 @@ interface Direct {
 const PENDING_MS = 6 * 60_000;
 
 const EMPTY: View = {
-  loaded: false, paired: false, link: "offline", path: "relay", video: null, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
+  loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
   social: null, lobby: null, asks: [], join: null, chat: null, talk: null, arsenal: [], icons: new Map(),
 };
@@ -548,6 +550,7 @@ export class Session {
         if (!["closed", "menu", "lobby", "match"].includes(game)) return;
         const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
         if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, result: null, order: null, answer: null, arsenal: [] });
+        patch.videoPc = m.video === true;
         this.set(patch);
         this.offered = m.direct === true;
         this.videoOffered = m.video === true;
@@ -565,7 +568,11 @@ export class Session {
         return this.pong(m);
       case "video":
         // Nothing to say to the player: without frames the map is simply what there is.
-        if (v.video) this.set({ video: { stream: v.video.stream, on: m.on === true } });
+        if (v.video) {
+          // "off" to being asked again after it was given up on: what was wrong is still what is wrong.
+          const why = m.why === "off" && (v.video.why === "failed" || v.video.why === "slow") ? v.video.why : m.why;
+          this.set({ video: { stream: v.video.stream, on: m.on === true, ...(typeof why === "string" ? { why } : {}) } });
+        }
         return;
       case "state":
         this.set({ world: M.world(m) });

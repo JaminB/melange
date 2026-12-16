@@ -473,10 +473,18 @@ The phone shows the PC's game window while a match runs, **in the map's place**:
 that orders and weapons fit the screen without scrolling. The map is where a destination is tapped, and what is there
 whenever there is no video. Nothing about video is ever an error the player has to act on. No sound.
 
-- While the player is ordering, the map is up and the game is shown only if they ask. Otherwise the game is up,
-  unless they chose the map (remembered on the phone).
-- The picture takes the map's place only while frames are arriving. When the player has asked for the game and there
-  are none, the map stays, with a short line saying so.
+- While the player is ordering or solving (and while planning ahead), the map is up and the video is shown only if
+  they ask.
+- Otherwise the video is up without a tap, large, from the moment a move is locked in:
+  - another team's turn (a keyboard player, a computer or another phone): as soon as `turn` says it is not this
+    phone's (`yours` false). Nothing tells the phone when another player locks in, so it is the turn's start.
+  - the phone's own turn: as soon as `phase` leaves `ordering`, which is when the game starts on the move (the puzzle
+    stays until then). With video wanted the app's level reveal is only a strip above the picture, for 2.5 s or until
+    a tap, so the start of the action is seen; with the map it still takes the whole screen.
+- "Map" puts the map up for the rest of that turn; the next turn starts from video again. A switch on the phone,
+  "Video starts by itself", turns that off (then video only on "Video", for that turn).
+- The picture takes the map's place only while frames are arriving. When video is wanted and there are none, the map
+  stays, with a short line saying why (no `status.video`, no direct connection, `video.why`, or a stalled picture).
 
 **Only over the direct connection** (section 8), as a WebRTC media track (DTLS-SRTP) beside the data channel. The
 relay never carries video. The DTLS fingerprints travel in the SDP over the secure channel, so the track is bound to
@@ -504,11 +512,14 @@ the offer has it, and otherwise answers without video.
 
 | Message | From | Fields |
 | --- | --- | --- |
-| `video` | phone | `on` bool: the screen that shows it is in front, and the player is looking at "Game", not "Map" |
-| `video` | helper | `on` bool, `why`: `ok`, `no_window`, `failed`, `slow`, `off` |
+| `video` | phone | `on` bool: the app is in front, and the player is looking at the video, or their own move is played and they are about to (so that the picture is there when the worm starts) |
+| `video` | helper | `on` bool, `why`: `ok`, `no_window`, `failed`, `slow`, `off`, `minimised` |
 
 The phone sends `on: true` again after each new connection. It shows the picture only once frames are decoded, hides it
-when none have arrived for 2 s, and never waits for it. A minimised game gives no new frames: the last one is repeated.
+when none have arrived for 2 s, and never waits for it. A minimised game gives no new frames: the last one is repeated,
+and the helper says `{"on": true, "why": "minimised"}` (and `"ok"` again when the window is back), on which the app
+shows the map instead. An app that does not know `minimised` shows the repeated picture, as before. Capturing early
+costs the game only those seconds of capture and encoding; nothing is captured while the player orders or solves.
 
 **Adapting.** The helper follows the phone's bandwidth estimate (REMB) between 600 kbit/s and 4 Mbit/s. When the
 estimate stays under 500 kbit/s for 10 s, and over that time the helper sent more than the estimate (and at least 300
