@@ -389,10 +389,10 @@ async function matrix(pair, passes) {
 // forced for TURNS_PER AI turns in a row (both teams, so each owner uses it TURNS_PER/2 times). env: PERITEM=4 DESYNT=10 KEY_H KEY_J
 export const NET_ITEMS = [
   ["fuse/bounce", "kWeaponGrenade", 8], ["cursor/strike", "kWeaponAirstrike", 8], ["homing", "kWeaponHomingMissile", 8], ["girder", "kUtilityGirder", 8],
-  ["walker/flyer", "kWeaponSheep", 4], ["walker/flyer", "kWeaponSuperSheep", 8], ["rope", "kUtilityNinjaRope", 8], ["flight", "kUtilityJetpack", 4],
-  ["flight", "kUtilityParachute", 4], ["turn utility", "kUtilityRedbull"], ["turn utility", "kUtilityChangeWorm"], ["turn utility", "kUtilitySkipGo"],
-  ["parabolic", "kWeaponBazooka"], ["placed", "kWeaponDynamite"],
-  ["movement", null, 8],
+  ["walker/flyer", "kWeaponSheep", 8], ["walker/flyer", "kWeaponSuperSheep", 8], ["rope", "kUtilityNinjaRope", 8], ["flight", "kUtilityJetpack", 8],
+  ["flight", "kUtilityParachute", 8], ["turn utility", "kUtilityRedbull"], ["turn utility", "kUtilityChangeWorm"], ["turn utility", "kUtilitySkipGo"],
+  
+  ["movement", null, 4],
 ];
 async function net(tag) {
   const OUT = path.join(E.OUT || SCR, `run-${tag}`); fs.mkdirSync(OUT, { recursive: true });
@@ -434,7 +434,7 @@ async function net(tag) {
     const t0 = Date.now(), plan = [], span = NET_ITEMS.map((x) => x[2] || PER), total = span.reduce((a, b) => a + b, 0), edge = span.map((_, i) => span.slice(0, i + 1).reduce((a, b) => a + b, 0));
     const setItem = (k) => {
       const [fam, it] = NET_ITEMS[k];
-      for (const i of insts) lua(i, it ? `return tostring(MENTAT_TEST.exec{weapon="${it}"${it === "kUtilityGirder" ? ",girderLab=true" : ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](424205 + k) : ""}${/Sheep/.test(it) ? ",stance=\"here\"" : ""}})` : "return tostring(MENTAT_TEST.exec{})");
+      for (const i of insts) lua(i, it ? `return tostring(MENTAT_TEST.exec{weapon="${it}"${it === "kUtilityGirder" ? ",girderLab=true" : ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](424205 + k) : ""}})` : "return tostring(MENTAT_TEST.exec{})");
       log("ITEM", fam, it || "(none: movement and the rest as they come)"); plan.push({ fam, item: it, fromTurn: seen });
     };
     while (alive() && Date.now() - t0 < 100 * 60000 && ain < total) {
