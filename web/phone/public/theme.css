@@ -445,3 +445,6 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .local-choice .talk-chips button[aria-pressed="true"] { background: var(--grass); }
 .local-choice select { display: block; width: 100%; min-height: 48px; margin: 6px 0 0; padding: 6px 12px; font: inherit; font-size: 1rem; color: var(--ink); background: #fff; border: 3px solid var(--ink); border-radius: 16px; }
 .local-choices p { margin: 8px 0 0; overflow-wrap: anywhere; }
+/* The question stays whole on the screen, both answers with it, also while the match above it changes. */
+[data-screen="confirm-end"] { position: sticky; bottom: 8px; z-index: 5; }
+[data-screen="confirm-end"] .big-note { margin: 4px 0 8px; }

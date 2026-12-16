@@ -367,6 +367,7 @@ async function localChecks({ gameDir, starts, state }) {
   await see('[data-screen="confirm-end"]');
   await sleep(400);
   await view("22-local-confirm-end");
+  check("local: the question is on the screen, both answers with it", await page.locator('[data-action="cancel-end"]').evaluate((b) => b.getBoundingClientRect().bottom <= innerHeight));
   await tap('[data-action="cancel-end"]');
   await sleep(1000);
   check("local: No keeps the match", l.ends.length === 0 && (await page.locator('[data-screen="match"]').count()) === 1);
