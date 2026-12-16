@@ -476,6 +476,29 @@ export function turnEvents(recs) {
   const aiOwn = ev.filter((e) => e.pilot), aiAll = ev.filter((e) => e.ai);
   return { n: ev.length, ai: aiAll.length, ownerAi: aiOwn.length, ownerAiMineFalse: aiOwn.filter((e) => e.mine === false && e.ai === true).length, aiMineTrue: aiAll.filter((e) => e.mine === true).length, fallback: ev.filter((e) => e.fallback).map((e) => e.index) };
 }
+/** Frames over 150 ms of the owner's AI turns, told apart: inside the planning window (the turn's start to its last "decision:" line) or after it
+ *  (the shot, the explosion, the settle). Also whether the other peer logged a big frame in the same turn (a stall both machines share is not the planner's). */
+export function bigFrames(recs, otherRecs = []) {
+  const win = new Map();
+  for (const r of recs) {
+    if (r.cat !== "mod" || typeof r.msg !== "string") continue;
+    let m = /^turnevt (\{.*\})$/.exec(r.msg);
+    if (m) { try { const e = JSON.parse(m[1]); if (e.pilot) win.set(e.index, { t0: r.t, t1: r.t }); } catch { /* */ } continue; }
+    m = /^\[mentat\]\tdecision: turn (\d+) /.exec(r.msg);
+    if (m && win.has(+m[1])) win.get(+m[1]).t1 = r.t;
+  }
+  const sharedTurns = new Set(otherRecs.filter((r) => r.cat === "mod" && /^ft-big /.test(r.msg || "")).map((r) => +(/turn (\d+)$/.exec(r.msg)?.[1])));
+  const out = { planning: [], afterPlan: [], total: 0 };
+  for (const r of recs) {
+    const m = r.cat === "mod" && /^ft-big ([\d.]+) (\w+) turn (\d+)$/.exec(r.msg || "");
+    if (!m || m[2] !== "ownai") continue;
+    const w = win.get(+m[3]);
+    const row = { ms: +m[1], turn: +m[3], t: r.t, sinceTurnStart: w ? +(r.t - w.t0).toFixed(2) : null, otherPeerBigSameTurn: sharedTurns.has(+m[3]) };
+    out.total++;
+    (w && r.t <= w.t1 + 0.05 ? out.planning : out.afterPlan).push(row);
+  }
+  return out;
+}
 export function panicCount(text) {
   // [watch] lines that show the throttle going paused=1 (every turn boundary pauses too: compare with the no-AI baseline the same way)
   let n = 0, was = 0, pauses = [];
@@ -506,6 +529,7 @@ export function analyze(dir) {
       luaErrors: recs.filter((r) => (r.lvl === "error" || /lua error|Lua error/.test(r.msg || "")) && r.cat === "mod").length,
       fallbackOn: (texts[i].match(/\[cpu\] fallback on/g) || []).length, fallbackOff: (texts[i].match(/\[cpu\] fallback off/g) || []).length, alive: (texts[i].match(/\[cpu\] alive:/g) || []).length,
       turnEvents: turnEvents(recs),
+      bigFrames: bigFrames(recs, readJsonl(`${dir}/events-${insts.find((x) => x !== i)}.jsonl`)),
       lockDrops: (texts[i].match(/\[pilot\] lock: dropped/g) || []).length, lockSummaries: texts[i].split("\n").filter((l) => /\[pilot\] lock: turn/.test(l)).map((l) => l.replace(/^.*lock: /, "")).slice(0, 20),
       bad: texts[i].split("\n").filter((l) => /TurnEndValFailed|MissingTurnEndVal|InvalidValTimestamp|NETWORK TIMES NOT IN SYNC|DESYNC/.test(l)).slice(0, 5).map((l) => l.slice(0, 200)),
       rulesApplied: (texts[i].match(/\[rules\] applied (\w{16})/g) || []).slice(-1),

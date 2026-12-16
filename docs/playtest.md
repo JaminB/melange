@@ -603,7 +603,8 @@ field it cannot see on a build is null, with the reason in the row's `nulls`.
   with one solo lease per match. Each comma item is one worker; `A|B` takes whichever of the two is free. Run the same
   command again to resume: set-ups marked `done` in `<dir>/done.jsonl` are skipped. Do not list X: the menu route fails
   there (it boots to the title screen).
-- **Recordings**: a bench records into the instance's own `Melangeeplays-va` folder, with the retention limits raised,
+- **Recordings**: a bench records into the instance's own `Melange
+eplays-va` folder, with the retention limits raised,
   and moves each file to `runs/<lease>/recordings` with an `index.json`. The user's replay folder is never touched.
 - **Collectors**: `hookCensus` / `diffCensus` (installed hooks of a Melange.log) and `addressSpace` /
   `peersAddressSpace` (the free-memory lines).
@@ -614,6 +615,17 @@ field it cannot see on a build is null, with the reason in the row's `nulls`.
   `net <tag>` plays 8 turns of each single-item family on a LocalNet pair with both owners, then `pt desync`. A `pt desync`
   `noBundle` FAIL can be a false positive: it matches `desync-*-p<pid>-*.zip` files in the user's replay folder by process id,
   and a pid is reused.
+- **Pair runs** (`scenarios/mentat-netpair.mjs`, gt-net-pair): `run <phase> <tag>` plays one LocalNet pair match through Landsraad 1.3's
+  roster (the joiner asks, the host approves, or the host adds its own) with Kindjal on, the humans firing one shot a turn
+  (`pt turn fire`), then `pt desync`. Phases: `base` (no AI: the frame-time and pause baseline), `n1` (one Mentat, `LEVEL=1..6`),
+  `n2` (two allied Mentats, `LEVELS=a,b`), `n3` (the owner's raw posts, keys, mouse and panel during its AI turns, recorded),
+  `n10` (n2 with Kanly, Holo and CHOAM on), `n11` (the owner's Mentat silent for its AI turns `FALL=2,5`: the stock clone plays),
+  `gate` (`GATE=a|b|c`: a 0.20 joiner, a joiner without Mentat, a joiner with another Mentat version; the start must be held).
+  `UNFOCUS=1` puts another window over the owner. `stage` builds the test mod set (the Mentat copy has its range lowered while the
+  0.21 build reports 0.20.0). The test mod `va-frametime` (generated) logs the wall time between frames per phase (`ownai` = a
+  turn of an AI team this machine plays) and every frame over 150 ms with its turn; `analyze <dir>` gives frame percentiles,
+  the planning-window split of big frames, `[watch]` throttle pauses, `[pilot] lock:` drops, fallback lines and the `melange.turn`
+  flags (`mine`, `ai`, `pilot`). Run one pair run at a time: a second game launch on the box stalls the others for seconds.
 
 ## Reference runs
 
