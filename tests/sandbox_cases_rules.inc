@@ -287,6 +287,20 @@ void TestRules() {
     // Match settings are not player settings: setFor cannot reach them.
     ExpectEq(E("rl-edit", "local a, b = wum.config.setFor('sandtide', 'teamClockMs', 60000) return tostring(a), b"), "false\tundeclared", "setFor cannot write a match setting");
 
+    // ---- a local match with the draft
+    Expect(E("rl-read", "return wum.rules.start({humans = 1})").rfind("ERR:", 0) == 0 && fake_local::g_humans == 0, "start needs permissions.rules");
+    Expect(E("rl-edit", "return wum.rules.start({humans = 5})").rfind("ERR:", 0) == 0 && E("rl-edit", "return wum.rules.start({})").rfind("ERR:", 0) == 0 &&
+               E("rl-edit", "return wum.rules.start({humans = 1, map = 3})").rfind("ERR:", 0) == 0 && fake_local::g_humans == 0,
+           "start: humans 1 to 4, map a text");
+    ExpectEq(E("rl-edit", "return tostring(wum.rules.start({humans = 2, map = 'Multi.One'}))"), "true", "start: accepted");
+    Expect(fake_local::g_humans == 2 && fake_local::g_map == "Multi.One", "start: the people and the map arrive");
+    Expect(E("rl-edit", "return tostring(wum.rules.start({humans = 1}))") == "true" && fake_local::g_map.empty(), "start: no map is any map");
+    fake_local::g_refuse = fake_local::g_can = "in_lobby";
+    fake_local::g_status.op = {"start", 3, true, "", ""};
+    ExpectEq(E("rl-edit", "local a, b, c = wum.rules.start({humans = 1}) return tostring(a), b, c"), "false\tin_lobby\tbecause", "start: refused with why");
+    ExpectEq(E("rl-read", "local s = wum.rules.startStatus() return s.can, tostring(s.pending), s.error, s.seq"), "in_lobby\ttrue\t\t3", "startStatus");
+    ExpectEq(E("rl-read", "local m = wum.rules.maps() return #m, m[1].id, m[2].title, tostring(m[2].mod)"), "2\tMulti.One\tTwo\ttrue", "maps");
+
     // ---- the event melange.rules
     ExpectEq(E("rl-edit", "evlog = {} wum.events.on('melange.rules', function(p) evlog[#evlog + 1] = p.type .. (p.rev and (':' .. p.rev) or '') end) return #evlog"), "0", "a listener");
     Frames(1);   // primes the state, emits nothing

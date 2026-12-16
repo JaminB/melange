@@ -24,6 +24,7 @@
 #include "core/log.h"
 #include "input/controls.h"
 #include "levels/engine.h"
+#include "local/control.h"
 #include "lua/sandbox_core.h"
 #include "lua/sandbox_internal.h"
 #include "mcp/registry.h"

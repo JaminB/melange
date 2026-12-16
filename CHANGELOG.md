@@ -9,6 +9,11 @@
 - `friends.send` and the channel `friends.msg`: short messages between Steam friends over Steam P2P, friends only, for
   the phone's invites.
 
+### Start a local match from a mod
+
+- `wum.rules.start`, `wum.rules.startStatus` and `wum.rules.maps`: a mod with `permissions.rules` starts a local match with the
+  draft, one to four people and its computer teams, on a map of choice. Landsraad's **Start match** uses it. docs/lua-api.md.
+
 ### Phone companion: an order ends in a shot
 
 - With a Mentat that finds shots, the weapon list shows what each weapon can do: clear shots first, then those your worm walks
