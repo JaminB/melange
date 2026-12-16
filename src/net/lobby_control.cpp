@@ -184,7 +184,7 @@ std::string Common(std::string* why) {
 bool RealMatch() { return sim::InMatch() && !Attract(); }
 
 // The front end is up and takes menu messages. Ends the idle demo, as a key press would.
-bool AtUsableFrontEnd() {
+bool UsableFrontEnd() {
     static ULONGLONG quitAt = 0;
     if (Attract()) {
         if (GetTickCount64() - quitAt > 2000) {
@@ -240,7 +240,7 @@ void StepHost() {
     if (g_job.step < 3 && lobby::Current()) return Finish("already_in_lobby", "a lobby was joined meanwhile");
     switch (g_job.step) {
     case 0:  // boot, the idle demo
-        if (AtUsableFrontEnd()) Next(1);
+        if (UsableFrontEnd()) Next(1);
         break;
     case 1: {
         const std::string menu = Menu();
@@ -297,7 +297,7 @@ bool InviteAsksForTeam() {
 void StepJoin() {
     switch (g_job.step) {
     case 0:
-        if (AtUsableFrontEnd()) Next(1);
+        if (UsableFrontEnd()) Next(1);
         break;
     case 1: {
         if (InStep() < 500) return;
@@ -421,6 +421,11 @@ void OnFrame() {
     }
 }
 }  // namespace
+
+bool Busy() { return g_job.kind != Kind::Idle; }
+bool AtUsableFrontEnd() { return UsableFrontEnd(); }
+std::string CurrentMenu() { return Menu(); }
+bool PostMenu(const char* message) { return Post(message); }
 
 const char* StateName(State s) {
     switch (s) {

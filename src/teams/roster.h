@@ -85,6 +85,7 @@ struct RosterOptions {
     bool only = false;                    // test only: the frontend's teams are dropped
     int maxTeams = kEngineTeams;          // 8 when the match runs with the 8-team tables
     int start = -1;                       // test only, with `only`: the alliance that plays first (-1: as it is)
+    int keep = -1;                        // offline: only the frontend's first `keep` teams play (-1: all of them)
 };
 struct RosterResult {
     InitImage img;

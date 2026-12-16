@@ -166,6 +166,8 @@ int List(LevelInfo* out, int max, bool includeVanilla) {
     return g_enabled ? registry::List(out, max, includeVanilla) : 0;
 }
 
+bool IsHidden(const char* key) { return g_enabled && key && registry::IsHidden(key); }
+
 bool IsModLevel(const char* key) {
     LevelInfo info{};
     return g_enabled && key && registry::Find(key, &info) && info.source != Source::Vanilla;

@@ -61,6 +61,7 @@ std::shared_ptr<const MatchRules> g_frozen, g_applied;
 ApplyResult g_last;
 // main thread only
 Plan g_plan;
+std::shared_ptr<const MatchRules> g_phone;  // ArmPhone: one-shot, frozen at the next local StartGame
 std::shared_ptr<const MatchRules> g_test;   // rules.test: one-shot, frozen at the next local StartGame
 bool g_testAnyVm = false;                   // rules.test demo: frozen at the next match VM instead (the attract demo too)
 bool g_localActive = false;
@@ -386,15 +387,19 @@ void Apply(l5::State* L, const std::shared_ptr<const MatchRules>& m) {
 // ---------------------------------------------------------------- events
 bool Offline() { return wum::Phase() == wum::SessionPhase::None; }
 
-bool OfflineSource(const MatchRules& m) { return m.source == "test" || m.source == "draft" || m.source == "replay"; }
+bool OfflineSource(const MatchRules& m) { return m.source == "test" || m.source == "draft" || m.source == "replay" || m.source == kSourcePhone; }
 
 void OnStartGame(const char* text, void*) {
     Restore("a new match started", false);
+    const std::shared_ptr<const MatchRules> phone = std::move(g_phone);
+    g_phone.reset();
     if (!Offline()) return;   // an online match's rules are the lobby's (ld-06)
     std::shared_ptr<const MatchRules> next;
     std::shared_ptr<const MatchRules> cur = Frozen();
     if (cur && cur->source == "replay") {
         // A replay of a recording with rules: its document is frozen already (FreezeReplay), nothing else may replace it.
+    } else if (phone) {
+        next = phone;
     } else if (g_test && !g_testAnyVm) {
         next = g_test;
         g_test.reset();
@@ -657,6 +662,13 @@ bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::stri
     Freeze(r, "replay");
     return true;
 }
+
+void ArmPhone(const Resolved& r) {
+    g_phone = MakeRules(r, kSourcePhone);
+    LOG_INFO("[rules] armed %s (%s) for the match the phone starts", r.hash16.c_str(), r.mode.c_str());
+}
+
+void DisarmPhone() { g_phone.reset(); }
 
 void UnfreezeReplay() {
     const std::shared_ptr<const MatchRules> f = Frozen();

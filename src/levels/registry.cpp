@@ -705,6 +705,8 @@ int List(LevelInfo* out, int max, bool includeVanilla) {
     return total;
 }
 
+bool IsHidden(const char* key) { return Hidden(key); }
+
 bool Find(const char* key, LevelInfo* out) {
     if (!key) return false;
     std::lock_guard lk(g_mx);

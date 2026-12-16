@@ -1,0 +1,281 @@
+#include "local/control.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+
+#include "core/events.h"
+#include "core/log.h"
+#include "erg/quickstart.h"
+#include "levels/engine.h"
+#include "levels/test.h"
+#include "lua/engine50.h"
+#include "lua/sim/bridge_internal.h"
+#include "melange/levels.h"
+#include "melange/sim.h"
+#include "mods/lobby.h"
+#include "net/lobby_control.h"
+#include "net/net.h"
+#include "rules/apply.h"
+#include "rules/registry.h"
+#include "teams/apply.h"
+
+namespace melange::local {
+namespace {
+namespace fe = levels::engine;
+namespace lc = net::lobbyctl;
+namespace lobby = handshake::lobby;
+
+constexpr DWORD kStartMs = 120000, kEndMs = 40000, kLoadMs = 60000;
+
+struct Job {
+    enum class Kind : uint8_t { Idle, Start, End } kind = Kind::Idle;
+    int step = 0;
+    ULONGLONG stepAt = 0, deadline = 0;
+    bool quit = false;         // a match is ended first
+    uint32_t quitVm = 0, vm = 0;
+    rules::Resolved rules;
+    std::string map;
+    bool vanilla = false;
+} g_job;
+Op g_op;
+bool g_ours = false, g_played = false;
+uint32_t g_seenVm = 0;
+std::atomic<bool> g_quit{false};   // GameLogic.QuitGame at the next sim tick
+
+bool Attract() {
+    const fe::FrontendState f = fe::ReadFrontend();
+    return f.valid && f.attractRunning;
+}
+bool RealMatch() { return sim::InMatch() && !Attract(); }
+bool Online() { return wum::Phase() != wum::SessionPhase::None; }
+// The process id too: after the game was started again, an old answer about "match 3" must not fit the new one.
+std::string MatchId() { return RealMatch() ? std::to_string(GetCurrentProcessId()) + "-" + std::to_string(lua50::ContextSerial()) : std::string(); }
+
+void Next(int step) {
+    g_job.step = step;
+    g_job.stepAt = GetTickCount64();
+}
+ULONGLONG InStep() { return GetTickCount64() - g_job.stepAt; }
+
+void Finish(const char* error, const std::string& detail = {}) {
+    if (*error && g_job.kind == Job::Kind::Start) {
+        rules::DisarmPhone();
+        char key[128] = {};
+        if (levels::Armed(key, sizeof key) && g_job.map == key) levels::Disarm();
+    }
+    g_op.pending = false;
+    g_op.error = error;
+    g_op.detail = detail;
+    LOG_INFO("[local] %s: %s %s", g_op.name.c_str(), *error ? error : "done", detail.c_str());
+    g_job = Job{};
+}
+
+void Begin(Job::Kind kind, const char* name, DWORD ms) {
+    g_job.kind = kind;
+    g_job.deadline = GetTickCount64() + ms;
+    Next(0);
+    g_op = Op{name, g_op.seq + 1, true, {}, {}};
+    LOG_INFO("[local] %s: started", name);
+}
+
+std::string Refuse(std::string* why, const char* code, const char* text) {
+    if (why) *why = text;
+    return code;
+}
+
+// The map may be gone from the list a moment later (a pack switched off): looked up again at every start.
+std::vector<Map> Maps() {
+    std::vector<Map> out;
+    const int n = levels::List(nullptr, 0, true);
+    std::vector<levels::LevelInfo> all(static_cast<size_t>(std::max(n, 0)));
+    if (!all.empty()) levels::List(all.data(), n, true);
+    for (const levels::LevelInfo& l : all) {
+        // Type 0 is a plain multiplayer map: not a Survivor copy, an objective or a random landscape.
+        if (!l.registered || l.levelType != 0 || l.source == levels::Source::Test || !l.title[0] || levels::IsHidden(l.key)) continue;
+        out.push_back({l.key, l.title, l.source == levels::Source::Pack});
+    }
+    std::sort(out.begin(), out.end(), [](const Map& a, const Map& b) {
+        const int c = _stricmp(a.title.c_str(), b.title.c_str());
+        return c ? c < 0 : a.id < b.id;
+    });
+    return out;
+}
+
+void OnTick(uint32_t, void*) {
+    if (!g_quit.exchange(false)) return;
+    const sandbox::EvalOut r = simbridge::EvalMatch("SendMessage('GameLogic.QuitGame')");
+    if (!r.ok) LOG_WARN("[local] the match could not be asked to end: %s", r.text.c_str());
+}
+
+// True once the match that was running is gone and the menus are up.
+bool MatchGone() {
+    if (RealMatch() && lua50::ContextSerial() == g_job.quitVm) {
+        if (InStep() > 5000 || !g_job.quit) {
+            g_job.quit = true;
+            g_job.stepAt = GetTickCount64();
+            g_quit = true;
+        }
+        return false;
+    }
+    g_quit = false;
+    return !sim::InMatch() || Attract();
+}
+
+void StepStart() {
+    if (lobby::Current() || Online()) return Finish("in_lobby", "a lobby was joined meanwhile");
+    switch (g_job.step) {
+    case 0:
+        if (g_job.quitVm && !MatchGone()) return;
+        Next(1);
+        break;
+    case 1:
+        if (RealMatch()) return Finish("in_match", "a match was started at the PC meanwhile");
+        if (!lc::AtUsableFrontEnd() || InStep() < 500 || !erg::quickstart::Available()) return;
+        if (!levels::ArmNextLevel(g_job.map.c_str(), levels::ArmOptions{120, levels::Tod::Default, g_job.vanilla}))
+            return Finish("not_started", "the map could not be named for the start (another Test is pending?)");
+        Next(2);
+        break;
+    case 2:
+        if (!levels::LevelHookReady() || !erg::quickstart::Available()) return;
+        if (!fe::LevelDetails(g_job.map.c_str(), nullptr)) return Finish("bad_map", "the map is not registered any more");
+        g_job.vm = lua50::ContextSerial();
+        rules::ArmPhone(g_job.rules);
+        if (!erg::quickstart::PostQuickGame()) return Finish("not_started", "the Quick Game could not be started");
+        Next(3);
+        break;
+    default:
+        if (!sim::InMatch() || lua50::ContextSerial() == g_job.vm) {
+            if (InStep() > kLoadMs) Finish("not_started", "the match did not load");
+            return;
+        }
+        if (InStep() < 1000) return;   // the start data is written as the match VM is made
+        const std::shared_ptr<const rules::MatchRules> m = rules::Applied();
+        const teams::Roster ro = teams::CurrentRoster();
+        int humans = 0, phone = 0;
+        for (int i = 0; i < ro.n; ++i) ro.slots[i].ai ? phone += ro.slots[i].persona == "companion" : ++humans;
+        if (!m || m->source != rules::kSourcePhone || !ro.ok || phone != 1 || humans != 0)
+            return Finish("not_started", "the match did not get its teams: " + (ro.error.empty() ? std::string("see the log") : ro.error));
+        Finish("");
+        break;
+    }
+}
+
+void StepEnd() {
+    if (!MatchGone()) return;
+    if (fe::AtFrontend() && !fe::Loading()) Finish("");
+}
+
+void OnFrame() {
+    const uint32_t vm = RealMatch() ? lua50::ContextSerial() : 0;
+    if (vm != g_seenVm) {
+        g_played |= g_ours && g_seenVm != 0;
+        g_ours = false;
+        g_seenVm = vm;
+    }
+    if (vm && !g_ours) {
+        const std::shared_ptr<const rules::MatchRules> m = rules::Applied();
+        g_ours = m && m->source == rules::kSourcePhone;
+    }
+    if (g_job.kind == Job::Kind::Idle) return;
+    if (GetTickCount64() > g_job.deadline) {
+        const std::string menu = lc::CurrentMenu();
+        return Finish("timeout", "step " + std::to_string(g_job.step) + ", menu '" + menu + "'");
+    }
+    if (g_job.kind == Job::Kind::Start) StepStart();
+    else StepEnd();
+}
+
+std::string Common(std::string* why) {
+    if (!rules::ApplyReady() || !levels::Enabled()) return Refuse(why, "no_rules", "match rules or the level list are off in this Melange");
+    if (g_job.kind != Job::Kind::Idle || lc::Busy() || levels::test::Busy()) return Refuse(why, "busy", "another start is under way");
+    const auto f = rules::Frozen();
+    if (f && f->source == "replay") return Refuse(why, "busy", "a replay is armed or playing");
+    return "";
+}
+}  // namespace
+
+Options ReadOptions() {
+    Options o;
+    const std::shared_ptr<const rules::Registry> reg = rules::Current();
+    if (!rules::ApplyReady() || !levels::Enabled() || !reg) o.code = "no_rules";
+    else o.code = rules::local::Missing(*reg);
+    if (!o.code.empty()) return o;
+    o.modes = rules::local::ModesFor(*reg);
+    o.maps = Maps();
+    o.ready = !o.modes.modes.empty() && !o.maps.empty();
+    if (!o.ready) o.code = "no_rules";
+    return o;
+}
+
+Status Read() {
+    Status s;
+    s.op = g_op;
+    s.played = g_played;
+    s.online = Online();
+    s.match = MatchId();
+    s.ours = g_ours && !s.match.empty();
+    if (!s.match.empty()) s.state = "match";
+    else if (lobby::Current()) s.state = "lobby";
+    else if (Attract() || (fe::AtFrontend() && !fe::Loading() && !lc::CurrentMenu().empty())) s.state = "menu";
+    return s;
+}
+
+std::string Start(const rules::local::Ask& ask, const std::string& map, const std::string& replace, std::string* why) {
+    const std::string now = MatchId();
+    if (std::string e = Common(why); !e.empty()) {
+        // A Test or an armed start is "playing" all through its match: that is a match to the player.
+        const bool test = e == "busy" && g_job.kind == Job::Kind::Idle && !lc::Busy() && !now.empty();
+        const auto f = rules::Frozen();
+        if (!test || (f && f->source == "replay")) return e;
+    }
+    if (!now.empty()) {
+        if (Online()) return Refuse(why, "online", "a match with other players is on");
+        if (replace.empty()) return Refuse(why, "in_match", "a match is on");
+        if (replace != now) return Refuse(why, "changed", "another match is on now");
+    } else if (!replace.empty()) {
+        // The match ended by itself in the meantime: nothing is lost by starting.
+        LOG_INFO("[local] the match to be replaced is over already");
+    }
+    if (lobby::Current() || Online()) return Refuse(why, "in_lobby", "leave the lobby first");
+    const std::shared_ptr<const rules::Registry> reg = rules::Current();
+    if (!reg) return Refuse(why, "no_rules", "the rules are not ready yet");
+    const std::vector<Map> maps = Maps();
+    if (maps.empty()) return Refuse(why, "bad_map", "no map can be played");
+    const auto it = map.empty() ? maps.begin() + static_cast<std::ptrdiff_t>((ask.seed ^ (ask.seed >> 15)) % maps.size())
+                                : std::find_if(maps.begin(), maps.end(), [&](const Map& m) { return m.id == map; });
+    if (it == maps.end()) return Refuse(why, "bad_map", "that map is not installed any more");
+    rules::Resolved r;
+    std::string text;
+    if (std::string e = rules::local::Compose(ask, *reg, &r, &text); !e.empty()) {
+        if (why) *why = text.empty() ? e : text;
+        return e;
+    }
+    g_job = Job{};
+    g_job.rules = std::move(r);
+    g_job.map = it->id;
+    g_job.vanilla = !it->mod;
+    g_job.quitVm = now.empty() ? 0 : lua50::ContextSerial();
+    Begin(Job::Kind::Start, "start", kStartMs);
+    LOG_INFO("[local] %d opponent(s), skill %d, %d worms, %s on %s%s", ask.opponents, ask.skill, ask.worms, g_job.rules.mode.c_str(),
+             g_job.map.c_str(), g_job.quitVm ? ", ending the match that is on" : "");
+    return "";
+}
+
+std::string End(const std::string& match, std::string* why) {
+    if (g_job.kind != Job::Kind::Idle || lc::Busy()) return Refuse(why, "busy", "another start is under way");
+    const std::string now = MatchId();
+    if (now.empty() || now != match) return Refuse(why, "changed", "that match is not on any more");
+    if (Online()) return Refuse(why, "online", "a match with other players is on");
+    g_job = Job{};
+    g_job.quitVm = lua50::ContextSerial();
+    Begin(Job::Kind::End, "end", kEndMs);
+    return "";
+}
+
+void Install() {
+    sim::AddTickHook(&OnTick, nullptr, 50);
+    events::Subscribe(events::Event::Frame, &OnFrame);
+}
+}  // namespace melange::local

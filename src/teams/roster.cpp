@@ -197,6 +197,10 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         r.img.n = 0;
         for (int& w : r.worms) w = 0;
     }
+    if (!only && !o.online && o.keep > 0 && o.keep < in.n) {   // a match started from the phone: the player's own team, not the Quick Game's computer
+        r.humans = r.img.n = o.keep;
+        for (int i = o.keep; i < kEngineTeams; ++i) r.worms[i] = 0;
+    }
     // Offline a team with no owner in the match belongs to this machine: the first human-played team's player.
     int local = 0;
     for (int i = in.n - 1; i >= 0; --i)
@@ -232,7 +236,7 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
     }
     const InitImage before = r.img;   // the humans' alliances as they were: each try starts from them
     // Nothing added and no sides (seats only, or max and takeover alone): the alliances and the turn order stay the game's.
-    const bool order = adds || !spec.sides.empty();
+    const bool order = adds || !spec.sides.empty() || r.humans < in.n;
     for (int i; order && (i = Alliances(spec, r.ai, &r.img)) >= 0;) {
         if (r.ai[i] < 0) break;       // never: humans are at most 4
         r.errors.push_back("AI team " + std::to_string(r.ai[i] + 1) + " (" + r.img.t[i].str[kIsName] +

@@ -8,9 +8,11 @@
 #include "rules/doc.h"
 #include "rules/fields.h"
 #include "rules/lobby_wire.h"
+#include "rules/local_match.h"
 
 using namespace melange::rules;
 using namespace melange::rules::wire;
+namespace json = melange::json;
 
 namespace {
 int g_checks = 0, g_failed = 0;
@@ -464,6 +466,127 @@ void TestComposePhone() {
     Check(RosterGate(d, reg, caps, &why) == kAiOwner, "a phone player not here yet holds the start");
 }
 
+// The match the phone starts (rules/local_match.h, docs/phone-protocol.md section 14).
+void TestLocalMatch() {
+    namespace lm = local;
+    Registry reg;
+    auto style = [&](const char* key, int turn, int round) {
+        Style st;
+        st.key = key;
+        size_t nf = 0;
+        const Field* fs = Fields(&nf);
+        for (size_t i = 0; i < nf; ++i) {
+            if (!fs[i].editable) continue;
+            if (fs[i].type == FieldType::Bool) st.fields[fs[i].name] = {Lit::Bool, 0, {}};
+            else if (fs[i].type == FieldType::StrEnum) st.fields[fs[i].name] = {Lit::Str, 0, fs[i].options[0].key};
+            else if (fs[i].type == FieldType::Enum) st.fields[fs[i].name] = {Lit::Int, fs[i].options[0].value, {}};
+            else st.fields[fs[i].name] = {Lit::Int, fs[i].min, {}};
+        }
+        st.fields["TurnTime"] = {Lit::Int, turn, {}};
+        st.fields["RoundTime"] = {Lit::Int, round, {}};
+        size_t nw = 0;
+        const Weapon* ws = Weapons(&nw);
+        for (size_t k = 0; k < nw; ++k) st.weapons[ws[k].key] = {1, 5, 0};
+        reg.styles.push_back(st);
+    };
+    auto mode = [&](Mode::Kind kind, const char* id, const char* title, const char* scheme) -> Mode& {
+        Mode m;
+        m.kind = kind, m.id = id, m.title = title, m.scheme = scheme;
+        if (kind == Mode::Declared) m.mod = std::string(id).substr(0, std::string(id).find('/'));
+        reg.modes.push_back(m);
+        return reg.modes.back();
+    };
+    style("FE.Scheme.Standard", 60000, 900000);
+    style("FETXT.Scheme.Kanly", 45000, 300000);
+    style("FETXT.Scheme.Sandworms", 45000, 300000);
+    style("FE.Scheme.BnG", 60000, 900000);
+    mode(Mode::Vanilla, lm::kStandard, "Standard", "FE.Scheme.Standard");
+    mode(Mode::Vanilla, "vanilla/FE.Scheme.BnG", "BnG", "FE.Scheme.BnG");
+    mode(Mode::Declared, "kanly/kanly", "Kanly", "FETXT.Scheme.Kanly");
+    SettingDecl clock;
+    clock.key = "teamClockMs";
+    clock.def = {Lit::Int, 180000, {}};
+    clock.min = 30000, clock.max = 600000;
+    mode(Mode::Declared, "sandtide/sandworms", "Sandworms", "FETXT.Scheme.Sandworms").settings.push_back(clock);
+    mode(Mode::Declared, "quick/quick", "Quick", "FE.Scheme.Standard").lock.push_back({"TurnTime", {Lit::Int, 20000, {}}});
+    mode(Mode::Declared, "pinned/pinned", "Pinned", "FE.Scheme.Standard").lock.push_back({"RoundTime", {Lit::Int, 600000, {}}});
+    mode(Mode::Declared, "gone/gone", "Gone", "FE.Scheme.Standard").available = false;
+    for (const char* id : {"kanly", "sandtide", "quick", "pinned"}) reg.mods.push_back({id, id, "1.0.0", true, {}, {}});
+
+    lm::Ask a;
+    Resolved r;
+    std::string why;
+    Check(lm::Compose(a, reg, &r, &why) == "no_mentat" && lm::ModesFor(reg).modes.empty(), "no Mentat: nothing to play");
+    AiCatalog c;
+    c.mod = "mentat", c.version = "1.0.0";
+    c.decl.levels = {{1, "CPU 1"}, {2, "CPU 2"}, {3, "CPU 3"}, {4, "CPU 4"}, {5, "CPU 5"}, {6, "God"}};
+    for (const char* id : {"alpha", "beta", "gamma", "companion", "neutral", "random"}) {
+        AiPersonaDecl p;
+        p.id = p.label = id;
+        p.hidden = p.id == "companion" || p.id == "neutral";
+        if (p.id != "random" && p.id != "companion") p.teamNames = {"House " + p.id, "Sietch " + p.id};
+        c.decl.personas.push_back(p);
+    }
+    reg.ai = {c};
+    reg.mods.push_back({"mentat", "Mentat", "1.0.0", true, {}, {}});
+
+    const lm::Choices ch = lm::ModesFor(reg);
+    std::string modes, left;
+    for (const auto& m : ch.modes) modes += m.id + " ";
+    for (const auto& m : ch.left) left += m.title + " ";
+    Check(modes == "vanilla/FE.Scheme.Standard kanly/kanly pinned/pinned ", "the modes a phone can play: " + modes);
+    Check(left == "Sandworms Quick " && !ch.left[0].why.empty() && !ch.left[1].why.empty(), "and the ones it cannot, with why: " + left);
+
+    auto teams = [](const std::string& canonical, TeamsSpec* t) {
+        json::Value v;
+        json::Error e;
+        std::vector<Problem> p;
+        return json::Parse(canonical, &v, &e) && v.Get("teams") && ParseTeams(*v.Get("teams"), t, &p);
+    };
+    auto number = [](const std::string& canonical, const char* key) {
+        json::Value v;
+        json::Error e;
+        const json::Value* s = json::Parse(canonical, &v, &e) ? v.Get("scheme") : nullptr;
+        const json::Value* n = s ? s->Get(key) : nullptr;
+        return n ? static_cast<int>(n->number) : -1;
+    };
+    for (uint32_t seed = 0; seed < 200; ++seed) {
+        a = {};
+        a.seed = seed;
+        a.opponents = 1 + static_cast<int>(seed % 3);
+        a.skill = 1 + static_cast<int>(seed / 3 % 3);
+        TeamsSpec t;
+        const std::string code = lm::Compose(a, reg, &r, &why);
+        bool ok = code.empty() && teams(r.canonical, &t) && static_cast<int>(t.ai.size()) == a.opponents + 1;
+        ok = ok && t.ai[0].seat && t.ai[0].owner.empty() && t.ai[0].persona == "companion" && ExtraAiTeams(t.ai) == static_cast<size_t>(a.opponents);
+        for (size_t i = 1; ok && i < t.ai.size(); ++i) {
+            ok = !t.ai[i].seat && t.ai[i].level == (a.skill == 1 ? 1 : a.skill == 2 ? 3 : 5) && t.ai[i].worms == 4 && t.ai[i].persona != "companion" &&
+                 t.ai[i].persona != "neutral" && t.ai[i].persona != "random";
+            for (size_t k = 1; k < i; ++k) ok = ok && t.ai[k].name != t.ai[i].name && t.ai[k].persona != t.ai[i].persona;
+        }
+        if (!ok) {
+            Check(false, "seed " + std::to_string(seed) + ": " + code + " " + why + " " + r.canonical);
+            break;
+        }
+    }
+    Check(number(r.canonical, "TurnTime") == 120000 && number(r.canonical, "RoundTime") == 1800000, "twice the turn, twice the match: " + r.canonical);
+    a = {};
+    a.mode = "kanly/kanly";
+    Check(lm::Compose(a, reg, &r, &why).empty() && number(r.canonical, "TurnTime") == 120000 && number(r.canonical, "RoundTime") == 800000,
+          "a short mode's clocks grow together: " + why);
+    a.mode = "pinned/pinned";
+    Check(lm::Compose(a, reg, &r, &why).empty() && number(r.canonical, "RoundTime") == 600000, "a match clock the mode pins is left: " + why);
+    for (const char* id : {"sandtide/sandworms", "quick/quick", "gone/gone", "vanilla/FE.Scheme.BnG", "nothing", "../x"}) {
+        a.mode = id;
+        Check(lm::Compose(a, reg, &r, &why) == "bad_mode", std::string("not offered, not played: ") + id);
+    }
+    const Resolved before = r;
+    for (const lm::Ask& bad : {lm::Ask{0, 1, 4, "", 1}, lm::Ask{4, 1, 4, "", 1}, lm::Ask{1, 0, 4, "", 1}, lm::Ask{1, 4, 4, "", 1}, lm::Ask{1, 1, 0, "", 1},
+                               lm::Ask{1, 1, 9, "", 1}, lm::Ask{3, 1, 5, "", 1}, lm::Ask{2, 1, 6, "", 1}})
+        Check(lm::Compose(bad, reg, &r, &why) == "bad_request" && r.canonical == before.canonical, "out of range");
+    Check(lm::Compose(lm::Ask{1, 1, 8, "", 1}, reg, &r, &why).empty() && lm::Compose(lm::Ask{3, 1, 4, "", 1}, reg, &r, &why).empty(), "16 worms: " + why);
+}
+
 int main() {
     TestHeader();
     TestChunks();
@@ -476,6 +599,7 @@ int main() {
     TestRosterGate();
     TestChanges();
     TestComposePhone();
+    TestLocalMatch();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

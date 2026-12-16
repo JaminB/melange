@@ -20,6 +20,7 @@ void InstallErgChannel(); void InstallLevelTest();                              
 void InstallRenderShot(); void InstallLevelTestOps();                                      // render.camera/shot; level.test.explode/quit/fireFactory/probe
 void InstallInputDrive();                                                                         // input.drive (the Controls module's drive)
 void InstallLobbyControl();                                                                       // lobby.*, friends.list (net/lobby_control)
+void InstallLocalMatch();                                                                         // local.*: a match against the computer, from the phone
 void InstallTestTools();                                                                          // the core test_* MCP tools ([Testing] Enabled=1)
 void InstallWeaponIcons();                                                                        // weapons.icons (the panel's names and pictures)
 void InstallSpawns();                                                                             // spawns.report (the safe-spawn solver)

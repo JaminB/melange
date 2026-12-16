@@ -17,8 +17,9 @@ namespace melange::rules {
 
 struct MatchRules {
     std::string canonical, sha256, hash16, mode, schemeName;
-    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06)
+    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06), "phone" (ArmPhone)
 };
+constexpr const char* kSourcePhone = "phone";
 
 // Freezes `r` (a resolved document) as the rules of the coming match. Replaces any frozen document.
 void Freeze(const Resolved& r, const char* source);
@@ -54,6 +55,10 @@ bool ApplyReady();
 // `sha256`) and freezes it with source "replay": the next match VM gets it, whatever the local switch or a rules.test
 // document would do. False with *why (the reason shown to the player) when this build cannot reproduce it.
 bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::string* why);
+// A match started from the phone (local/control.h): `r` is the rules of the next local match, for that match alone, whatever
+// the draft and the local switch say. Neither is read or written. DisarmPhone takes back one that no match has used.
+void ArmPhone(const Resolved& r);
+void DisarmPhone();
 // Drops a frozen document whose source is "replay" (a replay ended or was disarmed); any other source is kept.
 void UnfreezeReplay();
 

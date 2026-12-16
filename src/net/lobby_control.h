@@ -52,5 +52,11 @@ std::vector<Friend> Friends();
 // This machine is in (or on its way to) a lobby its phone hosted or joined. Over when the lobby is left.
 bool PhoneSession();
 
+// For the other start the phone can ask for (local/control.h), which must not run beside one of these.
+bool Busy();               // an operation is running
+bool AtUsableFrontEnd();   // the menus are up and take messages; ends the idle demo, so ask each frame
+std::string CurrentMenu();
+bool PostMenu(const char* message);   // what a menu button without arguments posts
+
 void Install();  // subscribes the per-frame step
 }  // namespace melange::net::lobbyctl

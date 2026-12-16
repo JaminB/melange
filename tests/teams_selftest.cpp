@@ -1135,6 +1135,24 @@ void TestRoster() {
         r = t::ComposeRoster(Start(2), spec, o);
         Expect(r.img.n == 2 && r.humans == 0 && r.ai[0] == 0 && r.img.t[0].str[t::kIsName] == "One" && r.worms[0] == 2 && r.worms[1] == 3, "RosterOnly: the roster's teams only");
         Expect(Allies(r.img) == "01 start 0 q 0 1 -1 -1", "RosterOnly alliances: " + Allies(r.img));
+        // A match the phone starts (rules/local_match.h): the Quick Game's computer team goes, the player's is the phone's.
+        auto quick = Start(2);
+        quick.t[1].num[t::kInSkill] = 2;
+        auto phone = Ai("Phone", "");
+        phone.seat = true;
+        auto local = Doc({phone, Ai("One", ""), Ai("Two", ""), Ai("Three", "")});
+        t::RosterOptions keep;
+        keep.keep = 1;
+        for (size_t n = 1; n <= 3; ++n) {
+            auto d = local;
+            d.ai.resize(n + 1);
+            r = t::ComposeRoster(quick, d, keep);
+            bool ok = r.errors.empty() && r.img.n == static_cast<int>(n) + 1 && r.humans == 1 && r.ai[0] == 0 && r.img.t[0] == quick.t[0];
+            for (size_t i = 1; i <= n; ++i) ok = ok && r.ai[i] == static_cast<int>(i) && r.img.t[i].num[t::kInSkill] == 0 && r.img.t[i].num[t::kInAlly] == static_cast<int>(i);
+            Expect(ok, "keep 1: the player's own team and " + std::to_string(n) + " opponent(s): " + Allies(r.img));
+        }
+        keep.online = true;
+        Expect(t::ComposeRoster(quick, Doc({}, {{"x"}}), keep).img.n == 2, "keep does nothing online");
         spec.ai.clear();
         Expect(t::ComposeRoster(Start(2), spec, o).img == Start(2), "max or takeover alone (and RosterOnly without AI teams) change nothing");
     }
