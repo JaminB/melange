@@ -213,7 +213,7 @@ export async function run(phase, tag) {
     }
     for (const i of insts) {
       let b = await pt(["flow", "boot", "--lease", L, "--inst", i], { timeoutSec: 300 });
-      for (let k = 0; k < 4 && b.ok; k++) { b = await pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 260 }); if (b.ok) break; await sleep(3000); }
+      if (b.ok) for (let k = 0; k < 4; k++) { b = await pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 260 }); if (b.ok) break; await shot(i, `netboot-retry-${k}`); await sleep(4000); const lv = await pt(["flow", "leave", "--lease", L, "--inst", i], { timeoutSec: 60 }); await sleep(3000); await pt(["flow", "boot", "--lease", L, "--inst", i], { timeoutSec: 300 }); }
       if (!b.ok) throw new Error("boot " + i);
     }
     if (!(await pt(["flow", "net-host", "--lease", L, "--inst", H], { timeoutSec: 200 })).ok) throw new Error("host");
