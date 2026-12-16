@@ -301,7 +301,7 @@ async function run(tag) {
           if (g === "surr") {
             const tl = lua('local s="" for _,t in ipairs(wum.game.teams()) do s=s.."S"..t.slot.."," end return s');
             const slots = (JSON.stringify(tl).match(/S(\d+),/g) || []).map((x) => parseInt(x.slice(1)));
-            const k = (summary[it]?.[l1]?.tried || 0) <= (summary[it]?.[l2]?.tried || 0) ? 0 : 1;      // whose turn it is to surrender
+            const k = E.SURRK != null ? +E.SURRK : (summary[it]?.[l1]?.tried || 0) <= (summary[it]?.[l2]?.tried || 0) ? 0 : 1;      // whose turn it is to surrender
             sw = `{weapon="kUtilitySkipGo",weaponBy={["${slots[k]}"]="${it}"}}`;
           } else sw = `{weapon="${it}"${EXTRA[it] || ""}${E.SWX || ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](seed0 + n * 10 + 5) : ""}${E.STANCE ? `,stance="${E.STANCE}"` : ""}}`;
           st("switch " + it, lua(`return tostring(MENTAT_TEST.exec${sw})`));
@@ -375,7 +375,7 @@ async function matrix(pair, passes) {
     console.log(`pass ${k}: ${need.length} items short:`, need.join(","));
     if (!need.length) break;
     const seenBefore = Object.fromEntries(need.map((it) => [it, Object.values(rows[it] || {}).reduce((n, c) => n + c.tried, 0)]));
-    const env = { ...E, LV: pair, ITEMS: need.join(","), ATT: E.ATT || "3", ...(need.every((it) => (tried[it] || 0) >= 1) && !E.STANCE ? { STANCE: "here" } : {}) };
+    const env = { ...E, ...((rows.kUtilitySurrender?.[lv[0]]?.effect || 0) >= 1 ? { SURRK: "1" } : {}), LV: pair, ITEMS: need.join(","), ATT: E.ATT || "3", ...(need.every((it) => (tried[it] || 0) >= 1) && !E.STANCE ? { STANCE: "here" } : {}) };
     const { spawnSync } = await import("child_process");
     spawnSync(process.execPath, [fileURLToPath(import.meta.url), "run", `${tagp}-${Date.now() % 1e7}`], { env, stdio: "inherit" });
     // an item counts as attempted in a pass only if forced turns of it were played (a lease ends before the list does)
@@ -388,11 +388,11 @@ async function matrix(pair, passes) {
 // net <tag>: two peers, team 0 (level 3) owned by the host's machine and team 1 (level 6) by the joiner's. Every item of NET_ITEMS is
 // forced for TURNS_PER AI turns in a row (both teams, so each owner uses it TURNS_PER/2 times). env: PERITEM=4 DESYNT=10 KEY_H KEY_J
 export const NET_ITEMS = [
-  ["fuse/bounce", "kWeaponGrenade"], ["cursor/strike", "kWeaponAirstrike"], ["homing", "kWeaponHomingMissile"], ["girder", "kUtilityGirder"],
-  ["walker/flyer", "kWeaponSheep"], ["walker/flyer", "kWeaponSuperSheep"], ["rope", "kUtilityNinjaRope"], ["flight", "kUtilityJetpack"],
-  ["flight", "kUtilityParachute"], ["turn utility", "kUtilityRedbull"], ["turn utility", "kUtilityChangeWorm"], ["turn utility", "kUtilitySkipGo"],
+  ["fuse/bounce", "kWeaponGrenade", 8], ["cursor/strike", "kWeaponAirstrike", 8], ["homing", "kWeaponHomingMissile", 8], ["girder", "kUtilityGirder", 8],
+  ["walker/flyer", "kWeaponSheep", 8], ["walker/flyer", "kWeaponSuperSheep", 8], ["rope", "kUtilityNinjaRope", 8], ["flight", "kUtilityJetpack", 8],
+  ["flight", "kUtilityParachute", 8], ["turn utility", "kUtilityRedbull"], ["turn utility", "kUtilityChangeWorm"], ["turn utility", "kUtilitySkipGo"],
   ["parabolic", "kWeaponBazooka"], ["hitscan", "kWeaponShotgun"], ["melee", "kWeaponBaseballBat"], ["placed", "kWeaponDynamite"],
-  ["movement", null],
+  ["movement", null, 8],
 ];
 async function net(tag) {
   const OUT = path.join(E.OUT || SCR, `run-${tag}`); fs.mkdirSync(OUT, { recursive: true });
@@ -431,17 +431,17 @@ async function net(tag) {
     if (!f.ok && !insts.every((i) => /\[cpu\] turn 1/.test(mlog(i)))) throw Error("localnet");
     const startsOf = () => (mlog(H).match(/\[cpu\] turn (\d+) team (\d+) starts/g) || []).map((x) => x.match(/turn (\d+) team (\d+)/).slice(1).map(Number));
     let seen = 0, ain = 0, item = -1, lastNew = Date.now();
-    const t0 = Date.now(), total = NET_ITEMS.length * PER, plan = [];
+    const t0 = Date.now(), plan = [], span = NET_ITEMS.map((x) => x[2] || PER), total = span.reduce((a, b) => a + b, 0), edge = span.map((_, i) => span.slice(0, i + 1).reduce((a, b) => a + b, 0));
     const setItem = (k) => {
       const [fam, it] = NET_ITEMS[k];
-      for (const i of insts) lua(i, it ? `return tostring(MENTAT_TEST.exec{weapon="${it}"${it === "kUtilityGirder" ? ",girderLab=true" : ""}})` : "return tostring(MENTAT_TEST.exec{})");
+      for (const i of insts) lua(i, it ? `return tostring(MENTAT_TEST.exec{weapon="${it}"${it === "kUtilityGirder" ? ",girderLab=true" : ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](424205 + k) : ""}})` : "return tostring(MENTAT_TEST.exec{})");
       log("ITEM", fam, it || "(none: movement and the rest as they come)"); plan.push({ fam, item: it, fromTurn: seen });
     };
-    while (alive() && Date.now() - t0 < 50 * 60000 && ain < total) {
+    while (alive() && Date.now() - t0 < 100 * 60000 && ain < total) {
       const s = startsOf(), last = s.length ? s[s.length - 1] : null, turn = last ? last[0] : 0;
       if (turn <= seen) { if (Date.now() - lastNew > 240000) { log("no new turn for 240 s"); break; } await sleep(700); continue; }
       lastNew = Date.now(); seen = turn;
-      const k = Math.floor(ain / PER);
+      const k = edge.findIndex((e) => ain < e);
       if (k !== item && k < NET_ITEMS.length) { item = k; setItem(k); }
       ain++;
       log("TURN", turn, "team", last[1], "ai turn", ain, "of", total);
