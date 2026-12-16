@@ -601,8 +601,23 @@ ends it); no other process is ever closed or ended. When it is gone, and Steam h
 started as above. A game that cannot be ended (run as administrator, for one) gives up after 10 s with a note.
 
 **Menus and the demo.** Left alone at its main menu the game plays a demo match. It counts as `running`, not as a
-match; the note says to press a key on the PC. Setting up a match or a lobby is not possible from the phone: the note
-at the menu says to start one on the PC with a team that plays from the phone.
+match; the note says to press a key on the PC. A match is set up from the phone as section 11 (friends) and section 14
+(this player alone) say; both end the demo by themselves.
+
+**The game's own launcher.** Steam does not start the game: it starts `<game>\Launcher.exe`, a small settings window that
+waits for a click on **Play**. Nobody is at the PC to click it, so whoever asked Steam presses it (`src/launcher/play.h`,
+shared with Melange.exe's own Launch button):
+
+- Before Steam is asked, the launcher processes that run already are noted. Those are the player's: never touched.
+- Afterwards, one launcher that was not there before is looked for: a process whose full image path is
+  `<game>\Launcher.exe`. Its settings dialog is known by its control ids (Play is 1, and the settings 1008, 1017, 1020 and
+  1021 are beside it), not by its words, which may be translated; a message box has none of the settings.
+- `BM_CLICK` is posted to that button. No focus is taken, and no mouse or key is made up. The settings stay as the window
+  shows them, which is how they were saved.
+- One press for one request. The wait is over when the game runs, after 3 minutes, or, while Steam is updating the game,
+  after 30.
+- A launcher still on the screen 6 s later (the player's own, one run as administrator, one that did not take the press):
+  the note says "Press Play on your PC."
 
 ## 11. Playing with friends: lobbies and invites
 
@@ -951,3 +966,84 @@ paired phone has to count as that click, and nothing else may.
 
 So the rule that a **mod** cannot spend the host's money by itself holds as before. The rule was never a wall against the
 player's own programs.
+
+## 14. Playing a local match
+
+The player starts an offline match from the phone and plays it there: their own team, against one to three teams the
+computer plays (Mentat). Nothing is set up on the PC. Additive: protocol version 1.
+
+### The match
+
+- **One human team.** The game's Quick Game is started, which plays the player's own first team; every other team it would
+  bring is left out. The phone plays that team (`teams.ai` entry with persona `companion`, `seat: true`, no owner).
+- **The computer's teams** are `teams.ai` entries with a persona and a team name drawn from Mentat's catalogue.
+- **Time.** A phone's turn is 120 s at least. The match clock is lengthened by the same share, so a mode keeps about as
+  many turns before its water rises.
+- **Rules of its own.** The document is made for this one match and goes in front of the player's Landsraad draft and of
+  "Use these rules", neither of which is read or written: the match is the same whether that switch is on or off. The map
+  is named for this one start only. The game's own set-up (teams, map, style) is what it was afterwards.
+- Like every match with Mentat teams it counts for no statistics.
+
+**What is offered** is decided on the PC, from what is installed:
+
+- *Maps*: the game's own multiplayer maps and installed map packs' maps, by the name the game shows. Left out: maps hidden
+  in Melange, Survivor copies, and the game's random landscapes and objective maps, which a Quick Game cannot load.
+- *Modes*: the standard match, and each mode an enabled mod declares that gives a phone time to play. Left out, with the
+  reason in plain words: a mode with one clock per team for the whole match (Sandtide's `teamClockMs`: it runs while the
+  player orders and solves the puzzle, and one minute is one turn), and one that locks its turns shorter than 120 s.
+
+### Game side
+
+Oasis methods of the game (docs/oasis.md "Local matches"). The changing ones are refused with `[Oasis] ReadOnly=1`.
+
+| Name | Request | Reply |
+| --- | --- | --- |
+| `local.options` | `{}` | `{"v":1,"ready","code","modes":[{"id","title","blurb"}],"left":[{"title","why"}],"maps":[{"id","title","mod"}],"wormsMax","wormsTotal"}` |
+| `local.status` | `{}` | `{"v":1,"state":"none"\|"menu"\|"lobby"\|"match","match","ours","online","played","op":null\|{"name","seq","pending","error"}}` |
+| `local.start` | `{"opponents":1..3,"skill":1..3,"worms":1..8,"mode","map","replace"?}` | `local.status`, `op` pending until the match is on; a refusal is an Oasis error with `data.code` |
+| `local.end` | `{"match"}` | the same, until the game is back at its menus |
+
+- `match` names the running match (`""` for none). `replace` and `local.end` must name the match that runs **now**, or the
+  answer is `changed`: a match is only ever ended by someone who was looking at it. Neither ends an online match.
+- `ours`: the match was started by `local.start`. `played`: one has ended since the game started.
+- The PC takes no rules from the phone, only these ids and small numbers, and checks each.
+
+### App messages
+
+Helper to phone, on `sync` and when changed. A phone that gets neither shows nothing of this section, and a helper that
+never hears the commands below does nothing: an old app or an old helper simply lacks the feature.
+
+| Type | Fields |
+| --- | --- |
+| `local.options` | `ready`, `code`, `modes`, `left`, `maps`, `wormsMax`, `wormsTotal`, as above. Sent once the game has told them; the app keeps the last ones for a game that is closed |
+| `local` | `available` (false: this game's Melange is too old), `state` `"closed"\|"menu"\|"lobby"\|"match"\|"starting"\|"ending"`, `match`, `ours`, `online`, `played`, `note` (plain words) |
+
+Phone to helper, with `id` and acked:
+
+| Type | Fields |
+| --- | --- |
+| `local.start` | `opponents`, `skill`, `worms`, `mode`, `map` (`""`: surprise me), `replace`? (a `match`, only after the player confirmed) |
+| `local.end` | `match`, only after the player confirmed |
+
+| `ack.code` | Why |
+| --- | --- |
+| `ok` | Accepted. What happens next is told by `local` messages |
+| `in_match` | An offline match is on. The app asks whether to end it, then sends `replace` |
+| `online` | A match with other players is on: not ended from here |
+| `in_lobby` | Leave the lobby first |
+| `changed` | `replace` or `match` is not the match that runs now |
+| `busy` | A start, a lobby or a join is already under way |
+| `no_mentat` | Mentat is not installed, off, or too old to play from a phone |
+| `bad_mode`, `bad_map` | Not installed any more, or not offered. The app asks for a new pick |
+| `no_local` | Update Melange on the PC |
+| `failed` | Anything else |
+
+- **Game closed**: the helper starts it (section 10, with its limits) and the match follows as soon as the menus are up, at
+  most 5 minutes later. When the start fails, its note is the `local` note.
+- A command is good for one start: the app re-sends an unanswered one for 20 s at most, and a repeated `id` gets the same
+  `ack`.
+
+### Not here
+
+- **Two players on one phone.** Mentat plays one phone team on a PC, so a second player cannot take turns on the same phone.
+- **Setting up with AI** (section 13) proposes rules for Landsraad's draft, which this match does not use.
