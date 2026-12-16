@@ -228,7 +228,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
   const clear = weapon && target !== undefined ? clearShot(weapon, view.world, target) : null;
   const how = weapon && target !== undefined ? reachOf(weapon, view.world, target) : null;
   const shot = shotWords(clear, stops.length, !!options?.weapons.some((w) => usable(w, view.world) && clearShot(w, view.world)),
-    options?.finds ? { reach: how, level: weapon ? walkLevel(weapon, target) : 1 } : null);
+    options?.finds ? { reach: how, level: weapon ? walkLevel(weapon, target) : 1, searched: options.searched } : null);
   const status = planner.refused ? "refused" : planner.saved ? "ok" : planner.sending ? "sending" : "";
 
   return (
@@ -257,7 +257,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
               <button key={String(w.id)} class="chip" data-weapon={String(w.id)} aria-pressed={!moveOnly && same(w.id, plan.weapon)} disabled={!!no}
                 data-here={w.here ? String(!!clearShot(w, view.world)) : undefined} data-reach={r ?? undefined}
                 onClick={() => set({ weapon: w.id, move: false, picked: true, target: w.targets.some((x) => same(x, plan.target)) && (!w.here || stops.length > 0 || reachOf(w, view.world, plan.target) === r) ? plan.target : defaultTarget(w, view.world, options.worm) })}>
-                <WeaponIcon view={view} id={w.id} />{armName(view.arsenal, w.id, w.name)}{w.ammo >= 0 && <small> ×{w.ammo}</small>}{no && w.ammo !== 0 ? <small class="far"> {no}</small> : (r === "walk" || r === "look") && <small class="far"> walk</small>}
+                <WeaponIcon view={view} id={w.id} />{armName(view.arsenal, w.id, w.name)}{w.ammo >= 0 && <small> ×{w.ammo}</small>}{no && w.ammo !== 0 ? <small class="far"> {no}</small> : r === "look" && options.searched ? <small class="far"> may not reach</small> : (r === "walk" || r === "look") && <small class="far"> walk</small>}
               </button>
               );
             })}
@@ -307,7 +307,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
                     onClick={() => { set({ target: r.id, picked: true }); setSheet(false); }}>
                     <b class="grow">{r.name}</b>
                     <span class="hpbar" aria-label={`${r.hp} health`}><i style={{ width: `${Math.min(100, r.hp)}%` }} /></span>
-                    <small>{r.hp} hp · {r.near ? "near" : "far"}{weapon.here && !stops.length && { clear: " · clear shot", walk: " · walks closer", look: options?.finds ? " · no clear shot" : " · walk first", none: " · can't reach" }[reachOf(weapon, view.world, r.id) ?? "look"]}</small>
+                    <small>{r.hp} hp · {r.near ? "near" : "far"}{weapon.here && !stops.length && { clear: " · clear shot", walk: " · walks closer", look: options?.searched ? " · may not reach" : options?.finds ? " · no clear shot" : " · walk first", none: " · can't reach" }[reachOf(weapon, view.world, r.id) ?? "look"]}</small>
                   </button>
                 ))}
               </div>

@@ -206,7 +206,9 @@ Helper to phone:
   is true, for what the worm can hit after a walk, and sends the options again every few seconds with what it has so far.
   `walk`: targets with a shot from a place the worm can walk to, and in the same order `walkLevel`: the lowest level (1 to
   6) whose worm may walk that far. `none`: targets this weapon cannot hit, walk or not. A target in none of the three lists
-  is not known yet. `searched` true: the search is over, and nothing more comes; the helper reads the options until then.
+  is not known yet. `searched` true: the search is over, and nothing more comes; the helper reads the options until then. A
+  target that is in no list even then stays unknown: `none` is only said when every place was tried. The app says "may not
+  reach" for it, and never greys it.
 - The app offers the weapons with a shot from here first, then those that walk for it (marked), then the rest. One that can
   hit nobody is grey, says "can't reach" and cannot be chosen, as long as another can hit somebody and no stop is placed.
   The defaults prefer a pair in `here`, then one in `walk` (the last weapon used, else the Bazooka, else the first). The

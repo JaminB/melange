@@ -75,14 +75,16 @@ export interface TargetRow { id: Id; name: string; hp: number; colour: number; d
 /**
  * What becomes of the plan's shot, in plain words; "" when there is nothing to say. `clear`: from clearShot. `finds`: from a
  * PC that finds the shot by itself, how the weapon gets at the target and the level its walk asks for; null from one that skips.
+ * `searched`: its search is over, and what it did not find is not known.
  */
-export function shotWords(clear: boolean | null, stops: number, anyClear: boolean, finds: { reach: Reach; level: number } | null = null): { text: string; walk: boolean } {
+export function shotWords(clear: boolean | null, stops: number, anyClear: boolean, finds: { reach: Reach; level: number; searched?: boolean } | null = null): { text: string; walk: boolean } {
   if (finds && (stops || clear === false)) {
     if (stops) return { text: "Shoots after the walk. With no clear shot from there, it looks for one close by.", walk: false };
     if (finds.reach === "walk")
       return { text: finds.level > 1 ? `Walks closer to shoot. That takes level ${finds.level} or better; below it, your worm takes another shot.`
         : "Walks closer first, then shoots.", walk: false };
     if (finds.reach === "none") return { text: "Can't hit this one. Your worm will use another weapon or go for another target.", walk: true };
+    if (finds.searched) return { text: "May not reach. Your worm looks again on its turn, and takes another shot if it can't.", walk: false };
     return { text: "No clear shot from here. Looking for a spot to shoot from…", walk: false };
   }
   if (stops) return { text: "Shoots after the walk, if it can see the target from there. If not, it skips the turn.", walk: false };

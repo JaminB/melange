@@ -15,14 +15,15 @@ export interface Turn { turn: string; phase: Phase; yours: boolean; msLeft: numb
 /**
  * `targets`: every enemy that can be ordered. `here`: those with a shot from where the worm stands; null while unknown.
  * From a PC that finds shots by itself also `walk`: those it can hit after walking, with the level each asks for, and
- * `none`: those it cannot hit. A target in none of the lists is still being looked at.
+ * `none`: those it cannot hit. A target in none of the lists is still being looked at;
+ * once `searched`, it is not known whether it can be hit, and it is never shown as impossible.
  */
 export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null; walk?: { id: Id; level: number }[]; none?: Id[] }
 /**
  * `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. `finds`: an attack order finds its
  * shot by itself: the worm walks for it, or something else is used.
  */
-export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean }
+export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean }
 export interface Puzzle { turn: string; puzzle: string; fen: string; moves: string[]; msLeft: number; at: number }
 /** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
 export interface Result {
@@ -117,7 +118,7 @@ export function options(m: Raw): Options | null {
     const walk = w.walk === undefined ? {} : { walk: ids(w.walk).map((t, i) => ({ id: t, level: Math.min(6, Math.max(1, num(levels[i], 1))) })) };
     weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }) });
   }
-  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true };
+  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true };
 }
 
 export function puzzle(m: Raw, now: number): Puzzle | null {

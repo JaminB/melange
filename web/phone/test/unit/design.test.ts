@@ -81,6 +81,8 @@ test("a PC that finds shots by itself: what each weapon can do decides the order
   assert.match(says({ reach: "walk", level: 4 }), /level 4 or better/);
   assert.match(says({ reach: "none", level: 1 }), /another weapon/);
   assert.match(says({ reach: "look", level: 1 }), /Looking for a spot/);
+  assert.match(says({ reach: "look", level: 1, searched: true }), /^May not reach/, "the search is over and did not find out");
+  assert.equal(barred(sheep, [bazooka, sheep], w, 0), "", "not known is never grey");
   for (const how of ["walk", "none", "look"] as const) for (const stops of [0, 2]) assert.doesNotMatch(says({ reach: how, level: 1 }, stops), /skip/, "it no longer skips");
   assert.match(shotWords(false, 2, true).text, /skips/, "an older PC still does");
 });
@@ -101,6 +103,8 @@ test("the options and the result carry it, and an older PC's still read", () => 
   assert.deepEqual(o.weapons[0]!.walk, [{ id: 4, level: 3 }]);
   assert.deepEqual(o.weapons[0]!.none, [5]);
   assert.equal(o.weapons[1]!.walk, undefined);
+  assert.equal(o.searched, false);
+  assert.equal(parseOptions({ turn: "1:1", worm: 0, finds: true, searched: true, weapons: [] })!.searched, true);
   assert.equal(parseOptions({ turn: "1:1", worm: 0, weapons: [] })!.finds, false);
   const r = parseResult({ turn: "1:1", fired: true, weapon: "b", target: 5, closer: true, asked: { weapon: "a", target: 4 }, why: "reach", reason: "fallback_shot" })!;
   assert.deepEqual([r.target, r.closer, r.asked, r.why], [5, true, { weapon: "a", target: 4 }, "reach"]);
