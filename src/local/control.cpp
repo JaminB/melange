@@ -18,6 +18,7 @@
 #include "net/lobby_control.h"
 #include "net/net.h"
 #include "rules/apply.h"
+#include "rules/draft.h"
 #include "rules/registry.h"
 #include "teams/apply.h"
 
@@ -38,6 +39,8 @@ struct Job {
     rules::Resolved rules;
     std::string map;
     bool vanilla = false;
+    const char* source = rules::kSourcePhone;
+    rules::local::Line line{1, 0, 1};   // the teams it has to get
 } g_job;
 Op g_op;
 bool g_ours = false, g_played = false;
@@ -66,7 +69,7 @@ ULONGLONG InStep() { return GetTickCount64() - g_job.stepAt; }
 
 void Finish(const char* error, const std::string& detail = {}) {
     if (*error && g_job.kind == Job::Kind::Start) {
-        rules::DisarmPhone();
+        rules::DisarmLocal();
         char key[128] = {};
         if (levels::Armed(key, sizeof key) && g_job.map == key) levels::Disarm();
     }
@@ -91,7 +94,7 @@ std::string Refuse(std::string* why, const char* code, const char* text) {
 }
 
 // The map may be gone from the list a moment later (a pack switched off): looked up again at every start.
-std::vector<Map> Maps() {
+std::vector<Map> ListMaps() {
     std::vector<Map> out;
     const int n = levels::List(nullptr, 0, true);
     std::vector<levels::LevelInfo> all(static_cast<size_t>(std::max(n, 0)));
@@ -164,9 +167,10 @@ void StepStart() {
         if (!levels::LevelHookReady() || !erg::quickstart::Available()) return;
         if (!fe::LevelDetails(g_job.map.c_str(), nullptr)) return Finish("bad_map", "the map is not registered any more");
         g_job.vm = lua50::ContextSerial();
-        rules::ArmPhone(g_job.rules);
+        // One person: the Quick Game, whose computer team is left out. More: the game's own start for that many people.
+        rules::ArmLocal(g_job.rules, g_job.source, g_job.line.humans);
         KeepStyle();
-        if (!erg::quickstart::PostQuickGame()) return Finish("not_started", "the Quick Game could not be started");
+        if (!erg::quickstart::PostQuickGame(erg::quickstart::kModes[g_job.line.humans - 1])) return Finish("not_started", "the Quick Game could not be started");
         Next(3);
         break;
     default:
@@ -179,7 +183,11 @@ void StepStart() {
         const teams::Roster ro = teams::CurrentRoster();
         int humans = 0, phone = 0;
         for (int i = 0; i < ro.n; ++i) ro.slots[i].ai ? phone += ro.slots[i].persona == "companion" : ++humans;
-        if (!m || m->source != rules::kSourcePhone || !ro.ok || phone != 1 || humans != 0)
+        const rules::local::Line& l = g_job.line;
+        bool got = m && m->hash16 == g_job.rules.hash16 && m->source == g_job.source;
+        if (g_job.source == rules::kSourcePhone) got = got && ro.ok && phone == 1 && humans == 0;
+        else if (l.ai > 0) got = got && ro.ok && humans == l.humans - l.seats && ro.n - humans == l.ai;   // without computer teams there is no roster
+        if (!got)
             return Finish("not_started", "the match did not get its teams: " + (ro.error.empty() ? std::string("see the log") : ro.error));
         Finish("");
         break;
@@ -212,6 +220,16 @@ void OnFrame() {
     else StepEnd();
 }
 
+std::string PickMap(const std::string& map, uint32_t seed, Map* out, std::string* why) {
+    const std::vector<Map> maps = ListMaps();
+    if (maps.empty()) return Refuse(why, "bad_map", "no map can be played");
+    const auto it = map.empty() ? maps.begin() + static_cast<std::ptrdiff_t>((seed ^ (seed >> 15)) % maps.size())
+                                : std::find_if(maps.begin(), maps.end(), [&](const Map& m) { return m.id == map; });
+    if (it == maps.end()) return Refuse(why, "bad_map", "that map is not installed any more");
+    *out = *it;
+    return "";
+}
+
 std::string Common(std::string* why) {
     if (!rules::ApplyReady() || !levels::Enabled()) return Refuse(why, "no_rules", "match rules or the level list are off in this Melange");
     if (g_job.kind != Job::Kind::Idle || lc::Busy() || levels::test::Busy()) return Refuse(why, "busy", "another start is under way");
@@ -228,7 +246,7 @@ Options ReadOptions() {
     else o.code = rules::local::Missing(*reg);
     if (!o.code.empty()) return o;
     o.modes = rules::local::ModesFor(*reg);
-    o.maps = Maps();
+    o.maps = ListMaps();
     o.ready = !o.modes.modes.empty() && !o.maps.empty();
     if (!o.ready) o.code = "no_rules";
     return o;
@@ -266,11 +284,8 @@ std::string Start(const rules::local::Ask& ask, const std::string& map, const st
     if (lobby::Current() || Online()) return Refuse(why, "in_lobby", "leave the lobby first");
     const std::shared_ptr<const rules::Registry> reg = rules::Current();
     if (!reg) return Refuse(why, "no_rules", "the rules are not ready yet");
-    const std::vector<Map> maps = Maps();
-    if (maps.empty()) return Refuse(why, "bad_map", "no map can be played");
-    const auto it = map.empty() ? maps.begin() + static_cast<std::ptrdiff_t>((ask.seed ^ (ask.seed >> 15)) % maps.size())
-                                : std::find_if(maps.begin(), maps.end(), [&](const Map& m) { return m.id == map; });
-    if (it == maps.end()) return Refuse(why, "bad_map", "that map is not installed any more");
+    Map at;
+    if (std::string e = PickMap(map, ask.seed, &at, why); !e.empty()) return e;
     rules::Resolved r;
     std::string text;
     if (std::string e = rules::local::Compose(ask, *reg, &r, &text); !e.empty()) {
@@ -279,12 +294,53 @@ std::string Start(const rules::local::Ask& ask, const std::string& map, const st
     }
     g_job = Job{};
     g_job.rules = std::move(r);
-    g_job.map = it->id;
-    g_job.vanilla = !it->mod;
+    g_job.map = at.id;
+    g_job.vanilla = !at.mod;
     g_job.quitVm = now.empty() ? 0 : lua50::ContextSerial();
     Begin(Job::Kind::Start, "start", kStartMs);
     LOG_INFO("[local] %d opponent(s), skill %d, %d worms, %s on %s%s", ask.opponents, ask.skill, ask.worms, g_job.rules.mode.c_str(),
              g_job.map.c_str(), g_job.quitVm ? ", ending the match that is on" : "");
+    return "";
+}
+
+std::vector<Map> Maps() { return levels::Enabled() ? ListMaps() : std::vector<Map>(); }
+
+std::string CanStart() {
+    if (std::string e = Common(nullptr); !e.empty()) return e;
+    if (RealMatch()) return Online() ? "online" : "in_match";
+    if (lobby::Current() || Online()) return "in_lobby";
+    // (a demo running behind the menus is ended by the start)
+    return Attract() || (fe::AtFrontend() && !fe::Loading()) ? "" : "wrong_menu";
+}
+
+std::string StartDraft(int humans, const std::string& map, std::string* why) {
+    if (std::string e = Common(why); !e.empty()) return e;
+    if (RealMatch()) return Online() ? Refuse(why, "online", "a match with other players is on") : Refuse(why, "in_match", "a match is on");
+    if (lobby::Current() || Online()) return Refuse(why, "in_lobby", "leave the lobby first");
+    const std::shared_ptr<const rules::Registry> reg = rules::Current();
+    const rules::DraftFile d = rules::Draft();
+    if (!reg) return Refuse(why, "no_rules", "the rules are not ready yet");
+    rules::Resolved r;
+    if (d.doc.empty()) return Refuse(why, "not_valid", "there are no rules to play");
+    if (const auto problems = rules::ValidateText(d.doc, *reg, &r); !problems.empty()) {
+        if (why) *why = problems.front().path + ": " + problems.front().message;
+        return "not_valid";
+    }
+    rules::local::Line line;
+    if (std::string e = rules::local::LineUp(r.canonical, humans, &line, why); !e.empty()) return e;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    Map at;
+    if (std::string e = PickMap(map, static_cast<uint32_t>(now.QuadPart), &at, why); !e.empty()) return e;
+    g_job = Job{};
+    g_job.rules = std::move(r);
+    g_job.map = at.id;
+    g_job.vanilla = !at.mod;
+    g_job.source = rules::kSourceDraft;
+    g_job.line = line;
+    Begin(Job::Kind::Start, "start", kStartMs);
+    LOG_INFO("[local] the draft: %d team(s) of people, %d computer or phone team(s), %s on %s", humans, line.ai - line.seats, g_job.rules.mode.c_str(),
+             g_job.map.c_str());
     return "";
 }
 

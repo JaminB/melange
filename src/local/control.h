@@ -5,6 +5,8 @@
 
 #include "rules/local_match.h"
 
+// Local matches Melange starts itself, the way the game's Quick Game goes, with rules and a map for that one start: the
+// phone's (below) and a mod's (wum.rules.start, StartDraft).
 // A local match started and ended from the phone (docs/phone-protocol.md section 14): the player's own team, played from
 // the phone, against computer teams. It goes the way the game's Quick Game goes, with rules and a map for that one start;
 // the player's draft, the "use these rules" switch and the game's own set-up are never written. All functions: main thread.
@@ -41,6 +43,13 @@ Status Read();
 // `map` "": one of the maps at random. `replace`: the match to end first, as Read().match named it.
 std::string Start(const rules::local::Ask& ask, const std::string& map, const std::string& replace, std::string* why);
 std::string End(const std::string& match, std::string* why);
+// The draft as a match now, whatever the local switch says: `humans` teams played by people on this PC (the player's own
+// first), the draft's computer teams after them. Only from the menus: it never ends a match. Codes as above without
+// `replace`, and not_valid, no_teams, too_many_teams.
+std::string StartDraft(int humans, const std::string& map, std::string* why);
+// "" when StartDraft could go ahead from here, else why not (wrong_menu while the menus load).
+std::string CanStart();
+std::vector<Map> Maps();   // what `map` may name, by title
 
 void Install();   // subscribes the per-frame step
 }  // namespace melange::local
