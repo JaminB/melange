@@ -434,7 +434,7 @@ async function net(tag) {
     const t0 = Date.now(), plan = [], span = NET_ITEMS.map((x) => x[2] || PER), total = span.reduce((a, b) => a + b, 0), edge = span.map((_, i) => span.slice(0, i + 1).reduce((a, b) => a + b, 0));
     const setItem = (k) => {
       const [fam, it] = NET_ITEMS[k];
-      for (const i of insts) lua(i, it ? `return tostring(MENTAT_TEST.exec{weapon="${it}"${it === "kUtilityGirder" ? ",girderLab=true" : ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](424205 + k) : ""}})` : "return tostring(MENTAT_TEST.exec{})");
+      for (const i of insts) lua(i, it ? `return tostring(MENTAT_TEST.exec{weapon="${it}"${it === "kUtilityGirder" ? ",girderLab=true" : ""}${TESTTURN[it] && !E.NATURAL ? TESTTURN[it](424205 + k) : ""}${/Sheep/.test(it) ? ",stance=\"here\"" : ""}})` : "return tostring(MENTAT_TEST.exec{})");
       log("ITEM", fam, it || "(none: movement and the rest as they come)"); plan.push({ fam, item: it, fromTurn: seen });
     };
     while (alive() && Date.now() - t0 < 100 * 60000 && ain < total) {
