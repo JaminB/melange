@@ -63,7 +63,7 @@ const FRAMETIME_LUA = String.raw`
 local B = {ownai = {}, other = {}, all = {}}
 local N = {ownai = 0, other = 0, all = 0}
 local MAXMS = {ownai = 0, other = 0, all = 0}
-local last, phase = nil, "other"
+local last, phase, turnIdx, inmatch = nil, "other", 0, false
 local function put(k, ms)
   local b = math.min(math.floor(ms), 999)
   B[k][b] = (B[k][b] or 0) + 1
@@ -72,16 +72,19 @@ local function put(k, ms)
 end
 wum.events.on("melange.turn", function(e)
   phase = (e.pilot and e.ai) and "ownai" or "other"
+  turnIdx = e.index or 0
+  if not inmatch then inmatch = true; last = nil end
+  wum.log.info("turnevt " .. wum.json.encode({index = e.index, team = e.team, mine = e.mine, ai = e.ai, pilot = e.pilot, fallback = e.fallback}))
 end)
-wum.events.on("melange.match.end", function() phase = "other" end)
+wum.events.on("melange.match.end", function() phase = "other"; inmatch = false; last = nil end)
 wum.events.on("melange.frame", function()
   local now = wum.peer.now()
-  if last then
+  if last and inmatch then
     local dt = now - last
     if dt >= 0 and dt < 60000 then
       put("all", dt)
       put(phase, dt)
-      if dt > 150 then wum.log.info("ft-big " .. string.format("%.1f", dt) .. " " .. phase) end
+      if dt > 150 then wum.log.info("ft-big " .. string.format("%.1f", dt) .. " " .. phase .. " turn " .. turnIdx) end
     end
   end
   last = now
@@ -116,7 +119,7 @@ export function stage({ force = false } = {}) {
   const out = {};
   const mark = `${root}/.stamp`;
   const mentatSrc = `${PLUG}/plugins/mentat/mod`;
-  const stamp = j({ ls: gitHead(LS_WT), mentat: gitHead(PLUG), kindjal: gitRev("kindjal-1.6"), fold: gitRev("foldspace-1.2") });
+  const stamp = j({ ls: gitHead(LS_WT), mentat: gitHead(PLUG), kindjal: gitRev("kindjal-1.6"), fold: "steam-1.1.0" });
   const fresh = !force && fs.existsSync(mark) && fs.readFileSync(mark, "utf8") === stamp;
   fs.mkdirSync(root, { recursive: true });
   if (!fresh) {
@@ -125,7 +128,9 @@ export function stage({ force = false } = {}) {
     fs.cpSync(mentatSrc, `${root}/mentat`, { recursive: true });
     setSpec(`${root}/mentat`, (s) => { s.melange.range = ">=0.20.0"; });       // the 0.21 build still reports 0.20.0
     gitArchive("kindjal-1.6", "plugins/kindjal/mod", `${root}/kindjal`);
-    gitArchive("foldspace-1.2", "plugins/foldspace/mod", `${root}/foldspace`);
+    // the git branch holds no built levels (assets/levels): the Steam folder's Foldspace 1.1.0 has them
+    fs.rmSync(`${root}/foldspace`, { recursive: true, force: true });
+    fs.cpSync("C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace", `${root}/foldspace`, { recursive: true });
     for (const p of ["kanly", "holo", "choam"]) { fs.rmSync(`${root}/${p}`, { recursive: true, force: true }); fs.cpSync(`${PLUG}/plugins/${p}/mod`, `${root}/${p}`, { recursive: true }); }
     writeAiwatch(root, { setup: "gt-net-pair", arm: "net", allTurns: true });
     writeFrametime(root);
@@ -303,17 +308,19 @@ const freeGb = () => { try { const r = spawnSync("powershell", ["-NoProfile", "-
 async function play(cfg, c) {
   const { L, insts, H, G, key, log, mlog, alive, q, shot, check, OUT } = c;
   const owner = cfg.phase === "base" ? null : (cfg.phase === "n2" || cfg.phase === "n10" ? null : G);
-  const handled = new Set();
+  const handled = new Set(), baseMap = new Map();
   const st = { shots: 0, shotFails: 0, mash: 0, silent: [], stop: null, aiTurns: 0, humanTurns: 0 };
-  let lastNew = Date.now(), lastAlive = 0, seenEnded = 0, unfocused = false, notepad = null;
+  let lastNew = Date.now(), lastAlive = 0, lastLoad = 0, seenEnded = 0, unfocused = false, notepad = null;
   const silentTurns = new Set(cfg.fall);
   const t0 = Date.now();
   const maxMs = 66 * 60000 - (Date.now() - t0);
   const fire = async (inst, turn) => {
     for (let k = 0; k < 3; k++) {
       await sleep(k === 0 ? 4000 : 2500);
-      const cur = [...cpuTurns(mlog(inst)).values()].pop();
-      if (!cur || cur.turn !== turn || cur.ended) return false;                 // never press after the turn has ended
+      if (cfg.phase !== "base") {
+        const cur = [...cpuTurns(mlog(inst)).values()].pop();
+        if (!cur || cur.turn !== turn || cur.ended) return false;                 // never press after the turn has ended
+      }
       const r = await pt(["turn", "fire", "--lease", L, "--inst", inst, "--via", "auto", "--power", String(300 + 300 * ((turn * 7) % 5)), "--max-shots", "1", "--force", "--sec", "30"], { timeoutSec: 80, quiet: true });
       if (r.ok) { st.shots++; return true; }
       if (/not in a match|not the active/.test(r.why || "")) return false;
@@ -332,11 +339,18 @@ async function play(cfg, c) {
   };
   while (alive() && Date.now() - t0 < maxMs) {
     const logs = { [H]: mlog(H), [G]: mlog(G) };
-    const turns = cpuTurns(logs[H]);
+    const turns = cfg.phase === "base" ? baseMap : cpuTurns(logs[H]);
+    if (cfg.phase === "base") await baseTurns(L, H, G, turns, key);     // a match without a roster has no [cpu] lines: the probe says whose turn it is
     const list = [...turns.values()].sort((a, b) => a.turn - b.turn);
     const ended = list.filter((t) => t.ended).length;
     if (ended > seenEnded) { seenEnded = ended; lastNew = Date.now(); }
     if (cfg.phase !== "base" && !st.sawAi && list.some((t) => t.kind === "computer")) st.sawAi = true;
+    st.ended = ended;
+    if (Date.now() - lastLoad > 120000) {
+      lastLoad = Date.now();
+      const n = Number(spawnSync("powershell", ["-NoProfile", "-c", "@(Get-Process WormsMayhem -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }).stdout.trim());
+      (st.gamesRunning ||= []).push(n);
+    }
     if (ended >= cfg.turns && list.every((t) => t.ended || t.turn === list[list.length - 1].turn)) { st.stop = `${ended} turns ended`; break; }
     if (Date.now() - lastNew > 300000) { st.stop = "no new turn for 300 s"; break; }
     if (Date.now() - lastAlive > 10000) {
@@ -346,8 +360,9 @@ async function play(cfg, c) {
     }
     const cur = list[list.length - 1];
     if (cur && !cur.ended && !handled.has(cur.turn)) {
-      handled.add(cur.turn);
       const mine = cur.owner === key[H] ? H : cur.owner === key[G] ? G : null;
+      if (cur.kind === "human" && !mine && cfg.phase === "base") { await sleep(500); continue; }    // the probe has not shown whose machine plays it yet
+      handled.add(cur.turn);
       if (cur.kind === "human" && mine) {
         st.humanTurns++; log("TURN", cur.turn, "team", cur.team, "human on", mine);
         fire(mine, cur.turn).then((ok) => log("shot", cur.turn, ok));
@@ -362,6 +377,20 @@ async function play(cfg, c) {
   }
   if (unfocused && notepad?.pid) { try { process.kill(notepad.pid); } catch { /* gone */ } }
   return st;
+}
+/** No-roster match: fills `turns` (the cpuTurns shape) from the two probes: a turn is "started" when a probe shows it, "ended" once a later one shows. */
+async function baseTurns(L, H, G, turns, key) {
+  const r = await pt(["turn", "state", "--lease", L], { quiet: true, timeoutSec: 30 });
+  let top = 0;
+  for (const [inst, b] of Object.entries(r.byInst || {})) {
+    if (!b || b.scene !== "match" || !b.turn) continue;
+    top = Math.max(top, b.turn);
+    const t = turns.get(b.turn) || { turn: b.turn, team: b.team, kind: "human", owner: null, simT: b.tick };
+    if (b.localTurn) t.owner = key[inst];
+    t.team = b.team;
+    turns.set(b.turn, t);
+  }
+  for (const t of turns.values()) if (t.turn < top) { t.ended = true; t.inputs = t.inputs ?? 1; }
 }
 const ltxMentat = (L, i, code) => lua(L, i, code, { mod: "mentat" }).catch((e) => String(e.message));
 
@@ -442,6 +471,11 @@ export function frameStats(recs) {
   out.big = big.slice(0, 40);
   return out;
 }
+export function turnEvents(recs) {
+  const ev = recs.filter((r) => r.cat === "mod" && typeof r.msg === "string" && r.msg.startsWith("turnevt {")).map((r) => { try { return JSON.parse(r.msg.slice(8)); } catch { return null; } }).filter(Boolean);
+  const aiOwn = ev.filter((e) => e.pilot), aiAll = ev.filter((e) => e.ai);
+  return { n: ev.length, ai: aiAll.length, ownerAi: aiOwn.length, ownerAiMineFalse: aiOwn.filter((e) => e.mine === false && e.ai === true).length, aiMineTrue: aiAll.filter((e) => e.mine === true).length, fallback: ev.filter((e) => e.fallback).map((e) => e.index) };
+}
 export function panicCount(text) {
   // [watch] lines that show the throttle going paused=1 (every turn boundary pauses too: compare with the no-AI baseline the same way)
   let n = 0, was = 0, pauses = [];
@@ -471,6 +505,7 @@ export function analyze(dir) {
       frame: frameStats(recs), panic: panicCount(texts[i]),
       luaErrors: recs.filter((r) => (r.lvl === "error" || /lua error|Lua error/.test(r.msg || "")) && r.cat === "mod").length,
       fallbackOn: (texts[i].match(/\[cpu\] fallback on/g) || []).length, fallbackOff: (texts[i].match(/\[cpu\] fallback off/g) || []).length, alive: (texts[i].match(/\[cpu\] alive:/g) || []).length,
+      turnEvents: turnEvents(recs),
       lockDrops: (texts[i].match(/\[pilot\] lock: dropped/g) || []).length, lockSummaries: texts[i].split("\n").filter((l) => /\[pilot\] lock: turn/.test(l)).map((l) => l.replace(/^.*lock: /, "")).slice(0, 20),
       bad: texts[i].split("\n").filter((l) => /TurnEndValFailed|MissingTurnEndVal|InvalidValTimestamp|NETWORK TIMES NOT IN SYNC|DESYNC/.test(l)).slice(0, 5).map((l) => l.slice(0, 200)),
       rulesApplied: (texts[i].match(/\[rules\] applied (\w{16})/g) || []).slice(-1),
