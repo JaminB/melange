@@ -1259,14 +1259,15 @@ void TestPlay(const std::wstring& dir) {
 
     // An update that ends early: the launcher comes only some time after it, later than the first wait.
     play::Limits slow;
-    slow.waitMs = 7000;
+    slow.waitMs = 12000;   // the update ends more than 5 s before the first wait would, the launcher opens after it, 6 s in hand
     const ULONGLONG t1 = GetTickCount64();
     size_t polls = 0;
-    std::thread later([&] { Sleep(7600); open(game); });
-    const play::Result after = play::PressWhenUp(game, mine, slow, up, [&] { ++polls; return GetTickCount64() - t1 < 1900; });
+    std::thread later([&] { Sleep(12600); open(game); });
+    const play::Result after = play::PressWhenUp(game, mine, slow, up, [&] { ++polls; return GetTickCount64() - t1 < 6500; });
     later.join();
+    const size_t most = static_cast<size_t>((GetTickCount64() - t1) / 1000) + 2;
     Expect(after == play::Result::Pressed, "after an update the wait starts again");
-    Expect(polls >= 3 && polls <= 12, "Steam is asked now and then: " + std::to_string(polls));
+    Expect(polls >= 3 && polls <= most, "Steam is asked now and then: " + std::to_string(polls));
     Expect(WaitFor([&] { return pc.Probe().running; }), "and the game starts");
     pc.Kill();
     Expect(WaitFor([&] { return !pc.Probe().running && play::Launchers(game) == mine; }), "closed again");
@@ -1428,6 +1429,7 @@ struct SocialPc {
     int aiReads = 0;
     bool hasLocal = false, localPending = false, localPlayed = false;   // local.*; false: an older game
     std::string localState = "menu", localMatch, localError, localRefuse;
+    int localStale = 0;                                // local.status answers as before the last call this many more times
     bool localLost = false;                            // the next start is made, but its answer does not arrive
     std::vector<std::string> localCalls;
     int localSeq = 0, optionReads = 0;
@@ -1528,9 +1530,10 @@ struct SocialPc {
             jm::Obj r;
             r.Int("v", 1).Str("state", localState).Str("match", localMatch).Bool("ours", !localMatch.empty()).Bool("online", false).Bool("played", localPlayed);
             if (localSeq) {
+                const bool old = method == "local.status" && localStale > 0 && localStale--;
                 jm::Obj op;
-                op.Str("name", localOp).Int("seq", localSeq).Bool("pending", localPending);
-                if (!localError.empty()) op.Str("error", localError);
+                op.Str("name", localOp).Int("seq", localSeq - old).Bool("pending", !old && localPending);
+                if (!old && !localError.empty()) op.Str("error", localError);
                 r.Raw("op", op.End());
             }
             *o = P(r.End());
@@ -2127,9 +2130,22 @@ void TestLocal(const std::wstring& dir) {
     Expect(S(m, "state") == "match" && Has(S(m, "note"), "paused"), "local: a paused match does not end, and the phone is told why: " + S(m, "note"));
     pc.localError.clear();
     Expect(pc.Send("local.end", R"("match":"9-1")") == "ok" && S(local(), "note").empty(), "local: asked again");
-    pc.localPending = false, pc.localState = "menu", pc.localMatch.clear(), pc.localPlayed = true;
+    pc.localStale = 1, pc.localPending = false, pc.localError = "paused";
+    run(3000);
+    Expect(Has(S(local(), "note"), "paused"), "local: an answer from before the order does not lose the reason");
+    pc.localMatch = "9-2";
+    run(1500);
+    Expect(S(local(), "note").empty(), "local: another match: the note about the paused one goes");
+    pc.localError.clear();
+    Expect(pc.Send("local.end", R"("match":"9-2")") == "ok", "local: and that one is ended");
+    pc.localPending = false, pc.localError = "paused";
+    run(1500);
+    Expect(Has(S(local(), "note"), "paused"), "local: paused as well");
+    pc.localState = "menu", pc.localMatch.clear(), pc.localPlayed = true;
     run(1500);
     Expect(S(local(), "state") == "menu" && B(local(), "played"), "local: over: the same again is offered");
+    Expect(S(local(), "note").empty(), "local: no match: nothing is paused: " + S(local(), "note"));
+    pc.localError.clear();
 
     pc.Send("local.start", pick);
     pc.localPending = false;
@@ -2264,7 +2280,9 @@ void TestChat(const std::wstring& dir) {
     Expect(anna.Friends().size() == 2 && ben.Friends().size() == 1, "chat: linked");
     Expect(N(chat(anna), "peers") == 0 && say(anna, R"("k":"line","l":"ready")") == "nobody", "chat: nobody to talk to outside a lobby");
 
-    // Anna hosts, Ben joins: they become peers by themselves.
+    // Anna hosts, Ben joins: they become peers by themselves. The lobby's id is a long one, as Steam's are: a short one
+    // ("L1") turns up in sealed text by chance.
+    steam.next = 109775240;
     anna.Send("lobby.host", "\"max\":4");
     run(2000);
     const std::string lobby = anna.LobbyOf();
@@ -2273,7 +2291,7 @@ void TestChat(const std::wstring& dir) {
     run(3000);
     Expect(N(chat(anna), "peers") == 1 && N(chat(ben), "peers") == 1, "chat: two linked friends at one table are peers");
     Expect(!Has(onWire, "hi") || Has(onWire, "melange-chat"), "chat: the hi is a sealed card");
-    Expect(!Has(onWire, lobby) && !Has(onWire, "\"k\""), "chat: nothing readable on the wire: " + onWire.substr(0, 200));
+    Expect(lobby.size() > 8 && !Has(onWire, lobby) && !Has(onWire, "\"k\"") && !Has(onWire, "\"k\\\""), "chat: nothing readable on the wire: " + onWire.substr(0, 200));
 
     onWire.clear();
     Expect(say(anna, R"("k":"line","l":"ready")") == "ok", "chat: a quick line");
@@ -3062,10 +3080,17 @@ void TestHelper(const std::wstring& dir) {
         Expect(!d.Next("status").empty() && WaitFor([&] { return B(status(), "direct"); }), "direct: in use before a code for a different phone");
         d.Send(R"({"type":"ping"})");   // well within its silence limit: only the code may close it below
         Expect(!d.Next("pong").empty(), "direct: heard just before the code");
+        // Heard all the while, however long the helper takes: silence cannot be what closes it.
+        ULONGLONG pinged = 0;
+        auto heard = [&] {
+            if (GetTickCount64() - pinged < 300 || d.wire->Closed()) return;
+            pinged = GetTickCount64();
+            d.Send(R"({"type":"ping"})");
+        };
         ph::WriteRequest(data, "pair");
         std::string next;
-        Expect(WaitFor([&] { return !(next = S(status(), "link")).empty(); }, 1500), "a code for a different phone, while direct");
-        Expect(WaitFor([&] { return d.wire->Closed() && !B(status(), "direct"); }, 500), "direct: a code for a different phone closes the paired phone's channel");
+        Expect(WaitFor([&] { heard(); return !(next = S(status(), "link")).empty(); }, 20000), "a code for a different phone, while direct");
+        Expect(WaitFor([&] { heard(); return d.wire->Closed() && !B(status(), "direct"); }, 20000), "direct: a code for a different phone closes the paired phone's channel");
         // The same phone takes the code: it stays the paired one, with the new join token.
         auto field = [&](const std::string& k) {
             const size_t at = next.find("&" + k + "=");
@@ -3073,7 +3098,13 @@ void TestHelper(const std::wstring& dir) {
             return at == std::string::npos ? std::string() : Str64(next.substr(from, end == std::string::npos ? end : end - from));
         };
         const std::string j2 = field("j"), s2 = field("s");
+        Expect(j2.size() == 16 && s2.size() == 16, "the code's link was read: " + next);
         phone.ws.Close();
+        Expect(WaitFor([&] {
+                   std::lock_guard lk(relay.mx);
+                   return relay.joinHash == cr::B64(cr::Sha256(j2));
+               }, 20000),
+               "the helper is in the room with the code's J");
         Expect(phone.Join(cfg.relayUrl, room, j2) && phone.Hello(helperPub, s2).empty(), "the paired phone takes the new code itself");
         Expect(WaitFor([&] { return S(status(), "link").empty() && B(status(), "paired"); }), "and the code is used");
         j = j2;
@@ -3231,6 +3262,7 @@ void TestHelper(const std::wstring& dir) {
     Expect(relay.leaked == 0, "nothing readable crossed the relay");
     std::string log;
     L::ReadAll(data + L"\\phone.log", &log);
+    Expect(!secret.empty() && !j.empty() && !jOwn.empty() && !launch.empty(), "the secrets to look for are known");
     Expect(!log.empty() && !Has(log, cr::B64(secret)) && !Has(log, cr::B64(j)) && !Has(log, cr::B64(jOwn)) && !Has(log, launch), "no secrets in the log");
 
     // Quit while a code is on the screen: the link must not stay behind in status.json.

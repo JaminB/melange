@@ -197,11 +197,19 @@ void Social::LocalAdvance() {
     else if (!NotYet(code) || now - localGoal_.tried >= static_cast<uint64_t>(t_.joinMs)) LocalFailed(WordsFor(code));
 }
 
+// The match it was said about is over, or another one is on.
+void Social::ForgetEnd() {
+    if (!localEndNote_.empty() && localNote_ == localEndNote_) localNote_.clear();
+    localEndNote_.clear();
+}
+
 void Social::LocalTick() {
     const uint64_t now = Now();
     if (!io_.gameUp()) {
         local_ = {};
         localAt_ = localOptionsAt_ = 0;
+        localEnd_ = -1;   // a game started again counts its operations from the start
+        ForgetEnd();
         LocalAdvance();   // only its deadline
         return;
     }
@@ -209,11 +217,15 @@ void Social::LocalTick() {
     if (local_.available && now >= localAt_) {
         localAt_ = now + static_cast<uint64_t>(t_.lobbyMs);
         ReadLocal();
-        if (localEnd_ >= 0 && local_.known && !(local_.seq == localEnd_ && local_.pending)) {
-            if (local_.seq == localEnd_ && !local_.error.empty())
+        // (a status read before the order still names the operation before it: waited for)
+        if (localEnd_ >= 0 && local_.seq >= localEnd_ && !local_.pending) {
+            if (local_.seq == localEnd_ && !local_.error.empty()) {
                 localNote_ = local_.error == "paused" || local_.error == "online" ? WordsFor(local_.error) : "The match didn't end. Look at your PC, then try again.";
+                localEndNote_ = localNote_, localEndMatch_ = local_.match;
+            }
             localEnd_ = -1;
         }
+        if (!localEndNote_.empty() && local_.match != localEndMatch_) ForgetEnd();
         LocalAdvance();
         if (local_.available && local_.state == "menu" && now >= localOptionsAt_) ReadLocalOptions();
     }
