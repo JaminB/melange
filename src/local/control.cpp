@@ -3,13 +3,13 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <atomic>
 
 #include "core/events.h"
 #include "core/log.h"
 #include "erg/quickstart.h"
 #include "levels/engine.h"
 #include "levels/test.h"
+#include "local/quit.h"
 #include "lua/engine50.h"
 #include "lua/sim/bridge_internal.h"
 #include "melange/levels.h"
@@ -42,7 +42,8 @@ struct Job {
 Op g_op;
 bool g_ours = false, g_played = false;
 uint32_t g_seenVm = 0;
-std::atomic<bool> g_quit{false};   // GameLogic.QuitGame at the next sim tick
+Quit g_quit;                       // GameLogic.QuitGame at the next sim tick
+Still g_still;
 // The game style picked in the game's own menus: the Quick Game these matches are started through leaves its own there.
 constexpr const char* kStyleVar = "FE.LastSchemeUserSelected";
 constexpr const char* kQuickStyle = "FETXT.Scheme.QuickGame";
@@ -70,6 +71,7 @@ void Finish(const char* error, const std::string& detail = {}) {
         char key[128] = {};
         if (levels::Armed(key, sizeof key) && g_job.map == key) levels::Disarm();
     }
+    g_quit.Drop();
     g_op.pending = false;
     g_op.error = error;
     g_op.detail = detail;
@@ -78,6 +80,8 @@ void Finish(const char* error, const std::string& detail = {}) {
 }
 
 void Begin(Job::Kind kind, const char* name, DWORD ms) {
+    g_quit.Drop();
+    g_still.Reset();
     g_job.kind = kind;
     g_job.deadline = GetTickCount64() + ms;
     Next(0);
@@ -108,23 +112,33 @@ std::vector<Map> Maps() {
     return out;
 }
 
-void OnTick(uint32_t, void*) {
-    if (!g_quit.exchange(false)) return;
+void SendQuit() {
     const sandbox::EvalOut r = simbridge::EvalMatch("SendMessage('GameLogic.QuitGame')");
     if (!r.ok) LOG_WARN("[local] the match could not be asked to end: %s", r.text.c_str());
+}
+void OnTick(uint32_t, void*) {
+    if (g_quit.Take(lua50::ContextSerial(), Online())) SendQuit();
 }
 
 // True once the match that was running is gone and the menus are up.
 bool MatchGone() {
     if (RealMatch() && lua50::ContextSerial() == g_job.quitVm) {
+        if (Online()) {
+            Finish("online", "the match is played with others now");
+            return false;
+        }
+        if (!g_quit.Sent() && g_still.Look(sim::Tick(), GetTickCount64())) {
+            Finish("paused", "the match stands still: the pause menu is up");
+            return false;
+        }
         if (InStep() > 5000 || !g_job.quit) {
             g_job.quit = true;
             g_job.stepAt = GetTickCount64();
-            g_quit = true;
+            g_quit.Ask(g_job.quitVm);
         }
         return false;
     }
-    g_quit = false;
+    g_quit.Drop();
     return !sim::InMatch() || Attract();
 }
 

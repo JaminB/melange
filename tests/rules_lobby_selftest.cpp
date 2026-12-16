@@ -8,6 +8,7 @@
 #include "rules/doc.h"
 #include "rules/fields.h"
 #include "rules/lobby_wire.h"
+#include "local/quit.h"
 #include "rules/local_match.h"
 
 using namespace melange::rules;
@@ -587,6 +588,30 @@ void TestLocalMatch() {
     Check(lm::Compose(lm::Ask{1, 1, 8, "", 1}, reg, &r, &why).empty() && lm::Compose(lm::Ask{3, 1, 4, "", 1}, reg, &r, &why).empty(), "16 worms: " + why);
 }
 
+void TestQuit() {
+    // "End match" while the game is paused: no tick takes the order. It must not wait for the next match, nor end one online.
+    melange::local::Quit q;
+    Check(!q.Take(5, false), "quit: nothing asked, nothing ended");
+    q.Ask(5);
+    Check(!q.Sent() && q.Take(5, false) && !q.Take(5, false), "quit: the match it is for, once");
+    q.Ask(5);
+    Check(q.Sent(), "quit: asked again, it still ends");
+    q.Drop();
+    Check(!q.Sent(), "quit: a new order");
+    q.Ask(5);
+    Check(!q.Take(6, false) && !q.Take(5, false), "quit: not the match after it");
+    q.Ask(5);
+    Check(!q.Take(5, true), "quit: never online");
+    q.Ask(5);
+    q.Drop();
+    Check(!q.Take(5, false), "quit: given up");
+    melange::local::Still s;
+    Check(!s.Look(100, 1000) && !s.Look(101, 3400) && !s.Look(101, 5800), "still: a match that ticks is not paused");
+    Check(s.Look(101, 5900), "still: no tick for 2.5 s");
+    s.Reset();
+    Check(!s.Look(101, 9000) && !s.Look(102, 11600), "still: looked at afresh");
+}
+
 int main() {
     TestHeader();
     TestChunks();
@@ -600,6 +625,7 @@ int main() {
     TestChanges();
     TestComposePhone();
     TestLocalMatch();
+    TestQuit();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -233,6 +233,7 @@ private:
         double seq = -1;
         std::string params;
     } localGoal_;
+    double localEnd_ = -1;   // the operation that ends a match, while its answer is awaited
     std::string localNote_, localMsg_, localOptions_, localOptionsMsg_;
     uint64_t localAt_ = 0, localOptionsAt_ = 0;
 };

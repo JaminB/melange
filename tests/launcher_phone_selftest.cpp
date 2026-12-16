@@ -2101,6 +2101,12 @@ void TestLocal(const std::wstring& dir) {
     Expect(pc.Send("local.end", R"("match":"9-1")") == "ok" && pc.localCalls.back() == R"(end {"match":"9-1"})", "local: end");
     run(1000);
     Expect(S(local(), "state") == "ending", "local: ending");
+    pc.localPending = false, pc.localError = "paused";
+    run(1500);
+    m = local();
+    Expect(S(m, "state") == "match" && Has(S(m, "note"), "paused"), "local: a paused match does not end, and the phone is told why: " + S(m, "note"));
+    pc.localError.clear();
+    Expect(pc.Send("local.end", R"("match":"9-1")") == "ok" && S(local(), "note").empty(), "local: asked again");
     pc.localPending = false, pc.localState = "menu", pc.localMatch.clear(), pc.localPlayed = true;
     run(1500);
     Expect(S(local(), "state") == "menu" && B(local(), "played"), "local: over: the same again is offered");
