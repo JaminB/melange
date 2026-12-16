@@ -13,9 +13,10 @@ enum class Firewall {
 };
 Firewall FirewallState(const std::wstring& program);
 
-// Runs `runner` --phone-firewall add|remove elevated (Windows asks the player) and waits. add: `runner` is the program
-// the rule is for. False when the player said no, or it failed.
-bool AskFirewall(const std::wstring& runner, bool add);
+enum class Asked { Done, Refused, Failed };   // Refused: No, the prompt closed or left until Windows took it away
+// Runs `runner` --phone-firewall add|remove elevated and waits: as long as Windows' prompt is open, then up to a minute
+// for the change itself. add: `runner` is the program the rule is for.
+Asked AskFirewall(const std::wstring& runner, bool add);
 // The elevated side: Melange.exe --phone-firewall add|remove. add names this program, never one it was given.
 int FirewallMain(const std::vector<std::wstring>& args);
 }  // namespace melange::launcher::phone

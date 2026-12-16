@@ -20,6 +20,7 @@ using oasis::Result;
 #ifdef MELANGE_PHONE_DIRECT
 std::atomic<bool> g_asking{false};    // Windows' prompt is up
 std::atomic<ULONGLONG> g_checked{0};  // when the rule was last looked at; 0: look again now
+std::atomic<const char*> g_said{""};  // how the last prompt ended, when nothing came of it: "refused" or "failed"
 
 // "asking", "allowed" or "ask": whether the phone may show the game's picture (protocol section 8).
 const char* View(const std::wstring& game) {
@@ -59,8 +60,13 @@ void RestartForView(const std::wstring& game) {
 // Asks Windows (its own thread: the prompt waits for the player), then restarts the helper.
 void SetView(const std::wstring& game, bool on) {
     if (g_asking.exchange(true)) return;
+    g_said = "";
     std::thread([game, on] {
-        const bool changed = phone::AskFirewall(phone::HelperExe(game), on);
+        const phone::Asked asked = phone::AskFirewall(phone::HelperExe(game), on);
+        // The rule itself is looked at, not only the answer: a change that took its time still reaches the helper.
+        const bool changed = asked == phone::Asked::Done ||
+                             (asked == phone::Asked::Failed && (phone::FirewallState(phone::HelperExe(game)) == phone::Firewall::Allowed) == on);
+        if (!changed) g_said = asked == phone::Asked::Refused ? "refused" : "failed";
         const bool waits = CodeUp();
         if (changed && !waits) RestartForView(game);
         g_checked = 0;   // the answer is read again, not kept from before the prompt
@@ -85,7 +91,7 @@ void Status(const Call&, Result& r, void*) {
     }
 #ifdef MELANGE_PHONE_DIRECT
     if (const std::wstring game = app::GameDir(); !game.empty() && s.size() > 2 && s.front() == '{')
-        s.insert(1, std::string("\"view\":\"") + View(game) + "\",");
+        s.insert(1, std::string("\"view\":\"") + View(game) + "\",\"viewSaid\":\"" + g_said.load() + "\",");
 #endif
     r.json = s;
 }

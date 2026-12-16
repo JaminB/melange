@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Client } from "../../sdk/client";
 import { errorText } from "../../sdk/hooks";
 import { phoneStatusOf, type PhoneStatus } from "../api";
+import { viewSaidText } from "../copy";
 import { Picture } from "../../shell/Art";
 
 function Qr({ rows }: { rows: string[] }) {
@@ -91,6 +92,7 @@ export function Phone({ client }: { client: Client }) {
       )}
       {s?.view ? (
         <div class="lc-card la-phone" data-phone-view={s.view}>
+          {s.viewSaid && s.view !== "asking" ? <p class="hint warn" role="status" data-phone-view-said={s.viewSaid}>{viewSaidText(s.viewSaid, s.view)}</p> : null}
           {s.view === "allowed" ? (
             <>
               <p style="margin:0">Your phone can show the game live while it is on the same Wi-Fi as this PC.</p>
@@ -98,7 +100,7 @@ export function Phone({ client }: { client: Client }) {
             </>
           ) : (
             <>
-              <p style="margin:0">Want to watch the game on your phone? Windows needs your permission once. Press Allow, then answer Yes. Only devices on your home network can use it.</p>
+              <p style="margin:0">Want to watch the game on your phone? Windows needs your permission once. Press Allow, then answer Yes (Windows may ask for an administrator's password). Until then your phone shows the map. Only devices on your local network can connect in.</p>
               <div class="row"><button class="btn" data-action="phone-view-allow" disabled={s.view === "asking"} onClick={() => call("launcher.phone.allowView")}>{s.view === "asking" ? "Waiting for Windows…" : "Allow"}</button></div>
             </>
           )}

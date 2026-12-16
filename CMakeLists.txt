@@ -266,6 +266,7 @@ target_compile_definitions(launcher_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMA
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(launcher_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(launcher_selftest PRIVATE melange_store bcrypt version shell32 ole32 wintrust crypt32)
+add_dependencies(launcher_selftest melange_launcher)   # run beside planted DLLs
 
 # The Store engine without the game: index, downloads, installs, the store.* methods. The plugin compiles the same
 # sources through its glob, with store/game_host.cpp as the host; Melange.exe brings its own host.
@@ -321,7 +322,8 @@ set_source_files_properties(res/stock.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURC
 target_include_directories(melange_launcher PRIVATE src src/sdk res ${CMAKE_BINARY_DIR}/generated ${stb_SOURCE_DIR})
 target_compile_definitions(melange_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(melange_launcher PRIVATE /W4 /utf-8 /permissive- /Zi)
-target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
+# 0x800, LOAD_LIBRARY_SEARCH_SYSTEM32: the DLLs it is linked to are never taken from the game folder (main.cpp has the rest).
+target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
     comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)
@@ -354,16 +356,19 @@ option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its
 if(MELANGE_PHONE_TEST_HOOKS)
     target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
 endif()
-# The phone's direct connection (docs/phone-protocol.md section 8). Off: libjuice binds a UDP socket and no installer
-# step adds a firewall rule, so a Windows Firewall prompt cannot be ruled out. Do not turn it on for a release.
-option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" OFF)
+# The phone's direct connection and live video (docs/phone-protocol.md sections 8 and 9). On, and in releases: the helper
+# opens no socket for it until the player has allowed Melange's firewall rule, so Windows never prompts by itself. OFF
+# leaves out libdatachannel and its downloads.
+option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" ON)
 if(MELANGE_PHONE_DIRECT)
     include(cmake/libdatachannel.cmake)
     target_sources(melange_launcher PRIVATE src/launcher/phone/direct_rtc.cpp src/launcher/phone/video_host.cpp
         src/launcher/phone/video_capture.cpp src/launcher/phone/firewall.cpp)
     # Delay loaded: a Windows without them (the N editions have no Media Foundation) still runs Melange, without video.
-    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids windowsapp delayimp)
-    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll)
+    # runtimeobject, not windowsapp: that umbrella moves every system import of this exe (the installer too) to API sets.
+    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids runtimeobject oleaut32 delayimp)
+    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll
+        /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll)
     target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_DIRECT)
     target_link_libraries(melange_launcher PRIVATE LibDataChannel::LibDataChannelStatic)
 endif()

@@ -406,10 +406,10 @@ side to move. Sources are CC0; the engine is used offline only.
 The phone and helper talk peer to peer over a WebRTC data channel when they can, and through the relay when they
 cannot. The player sees no difference and configures nothing.
 
-**Off by default, twice.** libdatachannel's ICE agent (libjuice) binds a UDP socket to the wildcard address on a
-random port. Release builds are made without it (CMake `MELANGE_PHONE_DIRECT=OFF`), and a build that has it offers it
-only when Windows Firewall already has Melange's rule. Keep the build option off until the rule below has been tried
-on clean PCs.
+**In releases, off until the player allows it.** libdatachannel's ICE agent (libjuice) binds a UDP socket to the
+wildcard address on a random port. Releases are built with it (CMake `MELANGE_PHONE_DIRECT`, on by default), and the
+helper offers it, and so opens that socket, only when Windows Firewall already has Melange's rule. It looks when it
+starts. The socket exists only while the paired phone is making or holding a direct connection.
 
 **The firewall rule.** One inbound allow rule, `Melange phone video`: UDP, only the program `<game>\Melange.exe`,
 only from the local subnet, on every network profile (Windows 11 calls most home Wi-Fi "public"). Connections from
@@ -421,7 +421,13 @@ outside the home network need no rule: the PC sends first, and Windows lets the 
 - Removing Melange removes it (`--phone-firewall remove`, elevated, only when the rule is there). A player who says no
   to that prompt keeps a rule for a program that is gone, which allows nothing.
 - No rule (never asked, refused, deleted, or another product manages the firewall): the helper does not offer the
-  direct connection, no socket is opened, and everything works over the relay.
+  direct connection, no socket is opened, and everything works over the relay. After a No the "Connect phone" page says
+  that nothing changed.
+- **What runs as administrator** is `Melange.exe` from the game folder, which the player's own programs can usually write
+  to. It takes Windows' DLLs from System32 only (`/DEPENDENTLOADFLAG:0x800`, `SetDefaultDllDirectories`), so a DLL planted
+  beside it is not loaded. A program already running as the player could still swap `Melange.exe` itself before the
+  player presses Allow. A release is signed, so Windows' prompt then no longer names its publisher ("Unknown
+  publisher"); that is the only sign of it.
 
 **TURN (designed, not built).** Where UDP to the PC is blocked there is no direct path. The relay still carries the
 game, so only video is missing. To add TURN without accounts or a secret in any client:

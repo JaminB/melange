@@ -157,6 +157,14 @@ export function planLine(step: Plan["steps"][number]): string {
 
 export const READY = (path: string, line: string): Copy => ({ title: "You're all set", body: [`Melange is installed in ${path}.${line ? ` ${line}` : ""}`] });
 
+/** "Connect phone": the last time Windows was asked about the live picture, nothing came of it. `view`: how it is now. */
+export function viewSaidText(said: "refused" | "failed", view: "ask" | "asking" | "allowed"): string {
+  const still = view === "allowed" ? "Your phone can still show the game." : "Your phone keeps showing the map.";
+  return said === "refused"
+    ? `Windows didn't get a Yes, so nothing changed. ${still} You can try again whenever you like.`
+    : `Windows couldn't change its firewall, so nothing changed. ${still} Try again, or restart your PC first.`;
+}
+
 export const RECOMMENDED_NOTE = "These become your defaults. Change them in Settings › Defaults.";
 export const OFFLINE_STORE: Copy = {
   title: "We can't reach the plugin store right now",

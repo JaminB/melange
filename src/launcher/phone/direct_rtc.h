@@ -1,6 +1,6 @@
 #pragma once
-// DirectPeer over libdatachannel. Only compiled with MELANGE_PHONE_DIRECT: its ICE agent binds a UDP socket, which is
-// why release builds leave it out (docs/phone-protocol.md section 8).
+// DirectPeer over libdatachannel. Only compiled with MELANGE_PHONE_DIRECT. Its ICE agent binds a UDP socket, so the
+// helper makes one only where Melange's firewall rule is there (docs/phone-protocol.md section 8).
 #include <string>
 
 #include "launcher/phone/direct.h"
