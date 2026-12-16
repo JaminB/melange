@@ -5,6 +5,7 @@ import { MatchLog } from "../app/match";
 import { gradedFor } from "../app/plan";
 import type { Session, View } from "../app/session";
 import { answerClock, levelName } from "../app/text";
+import { note, noted } from "../app/turnNote";
 import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
 import { Countdown } from "./Countdown";
 import { useLive } from "./LiveView";
@@ -23,13 +24,7 @@ import { rememberTeam } from "./Home";
 
 type Step = "walk" | "shoot" | "brain";
 /** The step of the turn, kept outside the screen: a lost connection takes the match off it, and must not lose the puzzle. */
-const AT = "melange.step";
-const stepOf = (turn: string | undefined): Step => {
-  try {
-    const at = JSON.parse(sessionStorage.getItem(AT) ?? "null") as { turn: string; step: Step } | null;
-    return at && at.turn === turn ? at.step : "walk";
-  } catch { return "walk"; }
-};
+const stepOf = (turn: string | undefined) => (noted("melange.step", turn) ?? "walk") as Step;
 const FIRST = "melange.first-match";
 const firstMatch = () => { try { return localStorage.getItem(FIRST) !== "done"; } catch { return false; } };
 /** How long "Play it!" waits for the plan to reach the PC before the move goes anyway. */
@@ -39,7 +34,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const { status, turn, puzzle, game } = view;
   const [step, showStep] = useState<Step>(() => stepOf(turn?.turn));
   const setStep = (next: Step) => {
-    if (turn) try { sessionStorage.setItem(AT, JSON.stringify({ turn: turn.turn, step: next })); } catch { /* this screen only */ }
+    if (turn) note("melange.step", turn.turn, next);
     showStep(next);
   };
   const [ahead, setAhead] = useState(false);

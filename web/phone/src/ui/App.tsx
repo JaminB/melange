@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { Session, View } from "../app/session";
 import { Picture } from "../juice/Art";
 import type { Inbox } from "../app/inbox";
+import { forgetNotes, MATCH_OVER_MS } from "../app/turnNote";
 import { Invites } from "./Friends";
 import { Home } from "./Home";
 import { Match } from "./Match";
@@ -82,6 +83,13 @@ function Connected({ session, view }: { session: Session; view: View }) {
   // after a reconnect it is not known for a moment (that is not leaving), and a table changed meanwhile is told apart.
   const table = view.chat?.table;
   useEffect(() => { if (table !== undefined) atTable(table); }, [table]);
+  // A match that ended takes its notes along: the next one's turn keys can be the same.
+  const over = status?.game === "menu" || status?.game === "lobby";
+  useEffect(() => {
+    if (!over) return;
+    const t = setTimeout(forgetNotes, MATCH_OVER_MS);
+    return () => clearTimeout(t);
+  }, [over]);
   // Not up and answering, or no match to play from this phone: the clubhouse.
   if (game && game.state !== "running") return <Home session={session} view={view} />;
   if (!status) return <section class="card center"><div class="spinner" /><p>Getting the game…</p></section>;

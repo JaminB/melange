@@ -231,6 +231,7 @@ try {
   helper.nextTurn();
   await see('[data-banner="other"]');
   await see('[data-card="turn-order"]');
+  check("video: a PC that sends none is not spoken of on another team's turn", (await page.locator("[data-video-note]").count()) === 0);
   await see('[data-offer="notify"]');
   await see('[data-action="plan-ahead"]');
   await shot("10-notify-offer");
@@ -370,6 +371,27 @@ try {
   check("reload: reconnects with no code", helper.hellos.at(-1).pair === undefined);
   check("reload: the address holds no secrets", !(await page.url()).includes("#"));
 
+  // The step of the turn: kept while the PC only finds the game again (closed, then the menu for a moment), but not into
+  // another match, whose turns can have the same keys after a restart of the game.
+  helper.nextTurn();
+  await see('.banner.yours[data-phase="ordering"]');
+  check("video: a PC that sends none is never spoken of", (await page.locator("[data-video-note]").count()) === 0);
+  await page.locator('[data-step="brain"]').tap();
+  await see('[data-screen="puzzle"]');
+  const gone = async (ms) => {
+    helper.setGame("closed");
+    await page.locator('[data-screen="match"]').waitFor({ state: "detached" });
+    helper.setGame("menu");
+    await page.waitForTimeout(ms);
+    helper.setGame("match");
+    helper.sync();
+    await see('[data-step="brain"] .badge');
+  };
+  await gone(300);
+  check("steps: kept when the PC loses the game for a moment", (await page.locator('[data-screen="puzzle"]').count()) === 1);
+  await gone(3600);
+  check("steps: another match's turn of the same name starts at the first step",
+    (await page.locator('[data-step="walk"][aria-current="step"]').count()) === 1 && (await page.locator('[data-screen="puzzle"]').count()) === 0);
   helper.setGame("menu");
   await see('[data-screen="status"]');
   await see("text=The game is at its menu");

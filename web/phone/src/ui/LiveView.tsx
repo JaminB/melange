@@ -3,13 +3,12 @@
 // video again. It takes the map's place only once frames are really arriving: until then, and whenever they stop, the
 // map is there with a short line saying why. While the player is ordering, the map is what they need, so the game is
 // shown only if they ask for it.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Session, View } from "../app/session";
+import { note, noted } from "../app/turnNote";
 
 /** "off": video only when asked for. */
 const AUTO = "melange-autovideo";
-/** What the player chose this turn; it outlives the screen (a lost connection takes the match off it). */
-const PICK = "melange-view";
 const STALL_MS = 2000;
 /** After a stall the picture has to move this long before the map makes way again: no flicker on a bad line. */
 const STEADY_MS = 600;
@@ -17,8 +16,10 @@ const STEADY_MS = 600;
 const PATIENCE_MS = 8000;
 
 interface Pick { turn: string; game: boolean }
-const storedPick = (): Pick | null => {
-  try { return JSON.parse(sessionStorage.getItem(PICK) ?? "null") as Pick | null; } catch { return null; }
+/** What the player chose this turn; it outlives the screen (a lost connection takes the match off it). */
+const storedPick = (turn: string | undefined): Pick | null => {
+  const kept = noted("melange-view", turn);
+  return turn && kept ? { turn, game: kept === "game" } : null;
 };
 const storedAuto = () => { try { return localStorage.getItem(AUTO) !== "off"; } catch { return true; } };
 
@@ -38,7 +39,8 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
   // mounts its own <video>, which must get the stream too.
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [auto, setAuto] = useState(storedAuto);
-  const [pick, setPick] = useState(storedPick);        // outside the player's own ordering time
+  const kept = useMemo(() => storedPick(turn), [turn]);
+  const [picked, setPick] = useState<Pick | null>(null);        // outside the player's own ordering time
   const [peek, setPeek] = useState(false);             // during it
   const [playing, setPlaying] = useState(false);
   const [stalled, setStalled] = useState(false);       // there was a picture, and it stopped
@@ -46,7 +48,9 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
   const [late, setLate] = useState(false);
   const [big, setBig] = useState(false);
   const [front, setFront] = useState(!document.hidden);
-  const wanted = planning ? peek : !!turn && (pick?.turn === turn ? pick.game : auto);
+  const pick = picked?.turn === turn ? picked : kept;
+  // A PC that offers no video has the map only: nothing to wait for, and nothing to say about it.
+  const wanted = view.videoPc && (planning ? peek : !!turn && (pick ? pick.game : auto));
 
   useEffect(() => { if (!planning) setPeek(false); }, [planning]);
   useEffect(() => { if (planning || !playing) setBig(false); }, [planning, playing]);
@@ -57,7 +61,7 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
   }, []);
 
   // The PC captures only while someone can see it, or is about to.
-  const watching = front && ((wanted && !covered) || (warm && planning && auto));
+  const watching = front && ((wanted && !covered) || (view.videoPc && warm && planning && auto));
   useEffect(() => {
     session.watch(watching);
     return () => session.watch(false);
@@ -109,7 +113,6 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
   }, [wanted, shown, !!stream]);
 
   const reason = !wanted || shown ? ""
-    : !view.videoPc ? "Your PC isn't sending video, so here's the map."
     : !stream ? (late ? "No video without a direct link to your PC. The same Wi-Fi works best." : "Starting video…")
     : why === "minimised" ? "The game is minimised on your PC."
     : why === "no_window" ? "The game has no window to show. Is it minimised?"
@@ -123,9 +126,8 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
     if (game) void video?.play().catch(() => {});   // inside the tap, for a phone that needs one
     if (planning) return setPeek(game);
     if (!turn) return;
-    const next = { turn, game };
-    try { sessionStorage.setItem(PICK, JSON.stringify(next)); } catch { /* until the screen goes */ }
-    setPick(next);
+    note("melange-view", turn, game ? "game" : "map");
+    setPick({ turn, game });
   };
   const keepAuto = (on: boolean) => {
     try { localStorage.setItem(AUTO, on ? "on" : "off"); } catch { /* for this visit only */ }
@@ -136,7 +138,7 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
     /** The picture is up, so the map is not. */
     shown,
     /** Video is what this screen is for just now (it is there, or on its way). */
-    wanted: wanted && view.videoPc,
+    wanted,
     toggle: stream && (
       <div class="views" role="group" aria-label="What to look at">
         <button data-view="map" aria-pressed={!wanted} onClick={() => choose(false)}>Map</button>
