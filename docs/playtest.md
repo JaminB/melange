@@ -607,6 +607,15 @@ field it cannot see on a build is null, with the reason in the row's `nulls`.
   and moves each file to `runs/<lease>/recordings` with an `index.json`. The user's replay folder is never touched.
 - **Collectors**: `hookCensus` / `diffCensus` (installed hooks of a Melange.log) and `addressSpace` /
   `peersAddressSpace` (the free-memory lines).
+- **Offline acceptance** (`scenarios/mentat-offline.mjs`, gt-offline-bench): `plan <o4|o5a|o6|o8> --out <dir> --mod <mentat mod>`
+  writes a bench catalogue, `run ... --insts 'W,A|B,C|D'` plays it through `mentat-bench`, `analyze ...` prints the
+  numbers (several dirs: `--out a,b`). `game <o12|o10|o13|o7|o8first|o5b> --out <dir> --level N` are the one-game-process
+  tests: O12 fallback (forceSilent turn, `[cpu]` lines, AIParams digest), O10 recording and replay (0 divergences), O13
+  allies win on the results screen (the one guarded run: `DocShot.Enabled=1`, `pt grab --via docshot`), O7 adaptation to
+  `va-novel`, O8 first-turn choices, O5b Grave Spade positions (an enemy is parked beside the active worm).
+  `[CpuTest] StockTeams=<k,..>` (test only, offline) makes those roster teams play as the game's own AI at their level
+  (God 5), which is how a vanilla CPU5 faces a Mentat team 1v1; such a recording does not replay.
+  `sides` offline are JSON numbers (`[[1, 2]]`), not strings: strings are read as player keys and match nothing.
 
 ## Reference runs
 

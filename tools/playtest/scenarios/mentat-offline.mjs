@@ -33,7 +33,7 @@ export const FINAL_LUA = `local a,h={},{} for _,w in ipairs(wum.game.worms() or 
 /** One duel set-up in mentat-bench's `level` starter form. teams: [{level, persona, seed, worms, name}] (the first starts unless mirror). */
 export function duel(cat, { id, cell, schemeName = "allItems", teams, maxTurns = 60, mods = {}, ini = [], minutes = 45, extra = {} }) {
   const sc = cat.schemes[schemeName];
-  const doc = { format: "melange-rules-1", mode: sc.mode, ...(sc.scheme ? { scheme: sc.scheme } : {}), ...(sc.weapons ? { weapons: sc.weapons } : {}), ...(extra.docMods ? { mods: extra.docMods } : {}),
+  const doc = { format: "melange-rules-1", mode: sc.mode, ...(sc.scheme ? { scheme: sc.scheme } : {}), ...(extra.weapons ? { weapons: extra.weapons } : sc.weapons ? { weapons: sc.weapons } : {}), ...(extra.docMods ? { mods: extra.docMods } : {}),
     teams: { spawns: "engine", ai: teams.map((t, i) => ({ level: t.level, name: t.name || NAMES[i], persona: t.persona || "neutral", seed: t.seed, side: i + 1, worms: t.worms || 4 })) } };
   return { id, starter: "level", arm: "duel", map: cell.map, windSeed: cell.windSeed, mirror: !!cell.mirror, scheme: schemeName, levels: teams.map((t) => t.level),
     teams: Object.fromEntries(teams.map((t, i) => [i, { level: t.level, ...(t.persona ? { persona: t.persona } : {}) }])), rules: doc, maxTurns, stopAtSuddenDeath: true, allTurns: true,
@@ -160,7 +160,7 @@ export const PERSONAS = ["sardaukar", "tactician", "fremen", "reaver", "bene-ges
  * maps dealt so that each player meets as many different maps as the graph allows. Every player's turns in 6 matches of up to 60 turns
  * come to 150 or more. Seeds: windSeed 401 + match, team seeds 700000 + 10 match (+5).
  */
-export function planO8(cat, mod, seed0 = 700000) {
+export function planO8(cat, mod, seed0 = 700000, round = 1) {
   const who = ["neutral", ...PERSONAS], pairs = [];
   for (let d = 1; d <= 3; d++) for (let i = 0; i < 9; i++) pairs.push([i, (i + d) % 9]);
   // map dealing: hill climb on the number of repeated maps per player
@@ -170,15 +170,16 @@ export function planO8(cat, mod, seed0 = 700000) {
   for (let it = 0; it < 20000; it++) { const k = r.int(m.length), v = r.int(MAPS.length), old = m[k]; const c0 = cost(m); m[k] = v; const c1 = cost(m); if (c1 <= c0) { if (c1 < bestCost) { bestCost = c1; best = [...m]; } } else m[k] = old; }
   m = best || m;
   return pairs.map(([x, y], k) => {
-    const cell = { map: MAPS[m[k]], windSeed: 401 + k, mirror: k % 2 === 1 };
-    const s = duel(cat, { id: `O8-${String(k).padStart(2, "0")}-${who[x]}-${who[y]}`, cell, teams: [{ level: 3, persona: who[x], seed: seed0 + k * 10, worms: 8 }, { level: 3, persona: who[y], seed: seed0 + k * 10 + 5, worms: 8 }], mods: { mentat: mod } });
+    const cell = { map: MAPS[m[k]], windSeed: 401 + k + 100 * (round - 1), mirror: k % 2 === 1 };
+    const s = duel(cat, { id: `O8${round > 1 ? "r" + round : ""}-${String(k).padStart(2, "0")}-${who[x]}-${who[y]}`, cell, teams: [{ level: 3, persona: who[x], seed: seed0 + k * 10, worms: 8 }, { level: 3, persona: who[y], seed: seed0 + k * 10 + 5, worms: 8 }], mods: { mentat: mod } });
     s.personas = [who[x], who[y]]; s.mapCost = bestCost;
     return s;
   });
 }
-function analyzeO8(out) {
-  const { matches, rows } = readRun(out);
-  const cat = JSON.parse(fs.readFileSync(`${out}/bench-catalogue.json`, "utf8")), bySetup = new Map(cat.setups.map((s) => [s.id, s]));
+function analyzeO8(outs) {
+  const parts = String(outs).split(",").map((o) => ({ run: readRun(o), cat: JSON.parse(fs.readFileSync(`${o}/bench-catalogue.json`, "utf8")) }));
+  const matches = parts.flatMap((p) => p.run.matches), rows = parts.flatMap((p) => p.run.rows);
+  const bySetup = new Map(parts.flatMap((p) => p.cat.setups).map((s) => [s.id, s]));
   const matchInfo = new Map(matches.map((m) => [m.match, bySetup.get(m.setup)]));
   const by = {};
   for (const r of rows) {
@@ -280,16 +281,14 @@ export class Game {
     throw new Error("no match scene in 160 s");
   }
   /** Kill this game and start it again (same lease, same files): what a mod keeps on disk must survive. */
+  /** A new game process: the lease is released (which kills the game; a solo lease cannot be killed and kept) and a new one is taken on the same
+   *  inst, deployed with the same mods (the mods' storage files are not part of the deploy) and booted. */
   async restart() {
-    const info = this.G.readInfo(this.cfg, this.lease, this.inst);
-    if (info?.pid) { try { process.kill(info.pid); } catch { /* gone */ } }
-    for (let i = 0; i < 30; i++) { await sleep(1000); try { process.kill(info.pid, 0); } catch { break; } }
-    await sleep(3000);
-    const la = await pt(["launch", "--lease", this.lease, "--inst", this.inst, "--ready-sec", "420"], { timeoutSec: 460 });
-    if (!la.ok) throw new Error(`relaunch: ${la.error}`);
-    this.sd = la.sessionDir;
-    const bo = await pt(["flow", "boot", "--lease", this.lease, "--inst", this.inst], { timeoutSec: 300 });
-    if (!bo.ok) throw new Error(`reboot: ${bo.failed?.why || bo.error}`);
+    const inst = this.inst, st = `${TE}/${inst}/Melange/mods`;
+    this.storageBefore = Object.fromEntries((fs.existsSync(st) ? fs.readdirSync(st) : []).filter((d) => fs.existsSync(`${st}/${d}/storage.json`)).map((d) => [d, fs.readFileSync(`${st}/${d}/storage.json`, "utf8")]));
+    await this.close(); await sleep(3000);
+    this.o.cands = [inst];
+    await this.open();
     this.say("restarted", this.sd);
   }
   /** The Quick Game route (a recording that is to be replayed must come from it: the replay player starts the same Quick Game). */
@@ -328,6 +327,16 @@ export class Game {
 // ================================================================ the short tests (one game process each)
 const mlogOf = (g) => { try { return fs.readFileSync(`${TE}/${g.inst}/Melange/Melange.log`, "utf8"); } catch { return ""; } };
 const grepLog = (g, re, from = 0) => mlogOf(g).slice(from).split("\n").filter((l) => re.test(l));
+/** Game events per turn from an events.jsonl text: {turn: {name: n}} for the names that say a turn was played. */
+export function turnEventCounts(text, names = ["Weapon.Selected", "Weapon.Fired", "Worm.Damaged", "Worm.Jump"]) {
+  const out = {}; let cur = null;
+  for (const l of text.split("\n")) {
+    if (!l) continue; let j; try { j = JSON.parse(l); } catch { continue; }
+    if (j.cat === "game" && j.msg === "turn_start") cur = j.data.turn;
+    else if (j.cat === "event" && cur !== null && names.includes(j.data?.name)) { const o = (out[cur] ??= {}); o[j.data.name] = (o[j.data.name] || 0) + 1; }
+  }
+  return out;
+}
 const qdoc = (cat, teams, extra = {}) => ({ format: "melange-rules-1", mode: "vanilla/FETXT.Scheme.QuickGame", scheme: { TurnTime: 45000, RoundTime: 3600000, WormHealth: 1000, AssistedShotLevel: "AssistedShot.Pro" },
   teams: { ai: teams.map((t, i) => ({ name: t.name || NAMES[i], level: t.level, persona: t.persona || "neutral", seed: t.seed, worms: t.worms || 4 })) }, ...extra });
 const countAlive = async (g) => { const r = await g.lua('local c={} for _,w in ipairs(wum.game.worms() or {}) do if w.alive then c[w.team]=(c[w.team] or 0)+1 end end local s="" for k=0,7 do s=s..(c[k] or 0).."," end return s'); return String(r).split(",").filter(Boolean).map(Number); };
@@ -360,6 +369,7 @@ async function o12(level, out, mod, seed = 812000) {
     const m = g.msgs(at), cp = grepLog(g, /\[cpu\]|\[teams\] ai|AIParams/, ml0);
     res.mentatLines = m.filter((x) => /^(silent|alive|inputs: turn \d+ team 0|decision: turn \d+ team 0)/.test(x)).map((x) => x.slice(0, 160)).slice(0, 40);
     res.cpuLines = cp.map((x) => x.replace(/^\S+ /, "").slice(0, 200)).slice(0, 80);
+    res.turnEvents = turnEventCounts(g.events().slice(at));
     await g.grab(`o12-L${level}-fallback`);
     // the match is left; AIParams must be put back
     const q = await g.quit(); res.quit = q; await sleep(3000);
@@ -434,7 +444,7 @@ async function o13(out, mod, seed = 813000) {
     await g.open();
     const ml0 = mlogOf(g).length;
     const doc = { format: "melange-rules-1", mode: "vanilla/FETXT.Scheme.QuickGame", scheme: { TurnTime: 45000, RoundTime: 3600000, WormHealth: 100, AssistedShotLevel: "AssistedShot.Pro" },
-      teams: { worms: [1, 1], sides: [["1", "2"]], ai: [{ name: "House Varkesh", level: 5, persona: "neutral", seed, worms: 2, side: 1 }, { name: "House Morvane", level: 5, persona: "neutral", seed: seed + 5, worms: 2, side: 2 }] } };
+      teams: { worms: [1, 1], sides: [[1, 2]], ai: [{ name: "House Varkesh", level: 5, persona: "neutral", seed, worms: 4, side: 1 }, { name: "House Morvane", level: 3, persona: "neutral", seed: seed + 5, worms: 2, side: 2 }] } };
     const at = await g.match(doc, { map: "Multi.DesertOasis" });
     await sleep(3000);
     res.teamsLines = grepLog(g, /\[teams\] ai: team \d/, ml0).map((x) => x.replace(/^\S+ /, "").slice(0, 200));
@@ -464,47 +474,65 @@ async function o13(out, mod, seed = 813000) {
 /** O7: adaptation to va-novel's clones (an unhinted grenade clone with radii x2; a hinted bazooka clone), without Kindjal. */
 async function o7(cat, out, mod, level = 4, seed = 807000) {
   const novel = `${DESK}/melange-private-mentat-harness/testmods/va-novel`;
-  const g = new Game({ tag: `o7-L${level}`, out, mods: { mentat: mod, "va-novel": novel }, ini: ["CpuTest.Seed=507"], minutes: 55 });
-  const res = { test: "O7", level, seed, samples: [], knowledge: null };
+  const g = new Game({ tag: `o7-L${level}`, out, mods: { mentat: mod, "va-novel": novel }, ini: ["CpuTest.Seed=507"], minutes: 85 });
+  const res = { test: "O7", level, seed, matches: [], knowledge: null, samples: [] };
   const NG = "kWeaponNovelGrenade", NL = "kWeaponNovelLance";
+  // pt's lua value: a string, or already parsed JSON; with the mod's log lines in front
+  const J = async (code) => {
+    let v; try { v = await g.lua(code); } catch (e) { return { error: String(e.message || e).slice(0, 200) }; }
+    if (v && typeof v === "object") return v;
+    const t = String(v ?? ""), i = t.search(/[\[{]/);
+    try { return JSON.parse(i >= 0 ? t.slice(i) : t); } catch { return { raw: t.slice(0, 300) }; }
+  };
   try {
     await g.open();
-    const setup = duel(cat, { id: "o7", cell: { map: "Multi.DesertOasis", windSeed: 507, mirror: false }, teams: [{ level, seed }, { level, seed: seed + 5 }] });
-    const doc = setup.rules;
     await g.lua("return tostring(MENTAT_TEST.learning{reset = true})");
-    const at = await g.match(doc, { map: "Multi.DesertOasis" });
-    const t0 = Date.now(); let seenShots = {}, ownTurns = [0, 0], firstUse = null, uses = [];
-    for (;;) {
-      await sleep(2000);
-      if (!g.alive()) { res.ended = "lease ended"; break; }
-      if (!res.knowledge) {
-        const k = await g.lua("return wum.json.encode(MENTAT_TEST.knowledge())").catch(() => null);
-        if (typeof k === "string" && k.length > 10) { const list = JSON.parse(k); res.knowledge = list.filter((x) => x.name === NG || x.name === NL).map((x) => ({ name: x.name, layer: x.layer, confidence: x.confidence, hintMod: x.hintMod, family: x.family, multiplier: x.multiplier, clone: x.clone, base: x.base, cell: x.cell })); }
+    let uses = 0, lance = 0, own = 0, firstUse = null;
+    const t0 = Date.now();
+    for (let mi = 0; mi < 8 && uses < 7 && g.alive() && Date.now() - t0 < 45 * 60000; mi++) {
+      const map = MAPS[mi % MAPS.length];
+      const setup = duel(cat, { id: `o7-${mi}`, cell: { map, windSeed: 507 + mi, mirror: mi % 2 === 1 }, teams: [{ level, seed: seed + mi * 10, worms: 6 }, { level, seed: seed + mi * 10 + 5, worms: 6 }] });
+      let at;
+      try { at = await g.match(setup.rules, { map }); } catch (e) { g.say("match failed", String(e.message)); if (!(await g.quit())) break; continue; }
+      if (mi === 0) await g.lua("return tostring(MENTAT_TEST.learning{})");
+      const mrec = { map, uses: 0, lance: 0, ownTurns: [0, 0], lines: [] };
+      const tm = Date.now();
+      for (;;) {
+        await sleep(2500);
+        if (!g.alive()) break;
+        if (!res.knowledge) {
+          const list = await J("return wum.json.encode(MENTAT_TEST.knowledge())");
+          if (Array.isArray(list)) res.knowledge = list.filter((x) => x.name === NG || x.name === NL).map((x) => ({ name: x.name, layer: x.layer, confidence: x.confidence, hintMod: x.hintMod, family: x.family, multiplier: x.multiplier, clone: x.clone, base: x.base, cell: x.cell }));
+          else res.knowledgeRaw = JSON.stringify(list).slice(0, 300);
+        }
+        const m = g.msgs(at);
+        mrec.ownTurns = [0, 1].map((t) => m.filter((x) => new RegExp(`^inputs: turn \\d+ team ${t} `).test(x)).length);
+        const u = m.filter((x) => /^inputs: turn \d+ team \d/.test(x) && new RegExp(`select ${NG}`).test(x));
+        mrec.uses = u.length; mrec.lance = m.filter((x) => /^inputs: turn \d+ team \d/.test(x) && new RegExp(`select ${NL}`).test(x)).length; mrec.lines = u.slice(0, 6).map((x) => x.slice(0, 200));
+        if (u.length && firstUse === null) { firstUse = { match: mi, turn: +/turn (\d+)/.exec(u[0])[1], ownTurnsBefore: mrec.ownTurns[+/team (\d)/.exec(u[0])[1]] + own }; g.say("first use", JSON.stringify(firstUse)); }
+        const al = await countAlive(g).catch(() => null);
+        if ((al && al.filter((x) => x > 0).length < 2) || Date.now() - tm > 14 * 60000) break;
       }
-      const L = await g.lua(`return wum.json.encode(MENTAT_TEST.learned())`).catch(() => null);
-      if (typeof L === "string") {
-        const j = JSON.parse(L); const st = j.stats?.[NG];
-        if (st) { const key = JSON.stringify([st.shots, st.samples, st.predicted, st.observed]); if (!seenShots[key]) { seenShots[key] = 1; res.samples.push({ t: Math.round((Date.now() - t0) / 1000), ...st, store: Object.entries(j.store || {}).filter(([k]) => k.startsWith(NG)).map(([k, v]) => v)[0] || null }); } }
-        res.store = Object.fromEntries(Object.entries(j.store || {}).filter(([k]) => k.startsWith("kWeaponNovel")));
-      }
-      const m = g.msgs(at);
-      ownTurns = [0, 1].map((tm) => m.filter((x) => new RegExp(`^inputs: turn \\d+ team ${tm} `).test(x)).length);
-      uses = m.filter((x) => /^inputs: turn \d+ team \d/.test(x) && new RegExp(`select ${NG}`).test(x));
-      const lanceUses = m.filter((x) => /^inputs: turn \d+ team \d/.test(x) && new RegExp(`select ${NL}`).test(x));
-      if (uses.length && firstUse === null) { firstUse = { turn: +/turn (\d+)/.exec(uses[0])[1], team: +/team (\d)/.exec(uses[0])[1], ownTurnsBefore: ownTurns[+/team (\d)/.exec(uses[0])[1]] }; g.say("first use", JSON.stringify(firstUse)); }
-      res.uses = uses.length; res.lanceUses = lanceUses.length; res.ownTurns = ownTurns;
-      const al = await countAlive(g).catch(() => null);
-      if (uses.length >= 8 || (al && al.filter((x) => x > 0).length < 2) || Date.now() - t0 > 40 * 60000) { res.ended = res.ended || (uses.length >= 8 ? "8 uses" : "match/time end"); break; }
+      // the store while the match is still up
+      const L = await J("return wum.json.encode(MENTAT_TEST.learned())");
+      if (L && L.stats) { res.samples.push({ afterMatch: mi, stats: L.stats[NG] ?? null, store: Object.fromEntries(Object.entries(L.store || {}).filter(([k]) => k.startsWith("kWeaponNovel"))) }); res.store = Object.fromEntries(Object.entries(L.store || {}).filter(([k]) => k.startsWith("kWeaponNovel"))); }
+      else res.samples.push({ afterMatch: mi, raw: JSON.stringify(L).slice(0, 200) });
+      uses += mrec.uses; lance += mrec.lance; own += Math.max(...mrec.ownTurns);
+      res.matches.push(mrec); g.say("match", mi, "uses", mrec.uses, "lance", mrec.lance, "total", uses);
+      if (uses >= 7) break;
+      if (!(await g.quit())) break;
     }
-    res.firstUse = firstUse; res.usesLines = uses.slice(0, 12).map((x) => x.slice(0, 200));
-    const k2 = await g.lua("return wum.json.encode(MENTAT_TEST.learned())").catch(() => null);
-    res.learnedBefore = typeof k2 === "string" ? JSON.parse(k2).store : null;
-    res.mult = await g.lua(`local o={} for _,k in ipairs(MENTAT_TEST.knowledge() or {}) do if k.name=="${NG}" or k.name=="${NL}" then o[#o+1]=k.name.."="..tostring(k.multiplier) end end return table.concat(o,",")`).catch(() => null);
+    res.uses = uses; res.lanceUses = lance; res.firstUse = firstUse;
+    res.learnedBefore = res.store ?? null;
+    const mu = await J(`local o={} for _,k in ipairs(MENTAT_TEST.knowledge() or {}) do if k.name=="${NG}" or k.name=="${NL}" then o[#o+1]={name=k.name,multiplier=k.multiplier} end end return wum.json.encode(o)`);
+    res.mult = mu;
     await g.quit();
     await g.restart();
-    const k3 = await g.lua("return wum.json.encode(MENTAT_TEST.learned())").catch(() => null);
-    res.learnedAfterRestart = typeof k3 === "string" ? JSON.parse(k3).store : null;
-    res.persisted = JSON.stringify(res.learnedBefore?.[Object.keys(res.learnedBefore || {}).find((x) => x.startsWith(NG))] ?? null) === JSON.stringify(res.learnedAfterRestart?.[Object.keys(res.learnedAfterRestart || {}).find((x) => x.startsWith(NG))] ?? undefined);
+    const L3 = await J("return wum.json.encode(MENTAT_TEST.learned())");
+    res.storageFileBefore = g.storageBefore?.mentat ?? null;
+    res.learnedAfterRestart = L3?.store ? Object.fromEntries(Object.entries(L3.store).filter(([k]) => k.startsWith("kWeaponNovel"))) : L3;
+    const kk = (o) => JSON.stringify(Object.entries(o || {}).filter(([k]) => k.startsWith(NG)).map(([, v]) => v));
+    res.persisted = !!res.learnedBefore && kk(res.learnedBefore) !== "[]" && kk(res.learnedBefore) === kk(res.learnedAfterRestart);
   } catch (e) { res.error = String(e.message || e); g.say("ERROR", res.error); }
   finally { await g.close(); }
   fs.writeFileSync(`${out}/o7-L${level}.json`, JSON.stringify(res, null, 1));
@@ -560,6 +588,8 @@ function analyzeO8first(out) {
 
 // ================================================================ O5: Kindjal 1.6 (Grave Spade, Acid Flask, Acid Spitter, Crucible)
 export const KINDJAL = `${DESK}/melange-plugins-plugin-hints/plugins/kindjal/mod`;
+/** A small kit for the Spade tests: the stock melee Bat (the Spade shares its ammo), Bazooka, Grenade and the Holy Hand Grenade only. */
+export const SPADE_KIT = { "*": { ammo: 0, crate: 0, delay: 0 }, Bazooka: { ammo: -1, delay: 0 }, Grenade: { ammo: -1, delay: 0 }, HolyHandGrenade: { ammo: 1, delay: 0 }, BaseballBat: { ammo: 1, delay: 0 } };
 export const CLONES = ["kWeaponGraveSpade", "kWeaponAcidFlask", "kWeaponAcidSpitter", "kWeaponCrucible"];
 /** Part A: duels at every level with Kindjal on (the clones share their bases' ammo in the allItems scheme): what share of the weapon uses the clones have. */
 export function planO5a(cat, mod, perLevel = 4, seed0 = 650000) {
@@ -573,14 +603,17 @@ export function planO5a(cat, mod, perLevel = 4, seed0 = 650000) {
 }
 /** The select lines of Mentat's inputs: [{turn, team, level, item, think}] */
 export function selects(msgs) {
-  const o = [];
+  const by = new Map(), order = [];
+  const at = (t, k) => { const key = `${t}:${k}`; if (!by.has(key)) { by.set(key, { turn: +t, team: +k, level: null, think: null, item: null, used: null }); order.push(key); } return by.get(key); };
   for (const m of msgs) {
-    const x = /^inputs: turn (\d+) team (\d+) level (\d+) think (-?\d+) first (\S+) overrun -?\d+: (.*)$/s.exec(m);
-    if (!x) continue;
-    const sel = /select (k\w+)/.exec(x[6]);
-    o.push({ turn: +x[1], team: +x[2], level: +x[3], think: +x[4], item: sel ? sel[1] : null });
+    let x = /^decision: turn (\d+) team (\d+) worm \d+ level (\d+) .*?: (?:attack|use|play) (k\w+)/.exec(m);
+    if (x) { const o = at(x[1], x[2]); o.level = +x[3]; o.item = x[4]; continue; }
+    x = /^inputs: turn (\d+) team (\d+) level (\d+) think (-?\d+) first (\S+) overrun -?\d+: (.*)$/s.exec(m);
+    if (x) { const o = at(x[1], x[2]); o.level = +x[3]; o.think = +x[4]; if (!o.item) { const sel = /select (k\w+)/.exec(x[6]); o.item = sel ? sel[1] : null; } continue; }
+    x = /^used: turn (\d+) team (\d+) (k\w+)/.exec(m);
+    if (x) at(x[1], x[2]).used = x[3];
   }
-  return o;
+  return order.map((k) => by.get(k));
 }
 function analyzeO5a(out) {
   const { matches, rows } = readRun(out);
@@ -622,10 +655,14 @@ async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
     await g.open();
     const t0 = Date.now();
     for (let mi = 0; mi < 40 && res.opportunities < target && g.alive() && Date.now() - t0 < 50 * 60000; mi++) {
-      const setup = duel(cat, { id: `o5b${mi}`, cell: { map: MAPS[mi % MAPS.length], windSeed: 605, mirror: false }, teams: [{ level, seed: seed0 + level * 100 + mi * 10, worms: 4 }, { level, seed: seed0 + level * 100 + mi * 10 + 5, worms: 4 }] });
+      const setup = duel(cat, { id: `o5b${mi}`, cell: { map: MAPS[mi % MAPS.length], windSeed: 605, mirror: false }, teams: [{ level, seed: seed0 + level * 100 + mi * 10, worms: 4 }, { level, seed: seed0 + level * 100 + mi * 10 + 5, worms: 4 }], extra: { weapons: SPADE_KIT } });
       let at;
       try { at = await g.match(setup.rules, { map: MAPS[mi % MAPS.length] }); } catch (e) { g.say("match failed", String(e.message)); if (!(await g.quit())) break; continue; }
       const m = { map: MAPS[mi % MAPS.length], seeds: setup.seeds, opps: [], used: [false, false] };
+      if (mi === 0) {
+        res.diagAmmo = String(await g.lua('local a=wum.game.ammo(0) or {} return "spade="..tostring(a.kWeaponGraveSpade).." bat="..tostring(a.kWeaponBaseballBat).." flask="..tostring(a.kWeaponAcidFlask).." spitter="..tostring(a.kWeaponAcidSpitter).." crucible="..tostring(a.kWeaponCrucible)').catch((e) => "err " + e.message)).slice(-200);
+        res.diagKnow = String(await g.lua('local o={} for _,k in ipairs(MENTAT_TEST.knowledge() or {}) do if k.name=="kWeaponGraveSpade" then o[#o+1]=wum.json.encode(k) end end return table.concat(o,"|")').catch((e) => "err " + e.message)).slice(0, 900);
+      }
       let lastTurn = 0; const tm = Date.now();
       while (g.alive() && Date.now() - tm < 14 * 60000) {
         await sleep(300);
@@ -728,7 +765,7 @@ async function main() {
   }
   if (!cmd || !test || !out) { console.error("mentat-offline.mjs plan|run|analyze <test> --out <dir> ..."); process.exit(2); }
   const mod = opt("mod", `${SCR}/mod-census2`);
-  const builders = { o4: () => planO4(cat, Number(opt("n", 10)), mod), o8: () => planO8(cat, mod), o5a: () => planO5a(cat, mod, Number(opt("n", 4))), o6: () => planO6(cat, mod, Number(opt("n", 3))) };
+  const builders = { o4: () => planO4(cat, Number(opt("n", 10)), mod), o8: () => planO8(cat, mod, 700000 + 100000 * (Number(opt("round", 1)) - 1), Number(opt("round", 1))), o5a: () => planO5a(cat, mod, Number(opt("n", 4))), o6: () => planO6(cat, mod, Number(opt("n", 3))) };
   const analyzers = { o6: analyzeO6, o5a: analyzeO5a, o4: analyzeO4, o8: analyzeO8, o8first: analyzeO8first };
   fs.mkdirSync(out, { recursive: true });
   if (cmd === "plan" || cmd === "run") {
