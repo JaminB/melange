@@ -152,6 +152,7 @@ private:
     void PublishAi(bool force);
     // A local match (social_local.cpp)
     void LocalTick();
+    void ForgetEnd();
     void ReadLocal();
     void ReadLocalOptions();
     std::string LocalCall(const char* method, const std::string& params, double* seq);
@@ -234,6 +235,7 @@ private:
         std::string params, over;              // over: the match that was on when it was asked for
     } localGoal_;
     double localEnd_ = -1;   // the operation that ends a match, while its answer is awaited
+    std::string localEndNote_, localEndMatch_;   // why a match did not end, and which: said only while it is on
     std::string localNote_, localMsg_, localOptions_, localOptionsMsg_;
     uint64_t localAt_ = 0, localOptionsAt_ = 0;
 };

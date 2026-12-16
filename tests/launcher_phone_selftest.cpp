@@ -1428,6 +1428,7 @@ struct SocialPc {
     int aiReads = 0;
     bool hasLocal = false, localPending = false, localPlayed = false;   // local.*; false: an older game
     std::string localState = "menu", localMatch, localError, localRefuse;
+    int localStale = 0;                                // local.status answers as before the last call this many more times
     bool localLost = false;                            // the next start is made, but its answer does not arrive
     std::vector<std::string> localCalls;
     int localSeq = 0, optionReads = 0;
@@ -1528,9 +1529,10 @@ struct SocialPc {
             jm::Obj r;
             r.Int("v", 1).Str("state", localState).Str("match", localMatch).Bool("ours", !localMatch.empty()).Bool("online", false).Bool("played", localPlayed);
             if (localSeq) {
+                const bool old = method == "local.status" && localStale > 0 && localStale--;
                 jm::Obj op;
-                op.Str("name", localOp).Int("seq", localSeq).Bool("pending", localPending);
-                if (!localError.empty()) op.Str("error", localError);
+                op.Str("name", localOp).Int("seq", localSeq - old).Bool("pending", !old && localPending);
+                if (!old && !localError.empty()) op.Str("error", localError);
                 r.Raw("op", op.End());
             }
             *o = P(r.End());
@@ -2127,9 +2129,22 @@ void TestLocal(const std::wstring& dir) {
     Expect(S(m, "state") == "match" && Has(S(m, "note"), "paused"), "local: a paused match does not end, and the phone is told why: " + S(m, "note"));
     pc.localError.clear();
     Expect(pc.Send("local.end", R"("match":"9-1")") == "ok" && S(local(), "note").empty(), "local: asked again");
-    pc.localPending = false, pc.localState = "menu", pc.localMatch.clear(), pc.localPlayed = true;
+    pc.localStale = 1, pc.localPending = false, pc.localError = "paused";
+    run(3000);
+    Expect(Has(S(local(), "note"), "paused"), "local: an answer from before the order does not lose the reason");
+    pc.localMatch = "9-2";
+    run(1500);
+    Expect(S(local(), "note").empty(), "local: another match: the note about the paused one goes");
+    pc.localError.clear();
+    Expect(pc.Send("local.end", R"("match":"9-2")") == "ok", "local: and that one is ended");
+    pc.localPending = false, pc.localError = "paused";
+    run(1500);
+    Expect(Has(S(local(), "note"), "paused"), "local: paused as well");
+    pc.localState = "menu", pc.localMatch.clear(), pc.localPlayed = true;
     run(1500);
     Expect(S(local(), "state") == "menu" && B(local(), "played"), "local: over: the same again is offered");
+    Expect(S(local(), "note").empty(), "local: no match: nothing is paused: " + S(local(), "note"));
+    pc.localError.clear();
 
     pc.Send("local.start", pick);
     pc.localPending = false;
