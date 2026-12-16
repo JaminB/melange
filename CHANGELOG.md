@@ -28,6 +28,8 @@
   its "Use these rules" switch and the game's own set-up are neither needed nor changed. Modes with one clock per team for
   the whole match are left out, with the reason. `local.options`, `local.status`, `local.start` and `local.end` over Oasis
   (docs/phone-protocol.md section 14, docs/oasis.md "Local matches").
+- A computer team or a phone's team now plays the first turn of a match that started without anyone touching the PC; it used
+  to stand still until the turn ran out.
 - Starting the game from the phone, and **Launch** in Melange, now also press **Play** in the game's own launcher, which
   used to wait for a click on the PC. Its settings are kept, and a launcher you opened yourself is left alone. If Play can't
   be pressed, the phone says "Press Play on your PC".
