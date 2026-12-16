@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Client } from "../../sdk/client";
 import { errorText } from "../../sdk/hooks";
 import { phoneStatusOf, type PhoneStatus } from "../api";
+import { viewSaidText } from "../copy";
 import { Picture } from "../../shell/Art";
 
 function Qr({ rows }: { rows: string[] }) {
@@ -91,6 +92,7 @@ export function Phone({ client }: { client: Client }) {
       )}
       {s?.view ? (
         <div class="lc-card la-phone" data-phone-view={s.view}>
+          {s.viewSaid && s.view !== "asking" ? <p class="hint warn" role="status" data-phone-view-said={s.viewSaid}>{viewSaidText(s.viewSaid, s.view)}</p> : null}
           {s.view === "allowed" ? (
             <>
               <p style="margin:0">Your phone can show the game live while it is on the same Wi-Fi as this PC.</p>

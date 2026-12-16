@@ -111,7 +111,7 @@ Firewall FirewallState(const std::wstring& program) {
     return block ? Firewall::Blocked : allow ? Firewall::Allowed : Firewall::Missing;
 }
 
-bool AskFirewall(const std::wstring& runner, bool add) {
+Asked AskFirewall(const std::wstring& runner, bool add) {
     const Com com;
     SHELLEXECUTEINFOW x{};
     x.cbSize = sizeof x;
@@ -120,11 +120,13 @@ bool AskFirewall(const std::wstring& runner, bool add) {
     x.lpFile = runner.c_str();
     x.lpParameters = add ? L"--phone-firewall add" : L"--phone-firewall remove";
     x.nShow = SW_HIDE;
-    if (!ShellExecuteExW(&x) || !x.hProcess) return false;
+    // Comes back once the prompt is answered, however long that takes: what is waited for below has the rights already.
+    if (!ShellExecuteExW(&x)) return GetLastError() == ERROR_CANCELLED ? Asked::Refused : Asked::Failed;
+    if (!x.hProcess) return Asked::Failed;
     DWORD code = 1;
     if (WaitForSingleObject(x.hProcess, 60000) == WAIT_OBJECT_0) GetExitCodeProcess(x.hProcess, &code);
     CloseHandle(x.hProcess);
-    return code == 0;
+    return code == 0 ? Asked::Done : Asked::Failed;
 }
 
 int FirewallMain(const std::vector<std::wstring>& args) {

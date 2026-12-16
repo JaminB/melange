@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DllInfo, GameCheck, MelangeState, SetupStatus, Verdict } from "../../src/launcher/api";
-import { LauncherErrorCode } from "../../src/launcher/api";
-import { busyNotice, checkCopy, errorCopy, findCopy, loaderChecklistLine, loaderCopy, melangeCopy, planLine, vanillaFoundText, vanillaOthers, vanillaVerifyText } from "../../src/launcher/copy";
+import { LauncherErrorCode, phoneStatusOf } from "../../src/launcher/api";
+import { busyNotice, checkCopy, errorCopy, findCopy, loaderChecklistLine, loaderCopy, melangeCopy, planLine, vanillaFoundText, vanillaOthers, vanillaVerifyText, viewSaidText } from "../../src/launcher/copy";
 
 const VERDICTS: Verdict[] = ["ok", "wrongBuild", "noExe", "notFound", "unreadable"];
 const check = (verdict: Verdict, extra: Partial<GameCheck> = {}): GameCheck =>
@@ -131,6 +131,14 @@ test("vanillaFoundText: names frameworks, counts plugins and the rest", () => {
   assert.equal(vanillaFoundText([{ id: "asi", label: "ASI plugins", files: 1 }]), "1 ASI plugin");
   assert.equal(vanillaFoundText([]), "");
   assert.deepEqual(vanillaOthers(groups).map((g) => g.id), ["renewation", "wumpatch", "asi"]);
+});
+
+test("viewSaidText: a No to Windows' prompt is said, with what the phone shows now", () => {
+  assert.equal(phoneStatusOf({ view: "ask", viewSaid: "refused" }).viewSaid, "refused");
+  for (const none of ["", "maybe", undefined]) assert.equal(phoneStatusOf({ view: "ask", viewSaid: none }).viewSaid, undefined);
+  assert.match(viewSaidText("refused", "ask"), /nothing changed\. .*map/);
+  assert.match(viewSaidText("refused", "allowed"), /still show the game/);
+  assert.ok(viewSaidText("failed", "ask") !== viewSaidText("refused", "ask"));
 });
 
 test("vanillaVerifyText: Steam verifies, other stores are told to verify or reinstall", () => {
