@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
 import path from "node:path";
-import { pt, keys, probe, sleep, log } from "./landsraad-lib.mjs";
+import { pt, keys, probe, sleep, log, lua } from "./landsraad-lib.mjs";
 import * as M from "./mentat-lib.mjs";
 import { writeAiwatch, readRows, validateRow } from "./aiwatch.mjs";
 
@@ -184,6 +184,11 @@ async function runMatch(setup, inst, ctx) {
     }
     rec.endedBy = endedBy;
     rec.turns = last?.turn ?? null;
+    rec.alive = last?.alive ?? null;
+    // gt-offline-bench: a Lua snippet (the mentat mod's environment) read once the match is decided or cut, while the game still runs
+    if (setup.finalLua && L.findLease(cfg, { id: lease })) {
+      try { rec.final = await lua(lease, inst, setup.finalLua, { mod: setup.finalMod || "mentat" }); } catch (e) { rec.finalError = String(e.message || e).slice(0, 200); }
+    }
     rec.status = ["max-turns", "lease-ended", "time-cap", "sudden-death", "decided"].includes(endedBy) && (last?.turn ?? 0) >= 1 ? "done" : "aborted";
     if (endedBy === "lease-ended") {
       const e = L.readJson(`${cfg.state}/ended/${lease}.json`);
