@@ -1396,6 +1396,7 @@ Each is logged as a WARN at the match start when it acts; online, or without `[T
 | Key | Effect |
 |---|---|
 | `StockRoster=1` | The AI teams get `Skill` = their level (God: 5), so the game's own AI plays them as CPU1..CPU5. The document is valid without its brain mod (and without its persona names and looks). |
+| `StockTeams=<k,k..>` | Like `StockRoster`, for only the roster's AI teams at those positions (from 1): they get `Skill` = their level (God: 5) and the game's own AI plays them as CPU1..CPU5; the others keep their brain. A duel of a brain against a vanilla CPU (the Mentat God bench). Not recorded: a recording of such a match does not replay. |
 | `RosterOnly=1` | The match's teams are exactly the roster's AI teams; the frontend's teams are dropped. |
 | `StartAlly=<0..3>` | With `RosterOnly=1`: the alliance that plays first (the first roster team is alliance 0). Swapping it for a duel of equal teams is the same as swapping their spawns. |
 | `Seed=<n>` (n > 0) | Every random seed the game sets offline is made of n, so a map and a seed start alike in every run. |

@@ -89,6 +89,7 @@ bool RecordingFeature8();        // this match VM plays with more than 4 teams
 // at the VM's creation, the same on every machine.
 struct RosterSlot {
     bool ai = false;             // a roster AI team; else a human (or a frontend CPU) team
+    bool stock = false;          // test only ([CpuTest] StockTeams): an AI team of the roster that the game's own AI plays
     std::string name, player;    // the team name and Ti_Player, the key of the machine that owns its turns
     int worms = 0, alliance = 0;
     int level = 0;               // 1..6 for an AI team, 0 otherwise
@@ -98,6 +99,7 @@ struct RosterSlot {
 struct Roster {
     bool has = false;            // the applied document has a roster
     bool ok = false;             // the start data was written (else the match plays as the frontend set it up)
+    unsigned stockMask = 0;      // [CpuTest] StockTeams: the roster teams (bit k = the k-th AI team) the game's own AI plays
     bool stock = false, only = false;   // the [CpuTest] modes this match runs with (offline, test only)
     int start = -1;              // [CpuTest] StartAlly (with RosterOnly), -1 without
     int n = 0;

@@ -309,6 +309,22 @@ RosterOptions RosterModes() {
             jlog::Rec("teams", jlog::Level::Error, "cputest_ignored").Str("key", key).Bool("online", o.online);
         }
     }
+    // [CpuTest] StockTeams=2 or 1,3 (roster positions, from 1): those AI teams get Skill = their level and the game's own AI plays
+    // them, the other roster teams keep their brain. For a duel of a brain against the game's CPU (the Mentat God bench).
+    if (const std::string st = config::GetString("CpuTest", "StockTeams", ""); !st.empty()) {
+        if (allowed) {
+            for (size_t i = 0; i < st.size();) {
+                const size_t j = st.find(',', i);
+                const int k = std::atoi(st.substr(i, j == std::string::npos ? std::string::npos : j - i).c_str());
+                if (k >= 1 && k <= 8) o.stockMask |= 1u << (k - 1);
+                if (j == std::string::npos) break;
+                i = j + 1;
+            }
+            LOG_WARN("[teams] ai: [CpuTest] StockTeams=%s (test only): the game's own AI plays those roster teams (mask %x)", st.c_str(), o.stockMask);
+        } else {
+            LOG_ERROR("[teams] ai: [CpuTest] StockTeams=%s is IGNORED: %s", st.c_str(), o.online ? "it acts offline only" : "it needs [Testing] Enabled=1");
+        }
+    }
     if (o.only) {
         o.start = config::GetInt("CpuTest", "StartAlly", -1);
         if (o.start >= 0) LOG_WARN("[teams] ai: [CpuTest] StartAlly=%d (test only): that alliance plays first", o.start);
@@ -364,6 +380,7 @@ bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult*
         return false;
     }
     ro.stock = o.stock;
+    ro.stockMask = o.stockMask;
     ro.only = o.only;
     ro.start = o.start;
     g_rosterBackup.held = true;
@@ -404,6 +421,7 @@ void FinishRoster(const RosterSpec& spec, const RosterResult& rr) {
         if (rr.ai[i] >= 0) {
             const RosterAi& a = spec.ai[static_cast<size_t>(rr.ai[i])];
             x.ai = true;
+            x.stock = ro.stock || ((ro.stockMask >> rr.ai[i]) & 1u);
             x.level = levels[i] = a.level;
             x.persona = a.persona;
             x.brain = a.brain;

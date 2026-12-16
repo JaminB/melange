@@ -436,7 +436,7 @@ void OnRoster(const Roster& r) {
         Team& x = g_s.t[i];
         const RosterSlot& s = r.slots[i];
         x.plays = true;
-        x.roster = s.ai;
+        x.roster = s.ai && !(s.stock && !r.stock);   // StockTeams: the game's own AI plays it, so it is a plain team here
         x.level = s.level;
         x.persona = s.persona;
         x.seed = s.seed;

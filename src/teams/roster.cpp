@@ -222,7 +222,7 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         for (int w = 0; w < 6; ++w) b.str[kIsW1 + w] = a.wormNames[w].empty() ? "Worm " + std::to_string(w + 1) : a.wormNames[w];
         ApplyLook(a, &b);
         b.num[kInWorms] = std::clamp(a.worms, 1, kMaxPerTeam);
-        b.num[kInSkill] = o.stock && !o.online ? std::clamp(a.level, 1, 5) : 0;
+        b.num[kInSkill] = (o.stock || ((o.stockMask >> k) & 1u)) && !o.online ? std::clamp(a.level, 1, 5) : 0;
         b.num[kInFirst] = 0;
         b.num[kInHandicap] = 0;
         r.img.t[slot] = b;
