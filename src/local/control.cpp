@@ -43,6 +43,11 @@ Op g_op;
 bool g_ours = false, g_played = false;
 uint32_t g_seenVm = 0;
 std::atomic<bool> g_quit{false};   // GameLogic.QuitGame at the next sim tick
+// The game style picked in the game's own menus: the Quick Game these matches are started through leaves its own there.
+constexpr const char* kStyleVar = "FE.LastSchemeUserSelected";
+constexpr const char* kQuickStyle = "FETXT.Scheme.QuickGame";
+std::string g_style;               // put back when the menus are up again; "" for nothing to put back
+ULONGLONG g_menuAt = 0;
 
 bool Attract() {
     const fe::FrontendState f = fe::ReadFrontend();
@@ -123,6 +128,24 @@ bool MatchGone() {
     return !sim::InMatch() || Attract();
 }
 
+void KeepStyle() {
+    const std::string now = rules::FrontendScheme();
+    if (!now.empty() && now != kQuickStyle) g_style = now;
+}
+void PutStyleBack() {
+    if (g_style.empty()) return;
+    if (g_job.kind != Job::Kind::Idle || RealMatch() || !fe::AtFrontend() || fe::Loading()) {
+        g_menuAt = 0;
+        return;
+    }
+    if (!g_menuAt) g_menuAt = GetTickCount64();
+    if (GetTickCount64() - g_menuAt < 500) return;
+    if (rules::FrontendScheme() == kQuickStyle && !fe::SetString(kStyleVar, g_style.c_str()))
+        LOG_WARN("[local] the picked game style could not be put back");
+    g_style.clear();
+    g_menuAt = 0;
+}
+
 void StepStart() {
     if (lobby::Current() || Online()) return Finish("in_lobby", "a lobby was joined meanwhile");
     switch (g_job.step) {
@@ -142,6 +165,7 @@ void StepStart() {
         if (!fe::LevelDetails(g_job.map.c_str(), nullptr)) return Finish("bad_map", "the map is not registered any more");
         g_job.vm = lua50::ContextSerial();
         rules::ArmPhone(g_job.rules);
+        KeepStyle();
         if (!erg::quickstart::PostQuickGame()) return Finish("not_started", "the Quick Game could not be started");
         Next(3);
         break;
@@ -178,6 +202,7 @@ void OnFrame() {
         const std::shared_ptr<const rules::MatchRules> m = rules::Applied();
         g_ours = m && m->source == rules::kSourcePhone;
     }
+    PutStyleBack();
     if (g_job.kind == Job::Kind::Idle) return;
     if (GetTickCount64() > g_job.deadline) {
         const std::string menu = lc::CurrentMenu();
