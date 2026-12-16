@@ -105,6 +105,30 @@ std::string Compose(const Ask& ask, const Registry& reg, Resolved* out, std::str
     return "";
 }
 
+std::string LineUp(const std::string& canonical, int humans, Line* out, std::string* why) {
+    auto refuse = [&](const char* code, const char* text) -> std::string {
+        if (why) *why = text;
+        return code;
+    };
+    if (humans < 1 || humans > kMaxHumans) return refuse("bad_request", "one to four teams can be played by people on this PC");
+    json::Value doc;
+    json::Error e;
+    if (!json::Parse(canonical, &doc, &e) || !doc.IsObject()) return refuse("failed", "the rules cannot be read");
+    TeamsSpec t;
+    std::vector<Problem> problems;
+    if (const json::Value* tv = doc.Get("teams"); tv && !ParseTeams(*tv, &t, &problems)) return refuse("failed", "the teams cannot be read");
+    const int extra = static_cast<int>(ExtraAiTeams(t.ai));
+    Line l;
+    l.humans = humans;
+    l.ai = static_cast<int>(t.ai.size());
+    l.seats = l.ai - extra;
+    if (l.seats > humans) return refuse("bad_request", "more teams are played from a phone than there are people");
+    if (humans + extra < 2) return refuse("no_teams", "a match needs two teams");
+    if (humans + extra > t.max) return refuse("too_many_teams", "there are more teams than this match holds");
+    if (out) *out = l;
+    return "";
+}
+
 Choices ModesFor(const Registry& reg) {
     Choices c;
     if (!Missing(reg).empty()) return c;

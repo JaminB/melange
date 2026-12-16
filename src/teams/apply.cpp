@@ -298,9 +298,9 @@ RosterOptions RosterModes() {
             LOG_WARN("[teams] ai: the replay was recorded with%s%s (test only): used here too", o.stock ? " StockRoster" : "", o.only ? " RosterOnly" : "");
         return o;
     }
-    // The Quick Game brings the player's team and a computer's: the phone's match has its own opponents.
-    if (!o.online && m && m->source == rules::kSourcePhone) {
-        o.keep = 1;
+    // The Quick Game brings the player's team and a computer's: a match started for one person has its own opponents.
+    if (!o.online && m && m->keep > 0) {
+        o.keep = m->keep;
         return o;
     }
     const bool allowed = !o.online && TestingOn();

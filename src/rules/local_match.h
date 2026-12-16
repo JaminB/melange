@@ -1,7 +1,8 @@
 #pragma once
 // The rules of a match the player starts from their phone (docs/phone-protocol.md section 14): their own team played from
 // the phone against computer teams. Pure: options and a registry in, a resolved document out. The player's draft is
-// neither read nor written. The game side is local/control.h.
+// neither read nor written. And the check of a match started with the draft itself (wum.rules.start). The game side is
+// local/control.h.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 
 namespace melange::rules::local {
 constexpr const char* kStandard = "vanilla/FE.Scheme.Standard";
+constexpr int kMaxHumans = 4;   // the teams the game's own quick starts bring
 constexpr int kMaxOpponents = 3, kMaxWorms = 8, kMaxWormsTotal = 16;   // the game's own 16 worm slots
 
 struct Ask {
@@ -37,4 +39,13 @@ std::string Missing(const Registry& reg);
 Choices ModesFor(const Registry& reg);
 // "" and *out, or a code: no_mentat, bad_mode, bad_request, failed (with *why).
 std::string Compose(const Ask& ask, const Registry& reg, Resolved* out, std::string* why);
+
+// The teams of a match with `humans` teams played by people (1 to 4, each one the game's own start brings) and the document's
+// computer and phone teams. "" and *out, or bad_request, no_teams (fewer than two teams) or too_many_teams, with *why.
+struct Line {
+    int humans = 0;   // teams the game's own start brings
+    int ai = 0;       // every teams.ai entry: one that plays a person's own seat too
+    int seats = 0;    // those
+};
+std::string LineUp(const std::string& canonical, int humans, Line* out, std::string* why);
 }  // namespace melange::rules::local

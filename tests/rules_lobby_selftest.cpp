@@ -466,6 +466,28 @@ void TestComposePhone() {
     Check(RosterGate(d, reg, caps, &why) == kAiOwner, "a phone player not here yet holds the start");
 }
 
+// The teams of a match started with the draft (wum.rules.start).
+void TestLineUp() {
+    namespace lm = local;
+    auto doc = [](const std::string& teams) { return "{\"format\":\"melange-rules-1\",\"mode\":\"x\"" + (teams.empty() ? "" : ",\"teams\":" + teams) + "}"; };
+    auto ai = [](int n, int seats, const char* more = "") {
+        std::string s = "{\"spawns\":\"safe\",\"ai\":[";
+        for (int i = 0; i < n; ++i)
+            s += std::string(i ? "," : "") + "{\"persona\":\"p\",\"name\":\"T" + std::to_string(i) + "\",\"level\":1,\"worms\":2,\"seed\":1" + (i < seats ? ",\"seat\":true}" : "}");
+        return s + "]" + more + "}";
+    };
+    lm::Line l;
+    std::string why;
+    Check(lm::LineUp(doc(""), 2, &l, &why).empty() && l.humans == 2 && l.ai == 0 && l.seats == 0, "two people and no computer team: " + why);
+    Check(lm::LineUp(doc(""), 1, &l, &why) == "no_teams" && !why.empty(), "one person alone is no match");
+    Check(lm::LineUp(doc(ai(1, 0)), 1, &l, &why).empty() && l.ai == 1 && l.seats == 0, "one person and a computer: " + why);
+    Check(lm::LineUp(doc(ai(2, 1)), 1, &l, &why).empty() && l.ai == 2 && l.seats == 1, "the person's own team from a phone is no team more: " + why);
+    Check(lm::LineUp(doc(ai(1, 1)), 1, &l, &why) == "no_teams", "nor an opponent");
+    Check(lm::LineUp(doc(ai(3, 0)), 2, &l, &why) == "too_many_teams", "five teams need max 8");
+    Check(lm::LineUp(doc(ai(3, 0, ",\"max\":8")), 2, &l, &why).empty() && l.ai == 3, "with it they fit: " + why);
+    Check(lm::LineUp(doc(""), 0, &l, &why) == "bad_request" && lm::LineUp(doc(""), 5, &l, &why) == "bad_request", "one to four people");
+}
+
 // The match the phone starts (rules/local_match.h, docs/phone-protocol.md section 14).
 void TestLocalMatch() {
     namespace lm = local;
@@ -599,6 +621,7 @@ int main() {
     TestRosterGate();
     TestChanges();
     TestComposePhone();
+    TestLineUp();
     TestLocalMatch();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

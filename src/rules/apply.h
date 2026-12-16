@@ -17,9 +17,11 @@ namespace melange::rules {
 
 struct MatchRules {
     std::string canonical, sha256, hash16, mode, schemeName;
-    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06), "phone" (ArmPhone)
+    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06), "phone" (ArmLocal from the phone)
+    int keep = -1;        // offline: only the first `keep` teams the game's own start brings play (ArmLocal), -1 for all
 };
 constexpr const char* kSourcePhone = "phone";
+constexpr const char* kSourceDraft = "draft";
 
 // Freezes `r` (a resolved document) as the rules of the coming match. Replaces any frozen document.
 void Freeze(const Resolved& r, const char* source);
@@ -55,10 +57,11 @@ bool ApplyReady();
 // `sha256`) and freezes it with source "replay": the next match VM gets it, whatever the local switch or a rules.test
 // document would do. False with *why (the reason shown to the player) when this build cannot reproduce it.
 bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::string* why);
-// A match started from the phone (local/control.h): `r` is the rules of the next local match, for that match alone, whatever
-// the draft and the local switch say. Neither is read or written. DisarmPhone takes back one that no match has used.
-void ArmPhone(const Resolved& r);
-void DisarmPhone();
+// A match Melange itself starts (local/control.h): `r` is the rules of the next local match, for that match alone, whatever
+// the draft and the local switch say. Neither is read or written here. `source`: kSourcePhone for the phone's own rules,
+// kSourceDraft for the draft (wum.rules.start). DisarmLocal takes back one that no match has used.
+void ArmLocal(const Resolved& r, const char* source, int keep);
+void DisarmLocal();
 // Drops a frozen document whose source is "replay" (a replay ended or was disarmed); any other source is kept.
 void UnfreezeReplay();
 
