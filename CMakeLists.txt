@@ -266,6 +266,7 @@ target_compile_definitions(launcher_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMA
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(launcher_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(launcher_selftest PRIVATE melange_store bcrypt version shell32 ole32 wintrust crypt32)
+add_dependencies(launcher_selftest melange_launcher)   # run beside planted DLLs
 
 # The Store engine without the game: index, downloads, installs, the store.* methods. The plugin compiles the same
 # sources through its glob, with store/game_host.cpp as the host; Melange.exe brings its own host.
@@ -321,7 +322,8 @@ set_source_files_properties(res/stock.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURC
 target_include_directories(melange_launcher PRIVATE src src/sdk res ${CMAKE_BINARY_DIR}/generated ${stb_SOURCE_DIR})
 target_compile_definitions(melange_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(melange_launcher PRIVATE /W4 /utf-8 /permissive- /Zi)
-target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
+# 0x800, LOAD_LIBRARY_SEARCH_SYSTEM32: the DLLs it is linked to are never taken from the game folder (main.cpp has the rest).
+target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
     comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)

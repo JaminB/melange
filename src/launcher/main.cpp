@@ -102,6 +102,10 @@ void DeleteAfterExit(const std::vector<std::wstring>& paths) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+    // Windows' own DLLs come from System32 only: this exe lies in the game folder, which the player can usually write
+    // to, and some of what it does runs as administrator. The linker's /DEPENDENTLOADFLAG does the same for the DLLs
+    // loaded before this line. Melange.exe has no DLL of its own (WebView2's are loaded by full path).
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     L::app::Options opts;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);

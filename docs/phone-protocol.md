@@ -421,7 +421,13 @@ outside the home network need no rule: the PC sends first, and Windows lets the 
 - Removing Melange removes it (`--phone-firewall remove`, elevated, only when the rule is there). A player who says no
   to that prompt keeps a rule for a program that is gone, which allows nothing.
 - No rule (never asked, refused, deleted, or another product manages the firewall): the helper does not offer the
-  direct connection, no socket is opened, and everything works over the relay.
+  direct connection, no socket is opened, and everything works over the relay. After a No the "Connect phone" page says
+  that nothing changed.
+- **What runs as administrator** is `Melange.exe` from the game folder, which the player's own programs can usually write
+  to. It takes Windows' DLLs from System32 only (`/DEPENDENTLOADFLAG:0x800`, `SetDefaultDllDirectories`), so a DLL planted
+  beside it is not loaded. A program already running as the player could still swap `Melange.exe` itself before the
+  player presses Allow. A release is signed, so Windows' prompt then no longer names its publisher ("Unknown
+  publisher"); that is the only sign of it.
 
 **TURN (designed, not built).** Where UDP to the PC is blocked there is no direct path. The relay still carries the
 game, so only video is missing. To add TURN without accounts or a secret in any client:
