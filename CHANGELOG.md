@@ -19,6 +19,11 @@
 - With a Mentat that finds shots, the weapon list shows what each weapon can do: clear shots first, then those your worm walks
   for, and grey what can hit nobody. Choosing a weapon and a target leads to an attack: the worm walks closer if need be, and only
   if that fails uses another weapon or goes for another target. The card after the turn says what was changed and why.
+- Grey now means that no place was left to shoot from. What the search could not settle in its time says "may not reach" and can
+  still be chosen.
+- Ending a match from the phone only ever ends that match, and a paused one says to close the pause menu first. A short break in
+  the connection while a match loads is no longer reported as "a match is already on", and Play is also pressed after a game
+  update.
 - When Steam thinks the game is already running and so does not start it, the phone says so after half a minute instead of
   waiting three minutes.
 
