@@ -2280,7 +2280,9 @@ void TestChat(const std::wstring& dir) {
     Expect(anna.Friends().size() == 2 && ben.Friends().size() == 1, "chat: linked");
     Expect(N(chat(anna), "peers") == 0 && say(anna, R"("k":"line","l":"ready")") == "nobody", "chat: nobody to talk to outside a lobby");
 
-    // Anna hosts, Ben joins: they become peers by themselves.
+    // Anna hosts, Ben joins: they become peers by themselves. The lobby's id is a long one, as Steam's are: a short one
+    // ("L1") turns up in sealed text by chance.
+    steam.next = 109775240;
     anna.Send("lobby.host", "\"max\":4");
     run(2000);
     const std::string lobby = anna.LobbyOf();
@@ -2289,7 +2291,7 @@ void TestChat(const std::wstring& dir) {
     run(3000);
     Expect(N(chat(anna), "peers") == 1 && N(chat(ben), "peers") == 1, "chat: two linked friends at one table are peers");
     Expect(!Has(onWire, "hi") || Has(onWire, "melange-chat"), "chat: the hi is a sealed card");
-    Expect(!Has(onWire, lobby) && !Has(onWire, "\"k\""), "chat: nothing readable on the wire: " + onWire.substr(0, 200));
+    Expect(lobby.size() > 8 && !Has(onWire, lobby) && !Has(onWire, "\"k\"") && !Has(onWire, "\"k\\\""), "chat: nothing readable on the wire: " + onWire.substr(0, 200));
 
     onWire.clear();
     Expect(say(anna, R"("k":"line","l":"ready")") == "ok", "chat: a quick line");
