@@ -26,6 +26,7 @@ struct Limits {
     int updateMs = 30 * 60000;    // at most this long in all
     int settleMs = 400;           // the window is up this long before it is pressed
     int pollMs = 200;
+    int askMs = 1000;             // how often `updating` is asked
 };
 enum class Result { Pressed, GameUp, TimedOut, Refused, Stopped };
 // Waits for a launcher that is not in `before` and presses its Play, once. `before`: Launchers() from before the game was

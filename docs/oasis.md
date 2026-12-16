@@ -520,7 +520,8 @@ up on the PC (docs/phone-protocol.md section 14 has the messages, the refusals a
 
 `LocalStatus` is `{v: 1, state: "none"|"menu"|"lobby"|"match", match, ours, online, played, op: null | {name, seq, pending,
 error}}`. The changing methods answer at once with `op.pending` true. A refusal carries `data.code`: `in_match`, `online`,
-`in_lobby`, `changed`, `busy`, `no_mentat`, `no_rules`, `bad_mode`, `bad_map`, `bad_request`.
+`in_lobby`, `changed`, `busy`, `no_mentat`, `no_rules`, `bad_mode`, `bad_map`, `bad_request`. `op.error` `paused`: the match to
+end stands still (its pause menu is up) and runs on; the order to end it is dropped.
 
 The rules document is made by the PC, is for that one start and goes in front of the local draft, whether "use these rules"
 is on or off; neither is written, nor is the game's own set-up.

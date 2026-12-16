@@ -29,6 +29,7 @@ int Whole(const json::Value& o, const char* k) {   // -1: not a whole number a c
 // Why a start was turned down after it was accepted, in the player's words.
 std::string WordsFor(const std::string& code) {
     if (code == "in_match") return "A match is already on at your PC.";
+    if (code == "paused") return "The game on your PC is paused, so the match can't be ended. Close the pause menu there, then try again.";
     if (code == "online") return "A match with other players is on at your PC.";
     if (code == "in_lobby") return "You're in a lobby. Leave it first, then try again.";
     if (code == "no_mentat") return "Turn on the Mentat plugin in Melange on your PC, then restart the game.";
@@ -119,6 +120,7 @@ std::string Social::LocalStart(const json::Value& m) {
     p.Int("opponents", opponents).Int("skill", skill).Int("worms", worms).Str("mode", mode).Str("map", map);
     if (!replace.empty()) p.Str("replace", replace);
     g.params = p.End();
+    g.was = local_.seq, g.over = local_.match;
     g.on = true;
     g.deadline = Now() + static_cast<uint64_t>(t_.startMs);
     if (!io_.gameUp()) {
@@ -144,6 +146,7 @@ std::string Social::LocalEnd(const json::Value& m) {
     double seq = -1;
     const std::string code = LocalCall("local.end", jm::Obj().Str("match", Text(m, "match", 40)).End(), &seq);
     localAt_ = 0;
+    if (code == "ok") localNote_.clear(), localEnd_ = seq;
     return code == "refused" ? "failed" : code;
 }
 
@@ -174,6 +177,18 @@ void Social::LocalAdvance() {
         if (now - localGoal_.asked >= static_cast<uint64_t>(t_.joinMs)) LocalFailed(WordsFor("failed"));
         return;
     }
+    // The game was out of reach for a moment, or its answer was lost: the start may be under way, or its match on already.
+    const bool ours = local_.ours && !local_.online && !local_.match.empty() && local_.match != localGoal_.over;
+    const bool mine = local_.op == "start" && (localGoal_.seq >= 0 ? local_.seq == localGoal_.seq : local_.seq > localGoal_.was);
+    if (mine && (local_.pending || ours)) {
+        localGoal_.asked = now, localGoal_.seq = local_.seq;
+        return;
+    }
+    if (ours) {
+        localGoal_ = {};
+        localNote_.clear();
+        return;
+    }
     if (local_.state == "none") return;   // on its way to its menus
     if (!localGoal_.tried) localGoal_.tried = now;
     const std::string code = LocalCall("local.start", localGoal_.params, &localGoal_.seq);
@@ -194,6 +209,11 @@ void Social::LocalTick() {
     if (local_.available && now >= localAt_) {
         localAt_ = now + static_cast<uint64_t>(t_.lobbyMs);
         ReadLocal();
+        if (localEnd_ >= 0 && local_.known && !(local_.seq == localEnd_ && local_.pending)) {
+            if (local_.seq == localEnd_ && !local_.error.empty())
+                localNote_ = local_.error == "paused" || local_.error == "online" ? WordsFor(local_.error) : "The match didn't end. Look at your PC, then try again.";
+            localEnd_ = -1;
+        }
         LocalAdvance();
         if (local_.available && local_.state == "menu" && now >= localOptionsAt_) ReadLocalOptions();
     }

@@ -27,7 +27,7 @@ struct Op {
     std::string name;    // "start" or "end"; "" before the first one
     uint32_t seq = 0;    // goes up by one for every accepted call
     bool pending = false;
-    std::string error;   // "" on success: wrong_menu, not_started, timeout
+    std::string error;   // "" on success: wrong_menu, not_started, timeout, paused
     std::string detail;
 };
 struct Status {

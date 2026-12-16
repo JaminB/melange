@@ -1065,6 +1065,8 @@ Phone to helper, with `id` and acked:
 
 - **Game closed**: the helper starts it (section 10, with its limits) and the match follows as soon as the menus are up, at
   most 5 minutes later. When the start fails, its note is the `local` note.
+- **A paused match** cannot be ended from the phone: the game takes the order at its next tick, and a paused one has none. After
+  2.5 s the order is dropped, and the `local` note says to close the pause menu. An order only ever ends the match it named.
 - A command is good for one start: the app re-sends an unanswered one for 20 s at most, and a repeated `id` gets the same
   `ack`.
 

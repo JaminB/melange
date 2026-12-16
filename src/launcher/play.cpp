@@ -70,7 +70,7 @@ bool WindowUp(const std::wstring& gameDir) { return Dialog(Launchers(gameDir)) !
 Result PressWhenUp(const std::wstring& gameDir, const std::set<Process>& before, const Limits& t, const std::function<bool()>& gameUp,
                    const std::function<bool()>& updating, const std::atomic<bool>* stop) {
     const ULONGLONG began = GetTickCount64();
-    ULONGLONG until = began + static_cast<ULONGLONG>(t.waitMs), seen = 0;
+    ULONGLONG until = began + static_cast<ULONGLONG>(t.waitMs), seen = 0, ask = began;
     HWND was = nullptr;
     for (;; Sleep(static_cast<DWORD>(t.pollMs))) {
         if (stop && *stop) return Result::Stopped;
@@ -84,7 +84,10 @@ Result PressWhenUp(const std::wstring& gameDir, const std::set<Process>& before,
             const HWND button = GetDlgItem(dialog, kPlay);
             if (IsWindowEnabled(button)) return PostMessageW(button, BM_CLICK, 0, 0) ? Result::Pressed : Result::Refused;
         }
-        if (updating && now - began < static_cast<ULONGLONG>(t.updateMs) && now + 5000 > until && updating()) until = now + static_cast<ULONGLONG>(t.waitMs);
+        if (updating && now >= ask && now - began < static_cast<ULONGLONG>(t.updateMs)) {
+            ask = now + static_cast<ULONGLONG>(t.askMs);
+            if (updating()) until = now + static_cast<ULONGLONG>(t.waitMs);   // so the whole wait starts when the update ends
+        }
         if (now >= until) return Result::TimedOut;
     }
 }
