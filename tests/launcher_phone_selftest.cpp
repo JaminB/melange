@@ -31,6 +31,7 @@
 #include "launcher/phone/relay.h"
 #include "launcher/phone/social.h"
 #include "launcher/phone/store.h"
+#include "launcher/play.h"
 #include "launcher/util.h"
 #include "melange/oasis.h"
 #include "oasis/core/router.h"
@@ -873,6 +874,10 @@ struct FakePc : ph::PcGame {
         std::lock_guard lk(mx);
         probe = {running, running && window, hung, crashed};
     }
+    void Launcher(bool on) {
+        std::lock_guard lk(mx);
+        probe.launcher = on;
+    }
 };
 
 struct PowerRig {
@@ -911,7 +916,7 @@ void TestPower() {
         r.pc.Set(true);
         r.seen.connected = true;
         m = r.Tick();
-        Expect(S(m, "state") == "running" && B(m, "canRestart") && Has(S(m, "note"), "set up on your PC"), "up, at the menu");
+        Expect(S(m, "state") == "running" && B(m, "canRestart") && S(m, "note").empty(), "up, at the menu");
         r.seen.demo = true;
         Expect(Has(S(r.Tick(), "note"), "demo"), "the idle demo is named");
         r.seen = {true, true, true, false};
@@ -923,6 +928,24 @@ void TestPower() {
         m = r.Pass(16000);
         Expect(S(m, "state") == "unresponsive" && B(m, "canRestart") && B(m, "match") && B(m, "online"), "hung: the match is still known");
         Expect(r.Do(false) == "not_now", "no start over a hung game");
+    }
+    {   // the game's own launcher waits for a click
+        PowerRig r;
+        r.Tick();
+        r.Do(false);
+        r.pc.Launcher(true);
+        Expect(!Has(S(r.Pass(4000), "note"), "Press Play"), "the launcher for a moment: Melange presses Play itself");
+        Expect(Has(S(r.Pass(4000), "note"), "Press Play on your PC") && r.power.Busy(), "still there: the player is asked to");
+        Expect(Has(S(r.Pass(180000), "note"), "Press Play there") && Has(r.power.Failure(), "Press Play there"), "and the failure says so too");
+        PowerRig ok;
+        ok.Tick();
+        ok.Do(false);
+        ok.pc.Launcher(true);
+        ok.Pass(8000);
+        ok.pc.Launcher(false);
+        ok.pc.Set(true);
+        ok.seen.connected = true;
+        Expect(S(ok.Tick(), "note").empty() && !ok.power.Busy() && ok.power.Failure().empty(), "pressed after all: the note goes");
     }
     {   // a restart the game obeys
         PowerRig r;
@@ -1115,6 +1138,79 @@ void TestWinGame(const std::wstring& dir) {
     Expect(WaitFor([&] { return !bystander.Probe().running; }), "tidied up");
 }
 
+// Pressing Play in the game's own launcher (launcher/play.h), with a stand-in of it.
+void TestPlay(const std::wstring& dir) {
+    namespace play = L::play;
+    const std::wstring game = dir + L"\\play game", other = dir + L"\\play other";
+    for (const std::wstring& d : {game, other}) {
+        L::MakeDirs(d);
+        for (const wchar_t* exe : {L"\\WormsMayhem.exe", L"\\Launcher.exe"})
+            Expect(CopyFileW(L::Widen(MELANGE_TEST_GAME).c_str(), (d + exe).c_str(), FALSE) != 0, "the stand-ins are copied");
+    }
+    std::vector<HANDLE> started;
+    auto open = [&](const std::wstring& d) {
+        std::wstring cmd = L"\"" + d + L"\\Launcher.exe\"";
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, d.c_str(), &si, &pi)) return;
+        CloseHandle(pi.hThread);
+        started.push_back(pi.hProcess);
+    };
+    auto tidy = [&] {
+        for (HANDLE h : started) TerminateProcess(h, 0), WaitForSingleObject(h, 5000), CloseHandle(h);
+        started.clear();
+    };
+    auto presses = [](const std::wstring& d) {
+        std::string s;
+        L::ReadAll(d + L"\\fake-game.log", &s);
+        size_t n = 0;
+        for (size_t at = 0; (at = s.find("play", at)) != std::string::npos; ++at) ++n;
+        return n;
+    };
+    play::Limits quick;
+    quick.waitMs = 2500;
+    ph::WinGame pc(game, {}, {});
+    auto up = [&] { return pc.Probe().running; };
+
+    open(game);
+    open(other);
+    Expect(WaitFor([&] { return play::WindowUp(game) && play::WindowUp(other); }), "two launchers are open");
+    Expect(pc.Probe().launcher && !pc.Probe().running, "the probe sees this game's");
+    const std::set<play::Process> mine = play::Launchers(game);
+    Expect(mine.size() == 1, "only this folder's counts");
+    Expect(play::PressWhenUp(game, mine, quick, up, {}) == play::Result::TimedOut && presses(game) == 0, "one that was open before is never touched");
+    int asked = 0;
+    quick.updateMs = 5000;
+    const ULONGLONG t0 = GetTickCount64();
+    Expect(play::PressWhenUp(game, mine, quick, up, [&] { return ++asked > 0; }) == play::Result::TimedOut && GetTickCount64() - t0 >= 5000 && GetTickCount64() - t0 < 15000,
+           "Steam updating: waited for longer, not for ever");
+
+    open(game);
+    Expect(play::PressWhenUp(game, mine, {}, up, {}) == play::Result::Pressed, "a new one: Play is pressed, whatever it is called");
+    Expect(WaitFor([&] { return pc.Probe().running; }) && presses(game) == 1 && presses(other) == 0, "once, and the game starts");
+    Expect(WaitFor([&] { return play::Launchers(game) == mine; }), "the player's own launcher is still open");
+    Expect(play::PressWhenUp(game, {}, quick, up, {}) == play::Result::GameUp && presses(game) == 1, "the game is up: nothing to press");
+    pc.Kill();
+    tidy();
+    Expect(WaitFor([&] { return !pc.Probe().running && !play::WindowUp(game); }), "closed");
+
+    L::WriteAtomic(game + L"\\fake-launcher.txt", "stuck");
+    open(game);
+    Expect(play::PressWhenUp(game, {}, {}, up, {}) == play::Result::Pressed, "one that does nothing is pressed");
+    Sleep(1000);
+    Expect(presses(game) == 2 && pc.Probe().launcher, "once only, and it is still there for the note to say so");
+    tidy();
+
+    L::WriteAtomic(game + L"\\fake-launcher.txt", "message");
+    open(game);
+    Sleep(800);
+    Expect(play::PressWhenUp(game, {}, quick, up, {}) == play::Result::TimedOut && presses(game) == 2, "a box that only has an OK is not Play");
+    std::atomic<bool> stop{true};
+    Expect(play::PressWhenUp(game, {}, quick, up, {}, &stop) == play::Result::Stopped, "stopped");
+    tidy();
+}
+
 void TestIni(const std::wstring& dir) {
     const std::wstring data = dir + L"\\notes";
     bool changed = false;
@@ -1244,6 +1340,11 @@ struct SocialPc {
     std::string ai, aiReply = R"({"ok":true,"code":"ok"})";   // Landsraad's AI tab; "": the game has no such methods
     std::vector<std::string> aiCalls;                  // ask, stop and decide, with what they said
     int aiReads = 0;
+    bool hasLocal = false, localPending = false, localPlayed = false;   // local.*; false: an older game
+    std::string localState = "menu", localMatch, localError, localRefuse;
+    std::vector<std::string> localCalls;
+    int localSeq = 0, optionReads = 0;
+    std::string localOp;
     std::string logged;
     std::vector<std::string> out;                      // to the phone
     std::deque<std::pair<std::string, std::string>>* wire;   // friends.send: to, message
@@ -1313,6 +1414,35 @@ struct SocialPc {
             if (ai.empty()) return ph::GameApi::Status::NoMentat;
             if (!read) aiCalls.push_back(method.substr(17) + " " + params);
             *o = P(read ? ai : aiReply);
+            return ph::GameApi::Status::Ok;
+        }
+        if (method.rfind("local.", 0) == 0) {
+            if (!hasLocal) return ph::GameApi::Status::NoMentat;
+            if (method == "local.options") {
+                ++optionReads;
+                *o = P(R"({"v":1,"ready":true,"code":"","modes":[{"id":"vanilla/FE.Scheme.Standard","title":"Standard","blurb":""}],"left":[{"title":"Sandworms","why":"w"}],)"
+                       R"("maps":[{"id":"Multi.DinerMight","title":"Diner\u202e <b>Might","mod":false},{"id":"Multi.X","title":""}],"wormsMax":8,"wormsTotal":16,"extra":"x"})");
+                return ph::GameApi::Status::Ok;
+            }
+            if (method != "local.status") {
+                localCalls.push_back(method.substr(6) + " " + params);
+                if (!localRefuse.empty()) {
+                    *o = P(jm::Obj().Bool("ok", false).Str("code", localRefuse).End());
+                    return ph::GameApi::Status::Ok;
+                }
+                localOp = method.substr(6);
+                ++localSeq;
+                localPending = true;
+            }
+            jm::Obj r;
+            r.Int("v", 1).Str("state", localState).Str("match", localMatch).Bool("ours", !localMatch.empty()).Bool("online", false).Bool("played", localPlayed);
+            if (localSeq) {
+                jm::Obj op;
+                op.Str("name", localOp).Int("seq", localSeq).Bool("pending", localPending);
+                if (!localError.empty()) op.Str("error", localError);
+                r.Raw("op", op.End());
+            }
+            *o = P(r.End());
             return ph::GameApi::Status::Ok;
         }
         const json::Value p = P(params);
@@ -1836,6 +1966,117 @@ void TestAi(const std::wstring& dir) {
     Expect(anna.Send("ai.stop") == "no_game" && none(anna), "ai: the game has gone");
     for (const char* w : {"melee", "more of it", "title", "Row", "Looking", "again"}) Expect(!Has(anna.logged, w), std::string("ai: not in the log: ") + w);
     Expect(Has(anna.logged, "ai: ask from the phone: ok"), "ai: the log says that something was asked");
+}
+
+// A local match (section 14).
+void TestLocal(const std::wstring& dir) {
+    uint64_t now = 1000000;
+    FakeSteam steam;
+    const std::string A = "76561190000000001";
+    steam.names = {{A, "Anna"}};
+    FakeMail mail;
+    mail.now = &now;
+    std::deque<std::pair<std::string, std::string>> wire;
+    SocialPc pc(A, steam, mail, now, &wire, dir + L"\\local");
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 500) {
+            now += 500;
+            pc.social->Tick();
+        }
+    };
+    auto local = [&] {
+        pc.out.clear();
+        pc.social->OnPhone(R"({"type":"sync"})");
+        return pc.Last("local");
+    };
+    const std::string pick = R"("opponents":2,"skill":1,"worms":4,"mode":"vanilla/FE.Scheme.Standard","map":"")";
+    const std::string want = R"(start {"opponents":2,"skill":1,"worms":4,"mode":"vanilla/FE.Scheme.Standard","map":""})";
+
+    run(2000);
+    Expect(!B(local(), "available") && pc.Send("local.start", pick) == "no_local" && pc.localCalls.empty(), "local: an older game has none");
+    pc.hasLocal = true;
+    pc.up = false;
+    run(1000);
+    pc.up = true;
+    run(2000);
+    json::Value m = local();
+    Expect(B(m, "available") && S(m, "state") == "menu" && S(m, "match").empty(), "local: at the menu");
+    const json::Value o = pc.Last("local.options");
+    Expect(o.Get("modes") && o.Get("modes")->items.size() == 1 && S(o.Get("maps")->items[0], "title") == "Diner <b>Might" && o.Get("maps")->items.size() == 1 &&
+               !o.Get("extra") && N(o, "wormsTotal") == 16, "local: what is offered, cleaned");
+    const int reads = pc.optionReads;
+    run(10000);
+    Expect(pc.optionReads == reads, "local: not asked for all the time");
+
+    for (const char* bad : {R"("opponents":0,"skill":1,"worms":4)", R"("opponents":1.5,"skill":1,"worms":4)", R"("opponents":1,"worms":4)", R"("opponents":"1","skill":1,"worms":4)"})
+        Expect(pc.Send("local.start", bad) == "bad_request", std::string("local: refused: ") + bad);
+    Expect(pc.localCalls.empty(), "local: and the game never asked");
+    Expect(pc.Send("local.start", pick + R"(,"rules":{"x":1},"exec":"y")", "one") == "ok" && pc.localCalls.size() == 1 && pc.localCalls[0] == want, "local: only the known fields go on: " + (pc.localCalls.empty() ? "" : pc.localCalls[0]));
+    Expect(pc.Send("local.start", pick, "one") == "ok" && pc.localCalls.size() == 1, "local: a re-sent start is answered, not made again");
+    Expect(S(local(), "state") == "starting" && pc.Send("local.start", pick) == "busy" && pc.Send("lobby.host", "\"max\":4") == "busy", "local: one thing at a time");
+    pc.localPending = false;
+    pc.localState = "match";
+    pc.localMatch = "9-1";
+    run(1500);
+    m = local();
+    Expect(S(m, "state") == "match" && S(m, "match") == "9-1" && B(m, "ours") && S(m, "note").empty(), "local: playing");
+
+    pc.localRefuse = "in_match";
+    Expect(pc.Send("local.start", pick) == "in_match" && S(local(), "state") == "match", "local: over a match: refused, nothing under way");
+    pc.localRefuse = "changed";
+    Expect(pc.Send("local.start", pick + R"(,"replace":"9-0")") == "changed" && Has(pc.localCalls.back(), R"("replace":"9-0")"), "local: another match than the one confirmed");
+    Expect(pc.Send("local.end", R"("match":"9-0")") == "changed", "local: the same for ending one");
+    pc.localRefuse.clear();
+    Expect(pc.Send("local.end", R"("match":"9-1")") == "ok" && pc.localCalls.back() == R"(end {"match":"9-1"})", "local: end");
+    run(1000);
+    Expect(S(local(), "state") == "ending", "local: ending");
+    pc.localPending = false, pc.localState = "menu", pc.localMatch.clear(), pc.localPlayed = true;
+    run(1500);
+    Expect(S(local(), "state") == "menu" && B(local(), "played"), "local: over: the same again is offered");
+
+    pc.Send("local.start", pick);
+    pc.localPending = false;
+    pc.localError = "not_started";
+    run(1500);
+    Expect(S(local(), "state") == "menu" && Has(S(local(), "note"), "didn't start"), "local: a start that failed is said");
+    pc.localError.clear();
+
+    // The game closed: started first, asked once its menus are up.
+    pc.up = false;
+    run(1000);
+    const size_t calls = pc.localCalls.size();
+    const int starts = pc.startRequests;
+    Expect(S(local(), "state") == "closed" && pc.Send("local.start", pick) == "ok" && pc.startRequests == starts + 1 && S(local(), "state") == "starting", "local: the game is started first");
+    run(30000);
+    pc.up = true;
+    pc.localState = "none";
+    run(5000);
+    Expect(pc.localCalls.size() == calls, "local: not asked while it loads");
+    pc.localState = "menu";
+    pc.localRefuse = "busy";
+    run(3000);
+    Expect(S(local(), "state") == "starting", "local: busy for a moment: asked again");
+    pc.localRefuse.clear();
+    run(2000);
+    Expect(pc.localCalls.back() == want && S(local(), "state") == "starting", "local: then the match");
+    pc.localPending = false, pc.localState = "match", pc.localMatch = "10-1";
+    run(1500);
+    Expect(S(local(), "state") == "match", "local: on");
+
+    pc.up = false, pc.localState = "menu", pc.localMatch.clear();
+    run(1000);
+    pc.Send("local.start", pick);
+    pc.social->StartFailed("The game's launcher is waiting on your PC. Press Play there.");
+    Expect(S(local(), "state") == "closed" && Has(S(local(), "note"), "Press Play"), "local: the game could not be started: why");
+    pc.Send("local.start", pick);
+    run(301000);
+    Expect(S(local(), "state") == "closed" && Has(S(local(), "note"), "in time"), "local: given up after five minutes");
+
+    pc.up = true;
+    run(2000);
+    pc.Send("lobby.host", "\"max\":4");
+    run(2000);
+    Expect(pc.Send("local.start", pick) == "in_lobby", "local: not out of a lobby");
 }
 
 void TestChat(const std::wstring& dir) {
@@ -2918,10 +3159,12 @@ int main() {
     TestWeapons();
     TestPower();
     TestWinGame(dir);
+    TestPlay(dir);
     TestIni(dir);
     TestSocial(dir);
     TestChat(dir);
     TestAi(dir);
+    TestLocal(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

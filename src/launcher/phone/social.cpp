@@ -44,7 +44,7 @@ Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io
 
 bool Social::Handles(const std::string& type) {
     return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set" || type == "chat.send" ||
-           type == "ai.ask" || type == "ai.stop" || type == "ai.decide";
+           type == "local.start" || type == "local.end" || type == "ai.ask" || type == "ai.stop" || type == "ai.decide";
 }
 
 // ---------------------------------------------------------------- what is kept
@@ -495,7 +495,7 @@ std::string Social::Host(int max) {
     else lobbyKnown_ = false, state_ = "none";
     if (state_ == "ingame") return "in_match";
     if (state_ == "hosting") return "ok";
-    if (state_ == "joined" || goal_.kind != Goal::Kind::None) return "busy";
+    if (state_ == "joined" || goal_.kind != Goal::Kind::None || localGoal_.on) return "busy";
     goal_.kind = Goal::Kind::Host;
     goal_.max = max_ = max;
     goal_.deadline = Now() + static_cast<uint64_t>(t_.startMs);
@@ -578,7 +578,7 @@ std::string Social::Accept(const std::string& item) {
         return "in_match";
     }
     if (InLobby() && lobbyId_ == lobby) return "duplicate";
-    if (InLobby() || goal_.kind != Goal::Kind::None) {
+    if (InLobby() || goal_.kind != Goal::Kind::None || localGoal_.on) {
         Reply(sid, id, "busy");
         return "busy";
     }
@@ -603,6 +603,10 @@ std::string Social::Accept(const std::string& item) {
 std::string Social::Command(const std::string& type, const json::Value& m) {
     if (type == "chat.send") return ChatSend(m);   // says nothing about the lobby
     if (type.rfind("ai.", 0) == 0) return AiCommand(type, m);
+    if (type.rfind("local.", 0) == 0) {
+        localNote_.clear();
+        return type == "local.start" ? LocalStart(m) : type == "local.end" ? LocalEnd(m) : "bad_request";
+    }
     note_.clear();
     if (type == "invites.set") {
         if (Flag(m, "on")) {
@@ -696,6 +700,7 @@ void Social::OnPhone(const std::string& message) {
     if (type == "sync") {
         Publish(true);
         PublishAi(true);
+        PublishLocal(true);
         return PublishChat(true);
     }
     if (!Handles(type)) return;
@@ -715,6 +720,7 @@ void Social::OnPhone(const std::string& message) {
     io_.phone(ack);
     Publish(false);
     PublishAi(false);
+    PublishLocal(false);
     PublishChat(false);
 }
 
@@ -785,8 +791,10 @@ void Social::Tick() {
     if (on_ && grantsDirty_ && now >= grantsAt_) PutGrants();
     ChatTick();
     AiTick();
+    LocalTick();
     Publish(false);
     PublishAi(false);
+    PublishLocal(false);
 }
 
 void Social::Publish(bool force) {

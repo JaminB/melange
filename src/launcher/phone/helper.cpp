@@ -772,8 +772,12 @@ private:
                 Log("starting the game for a lobby");
                 if (cfg_.startGame) cfg_.startGame();
                 else if (power_) {
-                    Log("start for a lobby: " + power_->Start());
+                    const std::string code = power_->Start();
+                    Log("start for a lobby or a match: " + code);
                     powerNext_ = 0;
+                    if (code == "too_soon")
+                        social_->Post([](Social& s) { s.StartFailed("The game was started or closed only just now. Wait half a minute, then try again."); });
+                    else startWanted_ = true;
                 }
                 break;
             case Event::Kind::Done:
@@ -786,6 +790,10 @@ private:
         powerNext_ = now + static_cast<uint64_t>(cfg_.powerTimes.probeMs);
         power_->Tick({game_.Connected(), brain_.InMatch(), brain_.Online(), brain_.Demo()});
         brain_.SetGameMessage(power_->Message());
+        if (startWanted_ && !power_->Busy()) {   // the start a lobby or a match waits for is over
+            startWanted_ = false;
+            if (!power_->Failure().empty()) social_->Post([w = power_->Failure()](Social& s) { s.StartFailed(w); });
+        }
     }
 
     void TendGame(uint64_t now) {
@@ -891,6 +899,7 @@ private:
     uint64_t directGen_ = 0, directStarted_ = 0, directHeard_ = 0;
     Brain brain_;
     std::unique_ptr<Power> power_;
+    bool startWanted_ = false;   // by the social thread: told when it fails
     uint64_t powerNext_ = 0;
     Keys keys_;
     bool have_ = false, running_ = true, relayUp_ = false, phoneHere_ = false, justPaired_ = false, restartNeeded_ = false;

@@ -103,6 +103,7 @@ void Session::RecvLoop() {
                 const json::Value* c = v.Get("code");
                 s.reply.code = c && c->IsNumber() ? static_cast<int>(c->number) : -32000;
                 s.reply.msg = GetStr(v, "msg");
+                if (const json::Value* d = v.Get("data"); d && d->IsObject()) s.reply.why = GetStr(*d, "code").substr(0, 32);
             }
             cv_.notify_all();
         } else if (t == "ev") {

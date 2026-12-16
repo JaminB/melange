@@ -12,7 +12,8 @@ namespace melange::launcher {
 // The 4 GB mode follows Melange.ini just before the game starts, so Steam's "Verify files" (which restores the stock
 // exe) is undone here. "" when nothing changed, the new state, or "failed:<why>": never a reason not to start.
 std::string ApplyLaa(const setup::Context& ctx);
-// Through Steam for a Steam copy, else the exe itself. *how is "steam" or "exe"; false with plain words in *error.
+// Through Steam for a Steam copy, else the exe itself. Steam's start stops at the game's own launcher: its Play is then
+// pressed once, on a thread of its own (play.h), and the settings it shows stay as they are. *how is "steam" or "exe"; false with plain words in *error.
 bool StartGameProcess(HWND owner, const std::wstring& gameDir, std::string* how, std::string* error);
 // What Steam says about itself and the game, from its registry keys and the game's appmanifest. Reads only.
 phone::SteamState ReadSteam(const std::wstring& gameDir);

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "launcher/phone/log.h"
+#include "launcher/play.h"
 #include "launcher/setup/running.h"
 #include "launcher/util.h"
 
@@ -78,6 +79,7 @@ GameProbe WinGame::Probe() {
         out.window = true;
         out.hung |= IsHungAppWindow(w) != FALSE;
     }
+    out.launcher = !out.running && play::WindowUp(dir_);
     if (out.running) crashed_ = false;
     out.crashed = crashed_;
     return out;

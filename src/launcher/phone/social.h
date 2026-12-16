@@ -18,7 +18,7 @@
 namespace melange::launcher::phone {
 
 struct SocialIo {
-    // lobby.*, friends.* and mod.landsraad.ai.*. NoMentat: the game has no such method.
+    // lobby.*, local.*, friends.* and mod.landsraad.ai.*. NoMentat: the game has no such method.
     std::function<GameApi::Status(const char* method, const std::string& params, json::Value* out)> game;
     std::function<bool()> gameUp;   // connected to the game
     // The relay's mailbox: the HTTP status, 0 when it cannot be reached. `method` GET, PUT, POST or DELETE.
@@ -45,6 +45,7 @@ struct SocialTimes {
     int aiNoneMs = 5000;         // ... where the game has none
     int aiAskGapMs = 5000;       // one request to the AI in this long
     int aiAsksPerHour = 12;
+    int localOptionsMs = 20000;  // between reads of what a local match can be made of, at the menus (section 14)
 };
 
 class Social {
@@ -54,6 +55,8 @@ public:
     void OnPhone(const std::string& message);
     void OnFriendMessage(const json::Value& d);      // the `friends.msg` channel
     void SetPhoneHere(bool here) { phoneHere_ = here; }
+    // The game a local match was waiting for could not be started: why, in words (section 14).
+    void StartFailed(const std::string& words) { LocalFailed(words); }
     void Tick();
     void Forget();                                   // the mailbox and every link
     // Only the boxes a Forget could not delete at the relay yet: what a helper with no phone paired still does.
@@ -147,6 +150,16 @@ private:
     void ReadAi();
     std::string AiCommand(const std::string& type, const json::Value& m);
     void PublishAi(bool force);
+    // A local match (social_local.cpp)
+    void LocalTick();
+    void ReadLocal();
+    void ReadLocalOptions();
+    std::string LocalCall(const char* method, const std::string& params, double* seq);
+    std::string LocalStart(const json::Value& m);
+    std::string LocalEnd(const json::Value& m);
+    void LocalAdvance();
+    void LocalFailed(const std::string& words);
+    void PublishLocal(bool force);
     bool InLobby() const { return state_ == "hosting" || state_ == "joined"; }
     uint64_t Now() const { return io_.clock(); }
 
@@ -207,6 +220,21 @@ private:
     bool aiSetup_ = false;                                        // it only says that Claude is not connected
     uint64_t aiAt_ = 0;
     std::deque<uint64_t> aiAsked_;
+
+    // A local match (section 14).
+    struct Local {                             // local.status as last read; back to this when the game is gone
+        bool known = false, available = true, ours = false, online = false, played = false, pending = false;
+        std::string state, match, op, error;
+        double seq = -1;
+    } local_;
+    struct LocalGoal {                         // a start the phone asked for
+        bool on = false;
+        uint64_t deadline = 0, asked = 0, tried = 0;
+        double seq = -1;
+        std::string params;
+    } localGoal_;
+    std::string localNote_, localMsg_, localOptions_, localOptionsMsg_;
+    uint64_t localAt_ = 0, localOptionsAt_ = 0;
 };
 
 // Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is

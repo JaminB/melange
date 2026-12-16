@@ -298,7 +298,7 @@ set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislin
 set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
     src/launcher/phone/puzzles.cpp src/launcher/phone/brain.cpp src/launcher/phone/game.cpp src/launcher/phone/relay.cpp
     src/launcher/phone/helper.cpp src/launcher/phone/social.cpp src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_mail.cpp src/launcher/phone/third_party/qrcodegen.cpp src/launcher/phone/power.cpp
-    src/launcher/phone/pc_game.cpp src/launcher/setup/running.cpp
+    src/launcher/phone/social_local.cpp src/launcher/phone/pc_game.cpp src/launcher/play.cpp src/launcher/setup/running.cpp
     src/oasis/standalone/game_lock.cpp)
 
 # Melange.exe: the desktop app. The standalone Oasis server plus setup, plugins and the Store, shown in WebView2.
@@ -436,7 +436,7 @@ target_link_libraries(rules_apply_selftest PRIVATE melange_xom bcrypt)
 
 # The lobby agreement's wire values and decisions (src/rules/lobby_wire.*): header, chunks, acks, applied, status, the
 # version gate, the start hold verdict and the change count.
-add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/doc.cpp src/rules/fields.cpp
+add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/local_match.cpp src/rules/doc.cpp src/rules/fields.cpp
     src/rules/teams_plan.cpp src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_lobby_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_lobby_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS

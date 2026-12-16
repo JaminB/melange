@@ -45,6 +45,7 @@ struct Reply {
     std::string raw;       // the result's JSON, verbatim
     int code = 0;
     std::string msg;
+    std::string why;       // the error's data.code, "" when it has none
 };
 enum class CallStatus { Answered, Cancelled, TimedOut, SendFailed, Lost };
 

@@ -88,7 +88,8 @@ void Power::Advance(const GameProbe& p, const Seen& seen) {
             steam_ = pc_.Steam();
             updating_ |= steam_.used && steam_.updating;
             if (since < static_cast<uint64_t>(updating_ ? t_.updateMs : t_.startMs)) break;
-            if (updating_) Finish("Steam is still updating the game. Look at Steam on your PC, then try again.");
+            if (launcherSince_) Finish("The game's launcher is waiting on your PC. Press Play there.");
+            else if (updating_) Finish("Steam is still updating the game. Look at Steam on your PC, then try again.");
             else if (steam_.used && !steam_.running) Finish("Steam didn't start on your PC. Look at your PC: something there may need an answer.");
             else if (steam_.used && !steam_.signedIn) Finish("Nobody is signed in to Steam on your PC. Sign in there, then try again.");
             else if (steam_.used) Finish("The game didn't start. Look at your PC: Steam may be asking a question.");
@@ -122,6 +123,8 @@ void Power::Tick(const Seen& seen) {
         match_ = online_ = demo_ = false;
     }
     wasRunning_ = p.running;
+    if (!p.launcher || p.running) launcherSince_ = 0;
+    else if (!launcherSince_) launcherSince_ = now;
     // Why the last command failed is said only while it is still true: not once the game has started or closed since
     // (by someone at the PC, say), nor for ever over a game that kept running.
     if (!failed_.empty() && op_ == Op::None && (p.running != failedRunning_ || (p.running && now - failedAt_ >= kFailedNoteMs)))
@@ -151,7 +154,8 @@ void Power::Publish(const GameProbe& p, const Seen& seen) {
         note = !failed_.empty() ? failed_ : "The game has stopped answering. Restarting closes it, by force if need be.";
     } else if (op_ == Op::Starting) {
         state_ = "starting";
-        if (updating_) note = "Steam is updating the game. It starts by itself when the update is done.";
+        if (longer(launcherSince_, t_.playMs)) note = "Press Play on your PC. The game's launcher is waiting there.";
+        else if (updating_) note = "Steam is updating the game. It starts by itself when the update is done.";
         else if (steam_.used && !p.running && !steam_.running) note = "Starting Steam on your PC first. This can take a few minutes.";
         else if (steam_.used && !p.running && !steam_.signedIn && now - opAt_ >= 20000)
             note = "Steam on your PC is waiting for someone to sign in. Sign in there and the game starts.";
@@ -164,7 +168,7 @@ void Power::Publish(const GameProbe& p, const Seen& seen) {
         if (!failed_.empty()) note = failed_;
         else if (demo_) note = "The game is playing its demo because nobody has touched it. Press any key on your PC to get the menu back.";
         else if (seen.connected && !match_)
-            note = "A team that plays from this phone is set up on your PC.";
+            note = "";   // at its menus: the app says what can be played
     } else {
         state_ = p.crashed ? "crashed" : "closed";
         note = !failed_.empty() ? failed_ : p.crashed ? "The game stopped unexpectedly." : "";

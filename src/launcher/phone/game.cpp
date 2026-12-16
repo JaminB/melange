@@ -88,7 +88,7 @@ GameApi::Status OasisGame::Weapons(const std::string& params, json::Value* out) 
 
 GameApi::Status OasisGame::Social(const std::string& method, const std::string& params, json::Value* out) {
     for (const char* allowed : {"lobby.status", "lobby.host", "lobby.join", "lobby.leave", "lobby.ready", "lobby.start", "friends.list", "friends.send",
-                                "mod.landsraad.ai.state", "mod.landsraad.ai.ask", "mod.landsraad.ai.stop", "mod.landsraad.ai.decide"}) {
+                                "local.options", "local.status", "local.start", "local.end", "mod.landsraad.ai.state", "mod.landsraad.ai.ask", "mod.landsraad.ai.stop", "mod.landsraad.ai.decide"}) {
         if (method != allowed) continue;
         const auto s = Current();
         if (!s) return Status::Unreachable;
@@ -98,9 +98,9 @@ GameApi::Status OasisGame::Social(const std::string& method, const std::string& 
         if (!r.ok) {
             if (r.code == -32601) return Status::NoMentat;
             // The game refused: -32002 while another lobby operation is running, -32003 when Oasis is read-only,
-            // -32000 when [AI] Phone is off.
-            const char* why = r.code == -32002 ? R"({"ok":false,"code":"busy"})" : R"({"ok":false,"code":"refused"})";
-            return json::Parse(why, out, &e) ? Status::Ok : Status::Unreachable;
+            // -32000 when [AI] Phone is off. A refused local.* says why in a code of its own.
+            const std::string why = r.code == -32002 ? "busy" : !r.why.empty() && method.rfind("local.", 0) == 0 ? r.why : "refused";
+            return json::Parse(jm::Obj().Bool("ok", false).Str("code", why).End(), out, &e) ? Status::Ok : Status::Unreachable;
         }
         return json::Parse(r.raw, out, &e, 1u << 20) ? Status::Ok : Status::Unreachable;
     }

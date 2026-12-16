@@ -14,6 +14,7 @@ struct GameProbe {
     bool window = false;    // it has a window on the screen
     bool hung = false;      // Windows says that window does not answer
     bool crashed = false;   // the last one seen to end, ended badly
+    bool launcher = false;  // the game's own launcher (Launcher.exe, the window with Play) is on the screen
 };
 
 struct SteamState {
@@ -43,6 +44,7 @@ struct PowerTimes {
     int closeMs = 20000;          // the wait for the game to close by itself
     int killMs = 10000;           // and for it to be gone after that
     int steamExitMs = 15000;      // for Steam to notice that it is gone
+    int playMs = 6000;            // its launcher's window up that long: Play was not pressed for the player
     int cooldownMs = 30000;       // after one attempt, before the next
     int spanMs = 15 * 60000;      // at most `attempts` in this long
     int attempts = 4;
@@ -64,6 +66,8 @@ public:
     std::string Start() { return Command(false, rev_); }
     const std::string& Message() const { return message_; }   // the `game` message; "" before the first Tick
     bool Starting() const { return state_ == "starting"; }
+    bool Busy() const { return op_ != Op::None; }
+    const std::string& Failure() const { return failed_; }   // why the last command failed, in words; "" when it did not
 
 private:
     enum class Op { None, Closing, Killing, Relaunching, Starting };
@@ -83,7 +87,7 @@ private:
     static constexpr uint64_t kFailedNoteMs = 60000;
     uint64_t failedAt_ = 0;
     bool failedRunning_ = false, probedRunning_ = false;   // whether the game ran when the command failed; at the last probe
-    uint64_t runningSince_ = 0, windowSince_ = 0, noWindowSince_ = 0, hungSince_ = 0, goneAt_ = 0;
+    uint64_t runningSince_ = 0, windowSince_ = 0, noWindowSince_ = 0, hungSince_ = 0, goneAt_ = 0, launcherSince_ = 0;
     bool wasRunning_ = false, hadWindow_ = false, seenProcess_ = false, updating_ = false;
     bool match_ = false, online_ = false, demo_ = false;
     SteamState steam_;

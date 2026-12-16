@@ -3,10 +3,14 @@
 #include <shellapi.h>
 
 #include <cstdlib>
+#include <set>
+#include <thread>
 
 #include "core/log.h"
+#include "launcher/play.h"
 #include "launcher/setup/detect.h"
 #include "launcher/setup/laa.h"
+#include "launcher/setup/running.h"
 #include "launcher/util.h"
 
 namespace melange::launcher {
@@ -24,9 +28,17 @@ std::string ApplyLaa(const setup::Context& ctx) {
 
 bool StartGameProcess(HWND owner, const std::wstring& game, std::string* how, std::string* error) {
     if (setup::StoreOf(game, setup::SystemRegistry()) == "steam") {
+        // Noted first: a launcher that is open already is the player's own.
+        const std::set<play::Process> before = play::Launchers(game);
         const auto h = reinterpret_cast<INT_PTR>(ShellExecuteW(owner, L"open", L"steam://rungameid/70600", nullptr, nullptr, SW_SHOWNORMAL));
         if (h <= 32) return *error = "Steam didn't start the game. Is Steam installed?", false;
         *how = "steam";
+        // Steam starts the game's own launcher, which waits for a click on Play.
+        std::thread([game, before] {
+            const play::Result r = play::PressWhenUp(game, before, {}, [game] { return setup::GameRunning(game); }, [game] { return ReadSteam(game).updating; });
+            const char* words[] = {"pressed Play", "the game is up", "no launcher of its own start was seen", "Windows did not let Melange press Play", "stopped"};
+            LOG_INFO("[launch] the game's launcher: %s", words[static_cast<int>(r)]);
+        }).detach();
         return true;
     }
     std::wstring cmd = L"\"" + game + L"\\WormsMayhem.exe\"";
