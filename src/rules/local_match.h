@@ -5,6 +5,7 @@
 // local/control.h.
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "rules/doc.h"
@@ -52,4 +53,13 @@ std::string LineUp(const std::string& canonical, int humans, Line* out, std::str
 // The game posts StartGame twice for one quick start: with the start's name, then "NOW", both before the match's VM exists.
 // `vm`: the VM serial now; `at`: the one when the first came.
 bool SecondPost(const char* text, uint32_t vm, uint32_t at);
+
+// Whether a StartGame starts a match between teams (the Quick Game, Versus and their next rounds), which plays the draft
+// while the local switch is on. A mission, a challenge and the tutorials come by the same message and keep their own rules.
+// `type`: GameOver.GameType at the post, which the general texts ("NOW", "NextRound", "FromControllerSelect") go by.
+bool PlaysDraft(std::string_view text, std::string_view type);
+
+// Whether the frozen rules are left over from a start Melange gave up: that start's own (`keep` >= 0, the same source and
+// hash), and no match came of it.
+bool LeftOver(int keep, std::string_view source, std::string_view hash, std::string_view jobSource, std::string_view jobHash, bool cameUp);
 }  // namespace melange::rules::local

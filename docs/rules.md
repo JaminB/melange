@@ -465,7 +465,9 @@ The rules of a match are one resolved document, **frozen** before the match star
 
 - **Offline** (no net session), at the local `WXMsg.StartGame`: the document of a match the phone starts (`local.start`,
   docs/oasis.md "Local matches"; for that start only, source `phone`), else the one armed by `rules.test`, else the draft
-  while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted). Nothing is
+  while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted) and the start is a
+  match between teams. Missions, challenges and the tutorials come by the same message (`Story`, `Challenge`, `Tutorial`, then
+  `NOW` with that name in `GameOver.GameType`) and always keep their own rules. Nothing is
   frozen otherwise, and the match plays the style it was given.
 - **Online**, at the lobby agreement ("The lobby agreement" below): every machine freezes the lobby's agreed document
   as the match leaves the lobby. A document frozen offline never applies to an online match.

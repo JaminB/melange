@@ -153,4 +153,14 @@ Choices ModesFor(const Registry& reg) {
     return c;
 }
 bool SecondPost(const char* text, uint32_t vm, uint32_t at) { return text && std::string_view(text) == "NOW" && vm == at; }
+
+bool PlaysDraft(std::string_view text, std::string_view type) {
+    const bool general = text == "NOW" || text == "NextRound" || text == "FromControllerSelect";
+    const std::string_view what = general ? type : text;
+    return what == "Multiplayer" || what.substr(0, 5) == "Quick";   // "Quick" and the QuickStart texts
+}
+
+bool LeftOver(int keep, std::string_view source, std::string_view hash, std::string_view jobSource, std::string_view jobHash, bool cameUp) {
+    return !cameUp && keep >= 0 && source == jobSource && hash == jobHash;
+}
 }  // namespace melange::rules::local

@@ -641,6 +641,27 @@ void TestSecondPost() {
     Check(!lm::SecondPost("NOW", 8, 7), "nor one after a match");
 }
 
+void TestPlaysDraft() {
+    namespace lm = melange::rules::local;
+    for (const char* t : {"Multiplayer", "QuickStart", "QuickStartHvC", "QuickStartHvHvHvH"}) {
+        Check(lm::PlaysDraft(t, "Story"), "a match between teams, whatever was played before");
+        Check(lm::PlaysDraft("NOW", t) && lm::PlaysDraft("FromControllerSelect", t), "its second message");
+    }
+    Check(lm::PlaysDraft("NOW", "Quick") && lm::PlaysDraft("NextRound", "Multiplayer"), "the next round");
+    for (const char* t : {"Story", "Challenge", "Tutorial", "Deathmatch", "W3DChallenge", "Network", ""}) {
+        Check(!lm::PlaysDraft(t, "Multiplayer"), "a mission keeps its own rules");
+        Check(!lm::PlaysDraft("NOW", t) && !lm::PlaysDraft("FromControllerSelect", t), "its second message too");
+    }
+}
+
+void TestLeftOver() {
+    namespace lm = melange::rules::local;
+    Check(lm::LeftOver(1, "draft", "aa", "draft", "aa", false), "frozen by the start that failed");
+    Check(!lm::LeftOver(1, "draft", "aa", "draft", "aa", true), "a match came up: it keeps them");
+    Check(!lm::LeftOver(-1, "draft", "aa", "draft", "aa", false), "the switch froze them for the game's own start");
+    Check(!lm::LeftOver(1, "draft", "bb", "draft", "aa", false) && !lm::LeftOver(1, "phone", "aa", "draft", "aa", false), "another start's");
+}
+
 int main() {
     TestHeader();
     TestChunks();
@@ -656,6 +677,8 @@ int main() {
     TestLineUp();
     TestLocalMatch();
     TestSecondPost();
+    TestPlaysDraft();
+    TestLeftOver();
     TestQuit();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

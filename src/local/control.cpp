@@ -71,6 +71,8 @@ ULONGLONG InStep() { return GetTickCount64() - g_job.stepAt; }
 void Finish(const char* error, const std::string& detail = {}) {
     if (*error && g_job.kind == Job::Kind::Start) {
         rules::DisarmLocal();
+        // Frozen at the game's StartGame already (step 3), but no match came of it: the next match must not play them.
+        if (g_job.step == 3) rules::DropLocal(g_job.rules, g_job.source, RealMatch() && lua50::ContextSerial() != g_job.vm);
         char key[128] = {};
         if (levels::Armed(key, sizeof key) && g_job.map == key) levels::Disarm();
     }

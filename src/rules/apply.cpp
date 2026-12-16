@@ -396,6 +396,9 @@ void OnStartGame(const char* text, void*) {
     const std::shared_ptr<const MatchRules> local = std::move(g_local);
     g_local.reset();
     if (!Offline()) return;   // an online match's rules are the lobby's (ld-06)
+    std::string type;
+    levels::engine::GetString("GameOver.GameType", &type);
+    const bool plays = rules::local::PlaysDraft(text ? text : "", type);
     std::shared_ptr<const MatchRules> next;
     std::shared_ptr<const MatchRules> cur = Frozen();
     if (cur && cur->source == "replay") {
@@ -407,7 +410,7 @@ void OnStartGame(const char* text, void*) {
     } else if (g_test && !g_testAnyVm) {
         next = g_test;
         g_test.reset();
-    } else if (g_localActive) {
+    } else if (g_localActive && plays) {
         const DraftFile d = Draft();
         std::shared_ptr<const Registry> reg = Current();
         Resolved r;
@@ -420,13 +423,17 @@ void OnStartGame(const char* text, void*) {
         } else {
             next = MakeRules(r, "draft");
         }
+    } else if (g_localActive) {
+        LOG_INFO("[rules] the draft is for matches between teams: '%s' ('%s') keeps its own rules", text ? text : "", type.c_str());
     }
     const uint32_t vm = l5::ContextSerial();
     bool dropped = false;
     {
         std::lock_guard lk(g_mx);
-        // A second StartGame of the same start (no match VM since the freeze) keeps the document.
-        if (!next && g_frozen && OfflineSource(*g_frozen) && g_frozen->source != "replay" && vm != g_frozenAtVm) {
+        // A second StartGame of the same start (no match VM since the freeze) keeps the document. A mission never takes over
+        // the draft of a start that came to nothing.
+        if (!next && g_frozen && OfflineSource(*g_frozen) && g_frozen->source != "replay" &&
+            (vm != g_frozenAtVm || (!plays && g_frozen->source == kSourceDraft))) {
             g_frozen.reset();
             dropped = true;
         }
@@ -673,6 +680,11 @@ void ArmLocal(const Resolved& r, const char* source, int keep) {
 }
 
 void DisarmLocal() { g_local.reset(); }
+
+void DropLocal(const Resolved& r, const char* source, bool cameUp) {
+    const std::shared_ptr<const MatchRules> f = Frozen();
+    if (f && rules::local::LeftOver(f->keep, f->source, f->hash16, source, r.hash16, cameUp)) Unfreeze("the start came to nothing");
+}
 
 void UnfreezeReplay() {
     const std::shared_ptr<const MatchRules> f = Frozen();
