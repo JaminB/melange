@@ -33,7 +33,14 @@ export interface Command {
   sent?: number;
   /** An order for "next": the turn of this phone's own that it was given to, once that turn has started. */
   for?: string;
+  /** Of an answered `ai.*`: what the PC showed then (`aiState`). */
+  at?: string;
 }
+/** What the PC shows of section 13, less the steps of a job. */
+const aiState = (a: M.Ai | null) => JSON.stringify(a && [a.can, a.job?.n, a.item?.id, a.item?.rev, a.item?.status, a.said, a.error]);
+
+/** A command of section 13: its card says how it went, not the lobby's. */
+export const isAi = (c: Command) => String(c.message.type).startsWith("ai.");
 
 export interface View {
   loaded: boolean;
@@ -79,6 +86,8 @@ export interface View {
   chat: M.Chat | null;
   /** The last thing this player said, until the PC answers. */
   talk: Command | null;
+  /** Setting up the lobby with AI (section 13), for the host; null for nothing to show. */
+  ai: M.Ai | null;
   /** Every weapon's name as this player's game has it (section 12); empty with a PC that does not say. */
   arsenal: Arm[];
   /** The pictures this phone has, by hash, as data URLs. */
@@ -123,7 +132,7 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
-  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, arsenal: [], icons: new Map(),
+  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, arsenal: [], icons: new Map(),
 };
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
@@ -491,7 +500,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, arsenal: [],
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, arsenal: [],
         power: this.view.power?.ok === false ? null : this.view.power });
       this.book.reset();
       void this.channel?.send({ type: "sync", app: this.o.app });
@@ -639,14 +648,21 @@ export class Session {
       case "chat":
         this.set({ chat: M.chat(m) });
         return;
+      case "ai": {
+        // A refusal is about how things were: once the PC has moved on, it would only hide what there is to say now.
+        const ai = M.ai(m), at = aiState(ai);
+        this.set({ ai, asks: v.asks.filter((c) => !(isAi(c) && c.ok === false && c.at !== at)) });
+        return;
+      }
       case "ack": {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
           const ok = m.ok === true || m.code === "duplicate";
           const friendly = c.message.type === "invite.accept" || /^(lobby\.|friend|invites\.)/.test(String(c.message.type));
           const why = c.message.type === "chat.send" ? TALK_TEXT[String(m.code)] ?? TALK_TEXT.bad_request!
+            : isAi(c) ? T.aiText(String(m.code ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
-          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why };
+          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...(isAi(c) && { at: aiState(v.ai) }) };
         };
         const power = done(v.power);
         // An earlier line than the one on the screen can be refused too: that is said, not lost.
@@ -679,7 +695,7 @@ export class Session {
     for (const c of this.talks) void channel.send(c.message);
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
-    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY } : c)) });
+    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY, ...(isAi(c) && { at: aiState(this.view.ai) }) } : c)) });
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
@@ -704,8 +720,10 @@ export class Session {
 
   // ---------------------------------------------------------------- playing with friends (section 11)
 
-  private ask(message: Record<string, unknown>) {
-    this.set({ asks: [...this.view.asks.slice(-7), { ...this.command(message), sent: this.now() }] });
+  private ask(message: Record<string, unknown>): string {
+    const c = { ...this.command(message), sent: this.now() };
+    this.set({ asks: [...this.view.asks.slice(-7), c] });
+    return c.id;
   }
 
   friendsOn(on: boolean) { this.ask({ type: "invites.set", on }); }
@@ -715,6 +733,20 @@ export class Session {
   ready(ready: boolean) { this.ask({ type: "lobby.ready", ready }); }
   startMatch() { this.ask({ type: "lobby.start" }); }
   leaveLobby() { this.ask({ type: "lobby.leave" }); }
+
+  // Setting up the lobby with AI (section 13). What is on the screen goes with every command, so the PC can refuse one
+  // about something that has changed. One at a time.
+  private aiReady() { return !!this.view.ai && !!this.current()?.ready && !this.view.asks.some((c) => isAi(c) && c.ok === null); }
+
+  /** Describe the match; `follow`: a change to the proposal on the screen. Returns the command's id, "" when not sent. */
+  aiAsk(text: string, follow?: M.AiItem): string {
+    const said = M.words(text, 501);
+    if (!said || [...said].length > 500 || !this.aiReady()) return "";
+    return this.ask({ type: "ai.ask", text: said, seen: follow?.id ?? this.view.ai?.item?.id ?? 0, ...(follow ? { follow: follow.rev } : {}) });
+  }
+  aiStop() { if (this.aiReady()) this.ask({ type: "ai.stop" }); }
+  /** `item`: the proposal as the player saw it when they tapped. */
+  aiDecide(what: "use" | "no" | "undo", item: M.AiItem) { if (this.aiReady()) this.ask({ type: "ai.decide", do: what, item: item.id, rev: item.rev }); }
 
   private talkNow(message: Record<string, unknown>) {
     const c = { ...this.command(message), sent: this.now() };

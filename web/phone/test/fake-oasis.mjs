@@ -109,6 +109,7 @@ function defaultArsenal() {
 export async function startFakeOasis({ log = () => {}, steam = null, me = "" } = {}) {
   const clients = new Set();
   const game = {
+    landsraad: null,   // fakeLandsraad(): the plugin's AI tab; null: not installed (unknown methods)
     orders: [],        // every accepted order, as the mod stored it
     answers: [],       // every accepted level
     results: [],
@@ -386,11 +387,13 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     socket.subs = new Set();
+    socket.page = "origin" in req.headers;
     clients.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => clients.delete(socket));
     socket.on("data", reader(socket, (text) => {
       const m = JSON.parse(text);
+      if (m.t === "hello") socket.phone = !socket.page && m.client === "melange-phone";
       if (m.t === "hello") return send(socket, { t: "welcome", proto: 1, build: "fake", server: "game" });
       if (m.t === "sub") {
         socket.subs.add(m.ch);
@@ -404,6 +407,13 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
         const { weapons, icons } = game.arsenal, want = nils(m.p).want;
         const r = Array.isArray(want) ? { ready: true, icons: want.filter((h) => icons[h]).map((hash) => ({ hash, png: icons[hash] })) } : { ready: true, weapons };
         return send(socket, { t: "res", id: m.id, r });
+      }
+      if (game.landsraad && m.m.startsWith("mod.landsraad.ai.")) {
+        const what = m.m.slice(17);
+        // wum.web.phoneMethod: the phone's helper only.
+        if (what !== "state" && !socket.phone) return send(socket, { t: "err", id: m.id, code: -32000, msg: "only the phone companion may call this" });
+        const r = game.landsraad.call(what, nils(m.p));
+        return send(socket, r ? { t: "res", id: m.id, r: lua(r) } : { t: "err", id: m.id, code: -32601, msg: "unknown method" });
       }
       const name = m.m.replace(/^mod\.mentat\./, "");
       if (!game.mentat || (name === "terrain" && !game.terrain) || !Object.hasOwn(methods, name) || !m.m.startsWith("mod.mentat.")) {

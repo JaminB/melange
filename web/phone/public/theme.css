@@ -407,3 +407,30 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .talk-folded { min-height: 44px; padding: 0; text-decoration: underline dotted; color: var(--dim); text-align: left; }
 .talk.off { color: var(--dim); }
 .talk-count { flex: none; min-width: 28px; height: 28px; display: grid; place-items: center; border-radius: 99px; border: 3px solid var(--ink); background: var(--zing); font-size: 1rem; margin-right: 6px; }
+
+/* Setting up the lobby with AI (protocol section 13): a form and a proposal, so the card never tilts. */
+.ai h2 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.ai h3 { margin: 10px 0 2px; font: 400 1rem var(--display); }
+.ai p { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.ai-head { display: flex; align-items: center; gap: 10px; }
+.ai-head .art { flex: none; margin: 0; }
+.ai-head h2 { flex: 1; margin: 0; text-align: left; }
+.ai-who { margin: 0 0 4px; color: var(--dim); font-size: .9rem; font-weight: 600; }
+.ai-describe label { display: block; margin-top: 6px; font-weight: 600; }
+.ai-describe textarea { display: block; box-sizing: border-box; width: 100%; margin: 6px 0; padding: 10px 12px; font: inherit; font-size: 1rem; line-height: 1.35; color: var(--ink);
+  background: #fff; border: 3px solid var(--ink); border-radius: 16px; resize: vertical; }
+.ai-describe .talk-chips button { text-align: left; border-radius: 16px; }
+.ai-steps { list-style: none; margin: 6px 0 10px; padding: 0; }
+.ai-steps li { padding: 4px 0 4px 26px; position: relative; color: var(--dim); }
+.ai-steps li::before { content: "✓"; position: absolute; left: 4px; color: var(--grass-deep); font-weight: 700; }
+.ai-steps li[data-now] { color: var(--ink); font-weight: 700; }
+.ai-steps li[data-now]::before { content: ""; left: 4px; top: 11px; width: 10px; height: 10px; border: 2px solid var(--ink); border-radius: 50%; background: var(--zing); }
+.ai-changes { list-style: none; margin: 0; padding: 0; }
+.ai-changes li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 6px 0; border-bottom: 2px dotted #2a1a3a40; line-height: 1.3; }
+.ai-changes li > * { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.ai-changes s { color: var(--dim); }
+.ai-changes i { font-style: normal; }
+.ai-changes small { flex-basis: 100%; color: var(--dim); font-size: .9rem; }
+.ai-choose { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 12px; }
+.ai-choose button { min-height: 50px; margin: 0 0 4px; }
+.ai-choose .primary, .ai-choose .wide, .ai-choose .primary + button:last-child { grid-column: 1 / -1; }

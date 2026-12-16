@@ -42,6 +42,7 @@
 #include "melange/shaders.h"
 #include "media/media.h"
 #include "media/pack.h"
+#include "lua/phone_tap.h"
 #include "net/peerbus.h"
 #include "net/peerbus_api.h"
 #include "render/mirage/pose.h"

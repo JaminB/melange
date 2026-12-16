@@ -136,6 +136,69 @@ void TestAi() {
     fa::Emit("aimod", R"({"type":"key","state":"set"})");
     Frames(1);
     Expect(has(Eval("aimod", "return evs[#evs]"), "key:nil:"), "the key event arrives");
+
+    // ---- a tap on the paired phone counts as the click of one ask(), inside the mod's phone method and nowhere else
+    namespace oa = melange::oasis;
+    auto tap = [&](const char* name, int client = oa::kFakePhone) { return oa::FakeCall(name, client); };
+    auto body = [](const oa::Result& r) { return r.ok ? r.json : "!" + std::to_string(r.code); };
+    auto gestured = [&] { return !fa::g_asks.empty() && fa::g_asks.back().gesture; };
+    input::gesture::Clear("aimod");
+    input::gesture::Clear("ainot");
+    fa::g_askReason.clear();
+    fa::g_status.phone = true;
+    ExpectEq(Eval("aimod", "return tostring(wum.ai.status().phone)"), "true", "status().phone");
+    const std::string ask = "local function try(p) local a, b = wum.ai.ask{prompt = p or 'x'} return tostring(b or 'job') end ";
+    Eval("aimod", ask + "wum.web.phoneMethod('one', function() return {r = try()} end, {ask = true}) "
+                        "wum.web.phoneMethod('two', function() return {r = try() .. ' ' .. try()} end, {ask = true}) "
+                        "wum.web.phoneMethod('plain', function() return {r = try()} end) "
+                        "wum.web.method('open', function() return {r = try()} end) "
+                        "wum.web.phoneMethod('keep', function() "
+                        "  kept = coroutine.create(function() coroutine.yield() late = try() end) coroutine.resume(kept) "
+                        "  wum.timers.after(0, function() timed = try() end) return {} end, {ask = true}) "
+                        "wum.web.phoneMethod('other', function() "
+                        "  local a, b = wum.ai.registerClaude() local c, d = wum.ai.requestKey() return {r = tostring(b) .. ' ' .. tostring(d)} end, {ask = true}) "
+                        "wum.web.phoneMethod('boom', function() error('x') end, {ask = true}) "
+                        "wum.web.phoneMethod('media', function() local a, b = wum.media.install() return {r = tostring(b)} end, {ask = true})");
+    Eval("ainot", ask + "wum.web.phoneMethod('one', function() return {r = try()} end, {ask = true})");
+    Expect((oa::FakeFlags("mod.aimod.one") & oa::kRpcMutating) != 0, "a phone method is refused while Oasis is read-only");
+    Expect((oa::FakeFlags("mod.aimod.open") & oa::kRpcMutating) == 0, "an ordinary method is as before");
+    const size_t asks1 = fa::g_asks.size();
+    for (const char* m : {"mod.aimod.one", "mod.aimod.plain"}) ExpectEq(body(tap(m, 3)), "!-32000", std::string(m) + ": another Oasis client is refused");
+    Expect(fa::g_asks.size() == asks1, "and the mod never saw it");
+    ExpectEq(body(tap("mod.aimod.one")), R"({"r":"job"})", "the phone's tap starts a job");
+    Expect(gestured(), "the host was told there was a click");
+    ExpectEq(body(tap("mod.aimod.two")), R"({"r":"job gesture"})", "one tap, one ask");
+    fa::g_askReason = "busy";
+    ExpectEq(body(tap("mod.aimod.two")), R"({"r":"busy gesture"})", "a refused ask uses the tap up too");
+    fa::g_askReason.clear();
+    ExpectEq(body(tap("mod.aimod.plain")), R"({"r":"gesture"})", "a phone method without ask is no click");
+    ExpectEq(body(tap("mod.aimod.open")), R"({"r":"gesture"})", "an ordinary method is no click, even called by the phone");
+    ExpectEq(Eval("aimod", "return (try or function() local a, b = wum.ai.ask{prompt = 'x'} return tostring(b) end)()"), "gesture", "nothing is left after the call");
+    tap("mod.aimod.keep");
+    Frames(2);
+    ExpectEq(Eval("aimod", "coroutine.resume(kept) return tostring(late) .. ' ' .. tostring(timed)"), "gesture gesture", "not kept for a coroutine or a timer");
+    ExpectEq(body(tap("mod.ainot.one")), R"({"r":"not-allowed"})", "a mod outside ToolMods gains nothing");
+    ExpectEq(body(tap("mod.aimod.other")), R"({"r":"gesture gesture"})", "registerClaude and requestKey still need the mouse");
+    const auto pack = fake_media::g_packState;
+    fake_media::g_packState = media::pack::State::Missing;
+    ExpectEq(body(tap("mod.aimod.media")), R"({"r":"gesture"})", "so does wum.media.install");
+    fake_media::g_packState = pack;
+    tap("mod.aimod.boom");
+    ExpectEq(Eval("aimod", "local a, b = wum.ai.ask{prompt = 'x'} return tostring(b)"), "gesture", "nothing is left after an error");
+    {
+        sandbox::phonetap::Grant g("aimod");
+        ExpectEq(Eval("ainot", "local a, b = wum.ai.ask{prompt = 'x'} return tostring(b)"), "not-allowed", "another mod, while a tap is out");
+        Expect(!sandbox::phonetap::Take("ainot") && !sandbox::phonetap::Take(""), "a tap is for one mod");
+        sandbox::phonetap::g_at -= 2001;
+        Expect(!sandbox::phonetap::Take("aimod"), "a tap older than 2 s is none");
+    }
+    fa::g_status.phone = false;
+    const size_t asks2 = fa::g_asks.size();
+    ExpectEq(body(tap("mod.aimod.one")), "!-32000", "[AI] Phone=0: the method is refused");
+    Expect(fa::g_asks.size() == asks2, "and nothing is asked");
+    Expect(starts(Eval("aimod", "return pcall(wum.web.phoneMethod, 'bad', function() end, 'ask')"), "false"), "phoneMethod options must be a table");
+    Expect(starts(Eval(nullptr, "return pcall(wum.web.phoneMethod, 'bad', function() end)"), "false"), "phoneMethod needs a mod context");
     sandbox::UnloadMod("aimod");
     sandbox::UnloadMod("ainot");
+    ExpectEq(body(tap("mod.aimod.one")), "!-32601", "unloading takes the methods away");
 }

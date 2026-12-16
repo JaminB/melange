@@ -1,4 +1,5 @@
 #include "oasis/core/router.h"
+#include "oasis/phone_client.h"
 
 #include <windows.h>
 
@@ -44,6 +45,8 @@ struct Client {
     std::string closeReason;
     bool gone = false;
     bool refused = false;
+    bool native = false;           // no Origin header; set once by Open
+    std::atomic<bool> phone{false};   // native, and its hello said it is the phone helper
     std::atomic<bool> hello{false};
     std::atomic<int> pending{0};
     std::vector<ChannelId> subs;   // g_reg
@@ -493,13 +496,14 @@ bool ReadOnly() {
     return g_cfg.readOnly;
 }
 
-int Open(void* wake) {
+int Open(void* wake, bool native) {
     std::unique_lock lk(g_reg);
     Outbox::Limits l;
     l.connectionBytes = static_cast<size_t>(g_cfg.maxQueueKB) * 1024;
     auto c = std::make_shared<Client>(l);
     c->id = g_nextClient++;
     c->wake = static_cast<HANDLE>(wake);
+    c->native = native;
     int open = 0;
     for (const auto& [id, x] : g_clients) open += !x->gone && !x->refused;
     if (open >= g_cfg.maxClients) {
@@ -530,6 +534,8 @@ void Text(int id, std::string_view msg) {
             Send(*c, jsonmini::Obj().Str("t", "bye").Str("reason", "protocol").Int("want", kProtocol).End());
             return RequestClose(*c, kCloseProtocol, "protocol version");
         }
+        const json::Value* who = v.Get("client");
+        c->phone = c->native && who && who->IsString() && who->string == kPhoneClient;
         c->hello = true;
         return Send(*c, Welcome());
     }
@@ -626,6 +632,12 @@ std::vector<int> ListClients() {
 }  // namespace core
 
 int Clients() { return core::router::OpenClients(); }
+bool IsPhoneHelper(int client) {
+    const auto c = core::FindClient(client);
+    if (!c || !c->phone) return false;
+    std::lock_guard lk(c->mx);
+    return !c->gone;
+}
 
 int OnClientClosed(ClientClosedFn fn, void* user) {
     if (!fn) return 0;

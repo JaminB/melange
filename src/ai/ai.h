@@ -27,15 +27,20 @@ struct Status {
     std::string apiKey = "unset";  // "set" | "unset" (never the key)
     bool busy = false;             // a job runs on this machine (this game or another)
     bool oasis = false;            // Oasis is running
+    bool phone = false;            // PhoneAllowed
 };
 Status GetStatus();
+// The host's paired phone may work wum.ai: [AI] Phone (default 1), and Oasis is not read-only.
+bool PhoneAllowed();
 
 struct AskReq {
     std::string mod;
     std::string prompt, system;
     std::vector<std::string> tools;  // MCP names or prefixes ("landsraad_"); empty = the mod's own tools
     int maxTurns = 0;                // 0 = [AI] MaxTurns; never more than it
-    bool gesture = false;            // a click was delivered to the mod within 2 s (the binding checks input::gesture)
+    // A click was delivered to the mod within 2 s (the binding checks input::gesture), or this is the paired phone's tap
+    // (lua/phone_tap.h).
+    bool gesture = false;
 };
 // Starts a job. Its id (never 0), or 0 and the reason: "not-allowed" | "in-match" | "not-host" | "no-backend" | "busy" |
 // "gesture" | "unavailable".

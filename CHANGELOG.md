@@ -27,6 +27,13 @@
   kept beyond the table. Hidden while the player is ordering, with a count on the banner. Mute for the match, Block,
   and a switch for everything, quick lines only or off (docs/phone-protocol.md section 11, "Table talk").
 
+- Setting up the lobby with AI: when the host's PC has Landsraad and Claude, the host's phone offers it in the lobby. Say what
+  match you want, follow the steps, then use, decline, change or undo what is proposed. A proposal from an assistant
+  connected to the game over MCP gets the same card. The phone and Landsraad's AI tab show one state. `[AI] Phone=0` turns
+  it off (docs/phone-protocol.md section 13).
+- `wum.web.phoneMethod`: a mod's Oasis method that only the paired phone can call, and whose tap can count as the click
+  `wum.ai.ask` needs. `wum.ai.status().phone`.
+
 - Weapon icons: every weapon on the phone shows its panel picture and in-game name, mods' clones and replacements
   included, read from the player's own game at run time and kept on the phone (`weapons.icons` over Oasis,
   docs/phone-protocol.md section 12). No game or mod art ships with Melange.

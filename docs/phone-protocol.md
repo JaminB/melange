@@ -169,6 +169,7 @@ Phone to helper:
 | `game` | `id`, `action` `"start"\|"restart"`, `rev` (from the last `game`); `restart` also `"confirm": true` (section 10) |
 | `ping` | `t` (the phone's clock, ms). Answered by `pong`. No `id`, no `ack`. |
 | `icons` | `want` `[hash,…]`, at most 8: weapon pictures the phone does not have (section 12). No `id`, no `ack`. |
+| `ai.ask`, `ai.stop`, `ai.decide` | the host asks Claude for the rules of the lobby, and decides about a proposal (section 13) |
 
 Helper to phone:
 
@@ -188,6 +189,7 @@ Helper to phone:
 | `ack` | `re`, `ok`, `code`, `message` |
 | `weapons` | `list` `[{"id","name","icon"?}]`: every weapon's panel name and picture hash (section 12) |
 | `icon` | `hash`, `png`: one picture (section 12) |
+| `ai` | what Claude, or another assistant, is doing about the lobby's rules (section 13) |
 | `pong` | `t` (as in the `ping`), `pc` (the PC's clock, ms, from an arbitrary start) |
 
 ### What can be ordered, and what has a shot from here
@@ -337,7 +339,8 @@ sent before it is lost, and the app says so while there is none.
 
 The helper is an ordinary local Oasis client. It sends only: `hello`, `sub state` (`{"hz":5}`), `sub entities` (`{"hz":5,"kinds":["Projectile","Crate"]}`),
 `sub explosions`, `sub mod.mentat.remote`, `sub friends.msg`, `call mod.mentat.state | options | order | answer | terrain`, `call weapons.icons` (section 12), and
-`call lobby.status | host | join | leave | ready | start` and `friends.list | send` (section 11). It builds these from
+`call lobby.status | host | join | leave | ready | start` and `friends.list | send` (section 11), and
+`call mod.landsraad.ai.state | ask | stop | decide` (section 13). It builds these from
 validated fields; nothing from the phone is forwarded verbatim.
 
 | Name | Request | Reply |
@@ -378,7 +381,8 @@ An order may arrive before the turn it names (`turn` = `"next"` is allowed for o
 checked again when the turn starts. `msLeft` is valid only once play has started.
 
 The helper needs the server to be on and to start with the game, so it sets `[Oasis] Enabled` and `AutoStart` to 1
-where they are off, and nothing else (`ReadOnly` does not refuse mod methods). It notes the earlier values in
+where they are off, and nothing else (`ReadOnly` does not refuse `wum.web.method` methods; it does refuse
+`wum.web.phoneMethod` ones, section 13). It notes the earlier values in
 `oasis.json` in its data folder; forgetting the phone, or uninstalling, puts them back. So does a code no phone ever used,
 when it runs out or Melange's window is closed.
 
@@ -840,3 +844,110 @@ game and mods, cross only the channel of section 3, and stay on the player's pho
 - A weapon with no picture, and every weapon with an older Melange on the PC (no `weapons` message), gets a drawing of
   the app's own. An older app ignores `weapons` and `icon`; an older helper ignores `icons`.
 
+## 13. Setting up the lobby with AI
+
+When the host's PC can draft lobby rules with AI, the host's phone offers it in the lobby: say what match you want, watch
+the steps, read the proposal, and use it or not. The work is done by the Landsraad plugin (its AI tab, `wum.ai`); the
+phone is a second window on the same state. A job, a proposal or a decision made on either shows on both. Nothing here
+is shown to a guest.
+
+Two ways a proposal comes about, with one card for both: the host asked (on the PC or the phone), or an assistant that is
+connected to the host's game over MCP (docs/mcp.md), such as the host's own Claude Code, made one.
+
+### App messages
+
+Helper to phone, while this player hosts a lobby, when it changes and on `sync`:
+
+`{"type":"ai","can","job"?,"item"?,"said"?,"error"?}`
+
+| Field | Meaning |
+| --- | --- |
+| `can` | `"ok"`: the host may ask. `"setup"`: Landsraad is there and Claude is not connected: one quiet line, and nothing that asks for a key. `"checking"`: the PC is still looking for Claude; nothing is shown. `"off"`: nothing at all |
+| `job` | `{"n","steps":[text,…]}` while Claude works; the last of at most 12 `steps` is the one that runs |
+| `item` | the proposal to show, below; left out when there is none |
+| `said` | Claude's answer when the last request ended without a proposal, at most 300 characters; like `error`, also next to an `item` that was there before that request |
+| `error` | why the last request failed, as a code (`[a-z-]`, at most 24). The app has its own words for each, and general ones for a code it does not know |
+
+`item` is `{"id","rev","status","from","title","summary","changes","more","stale","live","undo"}`:
+
+- `id` (a number) and `rev` (text) name exactly what is shown. `rev` changes when the proposal or the rules it is compared
+  with change.
+- `status`: `"waiting"` for the host's decision, or `"inuse"`: accepted, or applied at once where the PC's setting says
+  so (Landsraad's `aiApply` `direct`), and still what the host's rules are. Once the host changes the rules it is left out;
+  Landsraad's own corrections when somebody joins or leaves are not that.
+- `from`: `"claude"` (asked for in the game or on the phone) or `"assistant"` (a connected MCP client).
+- `title` at most 80 characters, `summary` at most 600. `changes` `[{"label","from"?,"to","names"?}]`, at most 40, for
+  `waiting`; `more` counts the ones left out.
+- `stale`: the host's rules changed after the proposal was started, so it cannot be used; it can be followed up or declined.
+- `live`: the lobby plays by these rules (Landsraad's "Use these rules" is on). `undo`: Undo is possible.
+
+A phone that gets no `ai` message shows nothing: an older helper or game, no Landsraad, a guest. So does `can` `"off"`:
+`[AI] Backend=off`, Landsraad not in `[AI] ToolMods`, `[AI] Phone=0`, or Oasis read-only. An older app ignores `ai`.
+
+Phone to helper, with `id` and acked:
+
+| Type | Fields |
+| --- | --- |
+| `ai.ask` | `text` (1 to 500 characters), `seen` (the `item.id` on the screen, 0 for none), and for a follow-up `follow` (the `item.rev` it is about) |
+| `ai.stop` | |
+| `ai.decide` | `do` `"use"\|"no"\|"undo"`, `item` (`item.id`), `rev` (`item.rev`) |
+
+Ack codes: `ok`; `changed` (the proposal on the screen is no longer the one on the PC: nothing was done);
+`conflict` (the host's rules changed meanwhile, so it cannot be used); `invalid` (the proposal's rules do not pass on this
+PC any more, such as a mod that is gone); `busy`; `rate`; `empty`; `too_long`;
+`not_host`; `in_match`; `setup`; `off`; `no_game`; `failed`. The helper sends the `ai` of now, if it changed, before the
+ack; the app shows a refusal until the next `ai` that says something else (a job's further steps do not count).
+
+**What the host sees is what is applied.** `ai.decide` names `item` and `rev`, and Landsraad compares both with what it
+holds at that moment. A new `ai.ask` replaces a waiting proposal, so it names the one the phone shows as well.
+
+**Rate.** The helper passes on at most one `ai.ask` in 5 s and 12 in an hour; one that Landsraad refuses is not
+counted. The limits of the PC (`[AI] MaxBudgetUSD`, `MaxTurns`, `TimeoutSec`, one job at a time) hold for every request, wherever it came from.
+
+**Words.** Prompts, titles, summaries, answers and change rows have control characters and bidi controls (U+202A to U+202E,
+U+2066 to U+2069) removed and are capped in Landsraad, in the helper and again in the app, which puts them in text nodes
+only. No log of the helper or of Melange holds them. They cross only the channel of section 3.
+
+### Helper to game
+
+Four methods of Landsraad (docs/oasis.md), and no other way in: the helper has no `mcp.call` and no `lua.eval`.
+
+| Name | Request | Reply |
+| --- | --- | --- |
+| `mod.landsraad.ai.state` | `{}` | `{"v":1,"can",…}`: the fields of `ai` |
+| `mod.landsraad.ai.ask` | `{"text","seen","follow"?}` | `{"ok":bool,"code"}` |
+| `mod.landsraad.ai.stop` | `{}` | the same |
+| `mod.landsraad.ai.decide` | `{"do","item","rev"}` | the same |
+
+`state` is read once a second while this player hosts a lobby and a phone is here; every 5 s where the game has no such
+method. An `ask` or a `decide` is refused unless this PC hosts the lobby and no match is on, checked when it arrives.
+
+### Who may press the button
+
+`wum.ai.ask` spends the host's money, so a mod can start a job only right after a real mouse click on it. A tap on the
+paired phone has to count as that click, and nothing else may.
+
+- The three changing methods are registered with **`wum.web.phoneMethod`** (docs/lua-api.md). The game accepts a call to
+  one only from a **native** Oasis connection (the launch token, no `Origin` header) that said `"client":"melange-phone"` in
+  its `hello`, and not at all with `[Oasis] ReadOnly=1`.
+- For `ask` the game makes a **grant** in C++ as it enters the handler and takes it back as the handler returns. It
+  belongs to that one mod and to that one call: it is gone after one `wum.ai.ask`, whether that started a job or not, and
+  it is no older than 2 s. Timers, events and other mods run outside it.
+- Only `wum.ai.ask` looks at it. `registerClaude`, `requestKey`, and the clicks `wum.media`, `wum.net` and `wum.spotify`
+  ask for, still need the mouse.
+- `[AI] Phone=0` on the PC turns it off: no grant is made, and the phone shows nothing.
+
+**What can reach it, and what that is worth.**
+
+| Who | Can it start a job? |
+| --- | --- |
+| A mod's Lua | No. There is no function that makes or keeps a grant, and it has no way to open an Oasis connection |
+| A mod with the `unsafe` permission, a native plugin | It is code inside the game that can already do anything the game can; no rule of `wum.ai` holds against it |
+| A mod's web panel | No. It is a frame in the Oasis page: its calls go over the page's connection, which has an `Origin`, and only to its own mod's methods |
+| The Oasis page in a browser, or another website | No, for the same reason; a foreign `Origin` is refused before that |
+| A phone that is not paired, the relay | No: they have no key of section 3 |
+| The paired phone | Yes, within the rate and the limits above. That is the point |
+| Another program on this PC, as this Windows user | Yes, if it reads the launch token from `oasis_url.txt` and says it is `melange-phone`: the name is not a secret. It gains nothing: with the token it can already run `lua.eval`, write `[AI]` settings and call the MCP tools, and without it, it can run the player's `claude` itself |
+
+So the rule that a **mod** cannot spend the host's money by itself holds as before. The rule was never a wall against the
+player's own programs.

@@ -115,6 +115,35 @@ const FRIENDS: Record<string, string> = {
 };
 export const friendsText = (code: string) => FRIENDS[code] ?? "Your PC could not do that.";
 
+/** Setting up the lobby with AI (section 13): why the PC did not do what was tapped. */
+const AI: Record<string, string> = {
+  changed: "That changed on your PC just now. Here is how it is.",
+  conflict: "Your rules changed since this was made, so it can't be used as it is. Ask for a change to it instead.",
+  invalid: "These rules don't work on your PC any more, maybe because a mod is gone. Ask for a change to them, or say no thanks.",
+  busy: "Claude is already working on something. Give it a moment.",
+  rate: "That's a lot of asking! Give it a little while, then try again.",
+  empty: "Say what kind of match you'd like first.",
+  too_long: "That's a bit long. Keep it to 500 characters.",
+  not_host: "Only the host can change the rules.",
+  in_match: "The match has started. The rules can change again after it.",
+  setup: "Claude isn't connected on your PC any more.",
+  off: "That's turned off on your PC.",
+  no_game: "The game on your PC isn't answering right now.",
+};
+export const aiText = (code: string) => AI[code] ?? "That didn't work. Try again.";
+/** Why a request ended with nothing. */
+const AI_ERROR: Record<string, string> = {
+  budget: "Claude reached the spending limit set on your PC before it was done. Try something simpler.",
+  turns: "That took Claude too many steps. Try something simpler.",
+  timeout: "That took too long, so it was stopped. Try again, or ask for something simpler.",
+  auth: "Claude needs you to sign in again on your PC.",
+  "rate-limit": "Claude has had enough for now. Try again in a few minutes.",
+  overloaded: "Claude is very busy. Try again in a few minutes.",
+  network: "Your PC couldn't reach Claude. Check its internet connection.",
+  refusal: "Claude didn't want to do that one. Try putting it differently.",
+};
+export const aiError = (code: string) => AI_ERROR[code] ?? "That didn't work. Try again, or put it differently.";
+
 export const INVITE_STATE: Record<string, string> = {
   sent: "Invited",
   accepted: "Coming!",

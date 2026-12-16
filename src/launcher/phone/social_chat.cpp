@@ -30,7 +30,8 @@ bool LineId(const std::string& l) {
     return !l.empty() && l.size() <= 24 &&
            std::all_of(l.begin(), l.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
 }
-// One code point of strict UTF-8 at s[*i]; false for anything malformed, overlong, a surrogate or past U+10FFFF.
+}  // namespace
+
 bool NextCodePoint(const std::string& s, size_t* i, uint32_t* cp) {
     const auto b = [&](size_t k) { return static_cast<unsigned char>(s[k]); };
     const unsigned char c = b(*i);
@@ -51,7 +52,6 @@ bool NextCodePoint(const std::string& s, size_t* i, uint32_t* cp) {
     *cp = v;
     return true;
 }
-}  // namespace
 
 std::string SealChat(std::string_view key, std::string_view iv, const std::string& fromBox, const std::string& toBox, const std::string& json) {
     std::string sealed;

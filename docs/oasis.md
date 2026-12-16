@@ -177,6 +177,9 @@ oasis::AddMethod("hello.echo", &Echo, nullptr);  // runs on the main thread, in 
 - Methods run on the main thread by default, at most 0.5 ms of them per frame; `kRpcServerThread` runs one on the
   server thread instead (it must not touch the game). A method that faults three times is disabled.
 - `kRpcMutating` methods are refused when `ReadOnly=1`.
+- `oasis::IsPhoneHelper(client)` (`src/oasis/phone_client.h`): the call comes from the phone companion's helper, a native
+  connection (the launch token, no `Origin`) whose `hello` said `"client":"melange-phone"`. A page or a panel never is; another
+  program of the same Windows user can be, and gains nothing it did not have (docs/phone-protocol.md section 13).
 
 ## Protocol (version 1)
 

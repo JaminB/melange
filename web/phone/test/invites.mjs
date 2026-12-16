@@ -11,6 +11,7 @@ import { startRelay } from "../../../relay/test/start.mjs";
 import { startPushService, vapidValid } from "../../../relay/test/push-service.mjs";
 import { newKeys } from "../../../relay/scripts/vapid.mjs";
 import { serve } from "./fake-helper.mjs";
+import { fakeLandsraad } from "./fake-landsraad.mjs";
 import { startFakeOasis } from "./fake-oasis.mjs";
 import { createSteam } from "./fake-steam.mjs";
 import { pushStub } from "./push-stub.mjs";
@@ -132,6 +133,135 @@ try {
   check("join: both see the lobby", (await ben.page.locator("[data-member]").count()) === 2 && (await anna.page.locator("[data-member]").count()) === 2);
   await ben.gone("[data-invite]");
 
+  // -------- setting up the lobby with AI (protocol section 13). Both PCs have Landsraad: only the host gets it
+  const card = (h) => h.page.locator('[data-card="ai"]');
+  const text = (h) => card(h).innerText();
+  const nothing = async (h) => (await h.page.locator("[data-ai]").count()) === 0;
+  await sleep(1500);
+  check("ai: no Landsraad, nothing shown", await nothing(anna));
+  const lr = (anna.game.landsraad = fakeLandsraad({ hosting: () => [...steam.lobbies.values()].some((l) => l.host === "76561190000000001" && !l.started) }));
+  ben.game.landsraad = fakeLandsraad();
+  lr.canNow = "setup";
+  await anna.see('[data-ai="setup"]');
+  check("ai: Claude not connected: one quiet line, no card and no box", (await card(anna).count()) === 0 && (await anna.page.locator(".friends textarea").count()) === 0);
+  await anna.shot("ai-01-not-connected");
+  lr.external({ title: "<img src=x onerror=alert(1)> Crate\u202e rush" });
+  await anna.see('[data-ai="waiting"][data-ai-from="assistant"]');
+  check("ai: a connected assistant's proposal shows without Claude set up, and says where it is from",
+    /From an assistant connected to your game/.test(await text(anna)) && (await anna.page.locator('[data-action="ai-change"]').count()) === 0);
+  check("ai: what it says is plain text", (await text(anna)).includes("<img src=x onerror=alert(1)> Crate rush") && (await card(anna).locator("img").count()) === 0);
+  await anna.tap('[data-action="ai-no"]');
+  await anna.gone('[data-ai="waiting"]');
+  check("ai: No thanks is told to the PC", lr.decisions.at(-1) === "no" && lr.rules === "standard" && !lr.pending);
+  lr.external();
+  await anna.see('[data-ai="waiting"]');
+  await anna.shot("ai-02-from-an-assistant");
+  await anna.tap('[data-action="ai-use"]');
+  await anna.see('[data-ai="inuse"]');
+  check("ai: Use it", lr.rules === "Crate rush");
+  await anna.tap('[data-action="ai-undo"]');
+  await anna.see('[data-ai="setup"]');
+  check("ai: Undo brings the earlier rules back", lr.rules === "standard" && lr.decisions.at(-1) === "undo");
+
+  lr.canNow = "ok";
+  await anna.see('[data-ai="ask"]');
+  await anna.shot("ai-03-describe");
+  await anna.page.locator("[data-ai-ideas] button").first().tap();
+  check("ai: an idea fills the box and asks nothing yet", (await anna.page.locator("#ai-words").inputValue()).length > 10 && !lr.prompts.length);
+  await anna.page.fill("#ai-words", "x".repeat(501));
+  check("ai: 501 characters cannot be sent", await anna.page.locator('[data-action="ai-ask"]').isDisabled());
+  await anna.page.fill("#ai-words", "Short turns,\nlow health \u202e<b>please</b>");
+  lr.jobMs = 6000;
+  await anna.tap('[data-action="ai-ask"]');
+  await anna.see('[data-ai="working"]');
+  await anna.see("text=Writing the new rules");
+  await anna.shot("ai-04-working");
+  check("ai: the words reach the PC, cleaned", lr.prompts.at(-1)?.text === "Short turns, low health <b>please</b>", JSON.stringify(lr.prompts.at(-1)));
+  await anna.tap('[data-action="ai-stop"]');
+  await anna.see('[data-ai="ask"]');
+  check("ai: Stop stops it on the PC", lr.job === null && !lr.pending);
+  lr.jobMs = 2500;
+  await anna.page.fill("#ai-words", "Short turns, low health");
+  await sleep(5200);   // one request in five seconds
+  await anna.tap('[data-action="ai-ask"]');
+  await anna.see('[data-ai="waiting"][data-ai-from="claude"]');
+  check("ai: the proposal, with what changes", (await card(anna).locator("[data-ai-changes] li").count()) === 3 && /Turn time/.test(await text(anna)) && lr.rules === "standard");
+  await anna.shot("ai-05-proposal");
+  await anna.tap('[data-action="ai-change"]');
+  await anna.page.fill("#ai-words", "A bit more health");
+  await anna.shot("ai-06-change-it");
+  await sleep(3000);
+  await anna.tap('[data-action="ai-ask"]');
+  await anna.see('[data-ai="working"]');
+  await anna.see("text=take two");
+  check("ai: a follow-up is about the proposal on the screen", lr.prompts.at(-1).about === "Quick and punchy" && lr.prompts.at(-1).text === "A bit more health");
+
+  // Changed underneath: the PC's proposal is another by the time the tap arrives, and the phone has not heard yet.
+  const call = lr.call, held = call("state", {});
+  lr.call = (name, p) => (name === "state" ? held : call(name, p));
+  lr.external({ title: "Something else entirely" });
+  await anna.tap('[data-action="ai-use"]');
+  await anna.see('[data-ai-note="changed"]');
+  check("ai: changed underneath: nothing is applied", lr.rules === "standard" && lr.pending?.title === "Something else entirely");
+  lr.call = call;
+  await anna.see("text=Something else entirely");
+  await anna.shot("ai-07-changed");
+  lr.edit();
+  await anna.see('[data-ai-note="stale"]');
+  check("ai: the host's rules moved on: it cannot be used, only changed or declined", (await anna.page.locator('[data-action="ai-use"]').count()) === 0);
+  await anna.tap('[data-action="ai-no"]');
+  await anna.see('[data-ai="ask"]');
+
+  // Accepted on the PC: the phone shows it in use.
+  lr.external();
+  await anna.see('[data-ai="waiting"]');
+  lr.accept();
+  await anna.see('[data-ai="inuse"]');
+  check("ai: a decision on the PC shows on the phone", /Your table plays by these rules/.test(await text(anna)));
+  await anna.shot("ai-08-in-use");
+  // A request about the rules in use that comes to nothing: they stay, with why, or with what Claude asked.
+  lr.jobMs = 1200;
+  for (const [end, note, words] of [[{ said: "Which weapons do you mean?" }, "said", /Claude: Which weapons/], [{ error: "timeout" }, "timeout", /took too long/]]) {
+    lr.end = end;
+    await anna.tap('[data-action="ai-new"]');
+    await anna.page.fill("#ai-words", "Other weapons");
+    await sleep(5200);
+    await anna.tap('[data-action="ai-ask"]');
+    await anna.see('[data-ai="working"]');
+    await anna.see(`[data-ai="inuse"] [data-ai-note="${note}"]`);
+    check(`ai: next to the rules in use: ${note}`, words.test(await text(anna)) && /Your table plays by these rules/.test(await text(anna)));
+  }
+  await anna.shot("ai-08b-in-use-failed");
+  lr.jobMs = 2500;
+  await sleep(5200);
+  lr.edit();
+  await anna.see('[data-ai="ask"]');
+  lr.end = { error: "budget" };
+  await anna.page.fill("#ai-words", "Everything at once");
+  await anna.tap('[data-action="ai-ask"]');
+  await anna.see('[data-ai-note="budget"]');
+  check("ai: why it failed, in plain words", /spending limit/.test(await text(anna)));
+  await anna.shot("ai-09-failed");
+  await anna.page.fill("#ai-words", "Again, at once");
+  await anna.tap('[data-action="ai-ask"]');
+  await anna.see('[data-ai-note="rate"]');
+  check("ai: too soon after the last: said in plain words, and the words are kept", (await anna.page.locator("#ai-words").inputValue()) === "Again, at once");
+  lr.error = "auth";   // a request made on the PC ends
+  await anna.see('[data-ai-note="auth"]');
+  check("ai: an old refusal does not hide what the PC says since", (await anna.page.locator('[data-ai-note="rate"]').count()) === 0);
+
+  check("ai: the guest gets nothing at all", await nothing(ben));
+  await ben.shot("ai-10-guest");
+  check("ai: and the guest's game is never asked", !ben.game.calls.some((c) => c.startsWith("mod.landsraad.")));
+  const allowed = /^mod\.landsraad\.ai\.(state|ask|stop|decide) /;
+  check("ai: only the four methods", anna.game.calls.filter((c) => /landsraad|mcp|lua\./.test(c)).every((c) => allowed.test(c)));
+  check("ai: the helper's log holds no words of it", !/health|Crate|punchy|at once/.test(anna.log()) && /ai: ask from the phone: ok/.test(anna.log()));
+  lr.canNow = "off";
+  await until(() => nothing(anna), "the card to go", 10_000);
+  check("ai: turned off on the PC: nothing shown", true);
+  lr.canNow = "ok";
+  await anna.see('[data-ai="ask"]');
+
   // -------- Table talk at the picnic table: phone to PC, PC to PC over Steam P2P, PC to phone (protocol section 11)
   const talk = (h) => h.page.locator('[data-card="table-talk"]');
   await anna.see('[data-card="table-talk"]');
@@ -174,6 +304,7 @@ try {
   await ben.shot("04-friend-lobby");
   await anna.tap('[data-action="start"]');
   await anna.see("text=Match on!");
+  check("ai: gone once the match is on", await nothing(anna));
   await ben.see("text=Match on!");
   check("start: the host starts the match for both", [...steam.lobbies.values()][0]?.started === true);
   // In the match the table is the same.
