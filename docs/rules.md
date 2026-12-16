@@ -463,7 +463,8 @@ reach the same registry, draft and presets folder from outside the game. `rules.
 
 The rules of a match are one resolved document, **frozen** before the match starts:
 
-- **Offline** (no net session), at the local `WXMsg.StartGame`: the document armed by `rules.test`, else the draft
+- **Offline** (no net session), at the local `WXMsg.StartGame`: the document of a match the phone starts (`local.start`,
+  docs/oasis.md "Local matches"; for that start only, source `phone`), else the one armed by `rules.test`, else the draft
   while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted). Nothing is
   frozen otherwise, and the match plays the style it was given.
 - **Online**, at the lobby agreement ("The lobby agreement" below): every machine freezes the lobby's agreed document

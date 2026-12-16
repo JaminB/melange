@@ -506,6 +506,25 @@ The five changing methods answer at once with `op.pending` true; poll `lobby.sta
 - `op.error`: `wrong_menu`, `join_failed`, `leave_failed`, `ready_failed`, `cannot_unready`, `friends_only_failed`,
   `already_in_lobby`, `not_in_lobby`, `unsupported_build`, `timeout`.
 
+### Local matches
+
+Game only. Starts an offline match of the player's own team, played from the phone, against Mentat teams, with nothing set
+up on the PC (docs/phone-protocol.md section 14 has the messages, the refusals and what is offered).
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `local.options` | `{}` → `{v, ready, code, modes, left, maps, wormsMax, wormsTotal}` | The modes and maps that can be played, and the modes left out with the reason. |
+| `local.status` | `{}` → `LocalStatus` | |
+| `local.start` ! | `{opponents: 1-3, skill: 1-3, worms: 1-8, mode, map, replace?}` → `LocalStatus` | `mode` `""`: the standard match; `map` `""`: one of the maps at random. At most 16 worms. `replace`: the `match` that runs now, which is ended first. |
+| `local.end` ! | `{match}` → `LocalStatus` | Ends that offline match. |
+
+`LocalStatus` is `{v: 1, state: "none"|"menu"|"lobby"|"match", match, ours, online, played, op: null | {name, seq, pending,
+error}}`. The changing methods answer at once with `op.pending` true. A refusal carries `data.code`: `in_match`, `online`,
+`in_lobby`, `changed`, `busy`, `no_mentat`, `no_rules`, `bad_mode`, `bad_map`, `bad_request`.
+
+The rules document is made by the PC, is for that one start and goes in front of the local draft, whether "use these rules"
+is on or off; neither is written, nor is the game's own set-up.
+
 ### Weapon icons
 
 Game only. What the weapons panel of this machine shows, for the phone companion (docs/phone-protocol.md section 12).

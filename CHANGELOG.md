@@ -22,6 +22,15 @@
   theirs (docs/phone-protocol.md sections 10 and 11).
 - A player who hosts or joins from the phone plays their own team from it, with nothing to set up on the PC
   (`teams.ai[i].seat`, docs/rules.md "AI teams").
+- **Play a local match** from the phone: one tap starts a match of your own team, played from the phone, against one to three
+  computer teams. Opponents, how tough they are, worms per team, map (installed map packs too) and kind of match can be
+  changed and are remembered; "Same again" after a match. The game is started first when it is closed. Your Landsraad draft,
+  its "Use these rules" switch and the game's own set-up are neither needed nor changed. Modes with one clock per team for
+  the whole match are left out, with the reason. `local.options`, `local.status`, `local.start` and `local.end` over Oasis
+  (docs/phone-protocol.md section 14, docs/oasis.md "Local matches").
+- Starting the game from the phone, and **Launch** in Melange, now also press **Play** in the game's own launcher, which
+  used to wait for a click on the PC. Its settings are kept, and a launcher you opened yourself is left alone. If Play can't
+  be pressed, the phone says "Press Play on your PC".
 - Table talk: linked friends at the same table, in the lobby and through the match, send each other quick lines (one
   tap) and short text, PC to PC over `friends.send`, sealed with the link's key; the relay never sees it and nothing is
   kept beyond the table. Hidden while the player is ordering, with a count on the banner. Mute for the match, Block,

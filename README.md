@@ -53,15 +53,17 @@ Good to know:
 
 Your phone can play a team of its own: pick where your worm goes and what it fires, then solve a chess puzzle. The better your move, the better your worm plays that turn. There is no account and nothing to set up.
 
-You need the Mentat and Landsraad plugins, both switched on, and a phone on the internet. It doesn't have to be on the same Wi-Fi as your PC.
+You need the Mentat plugin, switched on, and a phone on the internet. It doesn't have to be on the same Wi-Fi as your PC.
 
-1. In the game, press **F8**, open **Teams** and choose **Add a Phone player**.
-2. In Melange on your PC, open **Connect phone** and press the **Connect phone** button. A square code appears.
-3. Point your phone's camera at the code and open the link.
+1. In Melange on your PC, open **Connect phone** and press the **Connect phone** button. A square code appears.
+2. Point your phone's camera at the code and open the link.
    - **iPhone or iPad:** the page first shows how to add Melange to your Home Screen. Do that, open Melange from the Home Screen, and scan the same code again from there.
-4. Start a match. On your turn, choose where to go and what to fire, then play your chess move.
+3. Tap **Play a local match** on your phone. It starts the game if it is closed, and a match of your own team against the computer. **Change the match** picks the opponents, the map and the kind of match.
+4. On your turn, choose where to go and what to fire, then play your chess move.
 
-You only do this once. Next time, open Melange on your phone and it finds your PC by itself. A small Melange helper starts with Windows so you don't have to open Melange first; **Forget phone** stops that.
+You can also set a match up on the PC, with the Landsraad plugin: press **F8**, open **Teams** and turn on **Play my own team from my phone**. To play with friends, host a game from your phone.
+
+You only connect once. Next time, open Melange on your phone and it finds your PC by itself. A small Melange helper starts with Windows so you don't have to open Melange first; **Forget phone** stops that.
 
 **Watch the game on your phone.** Once a move is locked in, your phone can show the game live, without sound. Turn it on once: on the PC, open **Connect phone**, press **Allow** and answer **Yes** to Windows (an account that isn't an administrator is asked for an administrator's password). Until you do, the phone shows the map. Put the phone on the same Wi-Fi as your PC.
 
