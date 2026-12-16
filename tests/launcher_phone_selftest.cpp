@@ -840,7 +840,7 @@ struct FakePc : ph::PcGame {
     ph::GameProbe probe;
     ph::SteamState steam;
     std::string failure;   // what the next launch reports
-    int launches = 0, closes = 0, kills = 0;
+    int launches = 0, closes = 0, kills = 0, gaveUp = 0;
     bool failed = false;
     ph::GameProbe Probe() override {
         std::lock_guard lk(mx);
@@ -864,6 +864,7 @@ struct FakePc : ph::PcGame {
     }
     void Close() override {
         std::lock_guard lk(mx);
+    void GaveUp() override { ++gaveUp; }
         ++closes;
     }
     void Kill() override {
@@ -1030,6 +1031,54 @@ void TestPower() {
         r.Tick();
         r.Do(false);
         const json::Value m = r.Tick();
+    {   // Steam takes the game to be running, though it is not this one: it says yes and starts nothing
+        PowerRig r;
+        r.pc.steam = {true, true, true, false, true};
+        r.Tick();
+        Expect(r.Do(false) == "ok" && r.pc.launches == 1, "Steam is asked all the same");
+        Expect(S(r.Pass(20000), "state") == "starting", "and given a moment");
+        json::Value m = r.Pass(8000);
+        Expect(S(m, "state") == "closed" && Has(S(m, "note"), "Steam thinks Worms is already running") && Has(S(m, "note"), "Close it there"),
+               "then the phone is told why: " + S(m, "note"));
+        Expect(r.pc.gaveUp == 1 && r.pc.closes == 0 && r.pc.kills == 0 && r.pc.launches == 1, "nothing is closed, ended or started another way");
+        Expect(Has(S(r.Pass(60000), "note"), "Steam thinks"), "said while it is so");
+
+        PowerRig other;   // the copy of another folder is there to be seen
+        other.pc.steam = r.pc.steam;
+        other.pc.probe.elsewhere = true;
+        other.Tick();
+        other.Do(false);
+        m = other.Pass(27000);
+        Expect(Has(S(m, "note"), "Another copy of Worms is already running"), "a copy from another folder: " + S(m, "note"));
+
+        PowerRig up;      // Steam's own start counts as running: its launcher is there, and the wait goes on
+        up.pc.steam = {true, true, true, false, false};
+        up.Tick();
+        up.Do(false);
+        up.pc.steam.appRunning = true;
+        Expect(S(up.Pass(40000), "state") == "starting", "running since it was asked, and nothing to see yet: a longer wait");
+        up.pc.probe.launcherUp = true;
+        Expect(S(up.Pass(100000), "state") == "starting", "its launcher is there: it is this start's");
+        up.pc.probe.launcherUp = false;
+        up.pc.Set(true);
+        up.seen.connected = true;
+        Expect(S(up.Tick(), "state") == "running" && up.pc.gaveUp == 0, "and the game came up");
+
+        PowerRig late;    // closed at the PC in time: the start goes on by itself
+        late.pc.steam = {true, true, true, false, true};
+        late.Tick();
+        late.Do(false);
+        late.Pass(15000);
+        late.pc.steam.appRunning = false;
+        Expect(S(late.Pass(60000), "state") == "starting", "no longer running: waited for as ever");
+
+        PowerRig gog;     // no Steam in it: another copy is nobody's business
+        gog.pc.steam = {};
+        gog.pc.probe.elsewhere = true;
+        gog.Tick();
+        gog.Do(false);
+        Expect(S(gog.Pass(60000), "state") == "starting", "without Steam another copy is no reason");
+    }
         Expect(S(m, "state") == "closed" && S(m, "note") == r.pc.failure, "a start that fails at once");
     }
     {
@@ -1101,7 +1150,7 @@ void TestWinGame(const std::wstring& dir) {
     Expect(!pc.Probe().running, "nothing is running from the test's folder");
     bystander.Launch();
     Expect(WaitFor([&] { return bystander.Probe().window; }), "a game of the same name in another folder");
-    Expect(!pc.Probe().running, "is not this one");
+    Expect(!pc.Probe().running && pc.Probe().elsewhere, "is not this one, and is seen to be another's");
 
     behave("");
     pc.Launch();

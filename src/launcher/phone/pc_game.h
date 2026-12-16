@@ -23,9 +23,11 @@ public:
     bool LaunchFailed(std::string* words) override;
     void Close() override;
     void Kill() override;
+    void GaveUp() override { if (gaveUp) gaveUp(); }
+    std::function<void()> gaveUp;   // set before the helper runs
 
 private:
-    bool IsTheGame(HANDLE process) const;
+    bool IsTheGame(HANDLE process, bool* another = nullptr) const;   // another: it is one of a different folder
 
     std::wstring dir_, image_;   // image_: PathKey of <dir>\WormsMayhem.exe
     LaunchFn launch_;

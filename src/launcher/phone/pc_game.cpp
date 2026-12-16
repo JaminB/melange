@@ -41,10 +41,13 @@ WinGame::~WinGame() {
     for (const auto& [pid, h] : seen_) CloseHandle(h);
 }
 
-bool WinGame::IsTheGame(HANDLE process) const {
+bool WinGame::IsTheGame(HANDLE process, bool* another) const {
     wchar_t buf[MAX_PATH * 2];
     DWORD n = MAX_PATH * 2;
-    return !image_.empty() && QueryFullProcessImageNameW(process, 0, buf, &n) && PathKey(std::wstring(buf, n)) == image_;
+    if (image_.empty() || !QueryFullProcessImageNameW(process, 0, buf, &n)) return false;
+    const bool same = PathKey(std::wstring(buf, n)) == image_;
+    if (another) *another = !same;
+    return same;
 }
 
 GameProbe WinGame::Probe() {
@@ -59,6 +62,7 @@ GameProbe WinGame::Probe() {
         CloseHandle(it->second);
         it = seen_.erase(it);
     }
+    bool elsewhere = false;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap != INVALID_HANDLE_VALUE) {
         PROCESSENTRY32W pe{};
@@ -67,8 +71,11 @@ GameProbe WinGame::Probe() {
             if (_wcsicmp(pe.szExeFile, L"WormsMayhem.exe") != 0 || seen_.count(pe.th32ProcessID)) continue;
             HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pe.th32ProcessID);
             if (!p) continue;
-            if (IsTheGame(p) && WaitForSingleObject(p, 0) == WAIT_TIMEOUT) seen_[pe.th32ProcessID] = p;
+            const bool alive = WaitForSingleObject(p, 0) == WAIT_TIMEOUT;
+            bool another = false;
+            if (IsTheGame(p, &another) && alive) seen_[pe.th32ProcessID] = p;
             else CloseHandle(p);
+            elsewhere |= another && alive;
         }
         CloseHandle(snap);
     }
@@ -79,7 +86,12 @@ GameProbe WinGame::Probe() {
         out.window = true;
         out.hung |= IsHungAppWindow(w) != FALSE;
     }
-    out.launcher = !out.running && play::WindowUp(dir_);
+    if (!out.running) {
+        const auto launchers = play::Launchers(dir_);
+        out.launcherUp = !launchers.empty();
+        out.launcher = play::Dialog(launchers) != nullptr;
+    }
+    out.elsewhere = elsewhere;
     if (out.running) crashed_ = false;
     out.crashed = crashed_;
     return out;

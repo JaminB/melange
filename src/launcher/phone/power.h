@@ -15,6 +15,8 @@ struct GameProbe {
     bool hung = false;      // Windows says that window does not answer
     bool crashed = false;   // the last one seen to end, ended badly
     bool launcher = false;  // the game's own launcher (Launcher.exe, the window with Play) is on the screen
+    bool launcherUp = false;   // its process is there, with or without its window
+    bool elsewhere = false;    // a WormsMayhem.exe of another folder runs
 };
 
 struct SteamState {
@@ -32,6 +34,7 @@ public:
     virtual bool LaunchFailed(std::string* words) = 0;  // true once, when the last Launch could not start anything
     virtual void Close() = 0;                           // asks the game's windows to close
     virtual void Kill() = 0;                            // ends what is still there, the game's processes only
+    virtual void GaveUp() {}                            // the start is over with no game: nothing is waited for any more
 };
 
 struct PowerTimes {
@@ -44,6 +47,7 @@ struct PowerTimes {
     int closeMs = 20000;          // the wait for the game to close by itself
     int killMs = 10000;           // and for it to be gone after that
     int steamExitMs = 15000;      // for Steam to notice that it is gone
+    int blockedMs = 25000;        // neither the game nor its launcher by then, and Steam took the game to be running before: it is why
     int playMs = 6000;            // its launcher's window up that long: Play was not pressed for the player
     int cooldownMs = 30000;       // after one attempt, before the next
     int spanMs = 15 * 60000;      // at most `attempts` in this long
@@ -88,7 +92,7 @@ private:
     uint64_t failedAt_ = 0;
     bool failedRunning_ = false, probedRunning_ = false;   // whether the game ran when the command failed; at the last probe
     uint64_t runningSince_ = 0, windowSince_ = 0, noWindowSince_ = 0, hungSince_ = 0, goneAt_ = 0, launcherSince_ = 0;
-    bool wasRunning_ = false, hadWindow_ = false, seenProcess_ = false, updating_ = false;
+    bool wasRunning_ = false, hadWindow_ = false, seenProcess_ = false, updating_ = false, blocked_ = false;
     bool match_ = false, online_ = false, demo_ = false;
     SteamState steam_;
 };

@@ -179,7 +179,11 @@ int Main(const std::vector<std::wstring>& args) {
     const std::wstring exe = HelperExe(c.gameDir), game = c.gameDir;
     c.autostart = [exe, game](bool on) { SetAutostart(on, exe, game); };
     c.gameRunning = [game] { return setup::GameRunning(game); };
-    if (!game.empty()) c.pc = std::make_shared<WinGame>(game, [game, quit = c.names.quit] { return StartForPhone(game, quit); }, [game] { return ReadSteam(game); });
+    if (!game.empty()) {
+        auto pc = std::make_shared<WinGame>(game, [game, quit = c.names.quit] { return StartForPhone(game, quit); }, [game] { return ReadSteam(game); });
+        pc->gaveUp = [] { ForgetStart(); };
+        c.pc = std::move(pc);
+    }
 #ifdef MELANGE_PHONE_DIRECT
     // Only where the player has let this program through Windows Firewall (protocol section 8): no prompt can appear.
     if (FirewallState(ExePath()) == Firewall::Allowed) {

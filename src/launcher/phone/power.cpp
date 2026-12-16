@@ -37,10 +37,12 @@ void Power::BeginLaunch() {
     std::string stale;
     pc_.LaunchFailed(&stale);
     steam_ = pc_.Steam();   // before: asking Steam for the game starts Steam itself
+    blocked_ = steam_.appRunning;   // taken to be running before anything was asked: not by this start
     pc_.Launch();
 }
 
 void Power::Finish(const std::string& failed) {
+    if (op_ == Op::Starting && !failed.empty()) pc_.GaveUp();
     op_ = Op::None;
     endedAt_ = failedAt_ = clock_();
     failed_ = failed;
@@ -87,6 +89,14 @@ void Power::Advance(const GameProbe& p, const Seen& seen) {
             if (seenProcess_) return Finish("The game closed again while it was starting. Try once more; if it does it again, look at your PC.");
             steam_ = pc_.Steam();
             updating_ |= steam_.used && steam_.updating;
+            // Steam accepts the request and starts nothing while it takes the game to be running: another copy of it, or one
+            // that Steam has not noticed is gone. (Its own start of the game counts as running too, but then the launcher is there.)
+            if (steam_.used && steam_.running && steam_.appRunning && !steam_.updating && !p.launcherUp && !p.launcher &&
+                since >= static_cast<uint64_t>(blocked_ || p.elsewhere ? t_.blockedMs : t_.blockedMs * 3)) {
+                Finish(p.elsewhere ? "Another copy of Worms is already running on your PC, and Steam only runs one at a time. Close it there, then try again."
+                                   : "Steam thinks Worms is already running on your PC. Close it there, then try again.");
+                break;
+            }
             if (since < static_cast<uint64_t>(updating_ ? t_.updateMs : t_.startMs)) break;
             if (launcherSince_) Finish("The game's launcher is waiting on your PC. Press Play there.");
             else if (updating_) Finish("Steam is still updating the game. Look at Steam on your PC, then try again.");

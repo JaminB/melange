@@ -592,6 +592,10 @@ builds them when it is opened.) Then:
   PC's screen, ends in the time limit, with a note saying to look at the PC.
 - Steam updating the game (its registry key or `appmanifest_70600.acf`): the note says so and the helper waits, up to
   30 minutes.
+- Steam takes the game to be running though this one is not (`HKCU\Software\Valve\Steam\Apps\70600`, `Running`): it accepts
+  the request and starts nothing. With neither the game nor `<game>\Launcher.exe` there after 25 s (75 s when Steam said so only
+  after it was asked), the attempt is over, `closed`, and the note says so: that Steam thinks the game is running, or, when a
+  `WormsMayhem.exe` of another folder is seen, that another copy is. The helper closes nothing and starts nothing past Steam.
 - No process within 3 minutes: the attempt is over, `closed`, with a note.
 - The process ends before the game is up: `crashed` or `closed`, with a note.
 

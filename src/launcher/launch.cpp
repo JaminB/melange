@@ -2,7 +2,10 @@
 
 #include <shellapi.h>
 
+#include <atomic>
 #include <cstdlib>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -26,6 +29,19 @@ std::string ApplyLaa(const setup::Context& ctx) {
     return res.changed ? res.state : std::string();
 }
 
+namespace {
+std::mutex g_watchLock;
+std::shared_ptr<std::atomic<bool>> g_watchStop;   // of the watch for the last start's launcher
+// The last watch ends; the new one's flag.
+std::shared_ptr<std::atomic<bool>> NewWatch() {
+    std::lock_guard lk(g_watchLock);
+    if (g_watchStop) *g_watchStop = true;
+    return g_watchStop = std::make_shared<std::atomic<bool>>(false);
+}
+}  // namespace
+
+void ForgetStart() { NewWatch(); }
+
 bool StartGameProcess(HWND owner, const std::wstring& game, std::string* how, std::string* error) {
     if (setup::StoreOf(game, setup::SystemRegistry()) == "steam") {
         // Noted first: a launcher that is open already is the player's own.
@@ -34,8 +50,8 @@ bool StartGameProcess(HWND owner, const std::wstring& game, std::string* how, st
         if (h <= 32) return *error = "Steam didn't start the game. Is Steam installed?", false;
         *how = "steam";
         // Steam starts the game's own launcher, which waits for a click on Play.
-        std::thread([game, before] {
-            const play::Result r = play::PressWhenUp(game, before, {}, [game] { return setup::GameRunning(game); }, [game] { return ReadSteam(game).updating; });
+        std::thread([game, before, stop = NewWatch()] {
+            const play::Result r = play::PressWhenUp(game, before, {}, [game] { return setup::GameRunning(game); }, [game] { return ReadSteam(game).updating; }, stop.get());
             const char* words[] = {"pressed Play", "the game is up", "no launcher of its own start was seen", "Windows did not let Melange press Play", "stopped"};
             LOG_INFO("[launch] the game's launcher: %s", words[static_cast<int>(r)]);
         }).detach();
