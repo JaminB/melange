@@ -243,7 +243,9 @@ struct FakeGame : ph::GameApi {
         *out = P(state);
         return status;
     }
+    int optionsAsked = 0;
     Status Options(const std::string&, json::Value* out) override {
+        ++optionsAsked;
         *out = P(options);
         return Status::Ok;
     }
@@ -351,6 +353,24 @@ void TestTurns() {
         Expect(Has(options, R"({"id":"Bazooka","name":"Bazooka","ammo":-1,"targets":[5,6]})") && !Has(options, "extra"), "options rebuilt: " + options);
         // The shots from where the worm stands: only listed targets, an empty Lua list as empty, and left out as it was.
         Expect(Has(options, R"({"id":"Uzi","name":"Uzi","ammo":1,"targets":[5,6],"here":[6]})") && Has(options, R"("targets":[5],"here":[]})"), "shots from here: " + options);
+        {   // a game that goes on looking for shots a walk away: told as it finds them, read until it is done
+            Rig w;
+            const std::string start = R"({"turn":"3:7","worm":2,"ready":true,"finds":true,"stops":3,"weapons":[{"id":"Uzi","name":"Uzi","ammo":1,"targets":[5,6],"here":{})";
+            w.game.options = start + R"(,"walk":[6,9],"walkLevel":[4,2],"none":{}}]})";
+            w.Start();
+            const std::string some = w.Last("options");
+            Expect(Has(some, R"("here":[],"walk":[6],"walkLevel":[4],"none":[])") && B(P(some), "ready") && B(P(some), "finds") && !Has(some, "searched"),
+                   "a shot after a walk, and the level it takes: " + some);
+            w.game.options = start + R"(,"walk":[6],"walkLevel":[99],"none":[5]}],"searched":true})";
+            w.now += 1100;
+            w.brain.Poll();
+            const std::string all = w.Last("options");
+            Expect(Has(all, R"("walkLevel":[6],"none":[5])") && B(P(all), "searched"), "and then the rest: " + all);
+            const int asked = w.game.optionsAsked;
+            w.now += 5000;
+            w.brain.Poll();
+            Expect(w.game.optionsAsked == asked, "then it is not asked again");
+        }
         const std::string puzzle = r.Last("puzzle");
         Expect(N(P(puzzle), "msLeft") == 60000 && S(P(puzzle), "puzzle") == "p1", "puzzle with the answer time: " + puzzle);
         bool leak = false;
@@ -397,6 +417,8 @@ void TestTurns() {
                "sync after an answer: everything but the puzzle");
         r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","level":5,"arrived":true,"fired":false,"weapon":"Bazooka","reason":"no line of fire"})"));
         Expect(S(P(r.Last("result")), "reason") == "no line of fire" && B(P(r.Last("result")), "arrived"), "result forwarded");
+        r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","level":5,"arrived":false,"fired":true,"weapon":"Bazooka","target":6,"closer":true,"asked":{"weapon":"Axe","target":5,"x":1},"why":"reach","reason":"fallback_shot"})"));
+        Expect(Has(r.Last("result"), R"("target":6,"closer":true,"asked":{"weapon":"Axe","target":5},"why":"reach")"), "what was used instead: " + r.Last("result"));
     }
     {
         Rig r;
@@ -842,6 +864,7 @@ struct FakePc : ph::PcGame {
     std::string failure;   // what the next launch reports
     int launches = 0, closes = 0, kills = 0, gaveUp = 0;
     bool failed = false;
+    void GaveUp() override { ++gaveUp; }
     ph::GameProbe Probe() override {
         std::lock_guard lk(mx);
         return probe;
@@ -864,7 +887,6 @@ struct FakePc : ph::PcGame {
     }
     void Close() override {
         std::lock_guard lk(mx);
-    void GaveUp() override { ++gaveUp; }
         ++closes;
     }
     void Kill() override {
@@ -1009,28 +1031,6 @@ void TestPower() {
         r.Pass(31000);
         Expect(r.Do(false) == "ok", "and after a pause");
     }
-    {
-        PowerRig r;
-        r.pc.steam = {true, true, true, true, false};
-        r.Tick();
-        r.Do(false);
-        Expect(Has(S(r.Tick(), "note"), "updating"), "an update is said");
-        Expect(S(r.Pass(600000), "state") == "starting", "and waited for");
-        Expect(Has(S(r.Pass(1300000), "note"), "still updating"), "half an hour at most");
-    }
-    {
-        PowerRig r;
-        r.pc.steam = {true, true, false, false, false};
-        r.Tick();
-        r.Do(false);
-        Expect(Has(S(r.Pass(25000), "note"), "sign in"), "nobody signed in");
-    }
-    {
-        PowerRig r;
-        r.pc.failure = "Steam didn't start the game. Is Steam installed?";
-        r.Tick();
-        r.Do(false);
-        const json::Value m = r.Tick();
     {   // Steam takes the game to be running, though it is not this one: it says yes and starts nothing
         PowerRig r;
         r.pc.steam = {true, true, true, false, true};
@@ -1079,6 +1079,28 @@ void TestPower() {
         gog.Do(false);
         Expect(S(gog.Pass(60000), "state") == "starting", "without Steam another copy is no reason");
     }
+    {
+        PowerRig r;
+        r.pc.steam = {true, true, true, true, false};
+        r.Tick();
+        r.Do(false);
+        Expect(Has(S(r.Tick(), "note"), "updating"), "an update is said");
+        Expect(S(r.Pass(600000), "state") == "starting", "and waited for");
+        Expect(Has(S(r.Pass(1300000), "note"), "still updating"), "half an hour at most");
+    }
+    {
+        PowerRig r;
+        r.pc.steam = {true, true, false, false, false};
+        r.Tick();
+        r.Do(false);
+        Expect(Has(S(r.Pass(25000), "note"), "sign in"), "nobody signed in");
+    }
+    {
+        PowerRig r;
+        r.pc.failure = "Steam didn't start the game. Is Steam installed?";
+        r.Tick();
+        r.Do(false);
+        const json::Value m = r.Tick();
         Expect(S(m, "state") == "closed" && S(m, "note") == r.pc.failure, "a start that fails at once");
     }
     {

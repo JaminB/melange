@@ -404,6 +404,15 @@ void Brain::OnResult(const json::Value& r, const std::string& fallbackTurn) {
         for (size_t i = 0; i < ss->items.size() && i < kMaxStops; ++i) reached.Raw(ss->items[i].IsBool() && ss->items[i].boolean ? "true" : "false");
         o.Raw("stops", reached.End());
     }
+    // What was shot at, whether it walked to get the shot, and what was asked for when something else was used.
+    if (const std::string target = Scalar(r.Get("target")); !target.empty()) o.Raw("target", target);
+    if (Flag(r, "closer")) o.Bool("closer", true);
+    if (const json::Value* a = r.Get("asked"); a && a->IsObject()) {
+        jm::Obj asked;
+        for (const char* k : {"weapon", "target"})
+            if (const std::string v = Scalar(a->Get(k)); !v.empty()) asked.Raw(k, v);
+        o.Raw("asked", asked.End()).Str("why", Str(r, "why", 16));
+    }
     for (const char* k : {"crates", "health"})
         if (const double n = std::floor(Num(r, k)); n > 0 && n < 1e6) o.Raw(k, NumJson(n));
     if (const json::Value* gs = r.Get("gained"); gs && gs->IsArray() && !gs->items.empty()) {
@@ -426,7 +435,7 @@ void Brain::OnResult(const json::Value& r, const std::string& fallbackTurn) {
 void Brain::ReadOptions() {
     // The game has options for the phone's own turn only. The last ones are kept: an order for "next" is made from them.
     if (!Controller() || turn_.empty() || !yours_) return;
-    if (optionsTurn_ == turn_ && optionsReady_) return;
+    if (optionsTurn_ == turn_ && (optionsReady_ || (!weapons_.empty() && phase_ != "ordering" && phase_ != "waiting"))) return;
     if (optionsTurn_ == turn_ && clock_() - optionsAt_ < 1000) return;
     if (readingOptions_) return;
     optionsAt_ = clock_();
@@ -462,32 +471,45 @@ void Brain::OnOptions(const json::Value& o) {
                     }
             jm::Obj entry;
             entry.Raw("id", wp.id).Str("name", Str(w, "name")).Raw("ammo", NumJson(Num(w, "ammo"))).Raw("targets", targets.End());
-            // Which of them have a shot from where the worm stands. An empty list from Lua is `{}`; left out, it is all of them.
-            if (const json::Value* hs = w.Get("here")) {
-                jm::Arr here;
+            // Which of them have a shot from where the worm stands (left out, it is all of them), which after a walk and the
+            // level that takes, and which have none. An empty list from Lua is `{}`.
+            const json::Value* levels = w.Get("walkLevel");
+            for (const char* k : {"here", "walk", "none"}) {
+                const json::Value* hs = w.Get(k);
+                if (!hs) continue;
+                const bool walk = std::string_view(k) == "walk";
+                jm::Arr some, level;
                 size_t n = 0;
                 if (hs->IsArray())
-                    for (const json::Value& t : hs->items)
-                        if (const std::string s = Scalar(&t); n < 64 && std::find(wp.targets.begin(), wp.targets.end(), s) != wp.targets.end()) {
-                            here.Raw(s);
-                            ++n;
-                        }
-                entry.Raw("here", here.End());
+                    for (size_t i = 0; i < hs->items.size() && n < 64; ++i) {
+                        const std::string s = Scalar(&hs->items[i]);
+                        if (std::find(wp.targets.begin(), wp.targets.end(), s) == wp.targets.end()) continue;
+                        some.Raw(s);
+                        const json::Value* l = walk && levels && levels->IsArray() && i < levels->items.size() ? &levels->items[i] : nullptr;
+                        level.Raw(NumJson(std::clamp(l && l->IsNumber() ? std::floor(l->number) : 1.0, 1.0, 6.0)));
+                        ++n;
+                    }
+                entry.Raw(k, some.End());
+                if (walk) entry.Raw("walkLevel", level.End());
             }
             list.Raw(entry.End());
             weapons.push_back(std::move(wp));
         }
     weapons_ = std::move(weapons);
-    optionsReady_ = Flag(o, "ready");
+    const bool ready = Flag(o, "ready"), finds = Flag(o, "finds"), searched = Flag(o, "searched");
+    // Such a game goes on looking for shots a walk away while the phone's player thinks: it is read until that is done, or the turn is played.
+    optionsReady_ = ready && (!finds || searched);
     stops_ = static_cast<int>(std::clamp(Num(o, "stops"), 0.0, static_cast<double>(kMaxStops)));
     const std::string worm = Scalar(o.Get("worm"));
     jm::Obj out;
     out.Str("type", "options")
         .Str("turn", turn_)
         .Raw("worm", worm.empty() ? std::string("null") : worm)
-        .Bool("ready", optionsReady_)
+        .Bool("ready", ready)
         .Raw("weapons", list.End());
     if (stops_) out.Int("stops", stops_);
+    if (finds) out.Bool("finds", true);
+    if (finds && searched) out.Bool("searched", true);
     std::string msg = out.End();
     if (msg == optionsMsg_) return;
     optionsMsg_ = std::move(msg);
