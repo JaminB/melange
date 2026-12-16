@@ -275,7 +275,7 @@ async function powerChecks({ page, gameDir }) {
   startHelper({ power: true });
   await state("closed");
   await shot("10-game-closed");
-  check("power: a closed game, and one button", (await button()) === "Start the game" && (await page.locator('[data-screen="status"] button.primary').count()) === 1);
+  check("power: a closed game, and one button", (await button()) === "Start the game" && (await page.locator('button.primary').count()) === 1);
 
   await tap('[data-action="game-power"]');
   await state("starting");
@@ -283,9 +283,11 @@ async function powerChecks({ page, gameDir }) {
   await until(() => standIns(gameDir).length === 1, "the stand-in game");
   await game.reopen();
   await state("running");
-  await see("text=is set up on your PC");
   await shot("12-game-running");
-  check("power: started from the phone, once, and it says what still needs the PC", starts() === 1 && standIns(gameDir).length === 1);
+  check("power: started from the phone, once", starts() === 1 && standIns(gameDir).length === 1);
+  await until(() => game.calls.some((c) => c.startsWith("local.status")), "the question to an older game");
+  await page.locator('[data-card="local"]').waitFor({ state: "detached" });
+  check("local: an older game has none: nothing of it is shown", true);
 
   game.online = true;
   game.startMatch();
@@ -336,9 +338,106 @@ async function powerChecks({ page, gameDir }) {
   await game.reopen();
   await state("running");
   check("power: and it starts again", starts() === 4);
+  game.online = false;
+  await localChecks({ gameDir, starts, state });
   for (const pid of standIns(gameDir)) process.kill(pid);
   await state("closed");
-  game.online = false;
+}
+
+// ---------------------------------------------------------------- playing a local match (protocol section 14)
+async function localChecks({ gameDir, starts, state }) {
+  const card = (s, timeout) => see(`[data-card="local"][data-local="${s}"]`, timeout);
+  const view = (name) => page.screenshot({ path: join(shots, `${name}.png`) });
+  const fromHere = () => page.evaluate(() => document.querySelector('[data-action="local-start"]').getBoundingClientRect().bottom <= innerHeight);
+  game.startLocal();
+  await stopHelper();   // an older game is not asked again until it restarts
+  startHelper({ power: true });
+  await card("menu", 60_000);
+  await sleep(1500);
+  check("local: at the menu, one big button on the first screen", (await text('[data-action="local-start"]')) === "Play a local match" && (await fromHere())
+    && (await page.locator("button.primary").count()) === 1);
+  await view("20-local-home");
+  const l = game.local;
+  await tap('[data-action="local-start"]');
+  await card("starting");
+  await view("21-local-starting");
+  await see('.banner.yours[data-phase="ordering"]');
+  check("local: one tap, and it is the player's turn", JSON.stringify(l.starts) === JSON.stringify([{ opponents: 1, skill: 2, worms: 4, mode: "", map: "" }]), JSON.stringify(l.starts));
+  await tap('[data-action="local-end"]');
+  await see('[data-screen="confirm-end"]');
+  await sleep(400);
+  await view("22-local-confirm-end");
+  await tap('[data-action="cancel-end"]');
+  await sleep(1000);
+  check("local: No keeps the match", l.ends.length === 0 && (await page.locator('[data-screen="match"]').count()) === 1);
+  await tap('[data-action="local-end"]');
+  await tap('[data-action="confirm-end"]');
+  await card("menu");
+  check("local: over, and the same again is one tap", l.ends.length === 1 && (await text('[data-action="local-start"]')) === "Same again");
+  await view("23-local-again");
+
+  await tap('[data-action="local-change"]');
+  await tap('[data-pick="opponents:3"]');
+  await tap('[data-pick="skill:3"]');
+  await tap('[data-pick="mode:demo.duel/duel"]');
+  await page.locator('select[data-pick="map"]').selectOption("pack.dunes");
+  check("local: sixteen worms at most", (await page.locator('[data-pick^="worms:"]').allInnerTexts()).join() === "1,2,3,4");
+  check("local: what can't be played says why", /Sandworms.*one clock/s.test(await text("[data-local-left]")));
+  check("local: no jargon", !/mentat|cpu|seat|draft|landsraad/i.test(await text('[data-card="local"]')));
+  await shot("24-local-choices");
+  await page.reload();
+  await card("menu");
+  check("local: the choices are remembered", /3 opponents, hard · 4 worms each · Long Duel · The Dunes/.test(await text("[data-local-picks]")), await text("[data-local-picks]"));
+
+  game.startMatch();   // somebody's at the PC, with no team for the phone
+  game.mentat = false;
+  await card("match");
+  await tap('[data-action="local-start"]');
+  await see('[data-screen="confirm-end"]');
+  await sleep(400);
+  await view("25-local-confirm-replace");
+  check("local: a match that is on is not touched before the answer", l.starts.length === 1);
+  game.mentat = true;
+  await tap('[data-action="confirm-end"]');
+  await see('.banner.yours[data-phase="ordering"]');
+  check("local: then it is replaced, by name", l.starts.length === 2 && /^1-\d+$/.test(l.starts[1].replace) && l.starts[1].opponents === 3 && l.starts[1].map === "pack.dunes", JSON.stringify(l.starts[1]));
+  await tap('[data-action="local-end"]');
+  await tap('[data-action="confirm-end"]');
+  await card("menu");
+
+  l.maps = l.maps.slice(0, 2);   // the pack is gone, and the phone does not know yet
+  await tap('[data-action="local-start"]');
+  await see("text=That map isn't installed any more");
+  await view("26-local-refused");
+  check("local: a map that is gone is said, with what to do", l.starts.length === 2);
+
+  // The game closed: the same tap starts it, and the match follows.
+  for (const pid of standIns(gameDir)) process.kill(pid);
+  game.close();
+  await state("closed");
+  await card("closed");
+  await sleep(4000);
+  await view("27-local-closed");
+  l.maps.push({ id: "pack.dunes", title: "The Dunes", mod: true });
+  const before = starts();
+  await tap('[data-action="local-start"]');
+  await card("starting");
+  await until(() => starts() === before + 1, "the game to be started", 40_000);
+  await sleep(1000);
+  await view("28-local-starting-game");
+  await game.reopen();
+  await see('.banner.yours[data-phase="ordering"]', 60_000);
+  check("local: with the game closed, one tap starts it and the match", starts() === before + 1 && l.starts.length === 3);
+  await tap('[data-action="local-end"]');
+  await tap('[data-action="confirm-end"]');
+  await card("menu");
+  l.code = "no_mentat";
+  await stopHelper();
+  startHelper({ power: true });
+  await card("missing", 60_000);
+  await view("29-local-missing");
+  check("local: without the plugin, what to turn on and no button", /Turn on the Mentat plugin/.test(await text('[data-card="local"]')) && (await page.locator('[data-action="local-start"]').count()) === 0);
+  game.local = null;
 }
 
 // ---------------------------------------------------------------- the PC: a game folder, the fake game, the helper
@@ -849,7 +948,7 @@ try {
   check("forget: the helper drops the pairing and exits", status().paired === false);
   check("forget: Oasis is put back as it was", /Enabled=0/.test(readFileSync(join(gameDir, "Melange.ini"), "utf8")));
   const oasisCalls = new Set(game.calls.map((c) => c.split(" ")[0]));
-  check("the helper only ever called its own methods", [...oasisCalls].every((m) => /^(mod\.mentat\.(state|options|order|answer|terrain)|weapons\.icons|lobby\.status|friends\.list)$/.test(m)), [...oasisCalls].join(" "));
+  check("the helper only ever called its own methods", [...oasisCalls].every((m) => /^(mod\.mentat\.(state|options|order|answer|terrain)|weapons\.icons|lobby\.status|friends\.list|local\.(options|status|start|end))$/.test(m)), [...oasisCalls].join(" "));
   check("no script or console errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("run", false, String(e.message ?? e).split("\n").slice(0, 3).join(" | "));

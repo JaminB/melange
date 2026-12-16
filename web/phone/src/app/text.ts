@@ -115,6 +115,21 @@ const FRIENDS: Record<string, string> = {
 };
 export const friendsText = (code: string) => FRIENDS[code] ?? "Your PC could not do that.";
 
+/** Playing a local match (section 14): why it did not start or end, with one thing to do. */
+const LOCAL: Record<string, string> = {
+  in_match: "A match is already on at your PC.",
+  online: "A match with other players is on at your PC. Finish it first.",
+  in_lobby: "You're in a lobby. Leave it first, then try again.",
+  changed: "That match is over already. Try again.",
+  busy: "Your PC is still busy with the last thing. Give it a moment, then try again.",
+  no_mentat: "Turn on the Mentat plugin in Melange on your PC, then restart the game.",
+  no_rules: "Turn on match rules and levels in Melange on your PC, then restart the game.",
+  bad_mode: "That kind of match isn't installed any more. Pick another.",
+  bad_map: "That map isn't installed any more. Pick another.",
+  no_local: "Update Melange on your PC to start matches from your phone.",
+};
+export const localText = (code: string) => LOCAL[code] ?? "That didn't work. Look at your PC, then try again.";
+
 /** Setting up the lobby with AI (section 13): why the PC did not do what was tapped. */
 const AI: Record<string, string> = {
   changed: "That changed on your PC just now. Here is how it is.",

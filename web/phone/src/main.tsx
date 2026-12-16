@@ -19,6 +19,7 @@ import { Install, needsInstall } from "./ui/Install";
 const session = new Session({
   store: idbStore(),
   icons: idbValue<Kept>("weapon-icons"),
+  localOptions: idbValue<unknown>("local-options"),
   transport: (room, token) => new RelayTransport({ url: __RELAY_URL__, room, token }),
   app: __BUILD__,
   peer: () => rtcPeer(__STUN__),

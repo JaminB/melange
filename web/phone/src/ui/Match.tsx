@@ -17,6 +17,7 @@ import { WorldMap } from "./Orders";
 import { planWords, PlanView, usePlanner } from "./Plan";
 import { Postcard, useSnapshot } from "./Postcard";
 import { GameControl } from "./Power";
+import { EndMatch } from "./LocalMatch";
 import { isMuted, TableTalk, useMood } from "./TableTalk";
 import { unseen } from "../app/chat";
 import { PuzzleBoard } from "./Puzzle";
@@ -150,6 +151,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
           {live.setting}
         </div>
       )}
+      {!brain && <EndMatch session={session} view={view} />}
       {game && !brain && <GameControl session={session} view={view} quiet />}
     </div>
   );

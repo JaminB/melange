@@ -88,6 +88,12 @@ export interface View {
   talk: Command | null;
   /** Setting up the lobby with AI (section 13), for the host; null for nothing to show. */
   ai: M.Ai | null;
+  /** Playing a local match (section 14); null: nothing of it is shown. */
+  local: M.Local | null;
+  /** What this PC can play, as it told last. */
+  localOptions: M.LocalOptions | null;
+  /** The latest start or end of a local match. */
+  localAsk: Command | null;
   /** Every weapon's name as this player's game has it (section 12); empty with a PC that does not say. */
   arsenal: Arm[];
   /** The pictures this phone has, by hash, as data URLs. */
@@ -113,6 +119,8 @@ export interface SessionOptions {
   directRetryMs?: number;
   /** Where the weapon pictures are kept; left out: in memory. */
   icons?: Value<Kept>;
+  /** Where what this PC can play is kept, for while its game is closed; left out: in memory. */
+  localOptions?: Value<unknown>;
 }
 
 /** One attempt at the direct connection. `active`: the app messages are on it. */
@@ -132,7 +140,7 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
-  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, arsenal: [], icons: new Map(),
+  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
 };
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
@@ -209,6 +217,10 @@ export class Session {
   async start(link?: string) {
     this.saved = await this.o.store.load();
     void this.book.load();
+    void this.o.localOptions?.load().then((v) => {
+      const kept = v && typeof v === "object" ? M.localOptions(v as Record<string, unknown>) : null;
+      if (kept && !this.view.localOptions) this.set({ localOptions: kept });
+    }, () => {});
     this.set({ loaded: true, paired: !!(this.saved.paired || this.saved.pending) });
     if (link && (await this.pair(link))) return;
     this.connect();
@@ -225,6 +237,7 @@ export class Session {
     this.talks = [];
     this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link, pendingAt: Date.now() };
     await this.o.store.save(this.saved);
+    void this.o.localOptions?.save(undefined).catch(() => {});   // the last PC's maps and modes
     this.set({ ...EMPTY, loaded: true, paired: true, icons: this.book.urls });
     this.connect();
     return true;
@@ -500,7 +513,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, arsenal: [],
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, local: null, arsenal: [],
         power: this.view.power?.ok === false ? null : this.view.power });
       this.book.reset();
       void this.channel?.send({ type: "sync", app: this.o.app });
@@ -654,6 +667,19 @@ export class Session {
         this.set({ ai, asks: v.asks.filter((c) => !(isAi(c) && c.ok === false && c.at !== at)) });
         return;
       }
+      case "local": {
+        // A refusal is about how things were: once the PC has moved on, it would only hide what there is to say now.
+        const local = M.local(m), moved = local?.state !== v.local?.state || local?.match !== v.local?.match;
+        this.set({ local, ...(moved && v.localAsk?.ok === false ? { localAsk: null } : {}) });
+        return;
+      }
+      case "local.options": {
+        const localOptions = M.localOptions(m);
+        if (!localOptions) return;
+        this.set({ localOptions });
+        void this.o.localOptions?.save(m).catch(() => {});
+        return;
+      }
       case "ack": {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
@@ -661,6 +687,7 @@ export class Session {
           const friendly = c.message.type === "invite.accept" || /^(lobby\.|friend|invites\.)/.test(String(c.message.type));
           const why = c.message.type === "chat.send" ? TALK_TEXT[String(m.code)] ?? TALK_TEXT.bad_request!
             : isAi(c) ? T.aiText(String(m.code ?? ""))
+            : /^local\./.test(String(c.message.type)) ? T.localText(String(m.code ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
           return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...(isAi(c) && { at: aiState(v.ai) }) };
         };
@@ -671,7 +698,7 @@ export class Session {
         const answered = said && done(said);
         const talk = answered && answered.ok === false && v.talk?.id !== said.id ? answered : done(v.talk);
         this.set({
-          order: done(v.order), answer: done(v.answer), join: done(v.join), talk, asks: v.asks.map((c) => done(c)!),
+          order: done(v.order), answer: done(v.answer), join: done(v.join), localAsk: done(v.localAsk), talk, asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
         });
@@ -696,6 +723,9 @@ export class Session {
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
     if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY, ...(isAi(c) && { at: aiState(this.view.ai) }) } : c)) });
+    const local = this.view.localAsk;
+    if (local && stale(local)) this.set({ localAsk: { ...local, ok: false, text: T.NO_REPLY } });
+    else if (local?.ok === null) void channel.send(local.message);
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
@@ -733,6 +763,19 @@ export class Session {
   ready(ready: boolean) { this.ask({ type: "lobby.ready", ready }); }
   startMatch() { this.ask({ type: "lobby.start" }); }
   leaveLobby() { this.ask({ type: "lobby.leave" }); }
+
+  // Playing a local match (section 14). One command at a time.
+  private localAsk(message: Record<string, unknown>): boolean {
+    if (!this.view.local || this.view.localAsk?.ok === null || !this.current()?.ready) return false;
+    this.set({ localAsk: { ...this.command(message), sent: this.now() } });
+    return true;
+  }
+  /** `replace`: the running match the player said to end, as it was named when they were asked. */
+  localStart(p: M.LocalPicks, replace = ""): boolean {
+    return this.localAsk({ type: "local.start", opponents: p.opponents, skill: p.skill, worms: p.worms, mode: p.mode, map: p.map, ...(replace ? { replace } : {}) });
+  }
+  /** Only after the player confirmed. */
+  localEnd(match: string): boolean { return !!match && this.localAsk({ type: "local.end", match }); }
 
   // Setting up the lobby with AI (section 13). What is on the screen goes with every command, so the PC can refuse one
   // about something that has changed. One at a time.

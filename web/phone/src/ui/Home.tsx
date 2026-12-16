@@ -9,6 +9,7 @@ import { loadShelf } from "../juice/trophies";
 import { Friends, Lobby } from "./Friends";
 import { HowTo, seenHowTo } from "./Onboarding";
 import { Icon } from "./Icon";
+import { LocalMatch } from "./LocalMatch";
 import { GameControl } from "./Power";
 
 const TEAM = "melange.team";
@@ -60,7 +61,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
   const note = status?.message || game?.note;
   // What to do next, when the game is up (or the PC cannot start it): the PC's own words come first.
   const hint = needsHero ? "" : status?.game === "closed" ? "Start the game on your PC."
-    : status?.game === "menu" || (status?.game === "match" && !status.controller) ? "Start a match with a team that plays from this phone." : "";
+    : view.local ? "" : status?.game === "menu" || (status?.game === "match" && !status.controller) ? "Start a match with a team that plays from this phone." : "";
   const state = lobby?.state ?? "none";
   const lobbies = !!social && (!lobby || lobby.available);
   const last = loadShelf((() => { try { return localStorage; } catch { return undefined; } })()).last;
@@ -71,12 +72,13 @@ export function Home({ session, view }: { session: Session; view: View }) {
         <h1>{team ? `Hi, ${team}!` : "Hi there!"}</h1>
         <p class={`pc-line ${pc.tone}`} data-pc={pc.tone}><i class="light" aria-hidden="true" />{pc.title}</p>
         {note ? <p class="note-line" role="alert">{note}</p> : hint && <p class="note-line" data-hint="pc">{hint}</p>}
-        {needsHero && <GameControl session={session} view={view} />}
+        {needsHero && <GameControl session={session} view={view} second={!!view.local && game.state !== "unresponsive"} />}
       </section>
       {(state !== "none" || lobby?.note) && <Lobby session={session} view={view} />}
+      {state === "none" && <LocalMatch session={session} view={view} />}
       {state === "none" && (
         <div class="tiles">
-          {lobbies && <button class="tile hero-tile" data-action="host" onClick={() => session.host()}><Icon name="tent" />Host a game</button>}
+          {lobbies && <button class={view.local ? "tile" : "tile hero-tile"} data-action="host" onClick={() => session.host()}><Icon name="tent" />{view.local ? "Host a game for friends" : "Host a game"}</button>}
           {social && <button class="tile" data-action="open-friends" aria-expanded={friends} onClick={toggleFriends}><Icon name="mail" />Friends{social.friends.length ? <small> ({social.friends.length})</small> : null}</button>}
           <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
           <button class="tile" data-action="how" onClick={() => setHowto(true)}><Icon name="help" />How a turn works</button>

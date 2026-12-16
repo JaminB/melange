@@ -434,3 +434,14 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .ai-choose { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 12px; }
 .ai-choose button { min-height: 50px; margin: 0 0 4px; }
 .ai-choose .primary, .ai-choose .wide, .ai-choose .primary + button:last-child { grid-column: 1 / -1; }
+
+/* Playing on your own (protocol section 14). */
+.local { background: var(--sky-low); }
+.local h2 { margin: 0; text-align: left; }
+.local .ai-head .note-line { margin: 2px 0 0; color: var(--ink); overflow-wrap: anywhere; }
+.local > .primary { min-height: 60px; font-size: 1.45rem; margin-top: 10px; }
+.local-choice { display: block; margin: 10px 0 0; }
+.local-choice .talk-chips button { flex: 0 1 auto; min-width: 52px; background: #fff; }
+.local-choice .talk-chips button[aria-pressed="true"] { background: var(--grass); }
+.local-choice select { display: block; width: 100%; min-height: 48px; margin: 6px 0 0; padding: 6px 12px; font: inherit; font-size: 1rem; color: var(--ink); background: #fff; border: 3px solid var(--ink); border-radius: 16px; }
+.local-choices p { margin: 8px 0 0; overflow-wrap: anywhere; }

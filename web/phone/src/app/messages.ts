@@ -216,6 +216,44 @@ export function chat(m: Raw): Chat {
   return { table: str(m.table).slice(0, 64), peers: Math.max(0, Math.floor(num(m.peers))), items };
 }
 
+// ---------------------------------------------------------------- playing a local match (section 14)
+export interface LocalMode { id: string; title: string; blurb: string }
+/** What can be played on this PC, as it told last. */
+export interface LocalOptions {
+  ready: boolean;
+  code: string;
+  modes: LocalMode[];
+  left: { title: string; why: string }[];
+  maps: { id: string; title: string; mod: boolean }[];
+  wormsMax: number;
+  wormsTotal: number;
+}
+export type LocalState = "closed" | "menu" | "lobby" | "match" | "starting" | "ending";
+/** `match` names the match that runs, "" for none. `played`: one started from a phone has ended. */
+export interface Local { state: LocalState; match: string; ours: boolean; online: boolean; played: boolean; note: string }
+/** What the player picked: ids and small numbers, as they are sent. `map` "": surprise me. */
+export interface LocalPicks { opponents: number; skill: number; worms: number; mode: string; map: string }
+
+export function localOptions(m: Raw): LocalOptions | null {
+  if (!Array.isArray(m.modes) || !Array.isArray(m.maps)) return null;
+  const named = (v: unknown) => list(v).map((x) => ({ raw: x, id: str(x.id), title: words(x.title, 48) })).filter((x) => x.title);
+  const n = (v: unknown, or: number) => Math.max(1, Math.min(64, Math.floor(num(v, or))));
+  return {
+    ready: m.ready === true, code: str(m.code),
+    modes: named(m.modes).filter((x) => x.id).slice(0, 40).map((x) => ({ id: x.id, title: x.title, blurb: words(x.raw.blurb, 160) })),
+    left: named(m.left).slice(0, 40).map((x) => ({ title: x.title, why: words(x.raw.why, 200) })),
+    maps: named(m.maps).filter((x) => x.id).slice(0, 400).map((x) => ({ id: x.id, title: x.title, mod: x.raw.mod === true })),
+    wormsMax: n(m.wormsMax, 8), wormsTotal: n(m.wormsTotal, 16),
+  };
+}
+
+/** null: this PC cannot, and nothing is shown. */
+export function local(m: Raw): Local | null {
+  const state = str(m.state) as LocalState;
+  if (m.available !== true || !["closed", "menu", "lobby", "match", "starting", "ending"].includes(state)) return null;
+  return { state, match: str(m.match), ours: m.ours === true, online: m.online === true, played: m.played === true, note: words(m.note, 300) };
+}
+
 // ---------------------------------------------------------------- setting up the lobby with AI (section 13)
 export interface AiChange { label: string; from: string; to: string; names: string }
 /** A proposal of rules. `id` and `rev` name exactly what is shown: a decision carries both. */

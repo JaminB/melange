@@ -13,8 +13,8 @@ const TITLE: Record<Power["state"], string> = {
 };
 export const gameTitle = (state: Power["state"]) => TITLE[state];
 
-/** `quiet`: a small link under a match in progress, not the screen's one button. */
-export function GameControl({ session, view, quiet }: { session: Session; view: View; quiet?: boolean }) {
+/** `quiet`: a small link under a match in progress, not the screen's one button. `second`: there is a better one. */
+export function GameControl({ session, view, quiet, second }: { session: Session; view: View; quiet?: boolean; second?: boolean }) {
   // The `game` rev the question was put with (null: not asking): the answer is about that one.
   const [askedAt, setAsking] = useState<number | null>(null);
   const asking = askedAt !== null;
@@ -43,7 +43,7 @@ export function GameControl({ session, view, quiet }: { session: Session; view: 
   return (
     <div class="center">
       {sent?.ok === false && <p data-power="refused" role="alert">{sent.text}</p>}
-      <button class={quiet ? "quiet" : "primary"} data-action="game-power" disabled={!allowed || waiting}
+      <button class={quiet || second ? "quiet" : "primary"} data-action="game-power" disabled={!allowed || waiting}
         onClick={() => (restart ? setAsking(game.rev) : session.sendGame("start"))}>{label}</button>
     </div>
   );

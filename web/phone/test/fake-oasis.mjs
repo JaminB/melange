@@ -119,6 +119,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     terrain: true,     // false: a Mentat that does not map the land (unknown method)
     icons: true,       // false: a Melange without weapons.icons
     arsenal: defaultArsenal(),   // { weapons: [{id, name, icon?}], icons: {hash: base64 PNG} }
+    local: null,       // startLocal(): local.* (src/oasis/rpc/local_match.cpp); null: an older Melange (unknown methods)
     answerDelayMs: 0,
     land: null,
   };
@@ -323,6 +324,46 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     });
   }
 
+  // ------------------------------------------------------------ local.* (src/local/control.cpp)
+  /** Turns local matches on. `starts` and `ends` are what was asked for; `startMs`: how long the game takes to load. */
+  game.startLocal = (patch = {}) => {
+    game.local = {
+      starts: [], ends: [], startMs: 1500, code: "", ours: false, played: false, seq: 0, op: undefined,
+      modes: [{ id: "vanilla/FE.Scheme.Standard", title: "Standard", blurb: "" }, { id: "demo.duel/duel", title: "Long Duel", blurb: "More health and no mines." }],
+      left: [{ title: "Sandworms", why: "Each team gets one clock for the whole match, and it runs while you plan your turn on the phone." }],
+      maps: [{ id: "Multi.DinerMight", title: "Diner Might", mod: false }, { id: "Multi.Castle", title: "Happy Castle", mod: false }, { id: "pack.dunes", title: "The Dunes", mod: true }],
+      ...patch,
+    };
+  };
+  const localMatch = () => (inMatch ? `1-${serial}` : "");
+  const localStatus = () => ({ v: 1, state: inMatch ? "match" : "menu", match: localMatch(), ours: inMatch && game.local.ours, online: !!game.online, played: game.local.played, op: game.local.op });
+  const localCall = (name, p) => {
+    const l = game.local, bad = (code) => ({ code });
+    const op = (what, ms, done) => {
+      l.op = { name: what, seq: ++l.seq, pending: true };
+      const mine = l.op;
+      setTimeout(() => { mine.pending = false; done(); }, ms);
+      return localStatus();
+    };
+    if (name === "options") return { v: 1, ready: !l.code, code: l.code, modes: l.modes, left: l.left, maps: l.maps, wormsMax: 8, wormsTotal: 16 };
+    if (name === "status") return localStatus();
+    if (l.op?.pending) return bad("busy");
+    if (name === "end") {
+      if (!inMatch || p.match !== localMatch()) return bad("changed");
+      l.ends.push(p);
+      return op("end", 800, () => { game.endMatch(); l.played ||= l.ours; l.ours = false; });
+    }
+    if (name !== "start") return null;
+    if (l.code) return bad(l.code);
+    if (p.mode && !l.modes.some((m) => m.id === p.mode)) return bad("bad_mode");
+    if (p.map && !l.maps.some((m) => m.id === p.map)) return bad("bad_map");
+    if (inMatch && p.replace === undefined) return bad("in_match");
+    if (inMatch && p.replace !== localMatch()) return bad("changed");
+    l.starts.push(p);
+    if (inMatch) game.endMatch();
+    return op("start", l.startMs, () => { l.ours = true; game.startMatch(); game.nextTurn(); });
+  };
+
   game.startMatch = () => {
     clearTimers();
     inMatch = true;
@@ -407,6 +448,10 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
         const { weapons, icons } = game.arsenal, want = nils(m.p).want;
         const r = Array.isArray(want) ? { ready: true, icons: want.filter((h) => icons[h]).map((hash) => ({ hash, png: icons[hash] })) } : { ready: true, weapons };
         return send(socket, { t: "res", id: m.id, r });
+      }
+      if (game.local && m.m.startsWith("local.")) {
+        const r = localCall(m.m.slice(6), nils(m.p));
+        if (r) return send(socket, r.code && !("v" in r) ? { t: "err", id: m.id, code: -32000, msg: r.code, data: { code: r.code } } : { t: "res", id: m.id, r });
       }
       if (game.landsraad && m.m.startsWith("mod.landsraad.ai.")) {
         const what = m.m.slice(17);
