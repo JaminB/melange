@@ -46,6 +46,7 @@ void Forget(const std::string& mod);
 
 // ---- core (input.cpp, controls.cpp)
 bool OwnsMouse();          // pointer mode is on: no warp, no SetCursorPos, no mouse messages or raw input for the game
+uint64_t TakenAt();        // Host::nowMs of the last press, wheel step or key that went to a mod and not to the game; 0 = none
 bool OwnsKeyboard();       // a mod has keyboard focus: DirectInput and key messages are kept from the game
 bool SuppressBareFKeys();  // focus is held: bare F1..F12 hotkeys do not fire (modifier hotkeys still do)
 // A bare Esc press must be eaten from DirectInput: pointer mode is on, or Esc just ended pointer mode or focus.

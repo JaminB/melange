@@ -217,10 +217,13 @@ void StepEnd() {
 }
 
 // A mod that holds the keyboard (a panel, a text box) keeps keys and clicks from the game, so to the game nobody is there: after
-// half a minute its demo started under the panel, took the menu's cursor away, and no click could end it.
+// half a minute its demo started under the panel, took the menu's cursor away, and no click could end it. A click on a mod's
+// control counts as one for the game too.
 void KeepMenuAwake() {
     static ULONGLONG at = 0;
-    if (GetTickCount64() - at < 1000 || render::modinput::FocusOwner().empty()) return;
+    static uint64_t taken = 0;
+    if (GetTickCount64() - at < 1000 || (render::modinput::FocusOwner().empty() && render::modinput::TakenAt() == taken)) return;
+    taken = render::modinput::TakenAt();
     at = GetTickCount64();
     if (Attract()) lc::AtUsableFrontEnd();   // ends the demo
     else if (!sim::InMatch()) fe::ResetIdle();
