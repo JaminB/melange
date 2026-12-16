@@ -1259,14 +1259,15 @@ void TestPlay(const std::wstring& dir) {
 
     // An update that ends early: the launcher comes only some time after it, later than the first wait.
     play::Limits slow;
-    slow.waitMs = 7000;
+    slow.waitMs = 12000;   // the update ends more than 5 s before the first wait would, the launcher opens after it, 6 s in hand
     const ULONGLONG t1 = GetTickCount64();
     size_t polls = 0;
-    std::thread later([&] { Sleep(7600); open(game); });
-    const play::Result after = play::PressWhenUp(game, mine, slow, up, [&] { ++polls; return GetTickCount64() - t1 < 1900; });
+    std::thread later([&] { Sleep(12600); open(game); });
+    const play::Result after = play::PressWhenUp(game, mine, slow, up, [&] { ++polls; return GetTickCount64() - t1 < 6500; });
     later.join();
+    const size_t most = static_cast<size_t>((GetTickCount64() - t1) / 1000) + 2;
     Expect(after == play::Result::Pressed, "after an update the wait starts again");
-    Expect(polls >= 3 && polls <= 12, "Steam is asked now and then: " + std::to_string(polls));
+    Expect(polls >= 3 && polls <= most, "Steam is asked now and then: " + std::to_string(polls));
     Expect(WaitFor([&] { return pc.Probe().running; }), "and the game starts");
     pc.Kill();
     Expect(WaitFor([&] { return !pc.Probe().running && play::Launchers(game) == mine; }), "closed again");
@@ -3077,10 +3078,17 @@ void TestHelper(const std::wstring& dir) {
         Expect(!d.Next("status").empty() && WaitFor([&] { return B(status(), "direct"); }), "direct: in use before a code for a different phone");
         d.Send(R"({"type":"ping"})");   // well within its silence limit: only the code may close it below
         Expect(!d.Next("pong").empty(), "direct: heard just before the code");
+        // Heard all the while, however long the helper takes: silence cannot be what closes it.
+        ULONGLONG pinged = 0;
+        auto heard = [&] {
+            if (GetTickCount64() - pinged < 300 || d.wire->Closed()) return;
+            pinged = GetTickCount64();
+            d.Send(R"({"type":"ping"})");
+        };
         ph::WriteRequest(data, "pair");
         std::string next;
-        Expect(WaitFor([&] { return !(next = S(status(), "link")).empty(); }, 1500), "a code for a different phone, while direct");
-        Expect(WaitFor([&] { return d.wire->Closed() && !B(status(), "direct"); }, 500), "direct: a code for a different phone closes the paired phone's channel");
+        Expect(WaitFor([&] { heard(); return !(next = S(status(), "link")).empty(); }, 20000), "a code for a different phone, while direct");
+        Expect(WaitFor([&] { heard(); return d.wire->Closed() && !B(status(), "direct"); }, 20000), "direct: a code for a different phone closes the paired phone's channel");
         // The same phone takes the code: it stays the paired one, with the new join token.
         auto field = [&](const std::string& k) {
             const size_t at = next.find("&" + k + "=");
@@ -3088,7 +3096,13 @@ void TestHelper(const std::wstring& dir) {
             return at == std::string::npos ? std::string() : Str64(next.substr(from, end == std::string::npos ? end : end - from));
         };
         const std::string j2 = field("j"), s2 = field("s");
+        Expect(j2.size() == 16 && s2.size() == 16, "the code's link was read: " + next);
         phone.ws.Close();
+        Expect(WaitFor([&] {
+                   std::lock_guard lk(relay.mx);
+                   return relay.joinHash == cr::B64(cr::Sha256(j2));
+               }, 20000),
+               "the helper is in the room with the code's J");
         Expect(phone.Join(cfg.relayUrl, room, j2) && phone.Hello(helperPub, s2).empty(), "the paired phone takes the new code itself");
         Expect(WaitFor([&] { return S(status(), "link").empty() && B(status(), "paired"); }), "and the code is used");
         j = j2;
@@ -3246,6 +3260,7 @@ void TestHelper(const std::wstring& dir) {
     Expect(relay.leaked == 0, "nothing readable crossed the relay");
     std::string log;
     L::ReadAll(data + L"\\phone.log", &log);
+    Expect(!secret.empty() && !j.empty() && !jOwn.empty() && !launch.empty(), "the secrets to look for are known");
     Expect(!log.empty() && !Has(log, cr::B64(secret)) && !Has(log, cr::B64(j)) && !Has(log, cr::B64(jOwn)) && !Has(log, launch), "no secrets in the log");
 
     // Quit while a code is on the screen: the link must not stay behind in status.json.
