@@ -63,13 +63,14 @@ constexpr uintptr_t kMsgFactory = 0x96d14c, kMsgAlloc = 0x691705, kTwoStringMsgI
 bool PostDataResource(const char* name, const char* value);
 
 constexpr uintptr_t kSetString = 0x50bb80, kClearDataBank = 0x50cf00, kPoolRebuild = 0x72fcf4,
-    kFrontendControl = 0x95a298;
+    kFrontendControl = 0x95a298, kIdleReset = 0x4e98d0;
 bool SetString(const char* name, const char* v);        // cdecl(const char**, const char*); not persisted by itself
 bool GetString(const char* name, std::string* out);
 bool ClearDataBank(uint32_t section);                   // 12 only; refuses any other section
 bool RebuildPools();                                    // __thiscall on [kMissionService]; main thread, frontend only
 struct FrontendState { bool valid; uint32_t state; bool attractAllowed, attractRunning; uint32_t idleDeadline; };
 FrontendState ReadFrontend();                           // FCS fields, byte-checked
+bool ResetIdle();                                       // the menu's idle timer starts over, as after a key press
 bool Loading();                                         // between a SetUpLevelData and the match VM (or the frontend)
 bool LoadingAtSetUp();                                  // in the level hook: an earlier set-up had not reached its match
 using StartGameFn = void (*)(const char* text, void* user);   // WXMsg.StartGame observer (bus subscription)

@@ -17,6 +17,7 @@
 #include "mods/lobby.h"
 #include "net/lobby_control.h"
 #include "net/net.h"
+#include "render/input_regions.h"
 #include "rules/apply.h"
 #include "rules/draft.h"
 #include "rules/registry.h"
@@ -215,6 +216,16 @@ void StepEnd() {
     if (fe::AtFrontend() && !fe::Loading()) Finish("");
 }
 
+// A mod that holds the keyboard (a panel, a text box) keeps keys and clicks from the game, so to the game nobody is there: after
+// half a minute its demo started under the panel, took the menu's cursor away, and no click could end it.
+void KeepMenuAwake() {
+    static ULONGLONG at = 0;
+    if (GetTickCount64() - at < 1000 || render::modinput::FocusOwner().empty()) return;
+    at = GetTickCount64();
+    if (Attract()) lc::AtUsableFrontEnd();   // ends the demo
+    else if (!sim::InMatch()) fe::ResetIdle();
+}
+
 void OnFrame() {
     const uint32_t vm = RealMatch() ? lua50::ContextSerial() : 0;
     if (vm != g_seenVm) {
@@ -227,6 +238,7 @@ void OnFrame() {
         g_ours = m && m->source == rules::kSourcePhone;
     }
     PutStyleBack();
+    KeepMenuAwake();
     if (g_job.kind == Job::Kind::Idle) return;
     if (GetTickCount64() > g_job.deadline) {
         const std::string menu = lc::CurrentMenu();
