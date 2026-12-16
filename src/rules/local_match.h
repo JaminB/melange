@@ -48,4 +48,8 @@ struct Line {
     int seats = 0;    // those
 };
 std::string LineUp(const std::string& canonical, int humans, Line* out, std::string* why);
+
+// The game posts StartGame twice for one quick start: with the start's name, then "NOW", both before the match's VM exists.
+// `vm`: the VM serial now; `at`: the one when the first came.
+bool SecondPost(const char* text, uint32_t vm, uint32_t at);
 }  // namespace melange::rules::local

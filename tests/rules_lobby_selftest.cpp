@@ -634,6 +634,13 @@ void TestQuit() {
     Check(!s.Look(101, 9000) && !s.Look(102, 11600), "still: looked at afresh");
 }
 
+void TestSecondPost() {
+    namespace lm = melange::rules::local;
+    Check(lm::SecondPost("NOW", 7, 7), "the second message of one start");
+    Check(!lm::SecondPost("QuickStartHvC", 7, 7) && !lm::SecondPost(nullptr, 7, 7), "a new start is not");
+    Check(!lm::SecondPost("NOW", 8, 7), "nor one after a match");
+}
+
 int main() {
     TestHeader();
     TestChunks();
@@ -648,6 +655,7 @@ int main() {
     TestComposePhone();
     TestLineUp();
     TestLocalMatch();
+    TestSecondPost();
     TestQuit();
     printf("rules_lobby_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

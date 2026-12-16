@@ -1,5 +1,7 @@
 #include "rules/local_match.h"
 
+#include <string_view>
+
 #include <algorithm>
 
 #include "tools/json_mini.h"
@@ -150,4 +152,5 @@ Choices ModesFor(const Registry& reg) {
         if (m.kind == Mode::Declared && m.available) take(m);
     return c;
 }
+bool SecondPost(const char* text, uint32_t vm, uint32_t at) { return text && std::string_view(text) == "NOW" && vm == at; }
 }  // namespace melange::rules::local

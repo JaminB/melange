@@ -31,6 +31,7 @@
 #include "net/net.h"
 #include "rules/apply_plan.h"
 #include "rules/draft.h"
+#include "rules/local_match.h"
 #include "rules/registry.h"
 #include "spawns/spawns.h"
 #include "teams/apply.h"
@@ -401,6 +402,8 @@ void OnStartGame(const char* text, void*) {
         // A replay of a recording with rules: its document is frozen already (FreezeReplay), nothing else may replace it.
     } else if (local) {
         next = local;
+    } else if (cur && cur->keep >= 0 && rules::local::SecondPost(text, l5::ContextSerial(), g_frozenAtVm)) {
+        // The game's second message of the start Melange armed: the draft must not take its place, it knows no `keep`.
     } else if (g_test && !g_testAnyVm) {
         next = g_test;
         g_test.reset();
