@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import qrcode from "qrcode-generator";
 import { startRelay } from "../../../relay/test/start.mjs";
 import { serve, startFakeHelper } from "./fake-helper.mjs";
+import { FINDS } from "./helper-core.mjs";
 import { startPushService, vapidValid } from "../../../relay/test/push-service.mjs";
 import { newKeys } from "../../../relay/scripts/vapid.mjs";
 import { pushStub, setVisible } from "./push-stub.mjs";
@@ -108,6 +109,29 @@ try {
     (await shotIs()) === "walk" && /walk closer/.test(await page.locator("[data-shot]").innerText()));
   check("layout: the walking note fits", await fits(), await heights());
   await shot("02a-walk-needed");
+  // A PC that finds shots by itself: the list says what each weapon can do, and the words what will happen.
+  const plain = helper.options, chips = () => page.locator(".chips [data-weapon]").evaluateAll((all) => all.map((b) => b.dataset.weapon));
+  const says = () => page.locator("[data-shot]").innerText();
+  helper.options = FINDS;
+  helper.sendOptions();
+  await page.locator('[data-weapon="axe"]').waitFor();
+  check("finds: clear shots come first, then the walks, then what can hit nobody", (await chips()).join() === "bazooka,shotgun,bat,holy,axe", (await chips()).join());
+  check("finds: what can hit nobody is grey and says why", await page.locator('[data-weapon="axe"]').isDisabled()
+    && /can't reach/.test(await page.locator('[data-weapon="axe"]').innerText()) && (await page.locator('[data-weapon="bat"] .far').innerText()).trim() === "walk");
+  await page.locator('[data-weapon="holy"]').tap();
+  check("finds: a walk is said, and not as a skip", (await shotIs()) === "walk" && /Walks closer first/.test(await says()), await says());
+  await page.locator('[data-weapon="bat"]').tap();
+  check("finds: the target is one it can get to, and the level it takes is said", (await targeted()) === "4" && /level 3 or better/.test(await says()), await says());
+  check("layout: the longest note fits", await fits(), await heights());
+  await shot("02a-finds");
+  await page.locator('[data-worm="5"] circle.body').tap();
+  check("finds: an enemy it cannot get to: what the worm will do is said", (await shotIs()) === "none" && /another weapon/.test(await says()), await says());
+  await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 110 } });
+  check("finds: with a stop placed nothing is kept back", !(await page.locator('[data-weapon="axe"]').isDisabled()));
+  await page.locator('[data-action="stay"]').tap();
+  helper.options = plain;
+  helper.sendOptions();
+  await page.locator('[data-weapon="axe"]').waitFor({ state: "detached" });
   await page.locator('[data-weapon="bazooka"]').tap();
   const before5 = await targeted();
   const dot = await page.locator('[data-worm="5"] circle.body').boundingBox();
@@ -312,12 +336,17 @@ try {
   await page.locator('[data-promote="n"]').tap();
   await shot("05-promotion");
   helper.level = 1;
+  helper.came = { fired: true, weapon: "bazooka", target: 4, arrived: false, stops: undefined, closer: true, asked: { weapon: "shotgun", target: 5 }, why: "reach", reason: "fallback_shot" };
   await page.locator('[data-action="play"]').tap();
   await see('[data-juice="reveal"][data-level="1"]');
   check("promotion: the PC gets the chosen piece", helper.answers[1]?.uci === "e7e8n", helper.answers[1]?.uci);
   await page.waitForTimeout(900);
   await shot("juice-trombone");
   await see('[data-screen="result"]', 20000);
+  const came = (await page.locator(".ticks").innerText()).replace(/\s+/g, " ");
+  check("result: what was used instead, why, and the walk for it are said",
+    /The Shotgun couldn't reach Feyd, so your worm used the Bazooka on Rabban\./.test(came) && /It walked closer to get the shot/.test(came) && !/got where/.test(came), came);
+  helper.came = null;
   await see('[data-card="table-talk"]');
   check("talk: after the turn the waiting lines show and the count goes", (await page.locator("[data-talk-count]").count()) === 0
     && /no pressure/.test(await page.locator('[data-card="table-talk"]').innerText()));

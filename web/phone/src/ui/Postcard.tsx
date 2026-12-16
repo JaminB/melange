@@ -5,11 +5,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MatchSnapshot } from "../app/match";
 import { armName, namedGains } from "../app/arsenal";
-import { same } from "../app/messages";
+import { type Id, same } from "../app/messages";
 import { fitBox } from "../app/plan";
 import type { View } from "../app/session";
 import { landBox } from "../app/terrain";
-import { cpuName, levelName, pickupText, reasonText, stopsText, weaponWords } from "../app/text";
+import { cpuName, levelName, pickupText, reasonText, stopsText, switchedText, weaponWords } from "../app/text";
 import { awardOf, onAward } from "../juice/bus";
 import { useLandImage } from "./Orders";
 import { WeaponIcon } from "./WeaponIcon";
@@ -21,16 +21,23 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
   const award = awardOf(result.turn);
   const rec = log.last?.turn === result.turn ? log.last : null;
   const worm = view.world?.worms.find((w) => same(w.id, rec?.worm ?? view.options?.worm));
-  const weapon = result.weapon ? armName(view.arsenal, result.weapon, view.options?.weapons.find((w) => String(w.id) === result.weapon)?.name ?? weaponWords(result.weapon)) : "";
+  const arm = (id: string) => (id ? armName(view.arsenal, id, view.options?.weapons.find((w) => String(w.id) === id)?.name ?? weaponWords(id)) : "");
+  const weapon = arm(result.weapon);
+  const nameOf = (id: Id | null) => view.world?.worms.find((w) => same(w.id, id))?.name ?? "";
   const got = namedGains(result, view.arsenal);
   const walked = !!view.order && view.order.ok === true && !!view.order.message.dest;
   const lines: [string, string][] = [];
   const stops = stopsText(result.stops);
   if (result.stops.length ? stops : result.arrived && walked) lines.push(["stops", stops || "Your worm got where you sent it."]);
   if (pickupText(got)) lines.push(["pickup", pickupText(got)]);
+  if (result.closer && result.fired) lines.push(["closer", "It walked closer to get the shot."]);
   lines.push(["shot", result.move ? "Move only, so it did not shoot." : result.fired ? `It fired${weapon ? `: ${weapon}` : ""}.` : "It did not fire."]);
   if (rec && rec.dealt > 0) lines.push(["dealt", `${rec.dealt} damage to the other side.`]);
-  const why = reasonText(result.reason, result.move, result.stops.length);
+  const { asked } = result;
+  const other = asked && { weapon: !!asked.weapon && asked.weapon !== result.weapon, target: asked.target !== null && result.target !== null && !same(asked.target, result.target) };
+  const why = asked && other && (other.weapon || other.target) && result.fired
+    ? switchedText(result.why, { weapon: arm(asked.weapon), target: nameOf(asked.target) }, { weapon, target: nameOf(result.target) }, other)
+    : reasonText(result.reason, result.move, result.stops.length);
   if (why) lines.push(["reason", why]);
   return (
     <section class="card postcard" data-screen="result" aria-label="What your worm did">

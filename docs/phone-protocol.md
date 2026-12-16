@@ -179,13 +179,13 @@ Helper to phone:
 | `game` | `state` `"closed"\|"starting"\|"running"\|"unresponsive"\|"crashed"`, `rev`, `canStart`, `canRestart`, `match`, `online`, `note` (section 10) |
 | `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `water`, `wind` `{"speed","dir"}` (below) |
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
-| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (below; both `here` and `stops` may be left out) |
+| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
 | `graded` | `turn`, `level` 1..6 |
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
 | `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
-| `result` | `turn`, `level`, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained` (below) |
+| `result` | `turn`, `level`, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why` (below) |
 | `ack` | `re`, `ok`, `code`, `message` |
 | `weapons` | `list` `[{"id","name","icon"?}]`: every weapon's panel name and picture hash (section 12) |
 | `icon` | `hash`, `png`: one picture (section 12) |
@@ -198,17 +198,33 @@ Helper to phone:
 `targets`. A shot need not be possible from where the worm stands: the player may send the worm somewhere first.
 
 - `here` (a subset of `targets`): the enemies this weapon has a confirmed shot at **from where the worm stands now**. An
-  order without stops at one of them is played as offered. At another, the shot is still searched when the turn is
-  played, and the turn is skipped if there is none.
+  order without stops at one of them is played as offered. At another, the shot is still searched when the turn is played.
 - `ready` false: the list is there, the shots are still being searched, and `here` is left out. The app may order from it.
   `ready` true: `here` is final. The search may never end (the answer came first): the list stays usable.
 - A Mentat or helper that leaves `here` out of a `ready` list offers only confirmed shots: all of `targets` are "here".
-- The app's defaults prefer a pair in `here` (the last weapon used, else the first that has one, at the nearest such
-  enemy), and say plainly when the chosen pair needs a walk.
+- `finds` true: **an attack order finds its shot by itself** (next paragraph). Such a game goes on searching once `ready`
+  is true, for what the worm can hit after a walk, and sends the options again every few seconds with what it has so far.
+  `walk`: targets with a shot from a place the worm can walk to, and in the same order `walkLevel`: the lowest level (1 to
+  6) whose worm may walk that far. `none`: targets this weapon cannot hit, walk or not. A target in none of the three lists
+  is not known yet. `searched` true: the search is over, and nothing more comes; the helper reads the options until then.
+- The app offers the weapons with a shot from here first, then those that walk for it (marked), then the rest. One that can
+  hit nobody is grey, says "can't reach" and cannot be chosen, as long as another can hit somebody and no stop is placed.
+  The defaults prefer a pair in `here`, then one in `walk` (the last weapon used, else the Bazooka, else the first). The
+  words under the target say what will happen. From a game without `finds` they still say that the turn would be skipped.
 
 **What is fired.** An attack order is one weapon at one target, searched again where the worm ends up, at the answer's
-level. When there is no such shot, or the target or the weapon is gone, **the turn is skipped**: never another target or
-weapon, and never a shot that was not searched. `result.reason` says which: `no_shot`, `target_gone`, `weapon_gone`.
+level. Without `finds` (an older Mentat), the turn is skipped when there is no such shot. With it, the first of these that
+can be done is done:
+
+1. that weapon at that target, from where the worm stands after its stops;
+2. the same after a walk: to a place with a shot, for a blow right up beside the enemy. It costs the level's walk (section 6),
+   of which the stops have had their share, and goes no further than it must;
+3. another weapon at that target, from here or after a walk (what there is no end of before what runs out);
+4. another enemy, the nearest that can be hit, with the ordered weapon if that will do.
+
+Only when none can be done is the turn skipped: `no_shot`, or `target_gone` / `weapon_gone` when that is how it began. No
+shot is taken that was not searched, that misses the enemy it is for, or that is known to hurt the worm's own side. The
+search and the walks keep back the time the shot needs, so no turn runs out because of them. A move-only order never fires.
 Without an order the bazooka is fired at the nearest enemy (else at another), and only where it cannot hurt the worm's
 own side, allowing for the level's aiming error; else the turn is skipped (`no_shot`).
 
@@ -237,7 +253,12 @@ player chooses; leaving out a weapon does not mean it.
   one the worm reached. `crates`: how many crates the worm collected on the way. `health`: hp it gained while walking.
   `gained`: `[{"id","name","count"}]`, what the team's own weapon panel gained while walking. Crate contents are never
   read or sent in advance. `move` is true for a move-only order; then `fired` is false and `weapon` empty. `arrived` is
-  true when every stop was reached. A mystery crate that acts at once may leave only `crates`.
+  true when every stop was reached, and false when no walk was asked for (an older Mentat says true then). A mystery crate
+  that acts at once may leave only `crates`.
+- **And what was shot.** `target`: the worm the shot was for. `closer` true: the worm walked by itself to get it. When the
+  weapon or the target is not the one ordered, `reason` is `fallback_shot`, `asked` is what was ordered
+  (`{"weapon","target"}`) and `why` one of `"reach"` (no shot at it), `"own"` (only shots that hurt the worm's own side) and
+  `"gone"` (the enemy had died, or the weapon was used up). A `fallback_shot` without `asked` is an older Mentat's.
 
 ### Deadline and delivery
 
@@ -317,7 +338,7 @@ A tapped destination is put on the ground: `dest` y is the surface height of its
 nearest land within 6 cells, and is ignored when there is none.
 
 `result.reason`: `ok`, `no_order`, `no_answer`, `unreachable`, `walk_failed`, `no_shot`, `target_gone`,
-`weapon_gone`, `turn_ended`, `error`, and from an older Mentat `fallback_shot` (another shot than the one ordered). The app has its own words for each and shows nothing for one it does not know.
+`weapon_gone`, `turn_ended`, `error` and `fallback_shot` (another shot than the one ordered). The app has its own words for each and shows nothing for one it does not know.
 `weapon` is the game's key (`kWeaponBazooka`); the app shows the name `options` gave it, or the key's words.
 
 `ack.code`: `ok`, `stale_turn`, `not_your_turn`, `bad_weapon`, `bad_target`, `bad_level`, `duplicate`,

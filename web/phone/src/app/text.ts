@@ -34,12 +34,25 @@ const REASON: Record<string, string> = {
   unreachable: "Your worm could not get all the way to the marker.",
   walk_failed: "Your worm got stuck on the way to the marker.",
   fallback_shot: "The shot you chose was not possible, so your worm took another one.",
-  no_shot: "Your worm had no clear shot from where it ended up, so it held its fire and skipped the turn.",
+  no_shot: "Your worm found nobody it could hit, so it held its fire and skipped the turn.",
   target_gone: "Your target was already gone, so your worm held its fire and skipped the turn.",
   weapon_gone: "That weapon was no longer there, so your worm held its fire and skipped the turn.",
   turn_ended: "The turn ended before your worm could fire.",
   error: "Something went wrong on the PC, so your worm skipped the turn.",
 };
+/**
+ * What was used in place of what was asked for, and why. `asked` and `used`: the names of the weapon and the target, "" when
+ * not known; a target is named only when it changed.
+ */
+export function switchedText(why: string, asked: { weapon: string; target: string }, used: { weapon: string; target: string }, what: { weapon: boolean; target: boolean }): string {
+  const did = what.weapon && what.target ? `used the ${used.weapon || "next best weapon"} on ${used.target || "another worm"}`
+    : what.weapon ? `used the ${used.weapon || "next best weapon"}` : `went for ${used.target || "another worm"}`;
+  const whom = asked.target || "your target", arm = asked.weapon ? `The ${asked.weapon}` : "Your weapon";
+  if (why === "gone")
+    return `${what.target ? `${whom[0]!.toUpperCase()}${whom.slice(1)} was already gone` : `${arm} was used up`}, so your worm ${did}.`;
+  if (why === "own") return `${arm} would have hit your own team, so your worm ${did}.`;
+  return `${arm} couldn't reach${what.target ? ` ${whom}` : ""}, so your worm ${did}.`;
+}
 /** An unknown code is not shown to the player. */
 export function reasonText(reason: string, move = false, stops = 0): string {
   if (move && reason === "turn_ended") return "The turn ended before your worm finished walking.";

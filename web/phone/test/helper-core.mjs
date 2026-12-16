@@ -23,6 +23,21 @@ const OPTIONS = {
   ],
 };
 
+/** The same from a PC that finds shots by itself (protocol section 5): with what is known once its search is done. */
+export const FINDS = {
+  worm: 0,
+  ready: true,
+  finds: true,
+  searched: true,
+  weapons: [
+    { id: "axe", name: "Battle Axe", ammo: 2, targets: [4, 5], here: [], walk: [], walkLevel: [], none: [4, 5] },
+    { id: "bat", name: "Baseball Bat", ammo: 1, targets: [4, 5], here: [], walk: [4], walkLevel: [3], none: [5] },
+    { id: "bazooka", name: "Bazooka", ammo: -1, targets: [4, 5], here: [4], walk: [5], walkLevel: [1], none: [] },
+    { id: "holy", name: "Holy Hand Grenade", ammo: 1, targets: [4, 5], here: [], walk: [4, 5], walkLevel: [1, 1], none: [] },
+    { id: "shotgun", name: "Shotgun", ammo: 2, targets: [4, 5], here: [4], walk: [], walkLevel: [], none: [5] },
+  ],
+};
+
 /** The fake PC's clock runs this far from the phone's: an answer's `at` must be in it. */
 export const PC_CLOCK = -1_000_000_000;
 
@@ -58,6 +73,8 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     result: null,
     dropAcks: false,   // a test sets this to lose replies
     deaf: false,       // and this to lose Table talk on its way to the PC
+    options: OPTIONS,  // a test may have FINDS here, and what the next attack comes to
+    came: null,
     loot: null,        // what the next walk brings in: {crates, health, gained}
   };
   const turnKey = () => `1:${h.turnNo}`;
@@ -75,8 +92,9 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   let optionsTurn = turnKey();
   const options = () => {
     if (h.yours) optionsTurn = turnKey();
-    h.push({ type: "options", turn: optionsTurn, ...OPTIONS, ...(stops ? { stops } : {}) });
+    h.push({ type: "options", turn: optionsTurn, ...h.options, ...(stops ? { stops } : {}) });
   };
+  h.sendOptions = options;
   const sendPuzzle = () => h.push({ type: "puzzle", turn: turnKey(), ...puzzle(), msLeft: msLeft() - 25_000 });
   const state = () => h.push({
     type: "state",
@@ -206,7 +224,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     if (m.fire === false) {
       if (!m.stops?.length) return ack(m.id, false, "bad_request", "Nowhere to go.");
     } else {
-      const w = OPTIONS.weapons.find((x) => x.id === m.weapon);
+      const w = h.options.weapons.find((x) => x.id === m.weapon);
       if (!w) return ack(m.id, false, "bad_weapon", "That weapon is not available.");
       if (!w.targets.includes(m.target)) return ack(m.id, false, "bad_target", "That target is not available.");
     }
@@ -231,7 +249,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     actTimer = setTimeout(() => {
       const order = h.orders.at(-1), move = order?.fire === false;
       h.result = { turn: m.turn, level, arrived: true, fired: !move, weapon: move ? null : order?.weapon ?? "bazooka", reason: order ? "ok" : "no_order",
-        ...(move ? { move } : {}), ...(order?.stops?.length ? { stops: order.stops.map(() => true) } : {}), ...h.loot };
+        ...(move ? { move } : {}), ...(order?.stops?.length ? { stops: order.stops.map(() => true) } : {}), ...h.loot, ...h.came };
       h.phase = "done";
       h.push({ type: "result", ...h.result });
       turn();

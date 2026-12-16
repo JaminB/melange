@@ -12,15 +12,24 @@ export interface Thing { id: Id; kind: "shot" | "mine" | "crate"; x: number; y: 
 /** An explosion, at the moment `at` it was heard of. */
 export interface Boom { n: number; x: number; z: number; r: number; at: number }
 export interface Turn { turn: string; phase: Phase; yours: boolean; msLeft: number; at: number }
-/** `targets`: every enemy that can be ordered. `here`: those with a shot from where the worm stands; null while unknown. */
-export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null }
-/** `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. */
-export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number }
+/**
+ * `targets`: every enemy that can be ordered. `here`: those with a shot from where the worm stands; null while unknown.
+ * From a PC that finds shots by itself also `walk`: those it can hit after walking, with the level each asks for, and
+ * `none`: those it cannot hit. A target in none of the lists is still being looked at.
+ */
+export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null; walk?: { id: Id; level: number }[]; none?: Id[] }
+/**
+ * `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. `finds`: an attack order finds its
+ * shot by itself: the worm walks for it, or something else is used.
+ */
+export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean }
 export interface Puzzle { turn: string; puzzle: string; fen: string; moves: string[]; msLeft: number; at: number }
 /** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
 export interface Result {
   turn: string; level: number; arrived: boolean; fired: boolean; weapon: string; reason: string;
   move: boolean; stops: boolean[]; crates: number; health: number; gained: { id?: string; name: string; count: number }[];
+  /** Who was shot at; whether it walked to get the shot; and what was asked for when something else was used, and why. */
+  target: Id | null; closer: boolean; asked: { weapon: string; target: Id | null } | null; why: string;
 }
 
 /** The game on the PC (section 10). `rev` goes back with a command: it is good only for what was on the screen. */
@@ -104,9 +113,11 @@ export function options(m: Raw): Options | null {
     const targets = ids(w.targets);
     // A PC that does not say offers only shots it has confirmed, once it is ready.
     const here = m.ready !== true ? null : w.here === undefined ? targets : ids(w.here);
-    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here });
+    const levels = Array.isArray(w.walkLevel) ? w.walkLevel : [];
+    const walk = w.walk === undefined ? {} : { walk: ids(w.walk).map((t, i) => ({ id: t, level: Math.min(6, Math.max(1, num(levels[i], 1))) })) };
+    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }) });
   }
-  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))) };
+  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true };
 }
 
 export function puzzle(m: Raw, now: number): Puzzle | null {
@@ -123,7 +134,10 @@ export function power(m: Raw): Power | null {
 
 export function result(m: Raw): Result | null {
   if (typeof m.turn !== "string") return null;
+  const asked = m.asked && typeof m.asked === "object" ? m.asked as Raw : null;
   return {
+    target: id(m.target), closer: m.closer === true, why: str(m.why),
+    asked: asked && { weapon: String(id(asked.weapon) ?? ""), target: id(asked.target) },
     turn: m.turn, level: num(m.level, 1), arrived: m.arrived === true, fired: m.fired === true, weapon: String(id(m.weapon) ?? ""), reason: str(m.reason),
     move: m.move === true,
     stops: (Array.isArray(m.stops) ? m.stops : []).slice(0, 3).map((s) => s === true),

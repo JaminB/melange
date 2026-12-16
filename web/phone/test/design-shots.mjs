@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { startRelay } from "../../../relay/test/start.mjs";
 import { serve, startFakeHelper } from "./fake-helper.mjs";
+import { FINDS } from "./helper-core.mjs";
 
 const [dist, port, shots] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -34,6 +35,25 @@ try {
   await see('[data-action="to-brain"][data-order="ok"]');
   await shot("02-turn", 2600);
   console.log(`turn: ${await fits()}`);
+  // A PC that finds shots by itself: what each weapon can do, and what will happen.
+  const before = helper.options;
+  helper.options = FINDS;
+  helper.sendOptions();
+  await see('[data-weapon="axe"]');
+  await shot("02e-finds");
+  await tap('[data-weapon="holy"]');
+  await shot("02f-finds-walk");
+  await tap('[data-weapon="bat"]');
+  await shot("02g-finds-walk-level");
+  await tap('[data-worm="5"] circle.body');
+  await shot("02h-finds-none");
+  await tap('[data-action="pick-target"]');
+  await shot("02i-finds-targets");
+  await tap('[data-action="close-sheet"]');
+  helper.options = before;
+  helper.sendOptions();
+  await page.locator('[data-weapon="axe"]').waitFor({ state: "detached" });
+  await tap('[data-weapon="bazooka"]');
   await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 110 } });
   await page.locator(".map-frame > svg").tap({ position: { x: 220, y: 200 } });
   await see('[data-action="to-brain"][data-order="ok"]');
@@ -58,6 +78,7 @@ try {
   await shot("03-brain");
   console.log(`brain: ${await fits()}`);
   helper.level = 4;
+  helper.came = { weapon: "bazooka", target: 4, closer: true, asked: { weapon: "shotgun", target: 5 }, why: "reach", reason: "fallback_shot" };
   await tap('[data-action="play"]');
   await see('[data-juice="reveal"]');
   await shot("04-reveal-climb", 700);

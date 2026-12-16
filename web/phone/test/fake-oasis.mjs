@@ -226,7 +226,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       const turn = typeof p.turn === "string" ? p.turn : undefined;
       const code = !cur || turn !== cur.key ? "stale_turn" : !cur.yours ? "not_your_turn" : null;
       if (code) return { turn, ready: false, weapons: [], code };
-      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3 };
+      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3, finds: true, searched: cur.searched };
     },
     order(p) {
       const turn = p.turn;
@@ -283,6 +283,12 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
         { id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), ammo: 1, targets: all, here: {} },
       ];
       cur.ready = true;
+      later(700, () => {                                // SEEK.scout: which of the others have a shot after a walk
+        if (cur?.key !== T.key) return;
+        cur.options = cur.options.map((w, i) => ({ ...w, walk: i === 1 ? all.filter((t) => t !== 4) : i === 2 ? all : {}, walkLevel: all.map(() => 1), none: {} }));
+        cur.searched = true;
+        publish("mod.mentat.remote", lua({ kind: "options", ...methods.options({ turn: T.key }) }));
+      });
       publish("mod.mentat.remote", lua({ kind: "options", ...methods.options({ turn: T.key }) }));
     });
     later(600, () => {                                  // REMOTE.playing
@@ -304,8 +310,11 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
           const move = order?.fire === false;
           const fired = move ? undefined : order?.weapon ?? DEFAULT;
           const gone = !move && order?.target !== undefined && !enemies().has(order.target);
-          const reason = gone ? "target_gone" : !answered ? "no_answer" : !order ? "no_order" : "ok";
-          last = { turn: T.key, level, arrived: true, fired: !move && !gone, weapon: fired, reason };
+          const other = gone ? [...enemies()][0] : undefined;      // the nearest enemy that can be hit is shot at instead
+          const reason = gone ? (other === undefined ? "target_gone" : "fallback_shot") : !answered ? "no_answer" : !order ? "no_order" : "ok";
+          last = { turn: T.key, level, arrived: !!order?.stops, fired: !move && (!gone || other !== undefined), weapon: fired, reason };
+          if (!move && order && last.fired) last.target = other ?? order.target;
+          if (other !== undefined) Object.assign(last, { asked: { weapon: order.weapon, target: order.target }, why: "gone" });
           if (move) last.move = true;
           if (order?.stops) {
             last.stops = order.stops.map(() => true);

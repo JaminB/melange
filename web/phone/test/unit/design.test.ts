@@ -6,8 +6,9 @@ import { test } from "node:test";
 import { moveWords } from "../../src/app/chess";
 import { MatchLog } from "../../src/app/match";
 import type { Options, World } from "../../src/app/messages";
-import { declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, shotWords, targetGroups, usable } from "../../src/app/plan";
-import { answerClock, cpuName, levelMeaning, levelName, LEVELS } from "../../src/app/text";
+import { barred, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, offered, reachOf, shotWords, targetGroups, usable, walkLevel } from "../../src/app/plan";
+import { options as parseOptions, result as parseResult } from "../../src/app/messages";
+import { answerClock, cpuName, levelMeaning, levelName, LEVELS, switchedText } from "../../src/app/text";
 import { Director, LINE_MAX_MS } from "../../src/juice/director";
 import { burstPath } from "../../src/juice/Art";
 import { LINES } from "../../src/juice/lines";
@@ -57,6 +58,54 @@ test("a shot from here is preferred, and the words say when the worm has to walk
   assert.match(shotWords(false, 2, true).text, /after the walk/);
   assert.match(shotWords(null, 0, false).text, /Checking/);
   assert.match(shotWords(true, 0, true).text, /Clear shot/);
+});
+
+test("a PC that finds shots by itself: what each weapon can do decides the order, the marks and the words", () => {
+  const w = world();
+  const can = (id: string, here: number[], walk: [number, number][], none: number[]) =>
+    ({ ...weapon(id, [4, 5], -1, here), walk: walk.map(([id, level]) => ({ id, level })), none });
+  const axe = can("axe", [], [], [4, 5]), bat = can("bat", [], [[4, 3]], [5]), bazooka = can("bazooka", [4], [[5, 1]], []), sheep = can("sheep", [], [], [4]);
+  const all = [axe, bat, bazooka, sheep];
+  assert.deepEqual(all.map((x) => reachOf(x, w)), ["none", "walk", "clear", "look"]);
+  assert.equal(reachOf(bat, w, 5), "none");
+  assert.equal(walkLevel(bat, 4), 3);
+  assert.deepEqual(offered(all, w).map((x) => x.id), ["bazooka", "bat", "sheep", "axe"], "clear shots first, then walks, then the rest");
+  assert.equal(barred(axe, all, w, 0), "can't reach");
+  assert.equal(barred(axe, all, w, 1), "", "from where the player sends it, it may");
+  assert.equal(barred(axe, [axe, sheep], w, 0), "", "kept back only while another can");
+  assert.equal(barred(sheep, all, w, 0), "", "still being looked at");
+  assert.equal(defaultWeapon(options([axe, bat, sheep]), "axe", w), "bat", "not one that can hit nobody, though it was the last one used");
+  assert.equal(defaultTarget(bat, w, 0), 4, "the one it can walk to, though another is nearer");
+  const says = (how: Parameters<typeof shotWords>[3], stops = 0) => shotWords(false, stops, true, how).text;
+  assert.match(says({ reach: "walk", level: 1 }), /^Walks closer first, then shoots/);
+  assert.match(says({ reach: "walk", level: 4 }), /level 4 or better/);
+  assert.match(says({ reach: "none", level: 1 }), /another weapon/);
+  assert.match(says({ reach: "look", level: 1 }), /Looking for a spot/);
+  for (const how of ["walk", "none", "look"] as const) for (const stops of [0, 2]) assert.doesNotMatch(says({ reach: how, level: 1 }, stops), /skip/, "it no longer skips");
+  assert.match(shotWords(false, 2, true).text, /skips/, "an older PC still does");
+});
+
+test("what was used in place of what was asked for is said plainly", () => {
+  const asked = { weapon: "Grave Spade", target: "Feyd" }, used = { weapon: "Bazooka", target: "Rabban" };
+  assert.equal(switchedText("reach", asked, used, { weapon: true, target: false }), "The Grave Spade couldn't reach, so your worm used the Bazooka.");
+  assert.equal(switchedText("reach", asked, used, { weapon: false, target: true }), "The Grave Spade couldn't reach Feyd, so your worm went for Rabban.");
+  assert.equal(switchedText("reach", asked, used, { weapon: true, target: true }), "The Grave Spade couldn't reach Feyd, so your worm used the Bazooka on Rabban.");
+  assert.equal(switchedText("own", asked, used, { weapon: true, target: false }), "The Grave Spade would have hit your own team, so your worm used the Bazooka.");
+  assert.equal(switchedText("gone", asked, used, { weapon: false, target: true }), "Feyd was already gone, so your worm went for Rabban.");
+  assert.equal(switchedText("gone", { weapon: "Grave Spade", target: "" }, { weapon: "Bazooka", target: "" }, { weapon: true, target: false }), "The Grave Spade was used up, so your worm used the Bazooka.");
+  assert.equal(switchedText("reach", { weapon: "", target: "" }, { weapon: "", target: "" }, { weapon: false, target: true }), "Your weapon couldn't reach your target, so your worm went for another worm.");
+});
+
+test("the options and the result carry it, and an older PC's still read", () => {
+  const o = parseOptions({ turn: "1:1", worm: 0, ready: true, finds: true, weapons: [{ id: "a", name: "A", ammo: 1, targets: [4, 5], here: [], walk: [4], walkLevel: [3], none: [5] }, { id: "b", targets: [4] }] })!;
+  assert.deepEqual(o.weapons[0]!.walk, [{ id: 4, level: 3 }]);
+  assert.deepEqual(o.weapons[0]!.none, [5]);
+  assert.equal(o.weapons[1]!.walk, undefined);
+  assert.equal(parseOptions({ turn: "1:1", worm: 0, weapons: [] })!.finds, false);
+  const r = parseResult({ turn: "1:1", fired: true, weapon: "b", target: 5, closer: true, asked: { weapon: "a", target: 4 }, why: "reach", reason: "fallback_shot" })!;
+  assert.deepEqual([r.target, r.closer, r.asked, r.why], [5, true, { weapon: "a", target: 4 }, "reach"]);
+  const old = parseResult({ turn: "1:1", fired: true, weapon: "b", reason: "ok" })!;
+  assert.deepEqual([old.target, old.closer, old.asked], [null, false, null]);
 });
 
 test("options: an older PC's ready list is all confirmed; a list still being searched marks nothing", () => {

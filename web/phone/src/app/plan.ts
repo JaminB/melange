@@ -14,35 +14,77 @@ export function clearShot(w: Weapon, world: World | null, target?: Id | null): b
   return w.here.some((t) => (target === undefined || same(t, target)) && (!world || world.worms.some((x) => same(x.id, t))));
 }
 
+/** How a weapon gets at this target (or at anyone alive): from here, after a walk, not at all, "look" while that is still
+ * being worked out (or the PC never says), null while nothing is known. */
+export type Reach = "clear" | "walk" | "none" | "look" | null;
+export function reachOf(w: Weapon, world: World | null, target?: Id | null): Reach {
+  const clear = clearShot(w, world, target);
+  if (clear === null) return null;
+  if (clear) return "clear";
+  const alive = w.targets.filter((t) => (target === undefined || same(t, target)) && (!world || world.worms.some((x) => same(x.id, t))));
+  if (w.walk?.some((x) => alive.some((t) => same(t, x.id)))) return "walk";
+  return w.none && alive.every((t) => w.none!.some((n) => same(n, t))) ? "none" : "look";
+}
+const RANK = { clear: 0, walk: 1, look: 2, none: 3 };
+const rank = (r: Reach) => RANK[r ?? "look"];
+
+/** The level a worm has to play at to get to its shot at this target; 1 when any will do, or nothing is known. */
+export const walkLevel = (w: Weapon, target: Id | null | undefined) => w.walk?.find((x) => same(x.id, target ?? null))?.level ?? 1;
+
+/** The weapons as they are offered: those with a shot from here first, then those that walk for it, the rest last. */
+export function offered(weapons: Weapon[], world: World | null): Weapon[] {
+  const at = new Map(weapons.map((w) => [w, usable(w, world) ? rank(reachOf(w, world)) : 4]));
+  return [...weapons].sort((a, b) => at.get(a)! - at.get(b)!);   // (a stable sort: by name, as they came, within each)
+}
+
+/** Why a weapon cannot be chosen just now, or "". One that can hit nobody is kept back only while another can, and not when
+ * the player sends the worm somewhere first: from there it may. */
+export function barred(w: Weapon, weapons: Weapon[], world: World | null, stops: number): string {
+  if (!usable(w, world)) return w.ammo === 0 ? "none left" : "nobody to aim at";
+  if (stops || reachOf(w, world) !== "none") return "";
+  return weapons.some((x) => usable(x, world) && ["clear", "walk"].includes(reachOf(x, world) ?? "")) ? "can't reach" : "";
+}
+
 /**
- * The weapon a turn starts with: one with a shot from here before one without, and of those the last one used this match,
- * else the Bazooka (the list is in name order, and its first may only reach whom it can touch), else the first.
+ * The weapon a turn starts with: one with a shot from here, else one that can walk to its shot, else any; of those the last
+ * one used this match, else the Bazooka (the list is in name order, and its first may only reach whom it can touch), else the first.
  */
 export function defaultWeapon(options: Options, last: Id | null, world: World | null): Id | null {
   const ok = options.weapons.filter((w) => usable(w, world));
-  const clear = ok.filter((w) => clearShot(w, world));
-  const from = clear.length ? clear : ok;
+  const best = Math.min(...ok.map((w) => rank(reachOf(w, world))));
+  const from = ok.filter((w) => rank(reachOf(w, world)) === best);
   return (from.find((w) => same(w.id, last)) ?? from.find((w) => /bazooka$/i.test(String(w.id))) ?? from[0])?.id ?? null;
 }
 
 const teamOf = (world: World, worm: Worm): Team | undefined => world.teams.find((t) => same(t.id, worm.team));
 const isOurs = (world: World, worm: Worm) => !!teamOf(world, worm)?.yours;
 
-/** The nearest living enemy with a shot from here, else the nearest; a worm of ours only when there is nobody else. */
+/** The nearest living enemy with a shot from here, else with one after a walk, else the nearest; a worm of ours only when there is nobody else. */
 export function defaultTarget(weapon: Weapon, world: World | null, me: Id | null): Id | null {
   if (!world) return weapon.targets[0] ?? null;
   const from = world.worms.find((w) => same(w.id, me));
   const alive = weapon.targets.map((t) => world.worms.find((w) => same(w.id, t))).filter((w): w is Worm => !!w);
   if (!alive.length) return null;
   const d = (w: Worm) => (from ? Math.hypot(w.x - from.x, w.z - from.z) : 0);
-  const walk = (w: Worm) => Number(!weapon.here?.some((t) => same(t, w.id)));
+  const walk = (w: Worm) => rank(reachOf(weapon, world, w.id));
   const sorted = [...alive].sort((a, b) => Number(isOurs(world, a)) - Number(isOurs(world, b)) || walk(a) - walk(b) || d(a) - d(b) || String(a.id).localeCompare(String(b.id)));
   return sorted[0]!.id;
 }
 
 export interface TargetRow { id: Id; name: string; hp: number; colour: number; dist: number; near: boolean }
-/** What the plan's shot needs, in plain words; "" when there is nothing to say. `clear`: from clearShot. */
-export function shotWords(clear: boolean | null, stops: number, anyClear: boolean): { text: string; walk: boolean } {
+/**
+ * What becomes of the plan's shot, in plain words; "" when there is nothing to say. `clear`: from clearShot. `finds`: from a
+ * PC that finds the shot by itself, how the weapon gets at the target and the level its walk asks for; null from one that skips.
+ */
+export function shotWords(clear: boolean | null, stops: number, anyClear: boolean, finds: { reach: Reach; level: number } | null = null): { text: string; walk: boolean } {
+  if (finds && (stops || clear === false)) {
+    if (stops) return { text: "Shoots after the walk. With no clear shot from there, it looks for one close by.", walk: false };
+    if (finds.reach === "walk")
+      return { text: finds.level > 1 ? `Walks closer to shoot. That takes level ${finds.level} or better; below it, your worm takes another shot.`
+        : "Walks closer first, then shoots.", walk: false };
+    if (finds.reach === "none") return { text: "Can't hit this one. Your worm will use another weapon or go for another target.", walk: true };
+    return { text: "No clear shot from here. Looking for a spot to shoot from…", walk: false };
+  }
   if (stops) return { text: "Shoots after the walk, if it can see the target from there. If not, it skips the turn.", walk: false };
   if (clear === null) return { text: "Checking for a clear shot from here…", walk: false };
   if (clear) return { text: "Clear shot from here.", walk: false };

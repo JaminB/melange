@@ -9,6 +9,14 @@
 - `friends.send` and the channel `friends.msg`: short messages between Steam friends over Steam P2P, friends only, for
   the phone's invites.
 
+### Phone companion: an order ends in a shot
+
+- With a Mentat that finds shots, the weapon list shows what each weapon can do: clear shots first, then those your worm walks
+  for, and grey what can hit nobody. Choosing a weapon and a target leads to an attack: the worm walks closer if need be, and only
+  if that fails uses another weapon or goes for another target. The card after the turn says what was changed and why.
+- When Steam thinks the game is already running and so does not start it, the phone says so after half a minute instead of
+  waiting three minutes.
+
 ### Phone companion: live video
 
 - Releases now include the direct connection between PC and phone, and with it live video of the game window on the
