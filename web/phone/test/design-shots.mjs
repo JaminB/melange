@@ -47,6 +47,8 @@ try {
   await shot("02g-finds-walk-level");
   await tap('[data-worm="5"] circle.body');
   await shot("02h-finds-none");
+  await page.locator('[data-weapon="axe"]').scrollIntoViewIfNeeded();
+  await shot("02j-finds-grey");
   await tap('[data-action="pick-target"]');
   await shot("02i-finds-targets");
   await tap('[data-action="close-sheet"]');
