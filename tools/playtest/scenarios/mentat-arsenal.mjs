@@ -423,7 +423,7 @@ async function net(tag) {
       "--ini", "Rules.Dir=Melange/rules-gtarsenal", "--ini", "Wormsign.Record=0", "--ini", "LuaConsole.MatchConsoleOnline=1", "--ini", "LocalNet.PeerTimeoutMs=30000", "--ini", "Testing.Enabled=1", "--ini", "CpuTest.StockTrace=0"], 400)).ok) throw Error("deploy");
     for (const i of insts) { let ok = false; for (let k = 0; k < 4 && !ok; k++) { const lr = st("launch " + i, pt(["launch", "--lease", L, "--inst", i, "--ready-sec", "420"], 460)); ok = lr.ok; if (ok) sdirs[i] = lr.sessionDir; if (!ok) await sleep(10000); } if (!ok) throw Error("launch"); }
     const key = { [H]: E.KEY_H || "ST:dbba0", [J]: E.KEY_J || "ST:dbba1" };
-    const teams = { ai: [{ name: "House Varkesh", level: 3, persona: "neutral", seed: 917253, worms: 3, owner: key[H] }, { name: "House Morvane", level: 6, persona: "neutral", seed: 55120, worms: 3, owner: key[J] }] };
+    const teams = { ai: [{ name: "House Varkesh", level: +(E.NETLV || "3,6").split(",")[0], persona: "neutral", seed: 917253, worms: 3, owner: key[H] }, { name: "House Morvane", level: +(E.NETLV || "3,6").split(",")[1], persona: "neutral", seed: 55120, worms: 3, owner: key[J] }] };
     const doc = { format: "melange-rules-1", name: "gt-arsenal " + tag, mode: "vanilla/FE.Scheme.Standard", scheme: { TurnTime: 45000, RoundTime: 3600000, WormHealth: 1000 }, weapons: { "*": { ammo: 99, crate: 0, delay: 0 } }, teams };
     let r; for (let k = 0; k < 20; k++) { r = pt(["rpc", "--lease", L, "--inst", H, "rules.set", JSON.stringify({ doc, source: "gt-arsenal" })], 60); if (r.ok && r.result?.ok) break; await sleep(2000); }
     st("rules.set", r); st("local", verb(H, "rules.local on"));
