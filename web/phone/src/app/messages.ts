@@ -141,6 +141,18 @@ export function graded(m: Raw): Graded | null {
   return { turn: m.turn, level: m.level, ...(best !== null && gave !== null ? { best, gave } : {}) };
 }
 
+/** A warm-up puzzle (`warmup`): the same board as a turn's, with no turn. `re` is the request it answers. */
+export function warmup(m: Raw, now: number): (Puzzle & { re: string }) | null {
+  const p = puzzle({ ...m, turn: "warmup" }, now);
+  return p && typeof m.re === "string" && typeof m.puzzle === "string" && m.puzzle ? { ...p, re: m.re } : null;
+}
+
+/** A warm-up's grade (`warmup.graded`): level, and the best move with the points given up. */
+export function warmGraded(m: Raw): { puzzle: string; level: number; best: string; gave: number } | null {
+  const g = graded({ ...m, turn: "warmup" });
+  return g && g.best !== undefined && typeof m.puzzle === "string" ? { puzzle: m.puzzle, level: g.level, best: g.best, gave: g.gave! } : null;
+}
+
 export function power(m: Raw): Power | null {
   const state = str(m.state) as Power["state"];
   if (!["closed", "starting", "running", "unresponsive", "crashed"].includes(state) || typeof m.rev !== "number") return null;

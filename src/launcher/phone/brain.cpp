@@ -105,6 +105,7 @@ const char* Words(const std::string& code) {
     if (code == "busy") return "Your PC is already on it.";
     if (code == "not_now") return "That can't be done right now.";
     if (code == "too_soon") return "Give it a few minutes before trying again.";
+    if (code == "no_puzzles") return "This copy of Melange has no puzzles. Update Melange on your PC.";
     return "That didn't work. Try again.";
 }
 std::string CommandCode(const GameApi::Command& c) {
@@ -343,6 +344,12 @@ void Brain::SendGraded(const std::string& turn, int level) {
     if (const auto it = rounds_.find(turn); it != rounds_.end() && it->second.has && it->second.gave >= 0)
         o.Str("best", it->second.data.Best().first).Int("gave", static_cast<long long>(std::llround(std::min(100.0, it->second.gave))));
     send_(o.End());
+}
+
+bool Brain::TurnPuzzleOpen() const {
+    if (!connected_ || !yours_ || phase_ != "ordering") return false;
+    const auto it = rounds_.find(turn_);
+    return it != rounds_.end() && it->second.has && it->second.level == kNoLevel;
 }
 
 void Brain::OnMentat(const json::Value& s) {
@@ -938,6 +945,48 @@ bool Brain::Answer(const json::Value& m, const std::string& id, std::string* cod
     return true;
 }
 
+// A warm-up: a puzzle from the pack for practice, with no match and no turn. It is not one of the match's puzzles (the pack
+// keeps a separate used list), is refused while the phone's own puzzle is open, and is handed out at most every 2 s.
+bool Brain::Warmup(const std::string& id, std::string* code) {
+    if (puzzles_.Empty()) return *code = "no_puzzles", false;
+    if (TurnPuzzleOpen()) return *code = "not_now", false;
+    if (warmGiven_ && clock_() - warmAt_ < static_cast<uint64_t>(kWarmupGapMs)) return *code = "too_soon", false;
+    Puzzle p;
+    if (!puzzles_.Pick(&p, true)) return *code = "no_puzzles", false;
+    warmGiven_ = true;
+    warmAt_ = clock_();
+    jm::Arr moves;
+    for (const auto& [move, l] : p.loss) moves.Str(move);
+    const std::string msg = jm::Obj().Str("type", "warmup").Str("re", id).Str("puzzle", p.id).Str("fen", p.fen).Raw("moves", moves.End()).End();
+    if (warm_.size() >= kWarmupKept && !warmOrder_.empty()) {
+        warm_.erase(warmOrder_.front());
+        warmOrder_.pop_front();
+    }
+    const std::string key = p.id;
+    if (warm_.insert_or_assign(key, std::move(p)).second) warmOrder_.push_back(key);
+    *code = "ok";
+    Ack(id, *code);
+    send_(msg);
+    return true;
+}
+
+bool Brain::WarmAnswer(const json::Value& m, const std::string& id, std::string* code) {
+    const std::string puzzle = Str(m, "puzzle", 80);
+    const auto it = warm_.find(puzzle);
+    if (it == warm_.end() || TurnPuzzleOpen()) return *code = "not_now", false;
+    const double* loss = it->second.Loss(Str(m, "uci", 8));
+    if (!loss) return *code = "bad_move", false;
+    const double gave = std::max(0.0, *loss);
+    const std::string graded = jm::Obj().Str("type", "warmup.graded").Str("puzzle", puzzle).Int("level", LevelFor(gave))
+        .Str("best", it->second.Best().first).Int("gave", static_cast<long long>(std::llround(std::min(100.0, gave)))).End();
+    warm_.erase(it);
+    warmOrder_.erase(std::remove(warmOrder_.begin(), warmOrder_.end(), puzzle), warmOrder_.end());
+    *code = "ok";
+    Ack(id, *code);
+    send_(graded);
+    return true;
+}
+
 void Brain::OnPhone(const std::string& text) {
     json::Value m;
     json::Error e;
@@ -957,6 +1006,10 @@ void Brain::OnPhone(const std::string& text) {
         if (!Order(m, id, &code)) Ack(id, code);
     } else if (type == "answer") {
         if (!Answer(m, id, &code)) Ack(id, code);
+    } else if (type == "warmup") {
+        if (!Warmup(id, &code)) Ack(id, code);
+    } else if (type == "warmup.answer") {
+        if (!WarmAnswer(m, id, &code)) Ack(id, code);
     } else if (type == "game") {
         // Two words and a number are all that is taken from it.
         const std::string action = Str(m, "action", 16);

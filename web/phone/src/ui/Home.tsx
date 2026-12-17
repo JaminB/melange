@@ -11,6 +11,7 @@ import { HowTo, seenHowTo } from "./Onboarding";
 import { Icon } from "./Icon";
 import { LocalMatch } from "./LocalMatch";
 import { GameControl } from "./Power";
+import { WarmUp } from "./WarmUp";
 
 const TEAM = "melange.team";
 /** The player's team name, remembered from the last match that named it. */
@@ -80,10 +81,12 @@ export function Home({ session, view }: { session: Session; view: View }) {
         <div class="tiles">
           {lobbies && <button class={view.local ? "tile" : "tile hero-tile"} data-action="host" onClick={() => session.host()}><Icon name="tent" />{view.local ? "Host a game for friends" : "Host a game"}</button>}
           {social && <button class="tile" data-action="open-friends" aria-expanded={friends} onClick={toggleFriends}><Icon name="mail" />Friends{social.friends.length ? <small> ({social.friends.length})</small> : null}</button>}
+          {view.link === "ready" && <button class="tile" data-action="warm-up" onClick={() => session.warmUp()}><Icon name="pawn" />Warm up</button>}
           <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
           <button class="tile" data-action="how" onClick={() => setHowto(true)}><Icon name="help" />How a turn works</button>
         </div>
       )}
+      {view.warm && state === "none" && <WarmUp session={session} view={view} />}
       {howto && state === "none" && <HowTo close={() => setHowto(false)} />}
       {friends && state === "none" && <Friends session={session} view={view} />}
       {last && last.turns > 0 && <p class="last-match">Last match: {last.turns} {last.turns === 1 ? "turn" : "turns"}, {last.damage} damage{last.kills ? `, ${last.kills} sent home` : ""}.</p>}

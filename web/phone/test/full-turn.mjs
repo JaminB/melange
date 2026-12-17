@@ -799,6 +799,22 @@ try {
 
   game.endMatch();
   await see("text=The game is at its menu");
+  // A warm-up from the clubhouse, answered by the real helper: graded from the same pack, with the best move.
+  await tap('[data-action="warm-up"]');
+  await see('[data-screen="warmup"] [data-action="play"]');
+  const warm = await solve(true);
+  await tap('[data-action="play"]');
+  const warmPuzzle = pack.find((p) => p.id === warm.id);
+  const gave = Math.round(warmPuzzle.loss[warm.uci]);
+  await see('[data-screen="warmup"] [data-graded]');
+  const bestLine = await text('[data-best-line]');
+  check("warm-up: graded by the real helper, with the best move said in words",
+    /^Best was .+\. You (gave up \d+ points?|found it!)\.$/.test(bestLine) && (gave === 0 ? /found it/ : new RegExp(`gave up ${gave} point`)).test(bestLine), bestLine);
+  check("warm-up: the best move is drawn as a second arrow when it was not the one played", (await page.locator('[data-screen="warmup"] .arrow.best').count()) === (warm.uci === Object.entries(warmPuzzle.loss).sort((a, b) => a[1] - b[1])[0][0] ? 0 : 1));
+  await page.waitForTimeout(2300);   // the helper hands out a warm-up at most every 2 s
+  await tap('[data-action="warm-another"]');
+  await see('[data-screen="warmup"] [data-action="play"]');
+  await tap('[data-action="warm-done"]');
   game.mentat = false;
   game.startMatch();
   game.nextTurn();

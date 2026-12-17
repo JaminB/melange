@@ -427,6 +427,25 @@ try {
   await see("text=The game is at its menu");
   check("clubhouse: hello by team name", /Hi, Fremen!/.test(await page.locator('[data-screen="status"] h1').innerText()));
   await shot("07-clubhouse");
+  // Warm up: a practice puzzle from the clubhouse, graded with the best move, no match needed.
+  await page.locator('[data-action="warm-up"]').tap();
+  await see('[data-screen="warmup"] [data-screen="puzzle"]');
+  check("warm-up: a board with nothing at stake", /nothing is at stake/.test(await page.locator('[data-hint="stakes"]').innerText()));
+  check("warm-up: no streak, goal or count anywhere", !/streak|daily|goal|\bday\b/i.test(await page.locator('[data-screen="warmup"]').innerText()));
+  await page.locator('[data-square="d2"]').tap();
+  await page.locator('[data-square="d3"]').tap();
+  await page.locator('[data-action="play"]').tap();
+  await see('[data-screen="warmup"] [data-graded="3"]');
+  check("warm-up: the PC got the move", helper.warmAnswers.at(-1)?.uci === "d2d3");
+  check("warm-up: the best move, a second arrow in its own colour", (await page.locator('[data-screen="warmup"] .arrow').count()) === 2
+    && (await page.locator('[data-screen="warmup"] .arrow.best').count()) === 1);
+  check("warm-up: the best move in words", /Best was Pawn to e4\. You gave up 12 points\./.test(await page.locator('[data-best-line]').innerText()));
+  await shot("07-warm-up");
+  await page.locator('[data-action="warm-another"]').tap();
+  await see('[data-screen="warmup"] [data-action="play"]');
+  check("warm-up: Another gives a fresh board", (await page.locator('[data-screen="warmup"] [data-graded]').count()) === 0 && helper.warmups.length === 2);
+  await page.locator('[data-action="warm-done"]').tap();
+  check("warm-up: Done closes it", (await page.locator('[data-screen="warmup"]').count()) === 0);
   helper.setGame("match", false);
   await see("text=No phone team in this match");
   await shot("07-no-phone-team");

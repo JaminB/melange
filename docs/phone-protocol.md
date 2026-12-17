@@ -169,6 +169,8 @@ Phone to helper:
 | `game` | `id`, `action` `"start"\|"restart"`, `rev` (from the last `game`); `restart` also `"confirm": true` (section 10) |
 | `ping` | `t` (the phone's clock, ms). Answered by `pong`. No `id`, no `ack`. |
 | `icons` | `want` `[hash,…]`, at most 8: weapon pictures the phone does not have (section 12). No `id`, no `ack`. |
+| `warmup` | `id`. A practice puzzle (section 7): no match needed. Answered by `ack`, then `warmup`. |
+| `warmup.answer` | `id`, `puzzle` (the id `warmup` gave), `uci`. Answered by `ack`, then `warmup.graded`. |
 | `ai.ask`, `ai.stop`, `ai.decide` | the host asks Claude for the rules of the lobby, and decides about a proposal (section 13) |
 
 Helper to phone:
@@ -182,6 +184,8 @@ Helper to phone:
 | `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
 | `graded` | `turn`, `level` 0..6 (0 is "below zero", section 6), and when the player's own answer earned it `best` (the best move of the puzzle, UCI) and `gave` (the points that answer gave up, rounded, 0..100): both or neither, never before the answer (below) |
+| `warmup` | `re` (the request's `id`), `puzzle`, `fen`, `moves`: a practice puzzle, with no `turn` and no time limit (section 7) |
+| `warmup.graded` | `puzzle`, `level` 0..6, `best`, `gave`: as `graded` |
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
 | `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
@@ -353,7 +357,7 @@ helper never sends them. The app says the move in words ("Knight to f7"), not in
 `too_late` (all from section 5), and from the helper itself `bad_move` (not a legal move of the puzzle),
 `not_ready` (no weapons known yet), `no_game` (the game cannot be reached), `no_mentat` (the plugin is off),
 `bad_request` (a malformed command) and `refused` (a code the helper does not know); for `game` also `changed`,
-`busy`, `not_now` and `too_soon` (section 10). `ok` is true only for `ok`.
+`busy`, `not_now` and `too_soon` (section 10; also for `warmup`, section 7, which adds `no_puzzles`). `ok` is true only for `ok`.
 
 `options` exist for the phone's own turns only. The helper keeps the last ones and the phone uses them to
 order the next turn (`turn` = `"next"`) while another team plays; before the phone's first turn of a match
@@ -435,6 +439,17 @@ of travel and 1 s to hand it over). An older Mentat does not; a late answer is t
 
 `loss` holds every legal move: winning-chance points (0..100) given up against the best move, from the
 side to move. Sources are CC0; the engine is used offline only.
+
+**Warm-ups.** `warmup` asks for a puzzle from this pack for practice: no match, no turn, no clock. It does not use up a
+match puzzle (the helper keeps a separate list of the warm-ups it has given), and the answer to `warmup.answer` is graded
+like a match answer (`level`, `best`, `gave`) but reaches no game. The helper refuses a `warmup` or a `warmup.answer` with
+`not_now` while the phone's own puzzle of a turn is open (given and not yet answered, and the turn ordering), `too_soon`
+when one was given less than 2 s ago (to anyone), and `no_puzzles` when the pack is empty; `warmup.answer` is refused with
+`not_now` for a puzzle that was not given, was answered already, or was dropped (the helper keeps the last 8), and with
+`bad_move` for a move that is not in the puzzle. There are no streaks, daily goals or counts: the helper keeps nothing but
+the puzzles waiting for an answer, and forgets them when it stops. An older helper does not know the types and does not
+answer: the app gives up on a `warmup` that has no `ack` after a few seconds and says so.
+
 ## 8. Direct connection (the relay stays as fallback)
 
 The phone and helper talk peer to peer over a WebRTC data channel when they can, and through the relay when they

@@ -62,6 +62,7 @@ bool Puzzles::Parse(std::string_view line, Puzzle* out) {
 void Puzzles::Load(std::string text) {
     lines_.clear();
     used_.clear();
+    warmUsed_.clear();
     for (size_t at = 0; at < text.size();) {
         size_t end = text.find('\n', at);
         if (end == std::string::npos) end = text.size();
@@ -72,16 +73,17 @@ void Puzzles::Load(std::string text) {
     }
 }
 
-bool Puzzles::Pick(Puzzle* out) {
+bool Puzzles::Pick(Puzzle* out, bool warmup) {
+    std::unordered_set<size_t>& used = warmup ? warmUsed_ : used_;
     for (size_t tries = 0; tries < 64 && !lines_.empty(); ++tries) {
-        if (used_.size() >= lines_.size()) used_.clear();
+        if (used.size() >= lines_.size()) used.clear();
         const std::string r = crypto::Random(4);
         if (r.size() != 4) return false;
         uint32_t n = 0;
         std::memcpy(&n, r.data(), 4);
         size_t i = n % lines_.size();
-        while (used_.count(i)) i = (i + 1) % lines_.size();
-        used_.insert(i);
+        while (used.count(i)) i = (i + 1) % lines_.size();
+        used.insert(i);
         if (Parse(lines_[i], out)) return true;
     }
     return false;

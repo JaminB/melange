@@ -774,6 +774,65 @@ void TestReconnectRound() {
     Expect(!Has(r.Last("graded"), "best") && !Has(r.Last("graded"), "gave"), "a level the game settled with no answer reveals no best move");
 }
 
+// Warm-up puzzles (protocol section 7): practice from the same pack, outside any match.
+void TestWarmups() {
+    const char* two =
+        "{\"id\":\"w1\",\"fen\":\"8/8/8/8/8/8/4P3/4K2k w - - 0 1\",\"loss\":{\"e2e4\":0,\"e2e3\":2.5,\"e1f2\":55}}\n"
+        "{\"id\":\"w2\",\"fen\":\"8/8/8/8/8/8/4P3/4K2k w - - 0 1\",\"loss\":{\"e2e4\":0,\"e2e3\":2.5,\"e1f2\":55}}\n";
+    {
+        ph::Puzzles pack;
+        pack.Load(two);
+        ph::Puzzle a, b, m1, m2;
+        Expect(pack.Pick(&a, true) && pack.Pick(&b, true) && a.id != b.id, "warm-ups walk through the pack");
+        Expect(pack.Pick(&m1) && pack.Pick(&m2) && m1.id != m2.id, "and use up none of the match's puzzles");
+        Expect(a.Best().first == "e2e4" && a.Best().second == 0, "the best move is the 0-loss one");
+    }
+    {
+        Rig r;   // not in a match at all: no game, no turn
+        r.pack.Load(two);
+        json::Value a = r.Send(R"({"type":"warmup","id":"w-1"})");
+        Expect(B(a, "ok") && S(a, "code") == "ok", "a warm-up needs no match: " + r.Last("ack"));
+        const std::string w = r.Last("warmup");
+        Expect(S(P(w), "re") == "w-1" && !S(P(w), "fen").empty() && !Has(w, "loss") && !Has(w, "best") && Has(w, "\"e2e3\""), "the puzzle, and nothing graded: " + w);
+        const std::string id = S(P(w), "puzzle");
+        a = r.Send(R"({"type":"warmup","id":"w-2"})");
+        Expect(!B(a, "ok") && S(a, "code") == "too_soon" && r.Last("warmup").empty(), "rate-limited: " + r.Last("ack"));
+        r.now += 2100;
+        a = r.Send(R"({"type":"warmup","id":"w-3"})");
+        Expect(B(a, "ok"), "and again after two seconds");
+        const std::string id3 = S(P(r.Last("warmup")), "puzzle");
+        a = r.Send(R"({"type":"warmup.answer","id":"x1","puzzle":"nope","uci":"e2e4"})");
+        Expect(!B(a, "ok") && S(a, "code") == "not_now", "an unknown warm-up puzzle is refused");
+        a = r.Send(R"J({"type":"warmup.answer","id":"x2","puzzle":")J" + id + R"J(","uci":"a1a8"})J");
+        Expect(S(a, "code") == "bad_move", "an impossible move is refused");
+        a = r.Send(R"J({"type":"warmup.answer","id":"x3","puzzle":")J" + id + R"J(","uci":"e2e3"})J");
+        const std::string g = r.Last("warmup.graded");
+        Expect(B(a, "ok") && S(P(g), "puzzle") == id && N(P(g), "level") == 5 && S(P(g), "best") == "e2e4" && N(P(g), "gave") == 3,
+               "graded with the best move: " + g);
+        a = r.Send(R"J({"type":"warmup.answer","id":"x4","puzzle":")J" + id + R"J(","uci":"e2e4"})J");
+        Expect(S(a, "code") == "not_now", "answered once only");
+        a = r.Send(R"J({"type":"warmup.answer","id":"x5","puzzle":")J" + id3 + R"J(","uci":"e1f2"})J");
+        Expect(N(P(r.Last("warmup.graded")), "level") == 0 && N(P(r.Last("warmup.graded")), "gave") == 55, "below zero is graded too");
+    }
+    {
+        Rig r;   // the phone's own turn: its puzzle is open
+        r.pack.Load(two);
+        r.Start();
+        Expect(!r.Last("puzzle").empty(), "the turn's puzzle is open");
+        const json::Value a = r.Send(R"({"type":"warmup","id":"w-9"})");
+        Expect(!B(a, "ok") && S(a, "code") == "not_now" && r.Last("warmup").empty(), "no warm-up while the turn's puzzle is open: " + r.Last("ack"));
+        r.Send(R"({"type":"answer","id":"a1","turn":"3:7","uci":"e2e4"})");
+        r.now += 3000;
+        Expect(B(r.Send(R"({"type":"warmup","id":"w-10"})"), "ok") , "after the answer it may");
+    }
+    {
+        Rig r;   // an empty pack
+        r.pack.Load("");
+        const json::Value a = r.Send(R"({"type":"warmup","id":"w-0"})");
+        Expect(!B(a, "ok") && S(a, "code") == "no_puzzles" && !S(a, "message").empty(), "no puzzles, said in words");
+    }
+}
+
 void TestTerrain() {
     Rig r;
     r.Start();
@@ -3336,6 +3395,7 @@ int main() {
     TestVectors();
     TestLevels();
     TestTurns();
+    TestWarmups();
     TestDeadline();
     TestTerrain();
     TestThings();

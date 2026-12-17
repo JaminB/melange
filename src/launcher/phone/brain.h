@@ -55,6 +55,9 @@ constexpr long long kMinPuzzleMs = 5000;    // less than this is no time to thin
 constexpr long long kForgiveMs = 3000;
 constexpr long long kClockErrorMs = 500;    // a tap this far past the stop still counts: the clocks are estimates
 constexpr long long kUntimedMs = 1500;      // an answer with no tap time may arrive this long after the stop
+// A warm-up puzzle (section 7) is handed out no more often than this, to anyone: practice must stay cheap for the PC.
+constexpr long long kWarmupGapMs = 2000;
+constexpr size_t kWarmupKept = 8;           // warm-up puzzles waiting for their answer
 
 class Brain {
 public:
@@ -124,6 +127,9 @@ private:
     void SendTurn();
     void SendPuzzle(const Round& r);
     void SendGraded(const std::string& turn, int level);
+    bool TurnPuzzleOpen() const;   // a puzzle of the phone's own turn is waiting for its answer
+    bool Warmup(const std::string& id, std::string* code);
+    bool WarmAnswer(const json::Value& m, const std::string& id, std::string* code);
     void Resync();
     void ResendRound();   // this turn's puzzle or grade, again
     void OnMentat(const json::Value& s);
@@ -189,6 +195,10 @@ private:
     double lastBlast_ = 0;                    // the newest explosion passed on
     std::deque<uint64_t> blasts_;             // when the last ones went, to pass on no more than a few a second
     std::map<std::string, Round> rounds_;
+    std::map<std::string, Puzzle> warm_;   // warm-up puzzles given and not yet answered, by puzzle id
+    std::deque<std::string> warmOrder_;
+    bool warmGiven_ = false;
+    uint64_t warmAt_ = 0;
     std::map<std::string, std::string> acks_;
     std::deque<std::string> ackOrder_;
 };

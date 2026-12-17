@@ -71,6 +71,8 @@ export interface View {
   graded: M.Graded | null;
   /** The best move of this phone's last graded puzzle, kept for the postcard of that turn (gone with the result). */
   reveal: (M.Graded & { best: string; gave: number; words: string }) | null;
+  /** A warm-up (protocol section 7): practice with no match. null when none was asked for. */
+  warm: Warm | null;
   result: M.Result | null;
   order: Command | null;
   answer: Command | null;
@@ -110,6 +112,8 @@ export interface SessionOptions {
   now?(): number;
   helloRetryMs?: number;
   resendMs?: number;
+  /** How long a warm-up request may go unanswered (tests shorten it). */
+  warmWaitMs?: number;
   /** One attempt at the direct connection (section 8); null or left out: the relay only. */
   peer?(): Peer | null;
   /** Its keep-alive: given up after three of these in silence. */
@@ -124,6 +128,18 @@ export interface SessionOptions {
   icons?: Value<Kept>;
   /** Where what this PC can play is kept, for while its game is closed; left out: in memory. */
   localOptions?: Value<unknown>;
+}
+
+/**
+ * A warm-up. `ask`: the request, until the puzzle comes. `puzzle`: the board; `answer`: the move sent; `graded`: what it
+ * earned. Nothing is kept between visits: no count, no streak.
+ */
+export interface Warm {
+  ask: Command | null;
+  puzzle: (M.Puzzle & { re: string }) | null;
+  answer: Command | null;
+  graded: { puzzle: string; level: number; best: string; gave: number } | null;
+  sent: number;
 }
 
 /** One attempt at the direct connection. `active`: the app messages are on it. */
@@ -142,7 +158,7 @@ const PENDING_MS = 6 * 60_000;
 
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
-  options: null, puzzle: null, graded: null, reveal: null, result: null, order: null, answer: null, game: null, power: null,
+  options: null, puzzle: null, graded: null, reveal: null, warm: null, result: null, order: null, answer: null, game: null, power: null,
   social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
 };
 
@@ -150,6 +166,8 @@ const EMPTY: View = {
 const POWER_RESEND_MS = 20_000;
 /** Lobby and friend commands too: one that reaches the PC much later is no longer what the player wants. */
 const ASK_RESEND_MS = 20_000;
+/** A warm-up request nobody answers in this long is given up on. */
+const WARM_WAIT_MS = 8_000;
 /** Table talk is of the moment, and of one table: re-sent only briefly. */
 export class Session {
   view: View = EMPTY;
@@ -657,6 +675,17 @@ export class Session {
         this.set({ graded: full, ...(full.best !== undefined && full.gave !== undefined && words !== undefined ? { reveal: { ...full, best: full.best, gave: full.gave, words } } : {}) });
         return;
       }
+      case "warmup": {
+        const p = M.warmup(m, this.now());
+        // Only the one that was asked for: a late one from an earlier ask is not what is on the screen.
+        if (p && v.warm?.ask?.id === p.re) this.set({ warm: { ...v.warm, ask: null, puzzle: p, answer: null, graded: null } });
+        return;
+      }
+      case "warmup.graded": {
+        const g = M.warmGraded(m);
+        if (g && v.warm?.puzzle?.puzzle === g.puzzle) this.set({ warm: { ...v.warm, graded: g } });
+        return;
+      }
       case "result":
         this.set({ result: M.result(m) });
         return;
@@ -697,6 +726,7 @@ export class Session {
           const why = c.message.type === "chat.send" ? TALK_TEXT[String(m.code)] ?? TALK_TEXT.bad_request!
             : isAi(c) ? T.aiText(String(m.code ?? ""))
             : /^local\./.test(String(c.message.type)) ? T.localText(String(m.code ?? ""))
+            : /^warmup/.test(String(c.message.type)) ? T.WARM_TEXT[String(m.code)] ?? T.ackText(String(m.code ?? ""), String(m.message ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
           return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...(isAi(c) && { at: aiState(v.ai) }) };
         };
@@ -707,6 +737,7 @@ export class Session {
         const answered = said && done(said);
         const talk = answered && answered.ok === false && v.talk?.id !== said.id ? answered : done(v.talk);
         this.set({
+          ...(v.warm ? { warm: { ...v.warm, ask: done(v.warm.ask), answer: done(v.warm.answer) } } : {}),
           order: done(v.order), answer: done(v.answer), join: done(v.join), localAsk: done(v.localAsk), talk, asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
@@ -735,6 +766,17 @@ export class Session {
     const local = this.view.localAsk;
     if (local && stale(local)) this.set({ localAsk: { ...local, ok: false, text: T.NO_REPLY } });
     else if (local?.ok === null) void channel.send(local.message);
+    // A warm-up request is asked again for a short while. A PC from before warm-ups never answers it: that is said.
+    const warm = this.view.warm;
+    if (warm) {
+      const late = (c: Command | null) => c !== null && c.ok === null && now - (c.sent ?? now) >= (this.o.warmWaitMs ?? WARM_WAIT_MS);
+      if (late(warm.ask) || late(warm.answer)) {
+        const stop = (c: Command | null): Command | null => (late(c) ? { ...c!, ok: false, text: T.WARM_OLD } : c);
+        this.set({ warm: { ...warm, ask: stop(warm.ask), answer: stop(warm.answer) } });
+      } else {
+        for (const c of [warm.ask, warm.answer]) if (c?.ok === null) void channel.send(c.message);
+      }
+    }
     const power = this.view.power;
     if (power?.ok === null) {
       if (this.now() - power.sent < POWER_RESEND_MS) void channel.send(power.message);
@@ -869,6 +911,32 @@ export class Session {
     if (!w || t === undefined) return false;
     this.set({ order: this.command({ type: "order", turn, dest: null, stops, weapon: w.id, target: t }) });
     return true;
+  }
+
+  /** Asks the PC for a warm-up puzzle (protocol section 7). Not while a turn's puzzle is open: the PC would refuse it. */
+  warmUp(): boolean {
+    const { warm, puzzle, graded, turn, status } = this.view;
+    if (status?.game === "match" && status.controller && turn?.yours && turn.phase === "ordering" && puzzle && graded?.turn !== puzzle.turn) return false;
+    if (warm?.ask?.ok === null) return false;   // one at a time
+    this.set({ warm: { ask: this.command({ type: "warmup" }), puzzle: null, answer: null, graded: null, sent: this.now() } });
+    // `command` stamps no time: the wait for an answer counts from here.
+    const ask = this.view.warm!.ask!;
+    this.set({ warm: { ...this.view.warm!, ask: { ...ask, sent: this.now() } } });
+    return true;
+  }
+
+  /** Plays the warm-up's move. */
+  warmAnswer(uci: string): boolean {
+    const warm = this.view.warm;
+    if (!warm?.puzzle || warm.graded || !warm.puzzle.moves.includes(uci) || (warm.answer && warm.answer.ok !== false)) return false;
+    const answer = this.command({ type: "warmup.answer", puzzle: warm.puzzle.puzzle, uci });
+    this.set({ warm: { ...warm, answer: { ...answer, sent: this.now() } } });
+    return true;
+  }
+
+  /** Leaves the warm-up: the board goes and nothing is kept. */
+  warmClose() {
+    if (this.view.warm) this.set({ warm: null });
   }
 
   /** `tappedAt`: when the player played it, by `now()`, if it is sent later than that. */

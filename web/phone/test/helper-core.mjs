@@ -259,6 +259,24 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     }, actMs);
   }
 
+  // Warm-ups (protocol section 7). `noWarmup`: an older PC that has never heard of them (no answer at all);
+  // `warmBusy`: the phone's own puzzle is open.
+  h.warmups = [];
+  h.warmAnswers = [];
+  function warmup(m) {
+    h.warmups.push(m);
+    if (h.noWarmup) return;
+    if (h.warmBusy) return ack(m.id, false, "not_now", "That can't be done right now.");
+    ack(m.id, true, "ok", "Got it.");
+    h.push({ type: "warmup", re: m.id, puzzle: `w${h.warmups.length}`, fen: START_FEN, moves: START_MOVES });
+  }
+  function warmAnswer(m) {
+    if (!START_MOVES.includes(m.uci)) return ack(m.id, false, "bad_move", "That move isn't possible in this position.");
+    h.warmAnswers.push(m);
+    ack(m.id, true, "ok", "Got it.");
+    h.push({ type: "warmup.graded", puzzle: m.puzzle, level: m.uci === "e2e4" ? 6 : 3, best: "e2e4", gave: m.uci === "e2e4" ? 0 : 12 });
+  }
+
   h.receive = (frame) => receive(frame, relay);
   /** A direct channel whose frames to the phone go to `out`: returns what takes the phone's. */
   h.directPath = (out) => {
@@ -291,6 +309,8 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     if (acks.has(m.id)) return h.dropAcks ? undefined : h.push(acks.get(m.id));
     if (m.type === "order") order(m);
     else if (m.type === "answer") answer(m);
+    else if (m.type === "warmup") warmup(m);
+    else if (m.type === "warmup.answer") warmAnswer(m);
     else if (m.type === "chat.send") chatSend(m);
   }
 

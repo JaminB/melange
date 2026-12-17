@@ -6,8 +6,9 @@ const PATHS: Record<string, [string, string]> = {
   help: ["M12 2A10 10 0 1 1 11.99 2Z", "M9 9Q9 6 12 6Q15 6 15 9Q15 11 12 12V14M12 17V17.5"],
   gear: ["M12 8A4 4 0 1 1 11.99 8Z", "M12 2V5M12 19V22M2 12H5M19 12H22M5 5L7 7M17 17L19 19M5 19L7 17M17 7L19 5"],
   plane: ["M2 12L22 4L16 20L11 14Z", "M11 14L22 4"],
+  pawn: ["M12 3A3 3 0 1 1 11.99 3Z", "M10 10H14L15 17H9ZM7 21H17M9 17L8 21M15 17L16 21"],
 };
-const FILL: Record<string, string> = { tent: "#ffd92e", mail: "#fff", cup: "#ffd92e", help: "#35a7ff", gear: "#fff6dc", plane: "#fff" };
+const FILL: Record<string, string> = { tent: "#ffd92e", mail: "#fff", cup: "#ffd92e", help: "#35a7ff", gear: "#fff6dc", plane: "#fff", pawn: "#ffd92e" };
 
 export function Icon({ name, size = 28 }: { name: keyof typeof PATHS | string; size?: number }) {
   const [shape, lines] = PATHS[name] ?? PATHS.help!;

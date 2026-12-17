@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { bestWords, FILES, moveWords, movesBetween, PIECE_NAME, pieces, squares, targetsFrom, whiteToMove } from "../app/chess";
 import { gradedFor } from "../app/plan";
 import { cpuName, levelName } from "../app/text";
-import type { View } from "../app/session";
+import type { View, Warm } from "../app/session";
 import { bestLine } from "../app/text";
 import { WeaponIcon } from "./WeaponIcon";
 
@@ -13,8 +13,8 @@ const GLYPH: Record<string, string> = { k: "♚", q: "♛", r: "♜", b: "♝", 
 const glyph = (p: string) => GLYPH[p.toLowerCase()] + "︎";
 
 /** `stakes`: what the move powers, in one line. `waiting`: Play it was tapped and the plan is still on its way. */
-export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view: View; stakes: string; shooting: unknown; onPlay(uci: string): void; waiting: boolean }) {
-  const puzzle = view.puzzle!;
+export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting, warm }: { view: View; stakes: string; shooting: unknown; onPlay(uci: string): void; waiting: boolean; warm?: Warm }) {
+  const puzzle = warm?.puzzle ?? view.puzzle!;
   const [from, setFrom] = useState<string | null>(null);
   const [to, setTo] = useState<string | null>(null);
   const [move, setMove] = useState<string | null>(null);
@@ -22,10 +22,11 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
 
   const white = whiteToMove(puzzle.fen);
   const board = pieces(puzzle.fen);
-  const level = gradedFor(view.graded, puzzle.turn);
-  const answer = view.answer?.message.turn === puzzle.turn ? view.answer : null;
+  // A warm-up has its own answer and grade; a turn's puzzle has the turn's.
+  const level = warm ? warm.graded?.level ?? null : gradedFor(view.graded, puzzle.turn);
+  const answer = warm ? warm.answer : view.answer?.message.turn === puzzle.turn ? view.answer : null;
   // What the best move was and what the answer gave up: only once graded, and only from a PC that says.
-  const known = view.graded?.turn === puzzle.turn && view.graded.best !== undefined ? { best: view.graded.best, gave: view.graded.gave ?? 0 } : null;
+  const known = warm ? warm.graded : view.graded?.turn === puzzle.turn && view.graded.best !== undefined ? { best: view.graded.best, gave: view.graded.gave ?? 0 } : null;
   const best = level !== null && known ? known : null;
   const locked = level !== null || (answer !== null && answer.ok !== false) || waiting;
   const dots = from && !locked ? targetsFrom(puzzle.moves, from) : new Set<string>();
@@ -57,7 +58,9 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
 
   return (
     <section data-screen="puzzle" data-side={white ? "white" : "black"} data-busy={!locked || undefined}>
-      <p class="stakes" data-hint="stakes">{shooting !== null && <WeaponIcon view={view} id={shooting} size={24} />} {stakes} <b>Your move sets how well it's done.</b></p>
+      {warm
+        ? <p class="stakes" data-hint="stakes">{stakes}</p>
+        : <p class="stakes" data-hint="stakes">{shooting !== null && <WeaponIcon view={view} id={shooting} size={24} />} {stakes} <b>Your move sets how well it's done.</b></p>}
       <div class="row chips-row">
         <span class="chip">You play <b>{white ? "White" : "Black"}</b> {white ? "♔" : "♚"}</span>
         <span class="chip">Find the strongest move</span>
@@ -105,9 +108,11 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
       )}
       {answer?.ok === false && <p class="error" role="alert">{answer.text}</p>}
       {level !== null
-        ? <p class="card big-note" data-graded={level}>{level === 0 ? <>Uh-oh. <b>Below zero: your worm is about to self-destruct</b></> : <>Your worm plays at <b>level {level}: {levelName(level)}</b></>} <small>({cpuName(level)})</small></p>
+        ? <p class="card big-note" data-graded={level}>{warm
+          ? (level === 0 ? <>Below zero! <b>In a match your worm would blow itself up.</b></> : <>In a match your worm would play at <b>level {level}: {levelName(level)}</b></>)
+          : level === 0 ? <>Uh-oh. <b>Below zero: your worm is about to self-destruct</b></> : <>Your worm plays at <b>level {level}: {levelName(level)}</b></>} <small>({cpuName(level)})</small></p>
         : answer && answer.ok !== false ? <p class="note" role="status">{answer.ok ? "Move received. Waiting for your level…" : "Sending your move…"}</p>
-        : <p class="note foot">Not sure? Any move is fine; better moves aim better.</p>}
+        : <p class="note foot">{warm ? "Just practice: nothing here counts for a match." : "Not sure? Any move is fine; better moves aim better."}</p>}
       {best && <p class="best-line" data-best-line role="status">{bestLine(bestWords(puzzle.fen, puzzle.moves, best.best), best.gave)}</p>}
     </section>
   );

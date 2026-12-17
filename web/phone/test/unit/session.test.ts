@@ -554,3 +554,52 @@ test("the best move is named by its square only when two pieces of a kind could 
   assert.equal(bestWords("4k3/8/8/8/8/8/8/N5NK w - - 0 1", ["a1b3", "g1b3"], "a1b3"), "Knight a1 to b3");
   assert.equal(bestWords("4k3/4P3/8/8/8/8/8/4K3 w - - 0 1", ["e7e8q"], "e7e8q"), "Pawn to e8, becomes a queen");
 });
+
+test("a warm-up: ask, get a puzzle, play, see the best move; not while the turn's puzzle is open", async () => {
+  const { s, helper } = await paired();
+  assert.equal(s.warmUp(), false, "the turn's own puzzle is open: no warm-up");
+  assert.equal(helper.warmups.length, 0);
+  assert.ok(s.sendAnswer("e2e4"));
+  await until(() => s.view.graded, "the turn's grade");
+  assert.ok(s.warmUp());
+  assert.equal(s.warmUp(), false, "one request at a time");
+  await until(() => s.view.warm?.puzzle, "the warm-up puzzle");
+  assert.equal(s.view.warm!.puzzle!.moves.length, 20);
+  assert.equal(s.warmAnswer("e2e5"), false, "only the moves it sent");
+  assert.ok(s.warmAnswer("d2d3"));
+  await until(() => s.view.warm?.graded, "the warm-up grade");
+  assert.deepEqual([s.view.warm!.graded!.level, s.view.warm!.graded!.best, s.view.warm!.graded!.gave], [3, "e2e4", 12]);
+  assert.equal(s.view.reveal!.turn !== undefined, true);
+  assert.equal(s.warmAnswer("e2e4"), false, "answered once");
+  assert.equal(helper.warmAnswers.length, 1);
+  assert.ok(s.warmUp(), "Another");
+  await until(() => s.view.warm?.puzzle && !s.view.warm.graded, "another puzzle");
+  s.warmClose();
+  assert.equal(s.view.warm, null);
+  s.stop();
+});
+
+test("a refused warm-up says why; an older PC that never answers is told so", async () => {
+  const busy = await paired();
+  await until(() => busy.s.view.graded === null);
+  busy.helper.warmBusy = true;
+  // Past the app's own guard: answer first, so only the PC's refusal is left.
+  assert.ok(busy.s.sendAnswer("e2e4"));
+  await until(() => busy.s.view.graded);
+  assert.ok(busy.s.warmUp());
+  await until(() => busy.s.view.warm?.ask?.ok === false, "the refusal");
+  assert.equal(busy.s.view.warm!.ask!.text, T.WARM_TEXT.not_now);
+  busy.s.stop();
+
+  const w = world({ });
+  w.helper.noWarmup = true;
+  const s = new (await import("../../src/app/session")).Session({ store: memoryStore(), transport: w.transport, app: "test", resendMs: 20, helloRetryMs: 50, warmWaitMs: 100 });
+  await s.start(w.link);
+  await ready(s);
+  assert.ok(s.sendAnswer("e2e4"));
+  await until(() => s.view.graded);
+  assert.ok(s.warmUp());
+  await until(() => s.view.warm?.ask?.ok === false, "no answer from an old PC");
+  assert.equal(s.view.warm!.ask!.text, T.WARM_OLD);
+  s.stop();
+});

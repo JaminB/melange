@@ -25,9 +25,16 @@ const ACK: Record<string, string> = {
   duplicate: "Already received.",
   too_late: "Too late for this turn.",
 };
+/** What a refused warm-up request says. */
+export const WARM_TEXT: Record<string, string> = {
+  not_now: "Your own puzzle is waiting. Warm-ups come after the turn.",
+  too_soon: "One moment, then try Another.",
+  no_puzzles: "This copy of Melange has no puzzles. Update Melange on your PC.",
+};
 /** The line after a grade: "Best was Knight to f7. You gave up 12 points." */
 export const bestLine = (words: string, gave: number) =>
   gave <= 0 ? `Best was ${words}. You found it!` : `Best was ${words}. You gave up ${gave} ${gave === 1 ? "point" : "points"}.`;
+export const WARM_OLD = "Your PC did not answer. If its Melange is older than this app, update it to get warm-ups.";
 export const ackText = (code: string, message: string) => message || ACK[code] || "Your PC could not use that.";
 
 const REASON: Record<string, string> = {

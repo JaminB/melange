@@ -24,12 +24,13 @@ public:
     void Load(std::string text);
     bool Empty() const { return lines_.empty(); }
     size_t Size() const { return lines_.size(); }
-    // A random puzzle not used since the pack was last exhausted.
-    bool Pick(Puzzle* out);
+    // A random puzzle not used since the pack was last exhausted. A warm-up (protocol section 7) draws from the same pack
+    // but keeps its own list of used ones, so practice never uses up the puzzles a match would have had.
+    bool Pick(Puzzle* out, bool warmup = false);
     static bool Parse(std::string_view line, Puzzle* out);
 
 private:
     std::vector<std::string> lines_;
-    std::unordered_set<size_t> used_;
+    std::unordered_set<size_t> used_, warmUsed_;
 };
 }  // namespace melange::launcher::phone
