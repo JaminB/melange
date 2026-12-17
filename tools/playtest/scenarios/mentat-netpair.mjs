@@ -368,7 +368,7 @@ async function play(cfg, c) {
         fire(mine, cur.turn).then((ok) => log("shot", cur.turn, ok));
       } else if (cur.kind === "computer") {
         st.aiTurns++; log("TURN", cur.turn, "team", cur.team, "AI on", mine, "ai turn", st.aiTurns);
-        if (cfg.phase === "n3" && mine && [2, 3, 5, 7, 9].includes(st.aiTurns)) { sleep(3500).then(() => { const now = [...cpuTurns(mlog(mine)).values()].pop(); if (now && now.turn === cur.turn && !now.ended) mash(mine, cur.turn); else log("no mash: turn", cur.turn, "is over"); }); }
+        if (cfg.phase === "n3" && mine && [2, 3, 5, 7, 9].includes(st.aiTurns)) { (async () => { let now = null; for (let k = 0; k < 20; k++) { now = [...cpuTurns(mlog(mine)).values()].pop(); if (now && now.turn === cur.turn) break; await sleep(1000); } await sleep(3500); now = [...cpuTurns(mlog(mine)).values()].pop(); if (now && now.turn === cur.turn && !now.ended) await mash(mine, cur.turn); else log("no mash: turn", cur.turn, "is over"); })(); }
         if (cfg.phase === "n11" && mine && silentTurns.has(st.aiTurns + 1)) { st.silent.push(`after turn ${cur.turn}`); await ltxMentat(L, mine, `return tostring(MENTAT_TEST.exec{silent=1})`); log("SILENT is set: the owner's next AI turn (ai turn", st.aiTurns + 1, ") posts nothing"); }
         if (cfg.unfocus && !unfocused && mine && st.aiTurns >= 1) { notepad = await unfocusOwner(mine, log); unfocused = true; st.unfocused = notepad; }
       }
