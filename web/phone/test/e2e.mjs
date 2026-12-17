@@ -273,7 +273,16 @@ try {
   const [sent] = pushes.got;
   check("notify: a phone that is not looking gets an empty, signed push",
     !!sent && sent.path === "/send/phone" && sent.size === 0 && vapidValid(sent.headers.authorization, keys.publicKey, pushes.origin));
+  // While the phone is away the world goes on: coming back says in words what changed (and replays nothing).
+  await page.waitForTimeout(2300);
+  helper.hurt(5, 30);
+  await page.waitForTimeout(300);
   await setVisible(page, true);
+  await see('[data-card="away"]', 8000);
+  check("away: coming back says in words what was missed", /While you were away: Harkonnen lost 15\./.test(await page.locator('[data-card="away"]').innerText()),
+    await page.locator('[data-card="away"]').innerText());
+  await shot("away-words");
+  await page.locator('[data-action="close-away"]').tap();
   await page.waitForTimeout(1700);   // just after a turn moves on, lost hp still counts for the turn before
   helper.hurt(1, 40);
   await see('[data-juice="line"][data-kind="ouch"]');
@@ -283,6 +292,17 @@ try {
   check("feed: three lines at most", (await page.locator("[data-feed]").count()) <= 3);
   await page.waitForTimeout(250);
   await shot("juice-ouch");
+  // The last turns can be watched again, on the map, at double speed.
+  await see('[data-card="replay"] [data-action="replay"]');
+  await shot("replay-offer");
+  await page.locator('[data-action="replay"]').tap();
+  await see('[data-card="replay"][data-replaying="on"]');
+  check("replay: plays on the map with no worm drawings", (await page.locator('[data-card="replay"] .worm .token').count()) === 5
+    && (await page.locator('[data-card="replay"] .pip, [data-card="replay"] .fig').count()) === 0);
+  await page.waitForTimeout(500);
+  await shot("replay-playing");
+  await page.locator('[data-action="close-replay"]').tap();
+  await see('[data-card="replay"] [data-action="replay"]');
   // Planning the next turn while another team plays: sent for "next" only once opened.
   const sentBefore = helper.orders.length;
   await page.locator('[data-action="plan-ahead"]').tap();
@@ -320,6 +340,7 @@ try {
     const r = e.getBoundingClientRect();
     return [e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(" ");
   }).join("|"));
+  await page.waitForTimeout(700);   // the banner's 0.9 s settling animation is over
   const talkBefore = await layout();
   helper.chatFrom(7, "Ben", { k: "line", l: "good-luck" });
   helper.chatFrom(7, "Ben", { k: "text", x: "no pressure" });

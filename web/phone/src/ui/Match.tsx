@@ -2,6 +2,7 @@
 // screen to watch with the turn's postcard on top.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MatchLog } from "../app/match";
+import { ReplayBuffer } from "../app/replay";
 import { gradedFor } from "../app/plan";
 import type { Session, View } from "../app/session";
 import { answerClock, levelName } from "../app/text";
@@ -16,6 +17,7 @@ import { NotifyOffer } from "./Notify";
 import { WorldMap } from "./Orders";
 import { planWords, PlanView, usePlanner } from "./Plan";
 import { Postcard, useSnapshot } from "./Postcard";
+import { AwayCard, ReplayCard, useAway } from "./Replay";
 import { GameControl } from "./Power";
 import { EndMatch } from "./LocalMatch";
 import { isMuted, TableTalk, useMood } from "./TableTalk";
@@ -43,6 +45,12 @@ export function Match({ session, view }: { session: Session; view: View }) {
   const planner = usePlanner(session, view, ahead);
   const logger = useRef(new MatchLog());
   const log = useMemo(() => logger.current.update(view, Date.now()), [view]);
+  const replay = useRef(new ReplayBuffer());
+  useMemo(() => {
+    const who = log.teams.find((t) => t.id === log.current);
+    replay.current.record(view, Date.now(), document.visibilityState === "visible", who ? (who.yours ? "You" : who.name) : "");
+  }, [view]);
+  const away = useAway(view);
   const ordering = !!turn?.yours && turn.phase === "ordering";
   const level = gradedFor(view.graded, turn?.turn);
   const planAhead = ahead && !ordering && session.orderTurn() === "next";
@@ -131,6 +139,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
       ) : (
         // With video wanted the picture leads the screen. By style, not by moving it: the video keeps playing.
         <div class="between" data-video={live.wanted || undefined}>
+          {away.text && <AwayCard text={away.text} dismiss={away.dismiss} />}
           {view.result && <Postcard view={view} log={log} snapshot={snapshot} />}
           {hints && other && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
           <TurnStrip log={log} />
@@ -145,6 +154,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
             {live.note}
           </div>
           <Feed log={log} />
+          <ReplayCard buffer={replay.current} view={view} />
           <TableTalk session={session} view={view} mood={mood} />
           {orderTurn === "next" && <PlanAheadCard open={() => setAhead(true)} />}
           {offer}

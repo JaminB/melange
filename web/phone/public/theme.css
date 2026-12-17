@@ -456,3 +456,20 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 /* The question stays whole on the screen, both answers with it, also while the match above it changes. */
 [data-screen="confirm-end"] { position: sticky; bottom: 8px; z-index: 5; }
 [data-screen="confirm-end"] .big-note { margin: 4px 0 8px; }
+
+/* ---- replay and "while you were away" ---- */
+.away { background: #fff6b8; padding: 8px 8px 8px 14px; margin: 4px 0 8px; font-family: var(--display); }
+.away.card > button { width: auto; margin: 0; flex: none; }
+.replay { padding: 8px 8px 8px 14px; margin: 4px 0 8px; background: #fff; }
+.replay.row { display: flex; align-items: center; gap: 8px; }
+.replay.row > button { width: auto; margin: 0; flex: none; }
+.replay b { font-family: var(--display); font-weight: 400; font-size: 1.05rem; }
+.replay small { color: var(--dim); }
+.replay.playing { padding: 8px 10px 10px; }
+.replay.playing h2 { margin: 0; font-size: 1.1rem; }
+.replay.playing .row > button { width: auto; margin: 0; flex: none; }
+.replay-map { display: flex; height: 240px; margin-top: 6px; }
+.replay-map .map { flex: 1; }
+.replay-map figcaption { display: none; }
+.replay-bar { display: block; height: 8px; margin-top: 8px; border: 2px solid var(--ink); border-radius: 99px; background: #fff; overflow: hidden; }
+.replay-bar i { display: block; height: 100%; background: var(--boom); transition: width .1s linear; }
