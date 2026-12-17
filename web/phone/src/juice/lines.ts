@@ -7,6 +7,12 @@ export const LINES = {
     "It's your turn! Make it noisy.", "Stretch those segments!", "All eyes on you. Even the seagull's.",
     "Your move, maestro!", "The stage is yours. Mind the edge.",
   ],
+  level0: [
+    "BELOW ZERO! Your worm has lit its own trousers.", "Oh no. The fuse is pointing the wrong way.",
+    "Your worm has read the map upside down and sat on the dynamite.", "The pawns have left the building. Quickly.",
+    "That move came with a free self-service explosion.", "Below zero! The chess club needs a lie down.",
+    "Your worm is looking at its own boots. Hungrily.", "A bold plan: blow up the planner.",
+  ],
   level1: [
     "Oh. Oh dear. Level one.", "The pawn would like a word.", "A bold choice. A very bold choice.",
     "Your worm is holding the map upside down.", "Somewhere, a chess club sighs.", "That move fell down the stairs.",
@@ -91,6 +97,7 @@ export interface Award { id: string; icon: string; name: string; why: string }
 export function awardFor(s: Summary): Award {
   const a = (id: string, icon: string, name: string, why: string): Award => ({ id, icon, name, why });
   if (s.selfHurt + s.friendHurt > s.dealt) return a("own-goal", "boot", "Golden Own Goal", "More bother for your side than theirs.");
+  if (s.level === 0) return a("below-zero", "bomb", "Below Zero Badge", "Your worm aimed at its own boots.");
   if (s.victims > 1) return a("crowd", "burst", "Crowd Pleaser", `${s.victims} worms bothered at once.`);
   if (s.kills) return a("bonker", "crown", "Chief Bonker", "Somebody went home early.");
   if (s.dealt >= 50) return a("big-bang", "bomb", "Big Bang Badge", `${s.dealt} damage in one go.`);

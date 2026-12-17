@@ -221,7 +221,7 @@ const char* kPack =
     "not json\n";
 
 void TestLevels() {
-    const std::pair<double, int> cases[] = {{0, 6}, {0.1, 5}, {3, 5}, {3.1, 4}, {7, 4}, {7.1, 3}, {12, 3}, {12.1, 2}, {20, 2}, {20.1, 1}, {100, 1}};
+    const std::pair<double, int> cases[] = {{0, 6}, {0.1, 5}, {3, 5}, {3.1, 4}, {7, 4}, {7.1, 3}, {12, 3}, {12.1, 2}, {20, 2}, {20.1, 1}, {49.9, 1}, {50, 0}, {100, 0}};
     for (const auto& [loss, level] : cases) Expect(ph::LevelFor(loss) == level, "level of loss " + std::to_string(loss));
     ph::Puzzle p;
     ph::Puzzles pack;
@@ -282,8 +282,10 @@ struct FakeGame : ph::GameApi {
         calls.push_back("order " + t + " " + d + " " + w + " " + g + (stops.empty() ? "" : " stops " + stops) + (fire ? "" : " move"));
         return next;
     }
+    bool oldMentat = false;   // answers level 0 with bad_level
     Command Answer(const std::string& t, int level) override {
         calls.push_back("answer " + t + " " + std::to_string(level));
+        if (level == 0 && oldMentat) return {Status::Ok, false, "bad_level"};   // a Mentat from before "below zero"
         return next;
     }
 };
@@ -580,6 +582,25 @@ void TestDeadline() {
         r.out.clear();
         held.Run();
         Expect(r.game.calls.size() == 1 && r.game.calls[0] == "answer 3:7 6" && N(P(r.Last("graded")), "level") == 6, "then graded");
+    }
+    {
+        // Below zero: a move that gives away half the winning chances or more is level 0.
+        Rig r;
+        r.Start();
+        Expect(B(r.Send(R"({"type":"answer","id":"z","turn":"3:7","uci":"e1f2"})"), "ok") && r.game.calls.size() == 1 && r.game.calls[0] == "answer 3:7 0" &&
+                   N(P(r.Last("graded")), "level") == 0,
+               "below zero is sent to the game and graded as 0");
+    }
+    {
+        // A Mentat that does not know level 0: level 1 goes instead, once, and the phone hears level 1.
+        Rig r;
+        r.Start();
+        r.game.oldMentat = true;
+        Expect(B(r.Send(R"({"type":"answer","id":"z","turn":"3:7","uci":"e1f2"})"), "ok") && r.game.calls.size() == 2 && r.game.calls[0] == "answer 3:7 0" &&
+                   r.game.calls[1] == "answer 3:7 1" && N(P(r.Last("graded")), "level") == 1,
+               "bad_level on 0: level 1 is given instead");
+        r.brain.Poll();
+        Expect(r.game.calls.size() == 2, "and nothing is sent again");
     }
     {
         // A call without a reply is made again; Mentat takes the same level twice as one.

@@ -8,7 +8,7 @@ import { MatchLog } from "../../src/app/match";
 import type { Options, World } from "../../src/app/messages";
 import { barred, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, offered, reachOf, shotWords, targetGroups, usable, walkLevel } from "../../src/app/plan";
 import { options as parseOptions, result as parseResult } from "../../src/app/messages";
-import { answerClock, cpuName, levelMeaning, levelName, LEVELS, switchedText } from "../../src/app/text";
+import { answerClock, clampLevel, cpuName, levelMeaning, levelName, LEVELS, reasonText, switchedText } from "../../src/app/text";
 import { Director, LINE_MAX_MS } from "../../src/juice/director";
 import { burstPath } from "../../src/juice/Art";
 import { LINES } from "../../src/juice/lines";
@@ -155,7 +155,17 @@ test("a level is shown only for its own turn", () => {
 test("levels have friendly names and say what they mean", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(levelName), [...LEVELS]);
   assert.equal(levelName(9), "Legend");
-  assert.equal(levelName(0), "Sleepy");
+  assert.equal(levelName(0), "Below zero");
+  assert.equal(levelName(-3), "Below zero");
+  assert.equal(levelName(Number.NaN), "Sleepy", "an unreadable level counts as 1");
+  assert.equal(cpuName(0), "Self-destruct");
+  assert.equal(clampLevel(0), 0);
+  assert.equal(clampLevel(7), 6);
+  assert.deepEqual(levelMeaning(0, { stops: 1, weapon: "Bazooka", target: "Feyd" }), ["Your worm loses the plot and tries to blow itself up."]);
+  assert.deepEqual(levelMeaning(0, null), ["Your worm loses the plot and tries to blow itself up."]);
+  for (let n = 0; n <= 6; n++) for (const m of levelMeaning(n, { stops: 1, weapon: "Bazooka", target: null })) assert.ok(!m.includes("undefined"), `level ${n}`);
+  assert.equal(reasonText("self_destruct"), "Below zero: your worm fired at its own feet.");
+  assert.match(reasonText("self_destruct_failed"), /had nothing that explodes/);
   assert.equal(cpuName(4), "CPU 4");
   assert.equal(cpuName(6), "God");
   assert.deepEqual(levelMeaning(4, { stops: 2, weapon: "Bazooka", target: "Feyd" }), ["Walks to both stops, quick feet", "Bazooka at Feyd, good aim (4 of 6)"]);

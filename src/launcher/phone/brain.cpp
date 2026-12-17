@@ -368,16 +368,16 @@ void Brain::OnMentat(const json::Value& s) {
         if (yours_ && phase_ == "ordering" && notified_ != turn_ && (!notify_ || notify_())) notified_ = turn_;
 
         const json::Value* level = s.Get("level");
-        hasLevel_ = level && level->IsNumber() && level->number >= 1 && level->number <= 6;
+        hasLevel_ = level && level->IsNumber() && level->number >= 0 && level->number <= 6;
         if (hasLevel_) {
             // Answered already (before a restart of this helper, or by the game's own default): no new puzzle.
             Round& r = rounds_[turn_];
-            if (r.level == 0) {
+            if (r.level == kNoLevel) {
                 r.level = static_cast<int>(level->number);
                 r.closed = true;
                 // The game settled on another level before ours reached it.
-                if (r.pending && r.pending != r.level) Ack(r.ackId, "too_late");
-                r.pending = 0;
+                if (r.pending != kNoLevel && r.pending != r.level) Ack(r.ackId, "too_late");
+                r.pending = kNoLevel;
                 SendGraded(turn_, r.level);
             }
         }
@@ -757,7 +757,7 @@ void Brain::Ack(const std::string& id, const std::string& code) {
 // Mentat takes the same level twice as one.
 void Brain::Deliver(const std::string& turn) {
     const auto it = rounds_.find(turn);
-    if (it == rounds_.end() || !it->second.pending || it->second.sending || !connected_) return;
+    if (it == rounds_.end() || it->second.pending == kNoLevel || it->second.sending || !connected_) return;
     it->second.sending = true;
     Submit([this, game = &game_, turn, level = it->second.pending, epoch = epoch_]() -> std::function<void()> {
         const GameApi::Command c = game->Answer(turn, level);
@@ -768,13 +768,19 @@ void Brain::Deliver(const std::string& turn) {
             Round& r = at->second;
             r.sending = false;
             wantPoll_ = true;
-            if (!r.pending) return;                             // settled by the game's state meanwhile
+            if (r.pending == kNoLevel) return;                             // settled by the game's state meanwhile
             const std::string code = CommandCode(c);
             if (code == "no_game") {                            // no reply: asked again at the next poll
                 wantPoll_ = false;
                 return;
             }
-            r.pending = 0;
+            // A Mentat from before "below zero" does not know level 0: it gets level 1 instead, once, and the phone hears what was given.
+            if (code == "bad_level" && level == 0) {
+                r.pending = 1;
+                Deliver(turn);
+                return;
+            }
+            r.pending = kNoLevel;
             if (code == "ok") {
                 r.level = level;
                 SendGraded(turn, level);
@@ -789,9 +795,9 @@ void Brain::Deliver(const std::string& turn) {
 // An answer the game can no longer take.
 void Brain::GiveUp() {
     for (auto& [turn, r] : rounds_) {
-        if (!r.pending || r.sending) continue;
+        if (r.pending == kNoLevel || r.sending) continue;
         if (turn == turn_ && phase_ == "ordering" && TurnMsLeft() + kForgiveMs + 1000 > Reserve()) continue;
-        r.pending = 0;
+        r.pending = kNoLevel;
         r.closed = false;
         Ack(r.ackId, "too_late");
     }
@@ -831,7 +837,7 @@ void Brain::Resync() {
 
 void Brain::ResendRound() {
     if (auto it = rounds_.find(turn_); it != rounds_.end()) {
-        if (it->second.level) SendGraded(turn_, it->second.level);
+        if (it->second.level != kNoLevel) SendGraded(turn_, it->second.level);
         else if (it->second.has && !it->second.closed && TurnMsLeft() > Reserve() && phase_ == "ordering") SendPuzzle(it->second);
     }
 }

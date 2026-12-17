@@ -44,7 +44,7 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
       <div class="postcard-head">
         <div class="grow">
           <h2>{worm ? `${worm.name}'s turn` : "Your turn"}</h2>
-          <p class="sub">Level {result.level} · {levelName(result.level)} <small>({cpuName(result.level)})</small>{weapon && !result.move ? ` · ${weapon}` : ""}</p>
+          <p class="sub">{result.level === 0 ? "" : `Level ${result.level} · `}{levelName(result.level)} <small>({cpuName(result.level)})</small>{weapon && !result.move ? ` · ${weapon}` : ""}</p>
         </div>
         {award && <span class={`stamp${award.id === "own-goal" ? " oops" : ""}`} data-award={award.id}>{award.name}</span>}
       </div>

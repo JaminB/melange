@@ -95,13 +95,14 @@ public:
     std::string Game() const;                          // "closed" | "menu" | "match"
 
 private:
+    static constexpr int kNoLevel = -1;
     struct Round {
         std::string puzzle;   // the puzzle message, without msLeft
         Puzzle data;
         bool has = false;     // a puzzle was given
         bool closed = false;  // answered (by anyone)
-        int level = 0;        // as the game has it
-        int pending = 0;      // the level accepted from the phone and not yet in the game
+        int level = kNoLevel;    // as the game has it (0 is a real level: "below zero")
+        int pending = kNoLevel;  // the level accepted from the phone and not yet in the game
         bool sending = false; // a call with it is on its way
         std::string ackId;    // the phone's command, to take the ack back if the game will not have it
     };

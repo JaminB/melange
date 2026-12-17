@@ -93,7 +93,7 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
       )}
       {answer?.ok === false && <p class="error" role="alert">{answer.text}</p>}
       {level !== null
-        ? <p class="card big-note" data-graded={level}>Your worm plays at <b>level {level}: {levelName(level)}</b> <small>({cpuName(level)})</small></p>
+        ? <p class="card big-note" data-graded={level}>{level === 0 ? <>Uh-oh. <b>Below zero: your worm is about to self-destruct</b></> : <>Your worm plays at <b>level {level}: {levelName(level)}</b></>} <small>({cpuName(level)})</small></p>
         : answer && answer.ok !== false ? <p class="note" role="status">{answer.ok ? "Move received. Waiting for your level…" : "Sending your move…"}</p>
         : <p class="note foot">Not sure? Any move is fine; better moves aim better.</p>}
     </section>

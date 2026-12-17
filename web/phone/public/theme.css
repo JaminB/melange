@@ -306,6 +306,14 @@ canvas.fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events
 .said .streak { color: #6b1f8a; margin: 4px 0 0; }
 .reveal-1 .reveal-card { background: #d8dbe8; }
 .reveal-6 .reveal-card { background: var(--zing); }
+/* Below zero: a scorched card, and the puck stays under the base like a shell that went off in the hole. */
+.reveal-0 .reveal-card { background: #4b3a3a; color: #fff6e0; }
+.reveal-0 .reveal-title { color: var(--ink); }
+.reveal-0 .rungs li.hit { color: #ff7a3d; font-size: 1.5rem; }
+.reveal-0 .said, .reveal-0 .said .quote, .reveal-0 .said ul { color: var(--ink); }
+.reveal-0 .reveal-card { animation: wobble-scorch .5s ease-in-out 3; }
+@keyframes wobble-scorch { 25% { rotate: -1.5deg; } 75% { rotate: 1.5deg; } }
+.tower .puck.sunk { bottom: 2px; background: #555; }
 .reveal-6 .rungs li.hit { font-size: 1.6rem; }
 .reveal .quote { font: 400 1.4rem/1.2 var(--display); }
 /* Over the video: a strip at the top of the screen, above the picture, that dims and hides nothing else. */

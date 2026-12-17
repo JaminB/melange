@@ -97,6 +97,16 @@ test("the last turn of a match, with no next one, is closed after a while", () =
   assert.equal(of(m.tick(DONE_MS), "summary").length, 0);
 });
 
+test("below zero is revealed like any level, with its own lines and trombone", () => {
+  const m = match();
+  m.turn(1);
+  const answer = { message: { turn: "1:1" }, ok: true };
+  m.step({ graded: { turn: "1:1", level: 0 } });
+  assert.deepEqual(of(m.step({ answer }), "reveal").map((e) => [e.level, e.streak]), [[0, 0]]);
+  assert.ok(LINES.level0.length >= 6);
+  assert.equal(collect(emptyShelf(), { type: "reveal", turn: "1:1", level: 0, streak: 0 }).fresh[0].id, "trombone");
+});
+
 test("a level is revealed only after this phone's answer, once", () => {
   const m = match();
   m.turn(1);
@@ -171,6 +181,7 @@ const summary = (extra = {}) => ({ type: "summary", turn: "1:1", dealt: 0, kills
 
 test("the turn's award fits what happened", () => {
   assert.equal(awardFor(summary() as never).id, "fresh-air");
+  assert.equal(awardFor(summary({ level: 0 }) as never).id, "below-zero");
   assert.equal(awardFor(summary({ selfHurt: 20, dealt: 5 }) as never).id, "own-goal");
   assert.equal(awardFor(summary({ dealt: 60, victims: 1 }) as never).id, "big-bang");
   assert.equal(awardFor(summary({ dealt: 5, victims: 1 }) as never).id, "tickle");

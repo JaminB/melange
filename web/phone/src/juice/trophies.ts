@@ -33,7 +33,7 @@ export const AWARD_NAMES: Record<string, [string, string]> = {
   "own-goal": ["boot", "Golden Own Goal"], crowd: ["burst", "Crowd Pleaser"], bonker: ["crown", "Chief Bonker"],
   "big-bang": ["bomb", "Big Bang Badge"], solid: ["star", "Solid Wallop"], tickle: ["feather", "Gentle Tickle"],
   brain: ["brain", "Wasted Genius"], pacifist: ["daisy", "Peaceful Picnic"], rambler: ["boot", "Country Rambler"],
-  "fresh-air": ["cloud", "Fresh Air Award"],
+  "fresh-air": ["cloud", "Fresh Air Award"], "below-zero": ["bomb", "Below Zero Badge"],
 };
 
 export const emptyShelf = (): Shelf => ({ got: {}, damage: 0, kills: 0, turns: 0, bestHit: 0, bestStreak: 0 });
@@ -47,7 +47,7 @@ export function collect(shelf: Shelf, e: Happening): { shelf: Shelf; fresh: Trop
     if (e.who === "self") ids.push("oops");
   } else if (e.type === "reveal") {
     if (e.level === 6) ids.push("god");
-    if (e.level === 1) ids.push("trombone");
+    if (e.level <= 1) ids.push("trombone");
   } else if (e.type === "combo") {
     if (e.count === 2) ids.push("double");
   } else if (e.type === "wipe") {

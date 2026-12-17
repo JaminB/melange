@@ -181,11 +181,11 @@ Helper to phone:
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
 | `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
-| `graded` | `turn`, `level` 1..6 |
+| `graded` | `turn`, `level` 0..6 (0 is "below zero", section 6) |
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
 | `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
-| `result` | `turn`, `level`, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why` (below) |
+| `result` | `turn`, `level` 0..6, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why` (below) |
 | `ack` | `re`, `ok`, `code`, `message` |
 | `weapons` | `list` `[{"id","name","icon"?}]`: every weapon's panel name and picture hash (section 12) |
 | `icon` | `hash`, `png`: one picture (section 12) |
@@ -340,7 +340,7 @@ A tapped destination is put on the ground: `dest` y is the surface height of its
 nearest land within 6 cells, and is ignored when there is none.
 
 `result.reason`: `ok`, `no_order`, `no_answer`, `unreachable`, `walk_failed`, `no_shot`, `target_gone`,
-`weapon_gone`, `turn_ended`, `error` and `fallback_shot` (another shot than the one ordered). The app has its own words for each and shows nothing for one it does not know.
+`weapon_gone`, `turn_ended`, `error`, `fallback_shot` (another shot than the one ordered), and with level 0 `self_destruct` (the worm fired at its own feet) and `self_destruct_failed` (it had nothing that explodes). The app has its own words for each and shows nothing for one it does not know.
 `weapon` is the game's key (`kWeaponBazooka`); the app shows the name `options` gave it, or the key's words.
 
 `ack.code`: `ok`, `stale_turn`, `not_your_turn`, `bad_weapon`, `bad_target`, `bad_level`, `duplicate`,
@@ -368,10 +368,10 @@ validated fields; nothing from the phone is forwarded verbatim.
 
 | Name | Request | Reply |
 | --- | --- | --- |
-| `mod.mentat.state` | `{}` | `{"v":1,"turn":T,"phase","yours","msLeft","team","worm","order":{…},"level":n,"result":{…}}`; what there is none of is left out |
+| `mod.mentat.state` | `{}` | `{"v":1,"turn":T,"phase","yours","msLeft","team","worm","order":{…},"level":n,"result":{…}}` (`level` 0..6); what there is none of is left out |
 | `mod.mentat.options` | `{"turn"}` | the `options` message body |
 | `mod.mentat.order` | `{"turn","dest","weapon","target"}`, and when used `"stops"`, `"fire":false` | `{"ok":bool,"code"}` |
-| `mod.mentat.answer` | `{"turn","level"}` | `{"ok":bool,"code"}` |
+| `mod.mentat.answer` | `{"turn","level"}` (`level` 0..6; an older Mentat refuses 0 with `bad_level`) | `{"ok":bool,"code"}` |
 | `weapons.icons` | `{}` or `{"want":[hash,…]}` (at most 16) | `{"ready","weapons":[{"id","name","icon"?}]}` or `{"ready","icons":[{"hash","png"}]}` (docs/oasis.md "Weapon icons") |
 | `mod.mentat.terrain` | `{"map","have"}` | `{"ready":false}`, else `{"ready":true,"map","rev","cols","rows","cell","x0","z0","base","step"}`, with `from` and `data` when there is something newer |
 
@@ -411,8 +411,10 @@ when it runs out or Melange's window is closed.
 
 ## 6. Levels and timing
 
-Level 1..6 = CPU1..CPU5, God. The helper maps the winning-chance points the answer gave up:
-0 = 6, up to 3 = 5, up to 7 = 4, up to 12 = 3, up to 20 = 2, more = 1. No answer = 1.
+Level 1..6 = CPU1..CPU5, God, and level 0, "below zero" (the game's self-destruct). The helper maps the winning-chance
+points the answer gave up: 0 = 6, up to 3 = 5, up to 7 = 4, up to 12 = 3, up to 20 = 2, under 50 = 1, **50 or more = 0**.
+No answer = 1: a dropped connection never earns level 0. A Mentat from before level 0 answers it with `bad_level`; the
+helper then gives level 1 for that turn (once), and `graded` says the level the worm really got.
 The level governs both movement and shot, including how far the worm may walk.
 Match rules use a 120 s turn. Mentat's **stop** is with 25 s left, or with half the turn left when the turn is shorter
 than 50 s; the helper offers no puzzle with less than 5 s to think. Having reached its stop with no answer, Mentat

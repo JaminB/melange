@@ -28,7 +28,8 @@ int LevelFor(double loss) {
     if (loss <= 7) return 4;
     if (loss <= 12) return 3;
     if (loss <= 20) return 2;
-    return 1;
+    if (loss < 50) return 1;
+    return 0;   // "below zero": half the winning chances or more thrown away
 }
 
 bool Puzzles::Parse(std::string_view line, Puzzle* out) {

@@ -30,6 +30,8 @@ export const ackText = (code: string, message: string) => message || ACK[code] |
 const REASON: Record<string, string> = {
   ok: "",
   no_order: "No order arrived in time, so your worm stayed put and picked the nearest enemy.",
+  self_destruct: "Below zero: your worm fired at its own feet.",
+  self_destruct_failed: "Below zero: your worm wanted to blow itself up but had nothing that explodes.",
   no_answer: "No chess move arrived in time, so your worm played at level 1.",
   unreachable: "Your worm could not get all the way to the marker.",
   walk_failed: "Your worm got stuck on the way to the marker.",
@@ -93,10 +95,12 @@ export function answerClock(turn: Clock, puzzle: Clock | null): { ms: number; at
 }
 /** The one table of level names: puzzle, reveal, postcard and shelf all say a level this way. */
 export const LEVELS = ["Sleepy", "Wobbly", "Steady", "Sharp", "Ace", "Legend"] as const;
-const clampLevel = (level: number) => Math.max(1, Math.min(6, Math.round(level) || 1));
-export const levelName = (level: number) => LEVELS[clampLevel(level) - 1]!;
+/** Level 0 is "below zero": a move that threw half the winning chances away or more. Anything else unreadable counts as 1. */
+export const BELOW_ZERO = "Below zero";
+export const clampLevel = (level: number) => (Number.isFinite(level) ? Math.max(0, Math.min(6, Math.round(level))) : 1);
+export const levelName = (level: number) => { const n = clampLevel(level); return n === 0 ? BELOW_ZERO : LEVELS[n - 1]!; };
 /** The game's own name for it, shown small for players who know it. */
-export const cpuName = (level: number) => (clampLevel(level) >= 6 ? "God" : `CPU ${clampLevel(level)}`);
+export const cpuName = (level: number) => (clampLevel(level) === 0 ? "Self-destruct" : clampLevel(level) >= 6 ? "God" : `CPU ${clampLevel(level)}`);
 /** How a level aims, in a few words. */
 const AIM = ["wild aim", "shaky aim", "fair aim", "good aim", "sharp aim", "perfect aim"];
 const FEET = ["sleepy feet", "wobbly feet", "steady feet", "quick feet", "nimble feet", "dancing feet"];
@@ -104,6 +108,7 @@ const FEET = ["sleepy feet", "wobbly feet", "steady feet", "quick feet", "nimble
 /** What the level means for this order, in plain words: built from the plan and the level only. */
 export function levelMeaning(level: number, plan: { stops: number; weapon: string | null; target: string | null } | null): string[] {
   const n = clampLevel(level);
+  if (n === 0) return ["Your worm loses the plot and tries to blow itself up."];
   const out: string[] = [];
   if (plan && plan.stops > 0) out.push(`${plan.stops === 1 ? "Walks to the stop" : plan.stops === 2 ? "Walks to both stops" : `Walks to all ${plan.stops} stops`}, ${FEET[n - 1]}`);
   if (plan?.weapon) out.push(`${plan.weapon}${plan.target ? ` at ${plan.target}` : ""}, ${AIM[n - 1]} (${n} of 6)`);

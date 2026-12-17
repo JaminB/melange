@@ -4,7 +4,7 @@
 // can delay or block an order or a move; the trophy shelf is the one real screen, opened by the player.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { cpuName, levelMeaning, LEVELS, levelName } from "../app/text";
+import { clampLevel, cpuName, levelMeaning, LEVELS, levelName } from "../app/text";
 import { gradedFor } from "../app/plan";
 import { same } from "../app/messages";
 import type { Session, View } from "../app/session";
@@ -36,7 +36,7 @@ interface Win { type: "win"; text: string }
 type Payload = Line | Reveal | Win;
 
 /** How long the puck takes to climb to `level`: 1.6 s to 2.2 s. */
-export const climbMs = (level: number) => 1600 + (Math.max(1, Math.min(6, level)) - 1) * 120;
+export const climbMs = (level: number) => 1600 + (Math.max(1, Math.min(6, level)) - 1) * 120;   // below zero takes as long as level 1
 const HELLO = "melange.hello";
 
 const safeStore = () => { try { return localStorage; } catch { return undefined; } };
@@ -113,10 +113,10 @@ function start(session: Session, inbox?: Inbox) {
         line("turn", "good", say("turn"), 7, 4000);
         break;
       case "reveal": {
-        const n = Math.max(1, Math.min(6, Math.round(e.level)));
+        const n = clampLevel(e.level);
         const plan = planned(session.view);
         const payload: Reveal = { type: "reveal", level: n, line: say(`level${n}` as Category), streak: e.streak, meaning: levelMeaning(n, plan), weapon: plan?.weaponId ?? null };
-        director.push({ where: "stage", priority: 10, holdMs: climbMs(n) + (n === 6 ? 3400 : 2600), staleMs: 60_000, payload });
+        director.push({ where: "stage", priority: 10, holdMs: climbMs(n) + (n === 6 ? 3400 : n === 0 ? 3000 : 2600), staleMs: 60_000, payload });
         break;
       }
       case "damage": {
@@ -230,7 +230,7 @@ function onMap(worm: unknown): [number, number] | null {
 }
 
 /** What the reveal's burst says for each level, and how hot it burns. */
-const POW: [string, Tone][] = [["FIZZLE", "cool"], ["PLINK!", "cool"], ["THUD!", "warm"], ["BANG!", "warm"], ["KA-\nBOOM!", "hot"], ["MEGA\nBOOM!", "hot"]];
+const POW: [string, Tone][] = [["OOPS!\nKA-BOOM!", "hot"], ["FIZZLE", "cool"], ["PLINK!", "cool"], ["THUD!", "warm"], ["BANG!", "warm"], ["KA-\nBOOM!", "hot"], ["MEGA\nBOOM!", "hot"]];
 
 /** The small picture at the start of the announcer's sign. */
 function SignIcon({ kind }: { kind: string }) {
@@ -308,7 +308,10 @@ function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(
     if (fired.current) return;
     fired.current = true;
     setLanded(true);
-    if (n === 1) { play("trombone"); buzz([200, 80, 300]); }
+    if (n === 0) {   // below zero: the shell goes off at the worm's own feet, and the trombone has the last word
+      play("boom"); setTimeout(() => play("trombone"), 350); buzz([300, 80, 200, 80, 300]);
+      if (!strip) { shake(1.4); explode(innerWidth / 2, innerHeight * 0.55, 1.3); }
+    } else if (n === 1) { play("trombone"); buzz([200, 80, 300]); }
     else if (n === 6) {
       play("ding"); setTimeout(() => play("fanfare"), 250); buzz([60, 40, 60, 40, 60, 40, 400]);
       if (strip) return;
@@ -327,11 +330,11 @@ function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(
     addEventListener("pointerdown", tap, { capture: true, passive: true });
     return () => { clearTimeout(t); clearTimeout(gone); removeEventListener("pointerdown", tap, { capture: true }); };
   }, []);
-  const [pow, tone] = POW[n - 1]!;
+  const [pow, tone] = POW[n]!;
   if (strip) return (
     <div class={`reveal strip reveal-${n}`} data-juice="reveal" data-level={n} data-strip aria-live="assertive">
       <div class="reveal-card">
-        <h1 class="reveal-title">Level {n}! {levelName(n)} <small class="cpu">{cpuName(n)}</small></h1>
+        <h1 class="reveal-title">{n === 0 ? "" : `Level ${n}! `}{levelName(n)}{n === 0 ? "!" : ""} <small class="cpu">{cpuName(n)}</small></h1>
         <p class="quote">“{reveal.line}”</p>
       </div>
     </div>
@@ -340,15 +343,16 @@ function HighStriker({ view, reveal, done }: { view: View; reveal: Reveal; done(
     <div class={`reveal reveal-${landed ? n : "building"}`} data-juice="reveal" data-level={landed ? n : undefined} aria-live="assertive">
       {landed && n === 6 && <div class="rays" aria-hidden="true" />}
       <div class="reveal-card">
-        <h1 class="reveal-title">{landed ? `Level ${n}!` : "And the level is…"}</h1>
+        <h1 class="reveal-title">{landed ? (n === 0 ? "Below zero!" : `Level ${n}!`) : "And the level is…"}</h1>
         <div class="striker">
           <ol class="rungs" aria-hidden="true">
             {[6, 5, 4, 3, 2, 1].map((i) => <li key={i} class={landed && i === n ? "hit" : ""}>{LEVELS[i - 1]}</li>)}
+            {n === 0 && <li class={landed ? "hit" : ""}>{levelName(0)}</li>}
           </ol>
           <div class="tower" aria-hidden="true">
             <span class={`bell${landed && n === 6 ? " rung" : ""}`} />
             <span class="track">{[6, 5, 4, 3, 2, 1].map((i) => <i key={i} class={landed && i === n ? "hit" : ""} />)}</span>
-            <span class="puck" style={{ "--to": String(n), "--ms": `${climbMs(n)}ms` }} data-go={still ? "now" : "climb"} />
+            <span class={`puck${n === 0 ? " sunk" : ""}`} style={{ "--to": String(n), "--ms": `${climbMs(n)}ms` }} data-go={still ? "now" : "climb"} />
             <span class="base" />
           </div>
           <div class="striker-art">{landed ? <Burst word={pow} tone={tone} size={190} tilt={n % 2 ? -7 : 6} cls="pop" /> : <Picture kind="fuse" size={120} />}</div>
