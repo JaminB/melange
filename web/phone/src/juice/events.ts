@@ -4,6 +4,7 @@
 import { type Id, same, type World } from "../app/messages";
 import { namedGains } from "../app/arsenal";
 import { pickupText } from "../app/text";
+import type { CallEvent } from "../app/callit";
 import type { View } from "../app/session";
 
 /** enemy/self/friend: on this phone's turn. mine/other: on somebody else's. */
@@ -36,6 +37,7 @@ export type Happening =
   | { type: "wipe"; won: boolean }
   | { type: "order"; ok: boolean }
   | { type: "pickup"; turn: string; text: string; health: number; gained: string }
+  | CallEvent
   | Summary;
 
 /** After the next turn starts, the last one's tally is closed this much later. */

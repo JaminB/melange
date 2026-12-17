@@ -8,6 +8,7 @@ import type { Session, View } from "../app/session";
 import { answerClock, levelName } from "../app/text";
 import { note, noted } from "../app/turnNote";
 import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
+import { CallItCard } from "./CallIt";
 import { Countdown } from "./Countdown";
 import { useLive } from "./LiveView";
 import { armName } from "../app/arsenal";
@@ -143,6 +144,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
           {view.result && <Postcard view={view} log={log} snapshot={snapshot} />}
           {hints && other && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
           <TurnStrip log={log} />
+          {other && <CallItCard />}
           <div class="watching">
             <div class="stage watch">
               {live.screen}

@@ -259,6 +259,19 @@ try {
   await see('[data-offer="notify"]');
   await see('[data-action="plan-ahead"]');
   await shot("10-notify-offer");
+  // "Call it": three calls while another team plays; the first shell in the air locks the choice.
+  await see('[data-card="call-it"]');
+  check("call it: Hit, Miss and Own goal", (await page.locator('[data-card="call-it"] [data-call]').allInnerTexts()).map((t) => t.split("\n")[0]).join() === "Hit,Miss,Own goal");
+  await page.locator('[data-call="miss"]').tap();
+  await page.locator('[data-call="hit"]').tap();
+  check("call it: the call can be changed before the shot", (await page.locator('[data-call="hit"]').getAttribute("aria-pressed")) === "true"
+    && (await page.locator('[data-call="miss"]').getAttribute("aria-pressed")) === "false");
+  await shot("call-it-open");
+  helper.things([{ id: 77, kind: "shot", pos: [-3, 5, 2] }]);
+  await see('[data-card="call-it"][data-locked]');
+  check("call it: locked when the first shell appears", (await page.locator('[data-call="miss"]').isDisabled()) && (await page.locator('[data-call="hit"]').getAttribute("aria-pressed")) === "true");
+  await shot("call-it-locked");
+  helper.things([]);
   check("notify: nothing is subscribed before the player says yes", pushes.got.length === 0);
   await page.locator('[data-action="notify-yes"]').tap();
   await page.locator("[data-offer]").waitFor({ state: "detached" });

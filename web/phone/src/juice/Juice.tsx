@@ -19,6 +19,7 @@ import { Icon } from "../ui/Icon";
 import { armName } from "../app/arsenal";
 import { WeaponIcon } from "../ui/WeaponIcon";
 import { buzz, isMuted, play, riser, setMuted, unlock } from "./sound";
+import { CALL_NAMES, callIt } from "../app/callit";
 import { AWARD_NAMES, collect, loadShelf, saveShelf, type Shelf, TROPHIES } from "./trophies";
 
 const ICONS: Record<string, string> = {
@@ -164,6 +165,10 @@ function start(session: Session, inbox?: Inbox) {
         play("coinless"); setTimeout(() => play("yay"), 180); buzz([40, 30, 40, 30, 120]);
         line("pickup", "good", `${say("pickup")} ${e.text}`, 4, 15_000, e.gained || undefined);
         break;
+      case "call":
+        if (e.right) { play("yay"); buzz([40, 30, 40, 30, 120]); line("call", "good", `Called it! ${CALL_NAMES[e.outcome]}: +${e.points}`, 4, 10_000); }
+        else { play("boing"); line("call", "calm", `Not this time. It was a ${CALL_NAMES[e.outcome].toLowerCase()}.`, 2, 8000); }
+        break;
       case "order":
         // The plan is saved as it changes, so a saved one is not news; a refused one is.
         if (!e.ok) { play("nope"); buzz([60, 40, 60]); line("refused", "bad", say("refused"), 6); }
@@ -196,8 +201,8 @@ function start(session: Session, inbox?: Inbox) {
     step();
   };
 
-  session.subscribe(() => happen(tracker.feed(session.view, Date.now())));
-  setInterval(() => happen(tracker.tick(Date.now())), 250);
+  session.subscribe(() => happen([...tracker.feed(session.view, Date.now()), ...callIt.feed(session.view, Date.now())]));
+  setInterval(() => happen([...tracker.tick(Date.now()), ...callIt.tick(Date.now())]), 250);
 
   // Sound may only start from a touch (iOS).
   for (const type of ["pointerdown", "touchend", "keydown"]) addEventListener(type, () => unlock(), { capture: true, passive: true });
@@ -391,6 +396,7 @@ function TrophyShelf({ shelf, fresh, close }: { shelf: Shelf; fresh: string[]; c
         <p class="stats">
           <span><b>{shelf.turns}</b> turns</span><span><b>{shelf.damage}</b> damage</span><span><b>{shelf.kills}</b> sent home</span>
           <span><b>{shelf.bestHit}</b> best turn</span><span><b>{shelf.bestStreak}</b> best streak</span>
+          {shelf.callTotal > 0 && <span data-stat="calls"><b>{shelf.callRight}/{shelf.callTotal}</b> calls right, {shelf.callPoints} points</span>}
         </p>
         {!earned.length && !awards.length && <p>Nothing up here yet. Freshly dusted, just in case.</p>}
         <ul>
