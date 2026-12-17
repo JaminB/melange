@@ -181,7 +181,7 @@ Helper to phone:
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
 | `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
-| `graded` | `turn`, `level` 0..6 (0 is "below zero", section 6) |
+| `graded` | `turn`, `level` 0..6 (0 is "below zero", section 6), and when the player's own answer earned it `best` (the best move of the puzzle, UCI) and `gave` (the points that answer gave up, rounded, 0..100): both or neither, never before the answer (below) |
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
 | `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
@@ -343,6 +343,12 @@ nearest land within 6 cells, and is ignored when there is none.
 `weapon_gone`, `turn_ended`, `error`, `fallback_shot` (another shot than the one ordered), and with level 0 `self_destruct` (the worm fired at its own feet) and `self_destruct_failed` (it had nothing that explodes). The app has its own words for each and shows nothing for one it does not know.
 `weapon` is the game's key (`kWeaponBazooka`); the app shows the name `options` gave it, or the key's words.
 
+`graded.best` and `graded.gave` (best-move reveal): the helper adds them when it grades the phone's answer from its own pack
+(the move with the least `loss`, and that answer's `loss` rounded), so they cannot come before the answer: the `puzzle`
+message never carries them, and a level the game settled without an answer from this phone (the game's default, or one
+given before a restart of the helper) has neither. An app shows nothing about a best move when they are absent, and an older
+helper never sends them. The app says the move in words ("Knight to f7"), not in UCI.
+
 `ack.code`: `ok`, `stale_turn`, `not_your_turn`, `bad_weapon`, `bad_target`, `bad_level`, `duplicate`,
 `too_late` (all from section 5), and from the helper itself `bad_move` (not a legal move of the puzzle),
 `not_ready` (no weapons known yet), `no_game` (the game cannot be reached), `no_mentat` (the plugin is off),
@@ -429,7 +435,6 @@ of travel and 1 s to hand it over). An older Mentat does not; a late answer is t
 
 `loss` holds every legal move: winning-chance points (0..100) given up against the best move, from the
 side to move. Sources are CC0; the engine is used offline only.
-
 ## 8. Direct connection (the relay stays as fallback)
 
 The phone and helper talk peer to peer over a WebRTC data channel when they can, and through the relay when they

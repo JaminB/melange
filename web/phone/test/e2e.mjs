@@ -248,6 +248,7 @@ try {
   check("postcard: whose turn, the level in words and the weapon",
     /Paul's turn/.test(await page.locator('[data-screen="result"] h2').innerText())
     && /Level 6 · Legend/.test(await page.locator('[data-screen="result"] .sub').innerText()), await page.locator('[data-screen="result"]').innerText());
+  check("postcard: the best move, said in words", /^Best was Pawn to e4\. You found it!$/.test(await page.locator('[data-result="best"]').innerText()), await page.locator('[data-screen="result"]').innerText());
   check("postcard: the stop is ticked", (await page.locator('[data-result="stops"]').count()) === 1);
   check("between: no clock when there is nothing to order", (await page.locator(".clock").count()) === 0);
   await shot("04-result");

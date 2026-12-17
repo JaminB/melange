@@ -11,6 +11,7 @@ import { memoryValue, type Value } from "./kv";
 import * as M from "./messages";
 import type { Saved, Store } from "./store";
 import { type Terrain, terrain } from "./terrain";
+import { bestWords } from "./chess";
 import * as T from "./text";
 import type { Transport, TransportProblem } from "./transport";
 
@@ -67,7 +68,9 @@ export interface View {
   turn: M.Turn | null;
   options: M.Options | null;
   puzzle: M.Puzzle | null;
-  graded: { turn: string; level: number } | null;
+  graded: M.Graded | null;
+  /** The best move of this phone's last graded puzzle, kept for the postcard of that turn (gone with the result). */
+  reveal: (M.Graded & { best: string; gave: number; words: string }) | null;
   result: M.Result | null;
   order: Command | null;
   answer: Command | null;
@@ -139,7 +142,7 @@ const PENDING_MS = 6 * 60_000;
 
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
-  options: null, puzzle: null, graded: null, result: null, order: null, answer: null, game: null, power: null,
+  options: null, puzzle: null, graded: null, reveal: null, result: null, order: null, answer: null, game: null, power: null,
   social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
 };
 
@@ -571,7 +574,7 @@ export class Session {
         const game = m.game as M.Game;
         if (!["closed", "menu", "lobby", "match"].includes(game)) return;
         const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
-        if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, result: null, order: null, answer: null, arsenal: [] });
+        if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, reveal: null, result: null, order: null, answer: null, arsenal: [] });
         patch.videoPc = m.video === true;
         this.set(patch);
         this.offered = m.direct === true;
@@ -626,7 +629,7 @@ export class Session {
             if (v.order.message.turn !== "next" || (v.order.for && v.order.for !== turn.turn)) patch.order = null;
             else if (turn.yours && !v.order.for) patch.order = { ...v.order, for: turn.turn };
           }
-          if (turn.yours) patch.result = null;
+          if (turn.yours) Object.assign(patch, { result: null, reveal: null });
         }
         this.set(patch);
         return;
@@ -645,9 +648,15 @@ export class Session {
       case "puzzle":
         this.set({ puzzle: M.puzzle(m, this.now()) });
         return;
-      case "graded":
-        if (typeof m.turn === "string" && typeof m.level === "number") this.set({ graded: { turn: m.turn, level: m.level } });
+      case "graded": {
+        const g = M.graded(m);
+        if (!g) return;
+        // The best move in words, while the puzzle it is about is still on the screen.
+        const words = g.best !== undefined ? (v.puzzle?.turn === g.turn ? bestWords(v.puzzle.fen, v.puzzle.moves, g.best) : `${g.best.slice(0, 2)} to ${g.best.slice(2, 4)}`) : undefined;
+        const full = words === undefined ? g : { ...g, words };
+        this.set({ graded: full, ...(full.best !== undefined && full.gave !== undefined && words !== undefined ? { reveal: { ...full, best: full.best, gave: full.gave, words } } : {}) });
         return;
+      }
       case "result":
         this.set({ result: M.result(m) });
         return;

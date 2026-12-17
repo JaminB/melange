@@ -1,10 +1,11 @@
 // The brain bit: the chess board. Only the moves the PC sent can be chosen. The chosen move is drawn as an arrow and
 // said in words, so "Play it!" is a real confirmation. There is no clock here: the banner's is the one clock.
 import { useEffect, useState } from "preact/hooks";
-import { FILES, moveWords, movesBetween, PIECE_NAME, pieces, squares, targetsFrom, whiteToMove } from "../app/chess";
+import { bestWords, FILES, moveWords, movesBetween, PIECE_NAME, pieces, squares, targetsFrom, whiteToMove } from "../app/chess";
 import { gradedFor } from "../app/plan";
 import { cpuName, levelName } from "../app/text";
 import type { View } from "../app/session";
+import { bestLine } from "../app/text";
 import { WeaponIcon } from "./WeaponIcon";
 
 // Filled glyphs for both sides, coloured by style; U+FE0E keeps phones from drawing them as pictures.
@@ -23,6 +24,9 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
   const board = pieces(puzzle.fen);
   const level = gradedFor(view.graded, puzzle.turn);
   const answer = view.answer?.message.turn === puzzle.turn ? view.answer : null;
+  // What the best move was and what the answer gave up: only once graded, and only from a PC that says.
+  const known = view.graded?.turn === puzzle.turn && view.graded.best !== undefined ? { best: view.graded.best, gave: view.graded.gave ?? 0 } : null;
+  const best = level !== null && known ? known : null;
   const locked = level !== null || (answer !== null && answer.ok !== false) || waiting;
   const dots = from && !locked ? targetsFrom(puzzle.moves, from) : new Set<string>();
   const choices = from && to ? movesBetween(puzzle.moves, from, to) : [];
@@ -48,6 +52,8 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
     return [(i % 8) + 0.5, Math.floor(i / 8) + 0.5] as const;
   };
   const arrow = shown && shown.length >= 4 ? [cell(shown.slice(0, 2)), cell(shown.slice(2, 4))] : null;
+  // The second arrow, in another colour, when the best move was not the one played.
+  const bestArrow = best && best.best !== shown ? [cell(best.best.slice(0, 2)), cell(best.best.slice(2, 4))] : null;
 
   return (
     <section data-screen="puzzle" data-side={white ? "white" : "black"} data-busy={!locked || undefined}>
@@ -74,6 +80,12 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
             <line x1={arrow[0][0]} y1={arrow[0][1]} x2={arrow[1][0]} y2={arrow[1][1]} marker-end="url(#head)" />
           </svg>
         )}
+        {bestArrow && (
+          <svg class="arrow best" data-best={best!.best} viewBox="0 0 8 8" aria-hidden="true">
+            <defs><marker id="head-best" viewBox="0 0 4 4" refX="2" refY="2" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L4 2L0 4z" /></marker></defs>
+            <line x1={bestArrow[0][0]} y1={bestArrow[0][1]} x2={bestArrow[1][0]} y2={bestArrow[1][1]} marker-end="url(#head-best)" />
+          </svg>
+        )}
       </div>
       {choices.length > 1 && !locked && (
         <div class="promote" role="group" aria-label="Choose the new piece">
@@ -96,6 +108,7 @@ export function PuzzleBoard({ view, stakes, shooting, onPlay, waiting }: { view:
         ? <p class="card big-note" data-graded={level}>{level === 0 ? <>Uh-oh. <b>Below zero: your worm is about to self-destruct</b></> : <>Your worm plays at <b>level {level}: {levelName(level)}</b></>} <small>({cpuName(level)})</small></p>
         : answer && answer.ok !== false ? <p class="note" role="status">{answer.ok ? "Move received. Waiting for your level…" : "Sending your move…"}</p>
         : <p class="note foot">Not sure? Any move is fine; better moves aim better.</p>}
+      {best && <p class="best-line" data-best-line role="status">{bestLine(bestWords(puzzle.fen, puzzle.moves, best.best), best.gave)}</p>}
     </section>
   );
 }

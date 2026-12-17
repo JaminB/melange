@@ -507,3 +507,50 @@ test("stops and a move only are sent only to a PC that knows them", async () => 
   assert.equal(old.s.sendStops([[1, 2, 3]], null), false);
   old.s.stop();
 });
+
+test("the best move comes with the grade, and is shown in words only after it", async () => {
+  const { s, helper } = await paired();
+  assert.equal(s.view.reveal, null);
+  assert.equal(s.view.graded, null, "nothing before the answer");
+  assert.ok(s.sendAnswer("g1f3"));
+  await until(() => s.view.graded, "the grade");
+  assert.deepEqual([s.view.graded!.level, s.view.graded!.best, s.view.graded!.gave], [3, "e2e4", 12]);
+  assert.equal(s.view.reveal!.words, "Pawn to e4");
+  assert.equal(s.view.reveal!.turn, helper.graded.turn);
+  assert.equal(T.bestLine("Pawn to e4", 12), "Best was Pawn to e4. You gave up 12 points.");
+  assert.equal(T.bestLine("Pawn to e4", 0), "Best was Pawn to e4. You found it!");
+  s.stop();
+});
+
+test("an older PC sends no best move: nothing is shown", async () => {
+  const w = world();
+  w.helper.noReveal = true;
+  const s = w.make();
+  await s.start(w.link);
+  await ready(s);
+  assert.ok(s.sendAnswer("e2e4"));
+  await until(() => s.view.graded, "the grade");
+  assert.equal(s.view.graded!.level, 6);
+  assert.equal(s.view.graded!.best, undefined);
+  assert.equal(s.view.reveal, null);
+  s.stop();
+});
+
+test("a malformed best move or points are dropped, the grade stays", async () => {
+  const { M } = { M: await import("../../src/app/messages") };
+  assert.deepEqual(M.graded({ turn: "1:1", level: 4 }), { turn: "1:1", level: 4 });
+  assert.deepEqual(M.graded({ turn: "1:1", level: 4, best: "e2e4" }), { turn: "1:1", level: 4 }, "both or neither");
+  assert.deepEqual(M.graded({ turn: "1:1", level: 4, best: "x9", gave: 3 }), { turn: "1:1", level: 4 });
+  assert.deepEqual(M.graded({ turn: "1:1", level: 4, best: "e2e4", gave: 12.4 }), { turn: "1:1", level: 4, best: "e2e4", gave: 12 });
+  assert.equal(M.graded({ turn: "1:1" }), null);
+});
+
+test("the best move is named by its square only when two pieces of a kind could go there", async () => {
+  const { bestWords } = await import("../../src/app/chess");
+  const fen = "4k3/8/8/8/8/8/8/N3K1N1 w - - 0 1";
+  assert.equal(bestWords(fen, ["a1b3", "g1f3", "e1e2"], "g1f3"), "Knight to f3");
+  assert.equal(bestWords(fen, ["a1c2", "g1e2"], "a1c2"), "Knight to c2");
+  assert.equal(bestWords(fen, ["a1c2", "g1e2", "e1e2"], "g1e2"), "Knight to e2", "a king is not a knight");
+  assert.equal(bestWords("4k3/8/8/8/8/8/8/N5NK w - - 0 1", ["a1b3", "g1b3"], "a1b3"), "Knight a1 to b3");
+  assert.equal(bestWords("4k3/4P3/8/8/8/8/8/4K3 w - - 0 1", ["e7e8q"], "e7e8q"), "Pawn to e8, becomes a queen");
+});

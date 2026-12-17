@@ -11,6 +11,8 @@ struct Puzzle {
     std::string id, fen;
     std::vector<std::pair<std::string, double>> loss;   // every legal move, sorted by move so the order says nothing
     const double* Loss(std::string_view uci) const;
+    // The best move: the first one that gives up the least (the 0-loss move of the pack).
+    const std::pair<std::string, double>& Best() const;
 };
 
 // 0 -> 6, up to 3 -> 5, up to 7 -> 4, up to 12 -> 3, up to 20 -> 2, more -> 1.

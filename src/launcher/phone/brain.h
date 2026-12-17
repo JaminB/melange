@@ -103,6 +103,7 @@ private:
         bool closed = false;  // answered (by anyone)
         int level = kNoLevel;    // as the game has it (0 is a real level: "below zero")
         int pending = kNoLevel;  // the level accepted from the phone and not yet in the game
+        double gave = -1;        // the points the phone's answer gave up; -1 until there is an answer (the reveal waits for it)
         bool sending = false; // a call with it is on its way
         std::string ackId;    // the phone's command, to take the ack back if the game will not have it
     };

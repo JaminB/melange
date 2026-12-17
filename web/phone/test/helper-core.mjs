@@ -242,7 +242,9 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     log(`answer: ${m.uci}`);
     ack(m.id, true, "ok", "Move received.");
     const level = h.level ?? (["e2e4", "d2d4", "e7e8q"].includes(m.uci) ? 6 : 3);
-    h.graded = { turn: m.turn, level };
+    const best = h.turnNo >= 3 ? "e7e8q" : "e2e4";
+    // As the real helper: the best move and the points given up come with the grade, unless a test plays an older PC.
+    h.graded = { turn: m.turn, level, ...(h.noReveal ? {} : { best, gave: m.uci === best ? 0 : 12 }) };
     h.push({ type: "graded", ...h.graded });
     h.phase = "acting";
     turn();

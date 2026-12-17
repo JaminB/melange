@@ -22,6 +22,13 @@ const double* Puzzle::Loss(std::string_view uci) const {
     return nullptr;
 }
 
+const std::pair<std::string, double>& Puzzle::Best() const {
+    size_t best = 0;
+    for (size_t i = 1; i < loss.size(); ++i)
+        if (loss[i].second < loss[best].second) best = i;
+    return loss[best];
+}
+
 int LevelFor(double loss) {
     if (loss <= 0) return 6;
     if (loss <= 3) return 5;

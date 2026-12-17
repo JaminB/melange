@@ -42,3 +42,18 @@ export function moveWords(fen: string, uci: string): string {
   const promo = uci[4] ? `, becomes a ${PIECE_NAME[uci[4]]}` : "";
   return `${cap(PIECE_NAME[p]!)} ${from} to ${to}${taken ? `, takes the ${PIECE_NAME[taken]}` : ""}${promo}.`;
 }
+
+/**
+ * A move in a few words for the "best was" line: "Knight to f7". When another piece of the same kind could also go there (the
+ * puzzle's own move list says), the square it starts from is named too: "Knight e5 to f7". Castling and promotion are said.
+ */
+export function bestWords(fen: string, moves: string[], uci: string): string {
+  const board = pieces(fen);
+  const from = uci.slice(0, 2), to = uci.slice(2, 4);
+  const p = board.get(from)?.toLowerCase();
+  if (!p) return `${from} to ${to}`;
+  if (p === "k" && Math.abs(from.charCodeAt(0) - to.charCodeAt(0)) === 2) return "Castle";
+  const rival = moves.some((m) => m.slice(2, 4) === to && m.slice(0, 2) !== from && board.get(m.slice(0, 2))?.toLowerCase() === p);
+  const promo = uci[4] ? `, becomes a ${PIECE_NAME[uci[4]]}` : "";
+  return `${cap(PIECE_NAME[p]!)}${rival ? ` ${from}` : ""} to ${to}${promo}`;
+}

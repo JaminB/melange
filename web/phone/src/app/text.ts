@@ -25,6 +25,9 @@ const ACK: Record<string, string> = {
   duplicate: "Already received.",
   too_late: "Too late for this turn.",
 };
+/** The line after a grade: "Best was Knight to f7. You gave up 12 points." */
+export const bestLine = (words: string, gave: number) =>
+  gave <= 0 ? `Best was ${words}. You found it!` : `Best was ${words}. You gave up ${gave} ${gave === 1 ? "point" : "points"}.`;
 export const ackText = (code: string, message: string) => message || ACK[code] || "Your PC could not use that.";
 
 const REASON: Record<string, string> = {

@@ -9,7 +9,7 @@ import { type Id, same } from "../app/messages";
 import { fitBox } from "../app/plan";
 import type { View } from "../app/session";
 import { landBox } from "../app/terrain";
-import { cpuName, levelName, pickupText, reasonText, stopsText, switchedText, weaponWords } from "../app/text";
+import { bestLine, cpuName, levelName, pickupText, reasonText, stopsText, switchedText, weaponWords } from "../app/text";
 import { awardOf, onAward } from "../juice/bus";
 import { useLandImage } from "./Orders";
 import { WeaponIcon } from "./WeaponIcon";
@@ -39,6 +39,9 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
     ? switchedText(result.why, { weapon: arm(asked.weapon), target: nameOf(asked.target) }, { weapon, target: nameOf(result.target) }, other)
     : reasonText(result.reason, result.move, result.stops.length);
   if (why) lines.push(["reason", why]);
+  // The best move of the puzzle, once graded; a PC from before it sends nothing and the line is left out.
+  const { reveal } = view;
+  if (reveal && reveal.turn === result.turn) lines.push(["best", bestLine(reveal.words, reveal.gave)]);
   return (
     <section class="card postcard" data-screen="result" aria-label="What your worm did">
       <div class="postcard-head">

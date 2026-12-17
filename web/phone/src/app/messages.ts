@@ -24,6 +24,12 @@ export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; her
  * shot by itself: the worm walks for it, or something else is used.
  */
 export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean }
+/**
+ * `best` and `gave` come with a grade the player's own answer earned (protocol section 4): the best move (UCI) and the points
+ * the answer gave up. A PC from before them sends neither, and nothing about the best move is shown. `words`: the best move said
+ * in words, worked out here from the puzzle on screen when the grade arrives.
+ */
+export interface Graded { turn: string; level: number; best?: string; gave?: number; words?: string }
 export interface Puzzle { turn: string; puzzle: string; fen: string; moves: string[]; msLeft: number; at: number }
 /** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
 export interface Result {
@@ -125,6 +131,14 @@ export function puzzle(m: Raw, now: number): Puzzle | null {
   const moves = (Array.isArray(m.moves) ? m.moves : []).filter((u): u is string => typeof u === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u));
   if (typeof m.turn !== "string" || typeof m.fen !== "string" || !moves.length) return null;
   return { turn: m.turn, puzzle: String(m.puzzle ?? ""), fen: m.fen, moves, msLeft: num(m.msLeft), at: now };
+}
+
+/** The `graded` message, with the best move and the points given up only when both are well-formed. */
+export function graded(m: Raw): Graded | null {
+  if (typeof m.turn !== "string" || typeof m.level !== "number" || !Number.isFinite(m.level)) return null;
+  const best = typeof m.best === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m.best) ? m.best : null;
+  const gave = typeof m.gave === "number" && Number.isFinite(m.gave) ? Math.min(100, Math.max(0, Math.round(m.gave))) : null;
+  return { turn: m.turn, level: m.level, ...(best !== null && gave !== null ? { best, gave } : {}) };
 }
 
 export function power(m: Raw): Power | null {

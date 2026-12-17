@@ -376,7 +376,7 @@ void TestTurns() {
         const std::string puzzle = r.Last("puzzle");
         Expect(N(P(puzzle), "msLeft") == 60000 && S(P(puzzle), "puzzle") == "p1", "puzzle with the answer time: " + puzzle);
         bool leak = false;
-        for (const auto& m : r.out) leak |= Has(m, "loss") || Has(m, "\"level\"");
+        for (const auto& m : r.out) leak |= Has(m, "loss") || Has(m, "\"level\"") || Has(m, "best") || Has(m, "gave");
         Expect(!leak, "no grade before an answer");
         r.out.clear();
         r.brain.Poll();
@@ -410,6 +410,8 @@ void TestTurns() {
         a = r.Send(R"({"type":"answer","id":"a1","turn":"3:7","uci":"e2e3"})");
         Expect(B(a, "ok") && r.game.calls.back() == "answer 3:7 5", "answer graded to a level");
         Expect(N(P(r.Last("graded")), "level") == 5, "graded after the answer");
+        Expect(S(P(r.Last("graded")), "best") == "e2e4" && N(P(r.Last("graded")), "gave") == 3 && Has(r.Last("graded"), "\"best\""),
+               "the best move and the points given up (2.5 rounds to 3), only now: " + r.Last("graded"));
         a = r.Send(R"({"type":"answer","id":"a2","turn":"3:7","uci":"e2e4"})");
         Expect(S(a, "code") == "duplicate" && r.Last("graded").empty(), "one answer per turn");
         r.out.clear();
@@ -769,6 +771,7 @@ void TestReconnectRound() {
     r.now += 500;
     r.brain.Poll();
     Expect(N(P(r.Last("graded")), "level") == 4 && r.Last("puzzle").empty(), "the grade again, and no puzzle");
+    Expect(!Has(r.Last("graded"), "best") && !Has(r.Last("graded"), "gave"), "a level the game settled with no answer reveals no best move");
 }
 
 void TestTerrain() {
@@ -3053,7 +3056,7 @@ void TestHelper(const std::wstring& dir) {
     for (const auto& m : phone.seen) {
         sawState |= S(P(m), "type") == "state";
         sawOptions |= S(P(m), "type") == "options";
-        leak |= Has(m, "loss") || Has(m, "\"level\"");
+        leak |= Has(m, "loss") || Has(m, "\"level\"") || Has(m, "best") || Has(m, "gave");
     }
     sawOptions |= !phone.Next("options").empty();   // read from the game while the puzzle goes out
     Expect(sawState && sawOptions && !leak, "state and options, and no grade");

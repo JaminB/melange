@@ -335,8 +335,14 @@ void Brain::SendPuzzle(const Round& r) {
     send_(r.puzzle + ",\"msLeft\":" + std::to_string(left) + "}");
 }
 
+// `best` and `gave` ride along once there is an answer (never with a level the game settled by itself, and never before it):
+// the best move of the puzzle in UCI and the points this answer gave up, rounded.
 void Brain::SendGraded(const std::string& turn, int level) {
-    send_(jm::Obj().Str("type", "graded").Str("turn", turn).Int("level", level).End());
+    jm::Obj o;
+    o.Str("type", "graded").Str("turn", turn).Int("level", level);
+    if (const auto it = rounds_.find(turn); it != rounds_.end() && it->second.has && it->second.gave >= 0)
+        o.Str("best", it->second.data.Best().first).Int("gave", static_cast<long long>(std::llround(std::min(100.0, it->second.gave))));
+    send_(o.End());
 }
 
 void Brain::OnMentat(const json::Value& s) {
@@ -924,6 +930,7 @@ bool Brain::Answer(const json::Value& m, const std::string& id, std::string* cod
     if (!loss) return *code = "bad_move", false;
     *code = "ok";
     r.closed = true;
+    r.gave = std::max(0.0, *loss);
     r.pending = LevelFor(*loss);
     r.ackId = id;
     Ack(id, *code);   // at once: the game may be busy

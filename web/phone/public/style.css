@@ -125,6 +125,9 @@ figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 4px 0; 
 .board .arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .board .arrow line { stroke: #ff7a1a; stroke-width: .16; stroke-linecap: round; opacity: .9; }
 .board .arrow marker path { fill: #ff7a1a; }
+.board .arrow.best line { stroke: #19b5a5; stroke-dasharray: .35 .3; }
+.board .arrow.best marker path { fill: #19b5a5; }
+.best-line { margin: .4rem 0 0; font-weight: 600; color: #0f8a7d; }
 .promote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .promote > span { width: 100%; }
 .promote .big { font-size: 1.5rem; vertical-align: middle; }
