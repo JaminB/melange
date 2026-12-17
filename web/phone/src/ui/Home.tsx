@@ -3,8 +3,9 @@
 import { useState } from "preact/hooks";
 import type { View } from "../app/session";
 import type { Session } from "../app/session";
-import { openShelf } from "../juice/bus";
+import { openReport, openShelf } from "../juice/bus";
 import { type Kind, Picture } from "../juice/Art";
+import { latestReport } from "../juice/report";
 import { loadShelf } from "../juice/trophies";
 import { Friends, Lobby } from "./Friends";
 import { HowTo, seenHowTo } from "./Onboarding";
@@ -80,6 +81,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
         <div class="tiles">
           {lobbies && <button class={view.local ? "tile" : "tile hero-tile"} data-action="host" onClick={() => session.host()}><Icon name="tent" />{view.local ? "Host a game for friends" : "Host a game"}</button>}
           {social && <button class="tile" data-action="open-friends" aria-expanded={friends} onClick={toggleFriends}><Icon name="mail" />Friends{social.friends.length ? <small> ({social.friends.length})</small> : null}</button>}
+          {latestReport() && <button class="tile" data-action="open-report" onClick={openReport}><Icon name="cup" />Last match report</button>}
           <button class="tile" data-action="open-shelf" onClick={openShelf}><Icon name="cup" />Trophy shelf</button>
           <button class="tile" data-action="how" onClick={() => setHowto(true)}><Icon name="help" />How a turn works</button>
         </div>

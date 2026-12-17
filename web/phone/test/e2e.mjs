@@ -475,6 +475,27 @@ try {
   await see('[data-screen="match"]');
   check("second window: 'Use it here' takes it back", true);
 
+  // The match report card: a side wiped out opens it after the fanfare, with a picture drawn from the map only.
+  helper.nextTurn();
+  await see('[data-banner="other"]');
+  helper.hurt(4, 0);
+  await see('[data-juice="win"]');
+  await see('[data-screen="report"]', 15000);
+  const reportPic = decodeURIComponent((await page.locator('[data-report-picture]').getAttribute("src")).split(",").slice(1).join(","));
+  check("report: the picture is the map and props, never a video still",
+    /^<svg /.test(reportPic) && !/<video|<canvas|<foreignObject|data:image\/jpeg/.test(reportPic) && /MATCH REPORT/.test(reportPic) && /Victory!/.test(reportPic), reportPic.slice(0, 120));
+  check("report: friends get 'Again?', and the numbers are in words", (await page.locator('[data-action="again"]').count()) === 1
+    && /Chess level/.test(await page.locator('[data-screen="report"]').innerText()));
+  await page.waitForTimeout(700);
+  await shot("report-card");
+  await page.evaluate(() => { navigator.canShare = () => false; });   // a desktop browser has no share sheet for files
+  const download = page.waitForEvent("download", { timeout: 10000 });
+  await page.locator('[data-action="share-report"]').tap();
+  const saved = await download.catch(() => null);
+  check("report: with no share sheet the picture is saved as a PNG", !!saved && saved.suggestedFilename() === "match-report.png");
+  await page.locator('[data-action="close-report"]').tap();
+  await page.locator('[data-screen="report"]').waitFor({ state: "detached" });
+
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const manifest = await page.evaluate(() => fetch("./manifest.webmanifest").then((r) => r.json()));
   check("manifest: standalone with icons", manifest.display === "standalone" && manifest.icons.length === 2);
