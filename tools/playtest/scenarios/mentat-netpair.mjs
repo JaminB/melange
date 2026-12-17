@@ -211,6 +211,15 @@ export async function run(phase, tag) {
       for (let k = 0; k < 4 && !ok; k++) { const r = await pt(["launch", "--lease", L, "--inst", i, "--ready-sec", "420"], { timeoutSec: 460 }); ok = r.ok; if (ok) sdirs[i] = r.sessionDir; else await sleep(10000); }
       if (!ok) throw new Error("launch " + i);
     }
+    // CHOAM (n10) asks for network access in a modal that takes the menu's keys: answer "Keep offline" (the button is at 596,683 of the 1280x720 window) before the flow's key presses
+    if (withOthers) for (const i of insts) {
+      await sleep(5000);
+      await shot(i, `consent-before-${i}`);
+      const r = await pt(["keys", "--lease", L, "--inst", i, "--seq", "mouse 596 683;wait 400;click left 150;wait 600"], { timeoutSec: 60, quiet: true });
+      log("consent click", i, r.ok);
+      await sleep(1500);
+      await shot(i, `consent-after-${i}`);
+    }
     for (const i of insts) {
       let b = await pt(["flow", "boot", "--lease", L, "--inst", i], { timeoutSec: 300 });
       if (b.ok) for (let k = 0; k < 4; k++) { b = await pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 260 }); if (b.ok) break; await shot(i, `netboot-retry-${k}`); await sleep(4000); const lv = await pt(["flow", "leave", "--lease", L, "--inst", i], { timeoutSec: 60 }); await sleep(3000); await pt(["flow", "boot", "--lease", L, "--inst", i], { timeoutSec: 300 }); }
