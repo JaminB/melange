@@ -121,16 +121,38 @@ GameApi::Command OasisGame::Run(const char* method, const std::string& params) {
 }
 
 GameApi::Command OasisGame::Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
-                                  const std::string& stopsJson, bool fire, const std::string& hideJson) {
+                                  const std::string& stopsJson, bool fire, const std::string& hideJson, const std::string& teamJson) {
     jm::Obj o;
     o.Str("turn", turn).Raw("dest", destJson).Raw("weapon", weaponJson).Raw("target", targetJson);
     if (!stopsJson.empty()) o.Raw("stops", stopsJson);
     if (!fire) o.Bool("fire", false);
     if (!hideJson.empty()) o.Raw("hide", hideJson);
+    if (!teamJson.empty()) o.Raw("team", teamJson);
     return Run("mod.mentat.order", o.End());
 }
 
 GameApi::Command OasisGame::Answer(const std::string& turn, int level) {
     return Run("mod.mentat.answer", jm::Obj().Str("turn", turn).Int("level", level).End());
+}
+
+GameApi::Status SharedGame::Read(Kept* k, const std::string& key, json::Value* out, const std::function<Status(json::Value*)>& call) {
+    if (k->at <= asked_ || k->key != key) {
+        k->at = ++clock_;
+        k->key = key;
+        k->value = {};
+        k->status = call(&k->value);
+    }
+    *out = k->value;
+    return k->status;
+}
+
+GameApi::Status SharedGame::State(json::Value* out) {
+    return Read(&state_, {}, out, [this](json::Value* v) { return game_.State(v); });
+}
+GameApi::Status SharedGame::Terrain(const std::string& map, long long have, json::Value* out) {
+    return Read(&terrain_, map + "|" + std::to_string(have), out, [&](json::Value* v) { return game_.Terrain(map, have, v); });
+}
+GameApi::Status SharedGame::Weapons(const std::string& params, json::Value* out) {
+    return Read(&weapons_, params, out, [&](json::Value* v) { return game_.Weapons(params, v); });
 }
 }  // namespace melange::launcher::phone

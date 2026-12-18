@@ -601,13 +601,13 @@ std::string Social::Accept(const std::string& item) {
     return "ok";
 }
 
-std::string Social::Command(const std::string& type, const json::Value& m) {
+std::string Social::Command(const std::string& type, const json::Value& m, const Party& party) {
     if (type == "chat.send") return ChatSend(m);   // says nothing about the lobby
     if (type.rfind("ai.", 0) == 0) return AiCommand(type, m);
     if (type.rfind("presets.", 0) == 0) return PresetsCommand(type, m);
     if (type.rfind("local.", 0) == 0) {
         localNote_.clear();
-        return type == "local.start" ? LocalStart(m) : type == "local.end" ? LocalEnd(m) : "bad_request";
+        return type == "local.start" ? LocalStart(m, party) : type == "local.end" ? LocalEnd(m) : "bad_request";
     }
     note_.clear();
     if (type == "invites.set") {
@@ -694,7 +694,7 @@ std::string Social::Command(const std::string& type, const json::Value& m) {
     return "bad_request";
 }
 
-void Social::OnPhone(const std::string& message) {
+void Social::OnPhone(const std::string& message, const Party& party) {
     json::Value m;
     json::Error e;
     if (message.size() > 4096 || !json::Parse(message, &m, &e) || !m.IsObject()) return;
@@ -710,7 +710,7 @@ void Social::OnPhone(const std::string& message) {
     const std::string id = Str(m, "id", 64);
     if (id.empty()) return;
     if (const auto it = acks_.find(id); it != acks_.end()) return io_.phone(it->second);
-    const std::string code = Command(type, m);
+    const std::string code = Command(type, m, party);
     const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok" || code == "duplicate").Str("code", code).Str("message", "").End();
     acks_[id] = ack;
     ackOrder_.push_back(id);

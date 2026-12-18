@@ -2,6 +2,7 @@
 // What the helper keeps between runs, DPAPI-protected in <dir>\keys.bin: the relay room and its two tokens, this PC's
 // static key and the paired phone's public key. The one-time pairing secret is never stored.
 #include <string>
+#include <vector>
 
 #include "launcher/phone/crypto.h"
 
@@ -22,4 +23,26 @@ std::string PairedJoin(const crypto::KeyPair& helper, const std::string& device)
 bool LoadKeys(const std::wstring& dir, Keys* out);
 bool SaveKeys(const std::wstring& dir, const Keys& k);
 void DeleteKeys(const std::wstring& dir);
+
+// The guests (section 15), beside the owner's keys and protected the same way, in <dir>\guests.bin: each one's own room,
+// tokens and device key, and who plays which team of the match that the owner's phone started.
+struct Guest {
+    int seat = 0;        // its number for as long as it stays; never given to another
+    std::string name;    // "" until the player gives one
+    Keys keys;           // keys.helper is the owner's: there is one PC
+};
+struct Guests {
+    std::vector<Guest> list;
+    int next = 1;                // the next seat number
+    std::string match;           // local.status's name of the match `players` is for, "" for none
+    std::vector<int> players;    // the seats that play it, after the owner, in the order of the phone teams; 0: removed since
+    bool starting = false;       // a start was asked for and its match is not on yet
+    std::string over;            // ... the match that was on then
+    std::vector<int> waiting;    // ... and its players
+};
+// Only the guests of this owner's phone at this PC: anybody else's are as good as none.
+bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out);
+// No guests: no file.
+bool SaveGuests(const std::wstring& dir, const Keys& owner, const Guests& g);
+void DeleteGuests(const std::wstring& dir);
 }  // namespace melange::launcher::phone
