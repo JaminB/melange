@@ -46,7 +46,7 @@
 /* The code is as big as the words beside it allow: a camera has to read it from here. Its white edge lies over the card's own. */
 .want-in { --code: clamp(126px, 39vw, 168px); display: grid; grid-template-columns: var(--code) minmax(0, 1fr); gap: 4px 12px; align-items: center; background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 10px; margin: 0 0 8px; color-scheme: only light; }
 .want-in h2 { margin: 0; }
-.want-words p { margin: 0 0 6px; line-height: 1.25; }
+.want-words p { margin: 0 0 6px; line-height: 1.25; text-wrap: balance; }
 .want-words button { width: 100%; min-height: 46px; margin: 0 0 5px; padding: 4px 10px; }
 .want-words .want-note { font-weight: 600; }
 .small-code, .small-code:active:not(:disabled) { width: var(--code); height: var(--code); min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
@@ -91,6 +91,10 @@
 .knock:nth-of-type(even) { rotate: .8deg; }
 /* The first one stays in sight, also when the page is scrolled down to the cards. */
 .party > .knock:nth-of-type(1) { position: sticky; top: max(6px, env(safe-area-inset-top)); z-index: 6; }
+/* With the invite sheet open, the next one at the door and who has just come in are seen over it. */
+.party[data-sheet] > .knock:nth-of-type(1) { position: fixed; left: 12px; right: 12px; max-width: 32rem; margin: 0 auto; z-index: 50; }
+.party[data-sheet] > [data-came-in]:not(:empty) { position: fixed; inset: auto 12px max(16px, env(safe-area-inset-bottom)); width: auto; height: auto; max-width: 30rem; margin: 0 auto; padding: 8px 14px; clip: auto; clip-path: none; overflow-wrap: anywhere; white-space: normal;
+  z-index: 49; text-align: center; font: 400 1.25rem/1.25 var(--display); background: var(--grass); color: var(--ink); border: 3px solid var(--ink); border-radius: 16px; }
 .knock h2 { margin: 0; font-size: 1.45rem; line-height: 1.15; overflow-wrap: anywhere; }
 .knock p { margin: 2px 0 8px; }
 .knock .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

@@ -129,6 +129,13 @@ export function Party({ session, view, close }: { session: Session; view: View; 
       if (s?.code || (ask?.ok === null && ask.message.type === "seat.invite")) session.seatCancel();
     };
   }, []);
+  // The invite sheet lies over this screen: who reads by ear goes into it, and back.
+  useEffect(() => {
+    if (!inviting) return;
+    const was = document.activeElement as HTMLElement | null, sheet = top.current?.querySelector<HTMLElement>('[data-screen="invite"]');
+    if (sheet) { sheet.tabIndex = -1; sheet.focus({ preventScroll: true }); }
+    return () => (was?.isConnected ? was : top.current)?.focus({ preventScroll: true });
+  }, [inviting]);
   // The door, once: one that has closed by itself is opened again by a tap, after the host has read why.
   const opened = useRef(false);
   useEffect(() => {
@@ -186,14 +193,14 @@ export function Party({ session, view, close }: { session: Session; view: View; 
   const gone = list.find((s) => s.seat === removing);
   const leave = () => { session.seatDoor(false); session.seatCancel(); close(); };
   return (
-    <div ref={top} class="party" data-screen="party" data-doors={doors ? "yes" : "no"} data-ask={knocks.length > 0 || removing !== null || undefined} tabIndex={-1}>
+    <div ref={top} class="party" data-screen="party" data-doors={doors ? "yes" : "no"} data-ask={knocks.length > 0 || removing !== null || undefined} data-sheet={inviting || undefined} tabIndex={-1}>
       <KnockCards session={session} view={view} knocks={knocks} />
       <SeatNote view={view} />
       <p class="for-readers" role="status" data-came-in={came?.name}>{came ? PARTY_MORE.isIn(seatWords(came, list)) : ""}</p>
       <section class="card way-card">
         <Head way="party" kick={PARTY.kick} count={countWords(list.length + 1, max)} />
         <div class="way-in">
-          <SeatGrid seats={grid} empty={can && !full ? <button data-action="invite" onClick={() => setInviting(true)}>{INVITE.net.invite}</button> : undefined} />
+          <SeatGrid seats={grid} max={max} empty={can && !full ? <button data-action="invite" onClick={() => setInviting(true)}>{INVITE.net.invite}</button> : undefined} />
           {gone && <RemoveAsk key={gone.seat} session={session} seat={gone} list={list} close={() => setRemoving(null)} />}
           {!can ? <p class="want-in all-in" data-seats="old">{SEATS_OLD}</p>
             : full ? <Full seat={roomFrom(seats!)} list={list} free={() => setRemoving(roomFrom(seats!)?.seat ?? null)} />

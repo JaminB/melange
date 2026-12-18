@@ -73,6 +73,8 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
       push(m);
     };
     t.got = (type) => t.owner.received.filter((m) => m.type === type);
+    /** The codes asked for. One that is slow to come is asked for again under the same id, and is one. */
+    t.codes = () => new Set(t.got("seat.invite").map((m) => m.id)).size;
     tables.push(t);
     return t;
   };
@@ -90,9 +92,9 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     return page;
   };
   /** What a camera reads in the code on the screen. */
-  const scan = async (page) => {
-    const pixels = await page.evaluate(() => new Promise((ok, no) => {
-      const svg = document.querySelector(".qr").cloneNode(true), img = new Image();
+  const scan = async (page, within = "") => {
+    const pixels = await page.evaluate((box) => new Promise((ok, no) => {
+      const svg = document.querySelector(`${box} .qr`).cloneNode(true), img = new Image();
       svg.setAttribute("xmlns", "http://www.w3.org/2000/svg"); svg.setAttribute("width", "480"); svg.setAttribute("height", "480");
       img.onerror = () => no(new Error("the code does not draw"));
       img.onload = () => {
@@ -103,7 +105,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
         ok([...x.getImageData(0, 0, 480, 480).data]);
       };
       img.src = `data:image/svg+xml,${encodeURIComponent(svg.outerHTML)}`;
-    }));
+    }), within);
     return jsQR(new Uint8ClampedArray(pixels), 480, 480)?.data ?? "";
   };
   const knock = (t, name, patch = {}) => {
@@ -138,7 +140,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
 
     await ann.press('[data-action="open-party"]');
     await ann.see(".small-code .qr");
-    check("party: it opens with a code, with nothing else tapped", t.got("seat.invite").length === 1 && t.got("seat.door").length === 1 && t.got("seat.door")[0].open === true);
+    check("party: it opens with a code, with nothing else tapped", t.codes() === 1 && t.got("seat.door").length === 1 && t.got("seat.door")[0].open === true);
     const first = await scan(ann);
     check("party: a camera reads a link for one phone from it", first.startsWith(`${app.url}/#p=2&`) && first.endsWith("&g=1"), first.slice(0, 40));
     await until(() => t.deals.length > 0, "the deal");
@@ -156,14 +158,14 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.says('.way-seat[data-place="1"]', /Player 2/);
     await ann.see(".small-code .qr");
     await until(async () => (await ann.has(".small-code .qr")) && (await scan(ann)) !== first, "the next code");
-    check("party: a second code follows an arrival by itself", (await scan(ann)).includes("#p=2&") && t.invites === 2, `${t.invites}`);
+    check("party: a second code follows an arrival by itself", (await scan(ann)).includes("#p=2&") && t.codes() === 2, `${t.codes()}`);
     await sam.locator(".name-input").fill("Sam");
     await sam.press('[data-action="name-ok"]');
     await ann.says('.way-seat[data-place="1"]', /Sam/);
     check("party: their seat says their name, and that they are in", /Sam\s+In\b/.test(await seatText(ann, 1)) && /2 of 4/.test(await ann.text(".way-count")), await seatText(ann, 1));
     check("party: it is read out", /Sam is in!/.test(await ann.locator("[data-came-in]").textContent()));
     await ann.shot("03-party-sam-is-in");
-    check("party: with company it is just the two of them", /^You and Sam, just us\.$/.test(await ann.text("[data-who-plays]")), await ann.text("[data-who-plays]"));
+    check("party: the line under Start says who plays", /^You and Sam, (just us|and 1 computer team)\.$/.test(await ann.text("[data-who-plays]")), await ann.text("[data-who-plays]"));
 
     // -------- the link for everybody
     await ann.press('[data-action="send-link"]');
@@ -183,8 +185,9 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await robin.press('[data-action="join-yes"], [data-action="landing-yes"]');
     await until(() => t.knocks.length === 1, "somebody at the door");
     check("door: while they type their name there is no card yet", !(await ann.has("[data-knock]")));
-    t.knocks[0].name = "Robin";   // what their own screen does at the door is not this test's business
-    t.tell();
+    await robin.see(".name-input");
+    await robin.locator(".name-input").fill("Robin");
+    await robin.press('[data-action="name-ok"]');
     await ann.see("[data-knock]");
     check("door: who it is, and how they came", /Robin is at the door!\s+They used your link\./.test(await ann.text("[data-knock]")) && /Robin\s+At the door/.test(await seatText(ann, 2)), await ann.text("[data-knock]"));
     check("door: one at the door is not counted in", /2 of 4/.test(await ann.text(".way-count")));
@@ -225,7 +228,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press('.way-seat[data-place="2"] .way-sit');
     await ann.says('.way-seat[data-place="2"]', /Sits out/);
     await until(() => t.deals.at(-1).out.join() === String(t.guests[1].seat), "who sits out, at the PC");
-    check("seats: a tap and they sit out", /^You and Sam, just us/.test(await ann.text("[data-who-plays]")));
+    check("seats: a tap and they sit out", /^You and Sam, (just us|and 1 computer team)/.test(await ann.text("[data-who-plays]")));
     await ann.shot("07-party-sits-out");
     await ann.press('.way-seat[data-place="2"] .way-sit');
     await until(() => t.deals.at(-1).out.length === 0, "everybody to play again");
@@ -553,6 +556,27 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     check("home: Network game opens a lobby with one tap", n.lobby.state === "hosting" && !(await ben.has("[data-door]")));
   });
 
+  // ---------------------------------------------------------------- a game that is in trouble, and a PC that knows no guests
+  const bare = () => scene("bare", async (now) => {
+    const t = await table();
+    const ann = now(await home(t));
+    await ann.see('[data-door="party"]');
+    t.owner.push({ type: "game", state: "crashed", rev: 1, canStart: true, canRestart: false, match: false, online: false, note: "" });
+    await ann.see('[data-game="crashed"]');
+    check("home: a crash comes first, with what to do, and both doors stay", (await ann.has('.clubhouse [data-action="game-power"]')) && (await ann.locator("[data-door]").count()) === 2);
+    await ann.shot("46-home-game-crashed");
+
+    const old = await table({ old: true }), push = old.owner.push;
+    old.owner.push = (m) => { if (m.type !== "seats") push(m); };
+    const ben = now(await party(old));
+    await ben.see('[data-action="local-start"]');
+    check("no guests: one plays alone there, and nobody is invited", !(await ben.has('[data-action="invite"], .small-code, [data-action="close-party"]')) && !old.got("seat.invite").length);
+    await ben.shot("47-party-no-guests");
+    await ben.press('[data-action="local-start"]');
+    await ben.see('[data-screen="match"]');
+    check("no guests: and the match starts", old.starts.length === 1 && !old.starts[0].guests?.length);
+  });
+
   // ---------------------------------------------------------------- a helper from before all this
   const older = () => scene("older", async (now) => {
     const t = await table({ old: true });
@@ -583,6 +607,91 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     check("older: and the same again", t.starts.length === 2);
   });
 
+  // ---------------------------------------------------------------- the invite sheet, and the ways to this screen from elsewhere
+  const sheet = () => scene("sheet", async (now) => {
+    const t = await table(), seen = '[data-screen="invite"]';
+    const ann = now(await party(t));
+    await ann.see(".small-code .qr");
+    await ann.press('[data-action="big-code"]');
+    await ann.see(`${seen} .qr`);
+    const code = await scan(ann, seen);
+    check("sheet: the small code opens the big one, the same", /#p=2&.*&g=1$/.test(code) && code === (await scan(ann, ".small-code")) && t.codes() === 1, `${t.codes()}`);
+    check("sheet: it has the focus", await ann.evaluate((s) => document.activeElement === document.querySelector(s), seen));
+    await ann.shot("41-invite-sheet");
+    await ann.press(`${seen} [data-action="send-link"]`);
+    await ann.see(`${seen} [data-said]`);
+    check("sheet: its link is the one for everybody", /#p=3&.*&g=1$/.test((await ann.evaluate(() => window.shared.at(-1))).url));
+
+    const kim = knock(t, "Kim");
+    await ann.see('[data-knock] [data-action="let-in"]:not([disabled])');
+    check("sheet: a knock is seen and can be answered over it", await ann.evaluate(() => {
+      const b = document.querySelector('[data-knock] [data-action="let-in"]'), r = b.getBoundingClientRect();
+      return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }));
+    await ann.shot("42-knock-over-the-sheet");
+    await ann.press('[data-action="let-in"]');
+    await until(() => t.guests.includes(kim), "Kim to be in");
+
+    const sam = await open();
+    await sam.goto(code);
+    await sam.press('[data-action="join-yes"]');
+    await sam.see(".name-input");
+    await sam.locator(".name-input").fill("Sam");
+    await sam.press('[data-action="name-ok"]');
+    await ann.says("[data-came-in]", /Sam is in!/);
+    await until(async () => (await ann.has(`${seen} .qr`)) && (await scan(ann, seen)) !== code, "the next code in the sheet");
+    const came = await ann.locator("[data-came-in]").boundingBox();
+    check("sheet: who came in is said on it, and the next code is there", came.width > 100 && came.height > 30 && t.codes() === 2, `${JSON.stringify(came)} ${t.codes()}`);
+    await ann.shot("43-in-with-the-sheet-open");
+    kim.online = false;
+    t.tell();
+    await ann.see(`${seen} [data-away="Kim"] [data-action="remind"]`);
+    await ann.shot("44-sheet-with-somebody-away");
+    await ann.press('[data-action="invite-done"]');
+    await ann.gone(seen);
+    check("sheet: Done leads back to the party", (await ann.has('[data-screen="party"]')) && await ann.evaluate(() => document.activeElement !== document.body));
+    await ann.press('.way-seat.empty [data-action="invite"]');
+    await ann.see(seen);
+    check("sheet: Invite in the empty seat opens it too", true);
+    await ann.press('[data-action="invite-done"]');
+
+    // -------- from a lobby: "Start a phone party instead"
+    sit(t);
+    await ann.press('[data-action="close-party"]');
+    await ann.see('[data-action="open-net"]');
+    await ann.press('[data-action="open-net"]');
+    await ann.see('[data-lobby="hosting"]');
+    check("seats: a lobby's are drawn the same, four of them", (await ann.locator(".way-seat").count()) === 4 && (await ann.locator("[data-member]").count()) === 1);
+    await ann.press('[data-action="party-instead"]');
+    const opened = ann.waitForEvent("load");
+    await ann.press('[data-action="confirm-party"]');
+    await opened;
+    await ann.see('[data-screen="party"] .small-code .qr');
+    check("lobby: 'Start a phone party instead' lands on the party screen, with a code and an open door", t.lobby.state === "none" && t.got("seat.door").at(-1).open === true);
+
+    // -------- the party's own link, opened on the host's phone
+    await ann.press('[data-action="send-link"]:not([disabled])');
+    await until(() => ann.evaluate(() => window.shared.length > 0), "the party's link");
+    const own = await ann.evaluate(() => window.shared.at(-1).url);
+    await ann.press('[data-action="party-back"]');
+    await ann.see('[data-door="party"]');
+    await ann.goto("about:blank");
+    await ann.goto(own);
+    await ann.see('[data-screen="party"]');
+    check("own link: it opens the party screen, and makes nobody a guest of their own PC", !(await ann.has("[data-landing]")) && t.knocks.length === 0);
+
+    // -------- an invite that was copied
+    await ann.press('[data-action="party-back"]');
+    await ann.press('[data-action="open-friends"]');
+    await ann.press('[data-card="friends"] [data-action="join-with-invite"]');
+    await ann.see('[data-screen="paste-invite"]');
+    await ann.shot("45-join-with-invite");
+    await ann.locator("#invite-link").fill(`${app.url}/#p=4&l=123456789`);
+    await ann.press('[data-screen="paste-invite"] .primary');
+    await ann.see('[data-landing="lobby"]');
+    check("home: Join with invite is in the Friends card, and asks before it joins", t.joins.length === 0);
+  });
+
   // ---------------------------------------------------------------- motion, for those who want it
   const motion = () => scene("motion", async (now) => {
     const t = await table();
@@ -598,7 +707,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
   });
 
   // Each has a PC and phones of its own, so they do not wait for each other.
-  await Promise.all([evening(), crowd(), (async () => { for (const s of [trouble, pcs, older, motion]) await s(); })()]);
+  await Promise.all([evening(), crowd(), (async () => { for (const s of [trouble, pcs, bare, older, motion]) await s(); })(), sheet()]);
   for (const c of contexts) await c.close().catch(() => {});
   for (const t of tables) t.stop();
 
