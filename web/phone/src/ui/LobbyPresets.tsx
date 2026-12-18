@@ -51,7 +51,7 @@ export function LobbyPresets({ session, view }: { session: Session; view: View }
             <li key={p.id} data-preset={p.id} data-preset-ok={p.ok ? "yes" : "no"}>
               <b>{p.name}<small>{p.ok ? (p.about ? ` · ${p.about}` : "") : ` · ${whyNot(p)}`}</small></b>
               {p.ok && (
-                <button data-action="preset-use" disabled={busy || used?.id === p.id} onClick={() => session.presetUse(p)}>
+                <button data-action="preset-use" aria-label={used?.id === p.id ? `Playing ${p.name}` : `Play ${p.name}`} disabled={busy || used?.id === p.id} onClick={() => session.presetUse(p)}>
                   {used?.id === p.id ? "Playing" : "Play"}
                 </button>
               )}

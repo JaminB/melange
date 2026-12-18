@@ -266,8 +266,9 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
       <div class="row walk">
         <span class={`grow${planner.refused ? " error" : ""}`} data-hint="stops" role={planner.refused ? "alert" : undefined}>{said}</span>
         {planner.hides && (
-          // One optional tap: where to hide after the shot. Pressed again, it is taken away.
-          <button data-action="hide" aria-pressed={!!planner.hide || hiding}
+          // One optional tap: where to hide after the shot. Pressed again, it is taken away. Its label says what a tap does,
+          // so it is a plain button, not a toggle.
+          <button data-action="hide" data-hide-state={hiding ? "picking" : planner.hide ? "set" : "none"}
             onClick={() => { setFull(false); set(hiding ? { hiding: false } : planner.hide ? { hide: null } : { hiding: true }); }}>
             {hiding ? "Cancel" : planner.hide ? "No hiding" : "Then hide"}
           </button>

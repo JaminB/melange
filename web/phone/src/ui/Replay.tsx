@@ -89,9 +89,13 @@ function ReplayPlayer({ turns, view, close }: { turns: TurnFrames[]; view: View;
   useEffect(() => {
     const from = Date.now();
     setClock(0);
-    const t = setInterval(() => setClock((Date.now() - from) * SPEED), 80);
+    const t = setInterval(() => {
+      const ms = (Date.now() - from) * SPEED;
+      setClock(ms);
+      if (ms >= line.total) clearInterval(t);   // played out: nothing more to draw until Again
+    }, 80);
     return () => clearInterval(t);
-  }, [round]);
+  }, [round, line]);
   const at = line.at(clock);
   const last = turns.at(-1)!;
   const frame = at?.frame ?? last.frames.at(-1)!;

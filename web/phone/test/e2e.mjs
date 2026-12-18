@@ -220,7 +220,8 @@ try {
   await map.tap({ position: { x: 120, y: 110 } });
   await see(".map [data-hide]");
   check("hide: a flag on the map, the stop stays, and the plan says it", (await marks()) === 1 && /runs for the flag/.test(await hint())
-    && (await page.locator('[data-action="hide"]').getAttribute("aria-pressed")) === "true" && (await fits()), await hint());
+    && (await page.locator('[data-action="hide"]').innerText()) === "No hiding" && (await page.locator('[data-action="hide"]').getAttribute("aria-pressed")) === null
+    && (await fits()), await hint());
   await shot("02-orders");
   await page.locator(".map").screenshot({ path: join(shots, "map-before-crater.png") });
   await see('[data-action="to-brain"][data-order="ok"]');
