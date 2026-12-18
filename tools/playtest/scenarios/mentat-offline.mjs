@@ -647,7 +647,7 @@ function analyzeO5a(out) {
 }
 
 /** Part B: prepared positions. An enemy is parked beside the active worm at each of its turns (until its team has used the Spade); counts the turns that were opportunities and those in which the Spade was used. */
-const PARK = `local act=wum.game.activeWorm() local W=wum.game.worms() or {} local A for _,w in ipairs(W) do if w.slot==act then A=w end end if not A then return "" end local wl=(wum.game.match() or {}).waterLevel or 0 local out="" for _,e in ipairs(W) do if e.alive and e.team~=A.team and e.slot~=act then local d=math.sqrt((A.pos.x-e.pos.x)^2+(A.pos.y-e.pos.y)^2+(A.pos.z-e.pos.z)^2) if d<=20 then out="NEAR"..e.slot..";" else for i=0,7 do local x,z=A.pos.x+14*math.sin(i*0.785),A.pos.z+14*math.cos(i*0.785) local t,nx,ny=wum.game.landRay(x,A.pos.y+20,z,x,A.pos.y-15,z) if type(t)=="number" and t>0.05 then local y=A.pos.y+20-35*t if math.abs(y-A.pos.y)<5 and ny>0.85 and y>wl+12 then out="M"..e.slot..","..string.format("%.2f,%.2f,%.2f",x,y+0.2,z)..";" break end end end end end if out~="" then out=out.."T"..A.team..";" break end end return out`;
+const PARK = `local act=wum.game.activeWorm() local W=wum.game.worms() or {} local A for _,w in ipairs(W) do if w.slot==act then A=w end end if not A then return "" end local Y=1-A.team local lastY=__LAST__ local ys={} for _,w in ipairs(W) do if w.alive and w.team==Y then ys[#ys+1]=w end end table.sort(ys,function(a,b) return a.slot<b.slot end) local B for _,w in ipairs(ys) do if w.slot>lastY then B=w break end end B=B or ys[1] local out="X"..A.team..",A"..act..";" if not B then return out end local E for _,w in ipairs(W) do if w.alive and w.team==A.team and w.slot~=act then E=w break end end if not E then return out end out=out.."B"..B.slot..";" local wl=(wum.game.match() or {}).waterLevel or 0 local d=math.sqrt((B.pos.x-E.pos.x)^2+(B.pos.y-E.pos.y)^2+(B.pos.z-E.pos.z)^2) if d<=20 then return out.."NEAR"..E.slot..";" end for i=0,7 do local x,z=B.pos.x+14*math.sin(i*0.785),B.pos.z+14*math.cos(i*0.785) local t,nx,ny=wum.game.landRay(x,B.pos.y+20,z,x,B.pos.y-15,z) if type(t)=="number" and t>0.05 then local y=B.pos.y+20-35*t if math.abs(y-B.pos.y)<5 and ny>0.85 and y>wl+12 then return out.."M"..E.slot..","..string.format("%.2f,%.2f,%.2f",x,y+0.2,z)..";" end end end return out`;
 async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
   const g = new Game({ tag: `o5b-L${level}`, out, mods: { mentat: mod, kindjal: KINDJAL }, ini: ["CpuTest.Seed=605"], minutes: 58 });
   const res = { test: "O5b", level, target, matches: [], opportunities: 0, taken: 0, notes: [] };
@@ -658,7 +658,7 @@ async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
       const setup = duel(cat, { id: `o5b${mi}`, cell: { map: MAPS[mi % MAPS.length], windSeed: 605, mirror: false }, teams: [{ level, seed: seed0 + level * 100 + mi * 10, worms: 4 }, { level, seed: seed0 + level * 100 + mi * 10 + 5, worms: 4 }], extra: { weapons: SPADE_KIT } });
       let at;
       try { at = await g.match(setup.rules, { map: MAPS[mi % MAPS.length] }); } catch (e) { g.say("match failed", String(e.message)); if (!(await g.quit())) break; continue; }
-      const m = { map: MAPS[mi % MAPS.length], seeds: setup.seeds, opps: [], used: [false, false] };
+      const m = { map: MAPS[mi % MAPS.length], seeds: setup.seeds, opps: [], used: [false, false], last: {} };
       if (mi === 0) {
         res.diagAmmo = String(await g.lua('local a=wum.game.ammo(0) or {} return "spade="..tostring(a.kWeaponGraveSpade).." bat="..tostring(a.kWeaponBaseballBat).." flask="..tostring(a.kWeaponAcidFlask).." spitter="..tostring(a.kWeaponAcidSpitter).." crucible="..tostring(a.kWeaponCrucible)').catch((e) => "err " + e.message)).slice(-200);
         res.diagKnow = String(await g.lua('local o={} for _,k in ipairs(MENTAT_TEST.knowledge() or {}) do if k.name=="kWeaponGraveSpade" then o[#o+1]=wum.json.encode(k) end end return table.concat(o,"|")').catch((e) => "err " + e.message)).slice(0, 900);
@@ -674,11 +674,16 @@ async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
           const S = selects(g.msgs(at));
           for (const o of m.opps) if (o.taken === undefined && S.find((x) => x.turn === o.turn && x.team === o.team && x.item === "kWeaponGraveSpade")) { o.taken = true; m.used[o.team] = true; }
           const team = (await g.lua('local a=wum.game.activeWorm() for _,w in ipairs(wum.game.worms() or {}) do if w.slot==a then return w.team end end return -1').catch(() => -1));
-          if (team >= 0 && !m.used[team]) {
-            const r = String(await g.lua(PARK).catch(() => ""));
-            const mm = /M(\d+),([-\d.]+),([-\d.]+),([-\d.]+);/.exec(r);
-            if (mm) { const q = await g.rpc("level.test.placeWorm", { worm: +mm[1], pos: [+mm[2], +mm[3], +mm[4]] }, 30); if (!q.ok) g.say("place", JSON.stringify(q).slice(0, 160)); }
-            if (mm || r.startsWith("NEAR")) { m.opps.push({ turn, team, parked: !!mm }); }
+          if (team >= 0) {
+            // Mentat plans at the first frame of its turn (0.2 s after the turn start), so the enemy is parked at the START OF THE TURN BEFORE: beside the worm that will be next on the other team (the next alive slot after that team's last active worm)
+            const Y = 1 - team;
+            const r = String(await g.lua(PARK.replace("__LAST__", String(m.last[Y] ?? -1))).catch(() => ""));
+            const xa = /X(\d),A(\d+);/.exec(r); if (xa) m.last[+xa[1]] = +xa[2];
+            if (!m.used[Y]) {
+              const mm = /M(\d+),([-\d.]+),([-\d.]+),([-\d.]+);/.exec(r);
+              if (mm) { const q = await g.rpc("level.test.placeWorm", { worm: +mm[1], pos: [+mm[2], +mm[3], +mm[4]] }, 30); if (!q.ok) g.say("place", JSON.stringify(q).slice(0, 160)); }
+              if (mm || /NEAR/.test(r)) { m.opps.push({ turn: turn + 1, team: Y, parked: !!mm }); }
+            }
           }
         }
         const al = await countAlive(g).catch(() => null);
