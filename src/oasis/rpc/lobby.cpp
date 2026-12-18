@@ -7,6 +7,7 @@
 #include "net/lobby_control.h"
 #include "oasis/providers.h"
 #include "oasis/rpc/params.h"
+#include "tools/decimal.h"
 #include "tools/json_mini.h"
 
 namespace melange::oasis::providers {
@@ -77,13 +78,8 @@ void Join(const Call& c, Result& r, void*) {
     std::string text;
     if (!rpc::ParseParams(c, &p, r) || !rpc::Str(p, "lobbyId", &text, r)) return;
     uint64_t id = 0;
-    bool ok = !text.empty() && text.size() <= 20;
-    for (char ch : text) {
-        ok = ok && ch >= '0' && ch <= '9';
-        if (ok) id = id * 10 + static_cast<uint64_t>(ch - '0');
-    }
     // a lobby's SteamID: account type chat (8) with the lobby instance flag
-    if (!ok || ((id >> 52) & 0xf) != 8 || !(id & (0x40000ull << 32))) {
+    if (!ParseU64(text, &id) || ((id >> 52) & 0xf) != 8 || !(id & (0x40000ull << 32))) {
         Fail(r, rpc::kBadParams, "lobbyId must be a Steam lobby id, as a string");
         return;
     }
@@ -132,12 +128,7 @@ void FriendsSend(const Call& c, Result& r, void*) {
     std::string text, data;
     if (!rpc::ParseParams(c, &p, r) || !rpc::Str(p, "id", &text, r) || !rpc::Str(p, "data", &data, r)) return;
     uint64_t id = 0;
-    bool ok = !text.empty() && text.size() <= 20;
-    for (char ch : text) {
-        ok = ok && ch >= '0' && ch <= '9';
-        if (ok) id = id * 10 + static_cast<uint64_t>(ch - '0');
-    }
-    if (!ok) {
+    if (!ParseU64(text, &id)) {
         Fail(r, rpc::kBadParams, "id must be a Steam id, as a string");
         return;
     }

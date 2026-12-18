@@ -13,6 +13,7 @@
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/social.h"
 #include "launcher/util.h"
+#include "tools/decimal.h"
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
 
@@ -50,10 +51,19 @@ bool B(const json::Value& v, const char* k) {
 
 const std::string kMe = "11", kBen = "22", kStranger = "33";
 const std::string kLobby = "109775241234567890", kOther = "109775241234567891";
+const std::string kWraps = "18556519314626707456", kWrapped = "109775240917155840";   // 2^64 apart
+const std::string kQuiet = "Steam didn't say who your friends are, so Melange left that lobby. Check that Steam is online on your PC, then try again.";
 const std::string kNote = "Couldn't join. This works between Steam friends, and only while the lobby is open.";
 const std::string kOptions =
     R"({"v":1,"ready":true,"code":"","modes":[{"id":"crates","title":"Crate rush","blurb":""}],"left":[],)"
     R"("maps":[{"id":"hills.1","title":"Green\u202e\n hills","mod":false},{"id":"nameless","title":""}],"wormsMax":8,"wormsTotal":16,"peopleMax":4})";
+
+// As a game from before the check read an id: it wraps round.
+std::string Wrap(const std::string& id) {
+    uint64_t n = 0;
+    for (const char c : id) n = n * 10 + static_cast<uint64_t>(c - '0');
+    return std::to_string(n);
+}
 
 // One PC: its game, and the lobbies there are at Steam.
 struct Pc {
@@ -64,6 +74,7 @@ struct Pc {
     std::string in, state = "menu", local = "menu", match;
     bool slow = false;        // an operation stays under way until Done()
     std::string joining, error, refuse;
+    std::string leads;        // a join ends here, whatever it was for
     bool pending = false;
     int seq = 0, starts = 0;
     std::string friends = R"([{"id":"22","name":"Ben","online":true,"inGame":true}])";
@@ -129,7 +140,7 @@ struct Pc {
                 return Status::Ok;
             }
             ++seq, pending = true, error.clear();
-            if (m == "lobby.join") joining = S(P(params), "lobbyId");
+            if (m == "lobby.join") joining = leads.empty() ? Wrap(S(P(params), "lobbyId")) : leads;
             if (m == "lobby.host") in = kOther, state = "hosting", open[kOther] = kMe;
             if (m == "lobby.leave") in.clear(), state = "menu";
             if (!slow) Done();
@@ -188,6 +199,16 @@ struct Pc {
     }
 };
 
+void TestDecimal() {
+    uint64_t n = 7;
+    for (const char* bad : {"", " 1", "1 ", "+1", "-1", "0x1", "1.0", "1e3", "12a", "18446744073709551616", "18446744073709551620", "99999999999999999999", "18556519314626707456",
+                            "000000000000000000001"})
+        Expect(!melange::ParseU64(bad, &n) && n == 7, std::string("decimal: refused: ") + bad);
+    Expect(melange::ParseU64("0", &n) && n == 0 && melange::ParseU64("18446744073709551615", &n) && n == UINT64_MAX && melange::ParseU64(kWrapped, &n) && std::to_string(n) == kWrapped,
+           "decimal: all that fits");
+    Expect(Wrap(kWraps) == kWrapped, "decimal: what it is there for");
+}
+
 void TestLink(const std::wstring& dir) {
     Pc pc(dir + L"\\link");
     pc.Run(2000);
@@ -239,7 +260,8 @@ void TestJoin(const std::wstring& dir) {
         Pc pc(dir + L"\\join");
         pc.Run(1000);
         for (const char* bad : {R"("lobby":"")", R"("lobby":"12a")", R"("lobby":"109775241234567890123")", R"("lobby":109775241234567890)", R"("lobby":"-1")",
-                                R"("lobby":" 1")", R"("lobby":null)", R"("lobby":["1"])", R"("lobby":"1\u0000")", "\"x\":1"})
+                                R"("lobby":" 1")", R"("lobby":null)", R"("lobby":["1"])", R"("lobby":"1\u0000")", "\"x\":1", R"("lobby":"18556519314626707456")", R"("lobby":"18446744073709551616")",
+                                R"("lobby":"0")"})
             Expect(pc.Send("lobby.join", bad) == "bad_request", std::string("join: refused: ") + bad);
         Expect(pc.calls.empty() && pc.State() == "none", "join: and the game never asked");
         // Refusals do not count: this is the first.
@@ -252,7 +274,7 @@ void TestJoin(const std::wstring& dir) {
         pc.Run(5000);
         Expect(pc.State() == "joined" && pc.Calls("lobby.leave") == 0, "join: and stays");
         Expect(pc.Join(kLobby) == "duplicate" && B(pc.Last("ack"), "ok"), "join: already there");
-        Expect(pc.Join("00" + kLobby) == "duplicate", "join: the same id, written with noughts in front");
+        Expect(pc.Join("00" + kLobby) == "duplicate", "join: the same number, written with noughts in front");
         Expect(pc.Join(kOther) == "busy", "join: in another lobby");
         pc.state = "ingame";
         Expect(pc.Join(kLobby) == "in_match" && pc.Join(kOther) == "in_match", "join: in a match");
@@ -383,6 +405,18 @@ void TestStranger(const std::wstring& dir) {
         pc.Run(1500);
         Expect(pc.in.empty() && pc.State() == "none" && pc.Note() == kNote, "slow: then it is left");
     }
+    {   // the game is in another lobby than the link named: the check is for that one
+        for (const bool friendly : {false, true}) {
+            Pc pc(dir + L"\\elsewhere");
+            pc.open[kWrapped] = friendly ? kBen : kStranger;
+            pc.leads = kWrapped;
+            pc.Run(1000);
+            Expect(pc.Join(kLobby) == "ok", "elsewhere: taken");
+            pc.Run(3000);
+            if (friendly) Expect(pc.in == kWrapped && pc.State() == "joined", "elsewhere: a friend's, and it stays");
+            else Expect(pc.in.empty() && pc.State() == "none" && pc.Note() == kNote, "elsewhere: a stranger's, and it is left");
+        }
+    }
     for (const char* list : {"[]", R"({"friends":{}})", "fail"}) {   // Steam is not ready
         Pc pc(dir + L"\\unknown");
         const std::string were = pc.friends;
@@ -391,11 +425,29 @@ void TestStranger(const std::wstring& dir) {
         else pc.friends = list;
         pc.Run(1000);
         pc.Join(kLobby);
-        pc.Run(90000);
-        Expect(pc.State() == "joined" && pc.Calls("lobby.leave") == 0, std::string("unknown: says nothing: ") + list);
+        pc.Run(50000);
+        Expect(pc.State() == "joined" && pc.Calls("lobby.leave") == 0, std::string("unknown: waited for: ") + list);
+        pc.Run(15000);
+        Expect(pc.in.empty() && pc.State() == "none" && pc.Note() == kQuiet, std::string("unknown: but not for ever: ") + list);
+        Expect(!Has(pc.logged, kLobby) && Has(pc.logged, "does not say"), std::string("unknown: logged without an id: ") + list);
         pc.friends = were, pc.friendsFail = false;
+        pc.open[kOther] = kBen;
+        Expect(pc.Join(kOther) == "ok", std::string("unknown: and again: ") + list);
+        pc.Run(90000);
+        Expect(pc.in == kOther && pc.State() == "joined", std::string("unknown: a friend's is no such case: ") + list);
+    }
+    for (const bool friendly : {false, true}) {   // Steam answers in time
+        Pc pc(dir + L"\\soon");
+        const std::string were = pc.friends;
+        pc.open[kLobby] = friendly ? kBen : kStranger;
+        pc.friends = "[]";
+        pc.Run(1000);
+        pc.Join(kLobby);
+        pc.Run(30000);
+        pc.friends = were;
         pc.Run(1500);
-        Expect(pc.in.empty() && pc.State() == "none" && pc.Note() == kNote, std::string("unknown: read again until it does: ") + list);
+        if (friendly) pc.Run(60000);
+        Expect(friendly ? pc.State() == "joined" : pc.in.empty() && pc.Note() == kNote, "soon: read again until it does");
     }
     {   // the player thinks better of it while the game is on its way in
         Pc pc(dir + L"\\cancel");
@@ -572,6 +624,7 @@ int main() {
     GetTempPathW(MAX_PATH, base);
     const std::wstring dir = std::wstring(base) + L"melange-link-test-" + std::to_wstring(GetCurrentProcessId());
     L::MakeDirs(dir);
+    TestDecimal();
     TestLink(dir);
     TestJoin(dir);
     TestRate(dir);
