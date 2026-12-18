@@ -426,6 +426,26 @@ try {
   await ben.gone("[data-invite]");
   check("cancel: closing the lobby takes the invite back", true);
 
+  // -------- a link instead of the list: the phone asks, the PC joins
+  await sleep(1500);
+  await anna.tap('[data-action="host"]');
+  await anna.see('[data-card="invite-friends"] [data-action="send-link"]');
+  await anna.page.evaluate(() => { navigator.share = async (what) => { window.sharedLink = what; }; });
+  await anna.tap('[data-card="invite-friends"] [data-action="send-link"]');
+  const invitation = await until(() => anna.page.evaluate(() => window.sharedLink), "the share sheet");
+  check("link: the lobby's, with the words for a friend", invitation.text === "Join my Melange network game. Tap this on the phone you use with Melange:" && invitation.url.startsWith(app.url) && /#p=4&l=\d{1,20}$/.test(invitation.url));
+  await ben.page.goto(invitation.url);
+  await ben.see('[data-landing="lobby"] [data-pc="on"]');
+  check("link: asked first, and the PC has not moved", (await anna.page.locator("[data-member]").count()) === 1);
+  await ben.shot("08-link");
+  await ben.tap('[data-action="landing-yes"]');
+  await ben.see('[data-lobby="joined"]');
+  await anna.see('[data-member="Ben"]');
+  check("link: Ben's PC is at the table, with no invite sent", true);
+  await ben.tap('[data-action="leave"]');
+  await friendsCard(ben);
+  await anna.tap('[data-action="leave"]');
+
   await ben.tap('[data-action="manage-friends"]');
   await ben.shot("07-manage");
   await ben.tap('[data-action="block"][data-friend="Anna"]');

@@ -2,6 +2,9 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <chrono>
+
 #include "launcher/util.h"
 #include "tools/json_mini.h"
 #include "tools/json_read.h"
@@ -10,6 +13,10 @@ namespace melange::launcher::phone {
 namespace {
 std::wstring File(const std::wstring& dir) { return dir + L"\\keys.bin"; }
 }  // namespace
+
+uint64_t UnixMs() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+}
 
 bool NewKeys(Keys* out) {
     Keys k;
@@ -78,6 +85,55 @@ std::vector<int> SeatsOf(const json::Value* v) {
             if (out.size() < 3) out.push_back(s.IsInteger() && s.number >= 0 && s.number <= kMaxSeat ? static_cast<int>(s.number) : 0);
     return out;
 }
+std::string Text(const json::Value& o, const char* k) {
+    const json::Value* f = o.Get(k);
+    return f && f->IsString() ? f->string : std::string();
+}
+bool Bytes(const json::Value& o, const char* k, size_t len, std::string* s) { return crypto::UnB64(Text(o, k), s) && s->size() == len; }
+
+// A door that cannot be read whole is none.
+Door ReadDoor(const json::Value& d, const Keys& owner) {
+    Door door;
+    const json::Value* until = d.Get("until");
+    const json::Value* knocks = d.Get("knocks");
+    std::string secret;
+    if (!Bytes(d, "room", 16, &door.keys.room) || !Bytes(d, "host", 32, &door.keys.host) || !Bytes(d, "join", 16, &door.keys.join) || !Bytes(d, "secret", 16, &secret) ||
+        !until || !until->IsNumber() || !(until->number > 0 && until->number < 1e15) || !knocks || !knocks->IsInteger() || knocks->number < 0 || knocks->number > 1000)
+        return {};
+    door.secret = std::move(secret);
+    door.until = std::min(static_cast<uint64_t>(until->number), UnixMs() + kDoorMs);
+    door.knocks = static_cast<int>(knocks->number);
+    door.keys.helper = owner.helper;
+    const json::Value* no = d.Get("no");
+    for (size_t i = 0; no && no->IsArray() && i < no->items.size() && door.no.size() < 64; ++i) {
+        std::string hash;
+        if (no->items[i].IsString() && crypto::UnB64(no->items[i].string, &hash) && hash.size() == 32) door.no.push_back(std::move(hash));
+    }
+    const json::Value* waiting = d.Get("waiting");
+    for (size_t i = 0; waiting && waiting->IsArray() && i < waiting->items.size() && door.waiting.size() < kMaxAtDoor; ++i) {
+        const json::Value& o = waiting->items[i];
+        const json::Value* seat = o.Get("seat");
+        Guest one;
+        if (!seat || !seat->IsInteger() || seat->number < 1 || seat->number > kMaxSeat || !Bytes(o, "room", 16, &one.keys.room) || !Bytes(o, "host", 32, &one.keys.host) ||
+            !Bytes(o, "device", 65, &one.keys.device))
+            continue;
+        one.seat = static_cast<int>(seat->number);
+        one.name = Text(o, "name");
+        one.keys.helper = owner.helper;
+        one.keys.join = PairedJoin(owner.helper, one.keys.device);
+        if (!one.keys.join.empty()) door.waiting.push_back(std::move(one));
+    }
+    return door;
+}
+std::string DoorText(const Door& d) {
+    jsonmini::Arr no, waiting;
+    for (const std::string& hash : d.no) no.Str(crypto::B64(hash));
+    for (const Guest& one : d.waiting)
+        waiting.Raw(jsonmini::Obj().Int("seat", one.seat).Str("name", one.name).Str("room", crypto::B64(one.keys.room)).Str("host", crypto::B64(one.keys.host))
+                        .Str("device", crypto::B64(one.keys.device)).End());
+    return jsonmini::Obj().Str("room", crypto::B64(d.keys.room)).Str("host", crypto::B64(d.keys.host)).Str("join", crypto::B64(d.keys.join))
+        .Str("secret", crypto::B64(d.secret)).UInt("until", d.until).Int("knocks", d.knocks).Raw("no", no.End()).Raw("waiting", waiting.End()).End();
+}
 }  // namespace
 
 bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
@@ -114,6 +170,7 @@ bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
         const json::Value& o = out_->items[i];
         if (crypto::UnB64(str(o, "room"), &r.room) && r.room.size() == 16 && crypto::UnB64(str(o, "host"), &r.host) && r.host.size() == 32) g.revoked.push_back(std::move(r));
     }
+    if (const json::Value* d = v.Get("door"); d && d->IsObject()) g.door = ReadDoor(*d, owner);
     g.match = str(v, "match");
     g.players = SeatsOf(v.Get("players"));
     const json::Value* starting = v.Get("starting");
@@ -125,7 +182,7 @@ bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
 }
 
 bool SaveGuests(const std::wstring& dir, const Keys& owner, const Guests& g) {
-    if (g.list.empty() && g.revoked.empty()) return DeleteFileW(GuestsFile(dir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
+    if (g.list.empty() && g.revoked.empty() && !g.door.Open()) return DeleteFileW(GuestsFile(dir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
     MakeDirs(dir);
     jsonmini::Arr list;
     for (const Guest& one : g.list)
@@ -133,8 +190,12 @@ bool SaveGuests(const std::wstring& dir, const Keys& owner, const Guests& g) {
                      .Str("join", crypto::B64(one.keys.join)).Str("device", crypto::B64(one.keys.device)).End());
     jsonmini::Arr revoked;
     for (const Revoked& r : g.revoked) revoked.Raw(jsonmini::Obj().Str("room", crypto::B64(r.room)).Str("host", crypto::B64(r.host)).End());
-    const std::string text = jsonmini::Obj().Str("owner", OwnerMark(owner)).Int("next", g.next).Raw("guests", list.End()).Str("match", g.match)
+    std::string text = jsonmini::Obj().Str("owner", OwnerMark(owner)).Int("next", g.next).Raw("guests", list.End()).Str("match", g.match)
                                  .Raw("players", Seats(g.players)).Bool("starting", g.starting).Str("over", g.over).Raw("waiting", Seats(g.waiting)).Raw("revoked", revoked.End()).End();
+    if (g.door.Open()) {
+        text.pop_back();
+        text += ",\"door\":" + DoorText(g.door) + "}";
+    }
     std::string blob;
     return crypto::Protect(text, &blob) && WriteAtomic(GuestsFile(dir), blob) == 0;
 }

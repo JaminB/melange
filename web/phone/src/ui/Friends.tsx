@@ -1,16 +1,20 @@
-// Playing with friends (protocol section 11): invites to answer, the switch that lets friends invite, and the lobby as a
-// picnic table with a seat for each player.
+// Playing with friends (protocol section 11): invites to answer, the switch that lets friends invite, and the lobby of a
+// network game with a seat for each player and the ways to invite.
 import { useEffect, useState } from "preact/hooks";
 import { type Inbox, inviteKey, type InboxView } from "../app/inbox";
 import type { Invite } from "../app/invite";
 import { allow, notifyState } from "../app/push";
 import { isRules, type Session, type View } from "../app/session";
-import { INVITE_STATE } from "../app/text";
+import { share } from "../app/share";
+import { countWords, INVITE, INVITE_STATE, LANDING, LOBBY, PARTY, SHARE } from "../app/text";
+import { wantParty } from "../app/visit";
 import { Picture } from "../juice/Art";
+import { parseLink } from "../proto/link";
+import { FriendList, HOLDING, InviteSheet } from "./InviteSheet";
 import { LobbyAi } from "./LobbyAi";
 import { LobbyPresets } from "./LobbyPresets";
-import { teamShape } from "./MapToken";
 import { TableTalk } from "./TableTalk";
+import { type GridSeat, Head, SeatGrid } from "./Ways";
 
 export function useInbox(inbox: Inbox): InboxView {
   const [view, setView] = useState(inbox.view);
@@ -78,13 +82,32 @@ function refusal(view: View): string {
 }
 
 const HOW = "Once you and a Steam friend have both turned this on, and had the game open at the same time, they show up here.";
-/** Invites that hold a seat while they are answered. */
-const HOLDING = ["sent", "accepted", "starting", "pc_off"];
-
-/** The lobby, when there is one: a picnic table, a seat per player. */
+/** The lobby, when there is one. */
 export function Lobby({ session, view }: { session: Session; view: View }) {
   const { lobby } = view;
+  const [inviting, setInviting] = useState(false);
+  const [instead, setInstead] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [said, setSaid] = useState("");
   if (!lobby) return null;
+  const sendLink = async () => {
+    if (!lobby.link) return;
+    const how = await share(SHARE.net, lobby.link.link);
+    setSaid(how === "sent" ? INVITE.net.sent : how === "copied" ? INVITE.copied : how === "failed" ? INVITE.failed : "");
+  };
+  // The party screen is Home's, which looks for this note when it opens: so the app opens again, once the lobby is closed.
+  const toParty = () => {
+    setLeaving(true);
+    const off = session.subscribe(() => {
+      if (session.view.lobby?.state !== "none") return;
+      off();
+      clearTimeout(late);
+      wantParty();
+      location.reload();
+    });
+    const late = setTimeout(() => { off(); setLeaving(false); }, 10_000);   // the PC did not close it: it can be asked again
+    session.leaveLobby();
+  };
   // Home shows this instead of its tiles whenever there is a lobby: the controls are there also before the friends are.
   const social = view.social ?? { on: false, friends: [] };
   const state = lobby.state;
@@ -107,79 +130,107 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
   }
   if (state !== "hosting" && state !== "joined") return refused ? <p class="card" role="alert" data-result="refused">{refused}</p> : note || null;
   const waiting = lobby.invites.filter((i) => HOLDING.includes(i.state)).slice(0, Math.max(0, lobby.max - lobby.members.length));
-  const empty = Math.max(0, lobby.max - lobby.members.length - waiting.length);
   const reason = lobby.members.length < 2 ? "Invite a friend to the table first."
     : notReady.length ? `Waiting for ${notReady.map((m) => m.name).join(" and ")} to be ready.` : "";
   return (
     <div class="friends" data-screen="friends">
       {refused && <p class="card" role="alert" data-result="refused">{refused}</p>}
       {note}
-      <section class="card picnic" data-lobby={state}>
-        <h1>{lobby.host ? "Your picnic table" : "At the picnic table"} <small>{lobby.members.length}/{lobby.max}</small></h1>
-        <p class="note-line">{lobby.host ? "Everyone ticks Ready, then you start the match." : "Tick Ready. The host starts the match."}</p>
-        <ul class="seats">
-          {lobby.members.map((m, n) => (
-            <li key={`m${n}`} class="seat taken" data-member={m.name}>
-              <Seat n={n} ready={!!(m.ready || m.host)} />
-              <b>{m.you ? "You" : m.name}</b>
-              <span class={m.ready || m.host ? "ticket on" : "ticket"}>{m.host ? "Host" : m.ready ? "Ready ✓" : "Lacing boots…"}</span>
-            </li>
-          ))}
-          {waiting.map((i) => (
-            <li key={`i${i.friend}`} class="seat invited" data-seat-invite={nameOf(i.friend)}>
-              <span class="plane" aria-hidden="true">✈</span>
-              <b>{nameOf(i.friend)}</b>
-              <span data-invite-state={i.state}>{INVITE_STATE[i.state] ?? i.state}</span>
-            </li>
-          ))}
-          {Array.from({ length: empty }, (_, n) => <li key={`e${n}`} class="seat empty">Empty seat</li>)}
-        </ul>
-        {!lobby.host && (
-          <button class="primary" data-action="ready" aria-pressed={lobby.ready} disabled={lobby.ready} onClick={() => session.ready(true)}>
-            {lobby.ready ? "Ready!" : "I'm ready"}
-          </button>
-        )}
-        {lobby.host && <button class="primary" data-action="start" disabled={!everyone} onClick={() => session.startMatch()}>Start the match</button>}
-        {lobby.host && !everyone && <p class="note-line center" data-why>{reason}</p>}
+      <section class="card way-card" data-lobby={state}>
+        <Head way="net" kick={lobby.host ? LOBBY.yours : LOBBY.at} count={countWords(lobby.members.length, lobby.max)} />
+        <div class="way-in">
+          <SeatGrid max={lobby.max} seats={[
+            ...lobby.members.map((m, place): GridSeat => ({
+              key: `m${place}`, place, name: m.you ? PARTY.you : m.name, ticket: m.host ? PARTY.host : m.ready ? PARTY.ready : "Lacing boots…", tone: m.ready || m.host ? "ready" : undefined,
+              marks: { "data-member": m.name },
+            })),
+            ...waiting.map((i, n): GridSeat => ({
+              key: `i${i.friend}`, place: lobby.members.length + n, name: nameOf(i.friend), ticket: INVITE_STATE[i.state] ?? i.state, tone: "off",
+              marks: { "data-seat-invite": nameOf(i.friend) },
+            })),
+          ]} empty={lobby.host && (lobby.link || social.on) && <button data-action="open-invite" onClick={() => setInviting(true)}>{LOBBY.invite}</button>} />
+          {!lobby.host && (
+            <button class="primary" data-action="ready" aria-pressed={lobby.ready} disabled={lobby.ready} onClick={() => session.ready(true)}>
+              {lobby.ready ? "Ready!" : "I'm ready"}
+            </button>
+          )}
+          {lobby.host && <button class="primary" data-action="start" disabled={!everyone} onClick={() => session.startMatch()}>{PARTY.start}</button>}
+          <p class="inv-small center" data-why={lobby.host && !everyone ? "" : undefined}>{!lobby.host ? "Tick Ready. The host starts the match." : everyone ? "Everybody's ready." : reason}</p>
+        </div>
       </section>
+      {lobby.host && (
+        <section class="card" data-card="invite-friends">
+          <h2>{LOBBY.invite}</h2>
+          {lobby.link && !full && (
+            <>
+              <div class="inv-pair inv-ways"><button data-action="show-code" onClick={() => setInviting(true)}>{LOBBY.code}</button><button data-action="send-link" onClick={() => void sendLink()}>{LOBBY.link}</button></div>
+              {said && <p class="inv-said" role="status" data-said>{said}</p>}
+            </>
+          )}
+          {full && <p class="inv-small">{INVITE.net.full}</p>}
+          {social.on && (social.friends.length ? <FriendList session={session} view={view} /> : <p>{INVITE.net.none}</p>)}
+          <p class="inv-small">{LOBBY.needs}</p>
+          {view.seats && <p class="inv-small">{LOBBY.without} <button class="quiet inv-inline" data-action="party-instead" onClick={() => setInstead(true)}>{LOBBY.partyInstead}</button></p>}
+          {instead && (
+            <div class="inv-mind" data-screen="confirm-party" role="alertdialog" aria-label={LOBBY.partyAsk}>
+              <p class="big-note">{LOBBY.partyAsk}</p>
+              <div class="inv-pair"><button class="primary" data-action="confirm-party" disabled={leaving} onClick={toParty}>Yes</button><button data-action="cancel-party" onClick={() => setInstead(false)}>No, stay</button></div>
+            </div>
+          )}
+        </section>
+      )}
+      {view.social && !social.on && lobby.members.length >= 2 && (
+        <section class="card center" data-card="next-time">
+          <p class="big-note">{LOBBY.nextTime}</p>
+          <button class="inv-wide" data-action="friends-on" onClick={() => letFriendsInvite(session)}>{LOBBY.friendsOn}</button>
+        </section>
+      )}
       {lobby.host && state === "hosting" && <LobbyAi session={session} view={view} />}
       {lobby.host && state === "hosting" && <LobbyPresets session={session} view={view} />}
       <TableTalk session={session} view={view} mood="lobby" />
-      {lobby.host && social.on && (
-        <section class="card" data-card="invite-friends">
-          <h2>Invite a friend</h2>
-          {!social.friends.length && <p>{HOW}</p>}
-          <ul class="people">
-            {social.friends.map((f) => {
-              const sent = lobby.invites.find((i) => i.friend === f.id);
-              const seated = lobby.members.some((m) => !m.you && m.name === f.name);
-              const holding = seated || (sent && [...HOLDING, "joined"].includes(sent.state));
-              return (
-                <li key={f.id}>
-                  <b>{f.name}<small>{f.inGame ? " · in the game now" : f.online ? " · online" : ""}</small></b>
-                  {sent ? <span data-invite-state={sent.state}>{INVITE_STATE[sent.state] ?? sent.state}</span> : seated && <span>At the table</span>}
-                  {(!holding || sent?.state === "pc_off") && (
-                    <button data-action="invite" data-friend={f.name} disabled={full} onClick={() => session.invite(f.id)}>Invite</button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {full && <p class="note-line">The table is full.</p>}
-        </section>
-      )}
+      {inviting && <InviteSheet way="net" session={session} view={view} close={() => setInviting(false)} />}
       <button class="quiet" data-action="leave" onClick={() => session.leaveLobby()}>{lobby.host ? "Close the lobby" : "Leave the table"}</button>
     </div>
   );
 }
 
-/** A seat's token: a team shape and colour per seat, as on the map; a tick on it once the player is ready. */
-const Seat = ({ n, ready }: { n: number; ready: boolean }) => (
-  <svg class={`seat-token team${n & 3}`} viewBox="-16 -16 32 32" width="52" height="52" aria-hidden="true">
-    <path class="shape" d={teamShape(n, 10)} />
-    {ready && <path class="tick" d="M-5 0l4 4l7 -8" />}
-  </svg>
-);
+/** "Let friends invite me", from this tap. */
+function letFriendsInvite(session: Session) {
+  session.friendsOn(true);
+  // The browser will ask its own question about notifications.
+  if (notifyState() === "unasked" || notifyState() === "off") void allow().then(() => dispatchEvent(new Event("melange-notify")), () => {});
+}
+
+/** An invite that was copied in the browser, brought to the app that has the PC: the clipboard if the phone lets it be read,
+ *  else a field to paste it into. Only invites: the code of a PC is not one. */
+export function JoinWithInvite({ session }: { session: Session }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [wrong, setWrong] = useState(false);
+  const take = (value: string): boolean => {
+    const p = parseLink(value);
+    const good = p.ok ? p.guest : p.why === "lobby";
+    if (good) void session.pair(value);
+    return good;
+  };
+  const tap = async () => {
+    let held = "";
+    try { held = (await navigator.clipboard?.readText?.()) ?? ""; } catch { /* not allowed: pasted by hand */ }
+    if (!take(held)) setOpen(true);
+  };
+  if (!open) return <button class="inv-wide" data-action="join-with-invite" onClick={() => void tap()}>{LANDING.net.joinWith}</button>;
+  return (
+    <form class="inv-paste" data-screen="paste-invite" onSubmit={(e) => { e.preventDefault(); setWrong(!take(text)); }}>
+      <label for="invite-link">{PASTE}</label>
+      <input id="invite-link" type="text" autocomplete="off" autocapitalize="off" spellcheck={false} value={text} onInput={(e) => { setText(e.currentTarget.value); setWrong(false); }} />
+      {wrong && <p class="error" role="alert">{NOT_INVITE}</p>}
+      <button class="primary" type="submit" disabled={!text.trim()}>{LANDING.join}</button>
+    </form>
+  );
+}
+// for text.ts
+const PASTE = "Paste the invite you copied";
+const NOT_INVITE = "That isn't an invite. Copy the whole link your friend sent you.";
 
 /** The friends switch and managing them: from the clubhouse's Friends tile. */
 export function Friends({ session, view }: { session: Session; view: View }) {
@@ -187,11 +238,6 @@ export function Friends({ session, view }: { session: Session; view: View }) {
   const [managing, setManaging] = useState(false);
   if (!social || (lobby && !lobby.available)) return null;
   const refused = refusal(view);
-  const turnOn = () => {
-    session.friendsOn(true);
-    // From this tap, the browser will ask its own question about notifications.
-    if (notifyState() === "unasked" || notifyState() === "off") void allow().then(() => dispatchEvent(new Event("melange-notify")), () => {});
-  };
   return (
     <section class="card" data-card="friends">
       {refused && <p role="alert" data-result="refused">{refused}</p>}
@@ -199,7 +245,8 @@ export function Friends({ session, view }: { session: Session; view: View }) {
       {social.on ? <p>{social.friends.length ? `${social.friends.length} ${social.friends.length === 1 ? "friend" : "friends"} ready to be invited.` : HOW}</p> : (
         <p>Let your Steam friends who use Melange invite you, and invite them. Your phone can tell you when they do. They only learn that you can be invited.</p>
       )}
-      {!social.on && <button class="primary" data-action="friends-on" onClick={turnOn}>Let friends invite me</button>}
+      {!social.on && <button class="primary" data-action="friends-on" onClick={() => letFriendsInvite(session)}>Let friends invite me</button>}
+      {lobby?.links && <JoinWithInvite session={session} />}
       {social.on && <button class="quiet" data-action="manage-friends" onClick={() => setManaging(!managing)}>{managing ? "Done" : "Manage friends"}</button>}
       {social.on && managing && (
         <>

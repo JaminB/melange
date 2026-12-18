@@ -634,15 +634,27 @@ export function launchWaitsForMaps(v: unknown): boolean { return str(obj(v), "ho
 export interface PhoneStatus { running: boolean; paired: boolean; phoneOnline: boolean; message: string; link?: string; qr: string[];
   /** The names of the guests connected now ("": none given yet). */
   guests: string[];
+  /** A phone party's code for one more phone, the same as on the host's phone. Only while it can be used; a helper from
+      before phone parties never sends one. */
+  guestCode?: { link: string; qr: string[] };
   /** Live view on the phone (needs a firewall rule): absent in builds without it. */
   view?: "ask" | "asking" | "allowed";
   /** Nothing came of the last time Windows was asked: the player (or no administrator) said no, or it did not work. */
   viewSaid?: "refused" | "failed"; }
 
-export function phoneStatusOf(v: unknown): PhoneStatus {
+/** `guestCode` of status.json. Nothing for a code that has run out, that is no guest's (`p=2`: the owner's own code must never
+    be shown as one to scan for everybody), or that is no whole square a camera could read. */
+function guestCodeOf(v: unknown, now: number): PhoneStatus["guestCode"] {
+  const o = obj(v), link = str(o, "link"), qr = strs(o, "qr"), until = numOpt(o, "expiresAt");
+  if (new URLSearchParams(link.split("#")[1] ?? "").get("p") !== "2" || (until !== undefined && until <= now)) return undefined;
+  return qr.length && qr.every((r) => r.length === qr.length && /^[01]+$/.test(r)) ? { link, qr } : undefined;
+}
+
+export function phoneStatusOf(v: unknown, now = Date.now()): PhoneStatus {
   const o = obj(v);
   return { running: bool(o, "running"), paired: bool(o, "paired"), phoneOnline: bool(o, "phoneOnline"), message: str(o, "message"),
     link: strOpt(o, "link") || undefined, qr: strs(o, "qr").filter((r) => /^[01]+$/.test(r)), guests: strs(o, "guests"),
+    guestCode: guestCodeOf(o.guestCode, now),
     view: ["ask", "asking", "allowed"].find((v) => v === strOpt(o, "view")) as PhoneStatus["view"],
     viewSaid: ["refused", "failed"].find((v) => v === strOpt(o, "viewSaid")) as PhoneStatus["viewSaid"] };
 }
