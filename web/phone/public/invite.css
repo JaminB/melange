@@ -4,7 +4,7 @@
 .inv-sheet > .card { max-width: 32rem; margin: 0 auto; border-width: 4px; border-radius: 24px; }
 .inv-sheet h2 { margin: 2px 0 6px; }
 /* Black on white whatever the phone's theme: a browser that darkens pages must leave the code alone. */
-.inv-qr { color-scheme: only light; width: min(100%, 262px, 46vh); min-width: 190px; margin: 8px auto; }
+.inv-qr { color-scheme: only light; width: min(100%, 310px, 46vh); min-width: 190px; margin: 8px auto; }
 .inv-clock { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; text-align: left; }
 .inv-getting { min-height: 120px; display: grid; place-content: center; justify-items: center; }
 
