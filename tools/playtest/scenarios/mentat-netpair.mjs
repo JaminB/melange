@@ -199,7 +199,7 @@ export async function run(phase, tag) {
     // ---- deploy
     const modArg = ids.map((x) => `${x}=${mods[x]}`).join(",");
     const ini = ["Rules.Dir=Melange/rules-gtnetpair", `Wormsign.Record=${phase === "n3" ? 1 : 0}`, "LuaConsole.MatchConsoleOnline=1", "LocalNet.PeerTimeoutMs=30000",
-      ...(["n3", "n11", "gate"].includes(phase) ? ["Testing.Enabled=1"] : []), "CpuTest.StockTrace=0"];
+      ...(["n3", "n11", "gate"].includes(phase) ? ["Testing.Enabled=1"] : []), "CpuTest.StockTrace=0", ...String(E.EXTRA_INI || "").split(",").filter(Boolean)];   // EXTRA_INI=CpuTest.StartAlly=2: the Mentat of n1 plays turn 1
     const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "net", "--mods", modArg, "--only", ids.join(","), "--exempt", EXEMPT, ...ini.flatMap((x) => ["--ini", x])], { timeoutSec: 400 });
     if (!check("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}` : d.error)) throw new Error("deploy");
     fact("build", d.build);
