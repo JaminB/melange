@@ -19,6 +19,9 @@ import { Icon } from "../ui/Icon";
 import { armName } from "../app/arsenal";
 import { WeaponIcon } from "../ui/WeaponIcon";
 import { buzz, isMuted, play, riser, setMuted, unlock } from "./sound";
+import { CALL_NAMES, callIt } from "../app/callit";
+import { latestReport, ReportBuilder, setReport } from "./report";
+import { ReportCard } from "../ui/Report";
 import { AWARD_NAMES, collect, loadShelf, saveShelf, type Shelf, TROPHIES } from "./trophies";
 
 const ICONS: Record<string, string> = {
@@ -164,6 +167,10 @@ function start(session: Session, inbox?: Inbox) {
         play("coinless"); setTimeout(() => play("yay"), 180); buzz([40, 30, 40, 30, 120]);
         line("pickup", "good", `${say("pickup")} ${e.text}`, 4, 15_000, e.gained || undefined);
         break;
+      case "call":
+        if (e.right) { play("yay"); buzz([40, 30, 40, 30, 120]); line("call", "good", `Called it! ${CALL_NAMES[e.outcome]}: +${e.points}`, 4, 10_000); }
+        else { play("boing"); line("call", "calm", `Not this time. It was a ${CALL_NAMES[e.outcome].toLowerCase()}.`, 2, 8000); }
+        break;
       case "order":
         // The plan is saved as it changes, so a saved one is not news; a refused one is.
         if (!e.ok) { play("nope"); buzz([60, 40, 60]); line("refused", "bad", say("refused"), 6); }
@@ -182,8 +189,17 @@ function start(session: Session, inbox?: Inbox) {
     }
   };
 
+  // The report card of a match: built from the same happenings, and opened when a side is wiped out.
+  const builder = new ReportBuilder();
+  const reported = (r: ReturnType<ReportBuilder["event"]>, open: boolean) => {
+    if (!r) return;
+    setReport(r);
+    // After the win's fanfare, or the loss's trombone: one card, opened by itself and then only when asked for.
+    if (open) setTimeout(() => dispatchEvent(new Event("melange-report")), r.result === "won" ? 5200 : 2600);
+  };
   const happen = (events: Happening[]) => {
     for (const e of events) {
+      reported(builder.event(e), true);
       const got = collect(shelf, e);
       shelf = got.shelf;
       if (e.type !== "order" && e.type !== "heal" && e.type !== "turnStart") saveShelf(safeStore(), shelf);
@@ -196,8 +212,11 @@ function start(session: Session, inbox?: Inbox) {
     step();
   };
 
-  session.subscribe(() => happen(tracker.feed(session.view, Date.now())));
-  setInterval(() => happen(tracker.tick(Date.now())), 250);
+  session.subscribe(() => {
+    reported(builder.observe(session.view), false);
+    happen([...tracker.feed(session.view, Date.now()), ...callIt.feed(session.view, Date.now())]);
+  });
+  setInterval(() => happen([...tracker.tick(Date.now()), ...callIt.tick(Date.now())]), 250);
 
   // Sound may only start from a touch (iOS).
   for (const type of ["pointerdown", "touchend", "keydown"]) addEventListener(type, () => unlock(), { capture: true, passive: true });
@@ -210,6 +229,7 @@ function start(session: Session, inbox?: Inbox) {
     fresh: () => fresh,
     seen: () => { fresh = []; changed(); },
     view: () => session.view,
+    session,
     busy,
     subscribe(f: () => void) {
       listeners.add(f);
@@ -243,6 +263,7 @@ function Layer({ model }: { model: Model }) {
   const [, redraw] = useState(0);
   const [muted, setMute] = useState(isMuted());
   const [shelfOpen, setShelf] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   useEffect(() => {
     redraw((n) => n + 1);
     return model.subscribe(() => redraw((n) => n + 1));
@@ -252,11 +273,16 @@ function Layer({ model }: { model: Model }) {
     addEventListener("melange-shelf", open);
     return () => removeEventListener("melange-shelf", open);
   }, [model]);
+  useEffect(() => {
+    const open = () => { if (latestReport()) setReportOpen(true); };
+    addEventListener("melange-report", open);
+    return () => removeEventListener("melange-report", open);
+  }, []);
   const view = model.view();
   const { line, stage } = model.director;
   // Nothing of ours stands in the way once the player's turn begins.
   const turn = view.turn?.yours && view.turn.phase === "ordering" ? view.turn.turn : "";
-  useEffect(() => { if (turn) setShelf(false); }, [turn]);
+  useEffect(() => { if (turn) { setShelf(false); setReportOpen(false); } }, [turn]);
   const said = line?.cue.payload.type === "line" ? line.cue.payload : null;
   const fresh = model.fresh();
 
@@ -285,6 +311,7 @@ function Layer({ model }: { model: Model }) {
       {stage?.cue.payload.type === "reveal" && <HighStriker key={stage.n} view={view} reveal={stage.cue.payload} done={() => { model.director.endStage(); redraw((n) => n + 1); }} />}
       {stage?.cue.payload.type === "win" && <WinCard key={stage.n} text={stage.cue.payload.text} />}
 
+      {reportOpen && latestReport() && <ReportCard session={model.session} view={view} report={latestReport()!} close={() => setReportOpen(false)} />}
       {shelfOpen && <TrophyShelf shelf={model.shelf()} fresh={fresh} close={() => setShelf(false)} />}
     </>
   );
@@ -391,6 +418,7 @@ function TrophyShelf({ shelf, fresh, close }: { shelf: Shelf; fresh: string[]; c
         <p class="stats">
           <span><b>{shelf.turns}</b> turns</span><span><b>{shelf.damage}</b> damage</span><span><b>{shelf.kills}</b> sent home</span>
           <span><b>{shelf.bestHit}</b> best turn</span><span><b>{shelf.bestStreak}</b> best streak</span>
+          {shelf.callTotal > 0 && <span data-stat="calls"><b>{shelf.callRight}/{shelf.callTotal}</b> calls right, {shelf.callPoints} points</span>}
         </p>
         {!earned.length && !awards.length && <p>Nothing up here yet. Freshly dusted, just in case.</p>}
         <ul>

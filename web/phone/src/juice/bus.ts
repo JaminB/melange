@@ -16,3 +16,5 @@ export function onAward(f: () => void) {
 }
 
 export const openShelf = () => dispatchEvent(new Event("melange-shelf"));
+/** Opens the match report card (the latest one). */
+export const openReport = () => dispatchEvent(new Event("melange-report"));

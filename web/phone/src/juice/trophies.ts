@@ -11,6 +11,12 @@ export interface Shelf {
   turns: number;
   bestHit: number;
   bestStreak: number;
+  /** "Call it" (another team's shots): calls made, right ones, points, the run of right ones now and the best run. */
+  callTotal: number;
+  callRight: number;
+  callPoints: number;
+  callStreak: number;
+  callBest: number;
   /** The latest match's own tally, for one gentle line on the clubhouse. */
   last?: { match: string; turns: number; damage: number; kills: number };
 }
@@ -27,6 +33,9 @@ export const TROPHIES: Trophy[] = [
   { id: "trombone", icon: "trumpet", name: "Brass Section", why: "Earned the sad trombone." },
   { id: "oops", icon: "boot", name: "Self-Taught", why: "Hurt your own worm." },
   { id: "victory", icon: "cup", name: "Last Wiggler Standing", why: "Won a match." },
+  { id: "call-first", icon: "star", name: "Called It", why: "Called another team's shot right." },
+  { id: "call-3", icon: "brain", name: "Crystal Ball", why: "Three calls right in a row." },
+  { id: "call-own", icon: "boot", name: "Saw It Coming", why: "Called an own goal." },
 ];
 /** The awards of `awardFor`, for the shelf. */
 export const AWARD_NAMES: Record<string, [string, string]> = {
@@ -36,7 +45,7 @@ export const AWARD_NAMES: Record<string, [string, string]> = {
   "fresh-air": ["cloud", "Fresh Air Award"], "below-zero": ["bomb", "Below Zero Badge"],
 };
 
-export const emptyShelf = (): Shelf => ({ got: {}, damage: 0, kills: 0, turns: 0, bestHit: 0, bestStreak: 0 });
+export const emptyShelf = (): Shelf => ({ got: {}, damage: 0, kills: 0, turns: 0, bestHit: 0, bestStreak: 0, callTotal: 0, callRight: 0, callPoints: 0, callStreak: 0, callBest: 0 });
 
 /** The shelf after `e`, and the trophies earned for the first time. */
 export function collect(shelf: Shelf, e: Happening): { shelf: Shelf; fresh: Trophy[] } {
@@ -52,6 +61,17 @@ export function collect(shelf: Shelf, e: Happening): { shelf: Shelf; fresh: Trop
     if (e.count === 2) ids.push("double");
   } else if (e.type === "wipe") {
     if (e.won) ids.push("victory");
+  } else if (e.type === "call") {
+    next.callTotal++;
+    next.callPoints += e.points;
+    next.callStreak = e.right ? next.callStreak + 1 : 0;
+    next.callBest = Math.max(next.callBest, next.callStreak);
+    if (e.right) {
+      next.callRight++;
+      ids.push("call-first");
+      if (next.callStreak >= 3) ids.push("call-3");
+      if (e.outcome === "own") ids.push("call-own");
+    }
   } else if (e.type === "summary") {
     next.turns++;
     next.damage += e.dealt;
@@ -78,7 +98,7 @@ export function loadShelf(store: Pick<Storage, "getItem"> | undefined): Shelf {
     const raw = JSON.parse(store?.getItem(KEY) ?? "null") as Partial<Shelf> | null;
     const shelf = emptyShelf();
     if (!raw || typeof raw !== "object") return shelf;
-    for (const k of ["damage", "kills", "turns", "bestHit", "bestStreak"] as const)
+    for (const k of ["damage", "kills", "turns", "bestHit", "bestStreak", "callTotal", "callRight", "callPoints", "callStreak", "callBest"] as const)
       if (Number.isFinite(raw[k])) shelf[k] = raw[k]!;
     for (const [id, n] of Object.entries(raw.got ?? {})) if (Number.isFinite(n) && n > 0) shelf.got[id] = n;
     const l = raw.last;

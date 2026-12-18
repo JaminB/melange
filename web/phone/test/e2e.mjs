@@ -260,6 +260,19 @@ try {
   await see('[data-offer="notify"]');
   await see('[data-action="plan-ahead"]');
   await shot("10-notify-offer");
+  // "Call it": three calls while another team plays; the first shell in the air locks the choice.
+  await see('[data-card="call-it"]');
+  check("call it: Hit, Miss and Own goal", (await page.locator('[data-card="call-it"] [data-call]').allInnerTexts()).map((t) => t.split("\n")[0]).join() === "Hit,Miss,Own goal");
+  await page.locator('[data-call="miss"]').tap();
+  await page.locator('[data-call="hit"]').tap();
+  check("call it: the call can be changed before the shot", (await page.locator('[data-call="hit"]').getAttribute("aria-pressed")) === "true"
+    && (await page.locator('[data-call="miss"]').getAttribute("aria-pressed")) === "false");
+  await shot("call-it-open");
+  helper.things([{ id: 77, kind: "shot", pos: [-3, 5, 2] }]);
+  await see('[data-card="call-it"][data-locked]');
+  check("call it: locked when the first shell appears", (await page.locator('[data-call="miss"]').isDisabled()) && (await page.locator('[data-call="hit"]').getAttribute("aria-pressed")) === "true");
+  await shot("call-it-locked");
+  helper.things([]);
   check("notify: nothing is subscribed before the player says yes", pushes.got.length === 0);
   await page.locator('[data-action="notify-yes"]').tap();
   await page.locator("[data-offer]").waitFor({ state: "detached" });
@@ -274,7 +287,16 @@ try {
   const [sent] = pushes.got;
   check("notify: a phone that is not looking gets an empty, signed push",
     !!sent && sent.path === "/send/phone" && sent.size === 0 && vapidValid(sent.headers.authorization, keys.publicKey, pushes.origin));
+  // While the phone is away the world goes on: coming back says in words what changed (and replays nothing).
+  await page.waitForTimeout(2300);
+  helper.hurt(5, 30);
+  await page.waitForTimeout(300);
   await setVisible(page, true);
+  await see('[data-card="away"]', 8000);
+  check("away: coming back says in words what was missed", /While you were away: Harkonnen lost 15\./.test(await page.locator('[data-card="away"]').innerText()),
+    await page.locator('[data-card="away"]').innerText());
+  await shot("away-words");
+  await page.locator('[data-action="close-away"]').tap();
   await page.waitForTimeout(1700);   // just after a turn moves on, lost hp still counts for the turn before
   helper.hurt(1, 40);
   await see('[data-juice="line"][data-kind="ouch"]');
@@ -284,6 +306,17 @@ try {
   check("feed: three lines at most", (await page.locator("[data-feed]").count()) <= 3);
   await page.waitForTimeout(250);
   await shot("juice-ouch");
+  // The last turns can be watched again, on the map, at double speed.
+  await see('[data-card="replay"] [data-action="replay"]');
+  await shot("replay-offer");
+  await page.locator('[data-action="replay"]').tap();
+  await see('[data-card="replay"][data-replaying="on"]');
+  check("replay: plays on the map with no worm drawings", (await page.locator('[data-card="replay"] .worm .token').count()) === 5
+    && (await page.locator('[data-card="replay"] .pip, [data-card="replay"] .fig').count()) === 0);
+  await page.waitForTimeout(500);
+  await shot("replay-playing");
+  await page.locator('[data-action="close-replay"]').tap();
+  await see('[data-card="replay"] [data-action="replay"]');
   // Planning the next turn while another team plays: sent for "next" only once opened.
   const sentBefore = helper.orders.length;
   await page.locator('[data-action="plan-ahead"]').tap();
@@ -321,6 +354,7 @@ try {
     const r = e.getBoundingClientRect();
     return [e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(" ");
   }).join("|"));
+  await page.waitForTimeout(700);   // the banner's 0.9 s settling animation is over
   const talkBefore = await layout();
   helper.chatFrom(7, "Ben", { k: "line", l: "good-luck" });
   helper.chatFrom(7, "Ben", { k: "text", x: "no pressure" });
@@ -460,6 +494,27 @@ try {
   await page.locator('[data-action="use-here"]').tap();
   await see('[data-screen="match"]');
   check("second window: 'Use it here' takes it back", true);
+
+  // The match report card: a side wiped out opens it after the fanfare, with a picture drawn from the map only.
+  helper.nextTurn();
+  await see('[data-banner="other"]');
+  helper.hurt(4, 0);
+  await see('[data-juice="win"]');
+  await see('[data-screen="report"]', 15000);
+  const reportPic = decodeURIComponent((await page.locator('[data-report-picture]').getAttribute("src")).split(",").slice(1).join(","));
+  check("report: the picture is the map and props, never a video still",
+    /^<svg /.test(reportPic) && !/<video|<canvas|<foreignObject|data:image\/jpeg/.test(reportPic) && /MATCH REPORT/.test(reportPic) && /Victory!/.test(reportPic), reportPic.slice(0, 120));
+  check("report: friends get 'Again?', and the numbers are in words", (await page.locator('[data-action="again"]').count()) === 1
+    && /Chess level/.test(await page.locator('[data-screen="report"]').innerText()));
+  await page.waitForTimeout(700);
+  await shot("report-card");
+  await page.evaluate(() => { navigator.canShare = () => false; });   // a desktop browser has no share sheet for files
+  const download = page.waitForEvent("download", { timeout: 10000 });
+  await page.locator('[data-action="share-report"]').tap();
+  const saved = await download.catch(() => null);
+  check("report: with no share sheet the picture is saved as a PNG", !!saved && saved.suggestedFilename() === "match-report.png");
+  await page.locator('[data-action="close-report"]').tap();
+  await page.locator('[data-screen="report"]').waitFor({ state: "detached" });
 
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const manifest = await page.evaluate(() => fetch("./manifest.webmanifest").then((r) => r.json()));
