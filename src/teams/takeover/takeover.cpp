@@ -505,6 +505,9 @@ void OnFrame() {
             const cpu::Team t = Facts().t[i];
             if (t.plays && t.player != g_me) Drop(t.player, g_me, g_level, "alone");
         }
+        // No net session is left to keep in step: the seats' player keys become this machine's now, so the reads see the taken team
+        // as one this machine plays (the honesty gate looks at the key; gt-takeover T1: viewer 'no-viewer', 0 inputs for 11 turns).
+        for (const auto& r : g_rewrites) Rewrite(r.first, r.second);
         g_rewrites.clear();
     }
     if (g_dead.mode == Dead::Hold) HoldFrame(now);
