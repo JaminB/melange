@@ -60,7 +60,6 @@ constexpr long long kUntimedMs = 1500;      // an answer with no tap time may ar
 // A warm-up puzzle (section 7) is handed out no more often than this, to anyone: practice must stay cheap for the PC.
 constexpr long long kWarmupGapMs = 2000;
 constexpr size_t kWarmupKept = 8;           // warm-up puzzles waiting for their answer
-constexpr size_t kGuestInFlight = 8;        // a guest's commands that wait for the game at once
 
 // What a guest's phone may send (section 15). Everything else is acked `not_allowed` and does nothing.
 bool GuestMay(const std::string& type);
@@ -93,6 +92,8 @@ public:
     void SetSeatCommand(SeatCommand run) { seatCommand_ = std::move(run); }
     void SetGameMessage(const std::string& message);   // the `game` message, sent when it changes and on `sync`
     bool Online() const { return online_; }           // the match being played has other players
+    // A match with nobody but this PC's players is on: false unless the game says so.
+    bool LocalMatch() const { return InMatch() && local_; }
     bool Demo() const { return demo_; }               // the menu's attract demo is running
 
     void SetConnected(bool connected);                 // the Oasis link
@@ -183,6 +184,13 @@ private:
     // Calls on their way. `epoch_` moves when what they were about is gone, and their answers are dropped.
     uint64_t epoch_ = 0;
     bool polling_ = false, readingOptions_ = false, readingTerrain_ = false;
+    // A guest's orders go to the game one at a time. The newest for this turn and the newest for the next wait meanwhile.
+    struct Waiting {
+        std::string id;
+        json::Value order;
+    };
+    bool ordering_ = false;
+    std::map<bool, Waiting> waiting_;   // true: for "next"
     std::set<std::string> inFlight_;   // ids of commands whose ack waits for the game
     bool connected_ = false, inMatch_ = false, mentatMissing_ = false, wantPoll_ = false, directOffered_ = false, videoOffered_ = false;
     bool reoffer_ = false;   // the game link was lost: the phone dropped the puzzle, which goes again when the turn is back
@@ -215,7 +223,7 @@ private:
     GameCommand gameCommand_;
     SeatCommand seatCommand_;
     std::string gameMsg_;
-    bool online_ = false, demo_ = false;
+    bool online_ = false, demo_ = false, local_ = false;
     std::string notified_;   // the turn it was last called for
     std::string thingsMsg_, pendingThings_;   // "" until there has been one
     double water_ = -1e30;

@@ -3899,8 +3899,39 @@ void TestSeatTurns() {
     busy.guest.SetSeat(0, 1);
     busy.Say(MentatFor("3:7", "ordering", 0, "[0]"));
     busy.guest.SetExecutor([&](ph::Brain::Work w, bool) { held.push_back(std::move(w)); });
-    for (size_t i = 0; i < ph::kGuestInFlight; ++i) busy.Send(busy.guest, order(("q" + std::to_string(i)).c_str(), "3:7"));
-    Expect(held.size() == ph::kGuestInFlight && busy.Send(busy.guest, order("more", "3:7")) == "busy" && held.size() == ph::kGuestInFlight, "seats: so many orders under way at once");
+    busy.guestOut.clear();
+    auto give = [&](const char* id, const char* turn) { busy.guest.OnPhone(order(id, turn)); };
+    auto acked = [&](const std::string& id) {
+        for (const std::string& m : busy.guestOut)
+            if (S(P(m), "type") == "ack" && S(P(m), "re") == id) return S(P(m), "code");
+        return std::string();
+    };
+    auto finish = [&] {   // the game answers the first
+        auto work = std::move(held.front());
+        held.erase(held.begin());
+        if (auto done = work()) done();
+    };
+    const size_t orders = busy.game.calls.size();
+    for (const char* id : {"q1", "q2", "q3", "q4"}) give(id, "3:7");
+    give("n1", "next");
+    give("n2", "next");
+    give("q4", "3:7");   // sent again: it waits already
+    Expect(held.size() == 1 && acked("q2") == "replaced" && acked("q3") == "replaced" && acked("n1") == "replaced" && acked("q1").empty() && acked("q4").empty() && acked("n2").empty(),
+           "seats: a guest's orders go one at a time, and a newer one takes the waiting one's place");
+    finish();
+    Expect(held.size() == 1 && acked("q1") == "ok" && acked("q4").empty(), "seats: then the newest for this turn");
+    finish();
+    finish();
+    Expect(held.empty() && acked("q4") == "ok" && acked("n2") == "ok" && busy.game.calls.size() == orders + 3 && LastCall(busy.game) == R"(order next null "Bazooka" 5 team 0)",
+           "seats: and the one for the next turn, which it did not replace: " + LastCall(busy.game));
+    give("r1", "3:7");
+    give("r2", "3:7");
+    busy.game.state = MentatFor("3:8", "ordering", 2, "[0,2]");   // the turn goes on while one waits
+    busy.guest.SetExecutor(nullptr);
+    busy.now += 1000;
+    busy.guest.Poll();
+    finish();
+    Expect(acked("r1") == "ok" && acked("r2") == "stale_turn", "seats: one that waited too long is looked at afresh: " + acked("r2"));
 }
 
 void TestSharedGame() {
@@ -4111,7 +4142,7 @@ void TestGuests(const std::wstring& dir) {
         }
         std::lock_guard lk(snapMx);
         snapshot = R"({"available":true,"matchSerial":)" + std::to_string(serial) + R"(,"match":{"inMatch":)" + (mentat.find("\"turn\"") != std::string::npos ? "true" : "false") +
-                   R"(,"attract":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","active":true},{"slot":2,"name":"B","active":true},{"slot":3,"name":"C","active":true}],"worms":[]})";
+                   R"(,"attract":false,"online":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","active":true},{"slot":2,"name":"B","active":true},{"slot":3,"name":"C","active":true}],"worms":[]})";
     };
     auto turn = [&](const std::string& mentat) {
         std::lock_guard lk(oasis.mx);

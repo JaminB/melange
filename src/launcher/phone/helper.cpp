@@ -14,6 +14,7 @@
 
 #include "launcher/phone/brain.h"
 #include "launcher/phone/game.h"
+#include "launcher/phone/game_thread.h"
 #include "launcher/phone/log.h"
 #include "launcher/phone/phone_link.h"
 #include "launcher/phone/puzzles.h"
@@ -36,6 +37,8 @@ uint64_t Now() { return GetTickCount64(); }
 // How long a helper with no phone stays to delete a forgotten mailbox at the relay.
 constexpr uint64_t kDropsMs = 10 * 60 * 1000;
 constexpr size_t kMaxGuests = 3, kNameChars = 16;
+// What guests do costs the others so much at most: a new name, a full answer to `sync`, and what is told and written of them.
+constexpr uint64_t kNameGapMs = 2000, kSyncGapMs = 1000, kSeatsGapMs = 400, kGuestsLineMs = 1000, kSaveLaterMs = 2000;
 uint64_t UnixMs() {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
@@ -84,65 +87,6 @@ private:
     std::condition_variable cv_;
     std::deque<Event> q_;
     std::map<uint64_t, size_t> waiting_;
-};
-
-// The game is called here, one call at a time and commands first, so that a busy game holds up nothing else.
-class GameThread {
-public:
-    explicit GameThread(std::function<void()> wake) : wake_(std::move(wake)), thread_([this] { Loop(); }) {}
-    ~GameThread() {
-        {
-            std::lock_guard lk(mx_);
-            stop_ = true;
-        }
-        cv_.notify_all();
-        thread_.join();
-    }
-    void Submit(Brain::Work work, bool command) {
-        {
-            std::lock_guard lk(mx_);
-            (command ? commands_ : reads_).push_back(std::move(work));
-        }
-        cv_.notify_one();
-    }
-    // What the finished calls left to do, for the helper's own thread.
-    void Drain() {
-        std::vector<std::function<void()>> done;
-        {
-            std::lock_guard lk(mx_);
-            done.swap(done_);
-        }
-        for (auto& d : done)
-            if (d) d();
-    }
-
-private:
-    void Loop() {
-        for (;;) {
-            Brain::Work work;
-            {
-                std::unique_lock lk(mx_);
-                cv_.wait(lk, [this] { return stop_ || !commands_.empty() || !reads_.empty(); });
-                if (stop_) return;
-                auto& q = commands_.empty() ? reads_ : commands_;
-                work = std::move(q.front());
-                q.pop_front();
-            }
-            auto done = work();
-            {
-                std::lock_guard lk(mx_);
-                done_.push_back(std::move(done));
-            }
-            wake_();
-        }
-    }
-    std::function<void()> wake_;
-    std::mutex mx_;
-    std::condition_variable cv_;
-    std::deque<Brain::Work> commands_, reads_;
-    std::vector<std::function<void()>> done_;
-    bool stop_ = false;
-    std::thread thread_;   // last: it uses the rest
 };
 
 std::string QrJson(const std::string& text) {
@@ -226,6 +170,8 @@ class Helper {
         std::unique_ptr<Brain> brain;
         std::unique_ptr<PhoneLink> link;
         uint64_t until = 0;      // being revoked: given up then
+        uint64_t namedAt = 0, syncedAt = 0;   // a guest's last new name and last full answer to `sync`
+        bool syncDue = false;
         std::shared_ptr<int> alive = std::make_shared<int>(0);   // the game thread's answers for a brain that has gone are dropped
     };
 
@@ -333,9 +279,11 @@ public:
                 p.brain->PumpIcons();
             });
             UpdateProblem(now);
-            TendSeats();
+            TendSeats(now);
+            if (saveAt_ && now >= saveAt_ && !StoreGuests()) Log("could not save the guests");
             WriteStatus(false);
         }
+        if (saveAt_ && !StoreGuests()) Log("could not save the guests");
         EndInvite();
         Settle(1500);   // a guest who has just left, or a code nobody used
         StopLinks();
@@ -474,6 +422,7 @@ private:
     }
 
     bool StoreGuests() {
+        saveAt_ = 0;
         kept_.list.clear();
         for (const auto& p : guests_)
             if (!p->gone) kept_.list.push_back({p->seat, p->name, p->link->keys});
@@ -481,6 +430,7 @@ private:
     }
 
     std::string OwnerCommand(const std::string& type, const json::Value& m) {
+        seatsNow_ = true;   // what it changes is told at once
         if (type == "seat.invite") {
             if (GuestCount() >= kMaxGuests) return "full";
             if (!CanSeat()) return "old_game";
@@ -516,9 +466,12 @@ private:
             const std::string name = n && n->IsString() ? CleanWords(n->string, kNameChars) : std::string();
             if (name.empty()) return "bad_request";
             if (name != p.name) {
+                const uint64_t now = Now();
+                if (p.namedAt && now - p.namedAt < kNameGapMs) return "too_soon";
+                p.namedAt = now;
                 p.name = name;
                 ApplySeats();
-                if (!StoreGuests()) Log("could not save a guest's name");
+                if (!saveAt_) saveAt_ = now + kSaveLaterMs;
             }
             return "ok";
         }
@@ -691,6 +644,7 @@ private:
         const std::string key = msg + (invite_ ? invite_->link->Code() : std::string());   // the time left is not news
         if (!force && key == seatsTold_) return;
         seatsTold_ = key;
+        seatsAt_ = Now();
         if (invite_) {
             const uint64_t now = Now(), end = invite_->link->CodeExpires();
             msg.pop_back();
@@ -707,11 +661,12 @@ private:
         p.link->Send(msg);
     }
 
-    void TendSeats() {
-        SendSeats(false);
+    void TendSeats(uint64_t now) {
+        if (std::exchange(seatsNow_, false) || now - seatsAt_ >= kSeatsGapMs) SendSeats(false);
         for (size_t i = 0; i < guests_.size(); ++i) {
             Phone& p = *guests_[i];
             if (p.gone) continue;
+            if (p.syncDue && now - p.syncedAt >= kSyncGapMs) SyncGuest(p, now);
             SendGuest(p, false);
             if (p.fed) continue;
             p.fed = true;
@@ -850,6 +805,13 @@ private:
 
     // ---------------------------------------------------------------- what comes in
 
+    void SyncGuest(Phone& p, uint64_t now) {
+        p.syncDue = false;
+        p.syncedAt = now;
+        SendGuest(p, true);   // first: it says whose screens the app shows
+        p.brain->OnPhone(R"({"type":"sync"})");
+    }
+
     // An app message. A guest's goes to its own turn logic and nowhere else, which takes only what a guest may send; the
     // owner's is the turn logic's, or the friends' and the local match's (sections 11, 13 and 14). `sync` is both's.
     void OnApp(Phone& p, const std::string& message) {
@@ -859,8 +821,12 @@ private:
         const json::Value* t = json::Parse(message, &m, &e) && m.IsObject() ? m.Get("type") : nullptr;
         const std::string type = t && t->IsString() ? t->string : std::string();
         if (p.guest) {
-            if (type == "sync") SendGuest(p, true);   // first: it says whose screens the app shows
-            return p.brain->OnPhone(message);
+            if (type != "sync") return p.brain->OnPhone(message);
+            // All there is to show goes out once a second at most: one answer for however many asked meanwhile (TendSeats).
+            const uint64_t now = Now();
+            if (p.syncedAt && now - p.syncedAt < kSyncGapMs) p.syncDue = true;
+            else SyncGuest(p, now);
+            return;
         }
         if (Social::Handles(type) || type == "sync")
             social_->Post([message, party = type == "local.start" ? PartyOf(m) : Party{}](Social& s) { s.OnPhone(message, party); });
@@ -925,6 +891,7 @@ private:
     void OnGameState(const json::Value& s) {
         lastState_ = s;
         owner_->brain->OnGameState(s);
+        video_.AllowGuests(owner_->brain->LocalMatch());
         MatchSeen();   // before a guest hears of another match: whoever played the last one does not play this one yet
         for (const auto& p : guests_)
             if (!p->gone) p->brain->OnGameState(s);
@@ -945,6 +912,7 @@ private:
             news_.peopleMax = -1;   // the next game may be newer
         }
         Each([on](Phone& p) { p.brain->SetConnected(on); });
+        video_.AllowGuests(owner_->brain->LocalMatch());
         MatchSeen();
     }
 
@@ -1038,12 +1006,17 @@ private:
             .Str("message", pcProblem_)
             .Str("gameDir", Narrow(cfg_.gameDir));
         // Who else is here, by the names they gave ("": none yet). Nothing more about them.
-        jm::Arr guests;
-        size_t here = 0;
-        if (running_)
-            for (const auto& p : guests_)
-                if (!p->gone && p->link->Here()) guests.Str(p->name), ++here;
-        if (here) o.Raw("guests", guests.End());
+        if (const uint64_t now = Now(); force || now - guestsLineAt_ >= kGuestsLineMs) {
+            jm::Arr guests;
+            size_t here = 0;
+            if (running_)
+                for (const auto& p : guests_)
+                    if (!p->gone && p->link->Here()) guests.Str(p->name), ++here;
+            const std::string line = here ? guests.End() : std::string();
+            if (line != guestsLine_) guestsLineAt_ = now;   // the first change at once, the next after a while
+            guestsLine_ = line;
+        }
+        if (!guestsLine_.empty()) o.Raw("guests", guestsLine_);
         if (!Own().Code().empty()) o.Str("link", Own().Code()).Raw("qr", qr_).UInt("expiresAt", expiresUnix_);
         std::string s = o.End();
         if (!force && s == status_) return;
@@ -1068,7 +1041,9 @@ private:
     std::atomic<uint64_t> matches_{1};   // counts the changes of the match that were seen (LocalNews)
     long long serial_ = -1;
     json::Value lastState_;              // for a guest who comes in between two changes
-    std::string inviteQr_, seatsTold_;
+    std::string inviteQr_, seatsTold_, guestsLine_;
+    uint64_t seatsAt_ = 0, guestsLineAt_ = 0, saveAt_ = 0;   // saveAt_: guests.bin is written then, 0: it is up to date
+    bool seatsNow_ = false;
 
     bool socialHere_ = false, guestsPlay_ = false;
     bool startWanted_ = false;   // by the social thread: told when it fails

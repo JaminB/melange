@@ -14,7 +14,11 @@ namespace melange::launcher::phone {
 namespace {
 uint64_t Now() { return GetTickCount64(); }
 // A guest's phone alone starts the capture, and makes everybody's picture start afresh, no more often than this.
-constexpr uint64_t kGuestStartMs = 2000, kGuestKeyMs = 500;
+constexpr uint64_t kGuestStartMs = 8000, kGuestKeyMs = 500;
+// A guest's estimate counts for so long, never for less than this part of the reference, and not at all once it has been
+// under that part (far) for videoFarMs: then the guest has the map, for a while whatever it does.
+constexpr uint64_t kGuestEstimateMs = 5000, kGuestBarMs = 60000;
+constexpr int kGuestFloorPart = 4, kGuestFarPart = 3;
 }  // namespace
 
 std::vector<uint64_t> VideoShare::Ids() const {
@@ -36,7 +40,8 @@ void VideoShare::Attach(uint64_t id, Viewer& v) {
     v.watching = true;
     v.live = false;
     v.estimate = 0;
-    v.low = 0;
+    v.low = v.farFrom = 0;
+    lingerUntil_ = 0;
     v.sent = std::make_shared<std::atomic<uint64_t>>(0);
     std::lock_guard lk(fan_->mx);
     fan_->to.push_back({id, v.link->Peer(), v.sent});
@@ -49,10 +54,74 @@ void VideoShare::Detach(uint64_t id, Viewer& v) {
     std::erase_if(fan_->to, [&](const Fan::To& t) { return t.id == id; });
 }
 
-void VideoShare::StopIfUnwatched() {
-    if (std::any_of(viewers_.begin(), viewers_.end(), [](const auto& v) { return v.second.watching; })) return;
-    source_.reset();
+void VideoShare::StopIfUnwatched(bool linger) {
+    if (!source_ || std::any_of(viewers_.begin(), viewers_.end(), [](const auto& v) { return v.second.watching; })) return;
+    if (linger && guestsMay_) {
+        if (!lingerUntil_) lingerUntil_ = Now() + static_cast<uint64_t>(cfg_.videoLingerMs);
+        return;
+    }
+    Release();
+}
+
+void VideoShare::Release() {
     keyDue_ = false;
+    lingerUntil_ = 0;
+    if (!source_) return;
+    {
+        std::lock_guard lk(fan_->mx);
+        fan_->to.clear();   // it may still send while it ends
+    }
+    fan_ = std::make_shared<Fan>();
+    if (closer_.joinable()) closer_.join();   // has ended: see closing_ in Tend
+    closing_ = true;
+    closer_ = std::thread([this, source = std::move(source_)]() mutable {
+        source.reset();
+        closing_ = false;
+    });
+}
+
+void VideoShare::AllowGuests(bool on) {
+    if (on == guestsMay_) return;
+    guestsMay_ = on;
+    if (on) return;
+    std::vector<uint64_t> off;
+    for (auto& [id, v] : viewers_) {
+        if (!v.guest || !v.wanted) continue;
+        v.wanted = false;
+        Detach(id, v);
+        off.push_back(id);
+    }
+    StopIfUnwatched(false);
+    for (const uint64_t id : off) Tell(id, false, "off");
+}
+
+int VideoShare::Reference(uint64_t id) const {
+    int best = 0;
+    for (const auto& [other, v] : viewers_) {
+        if (other == id || !v.live || v.estimate <= 0) continue;
+        if (!v.guest) return v.estimate;
+        best = std::max(best, v.estimate);
+    }
+    return best;
+}
+
+int VideoShare::Lowest(uint64_t now) const {
+    int out = 0;
+    for (const auto& [id, v] : viewers_) {
+        if (!v.live || v.estimate <= 0 || (v.guest && now - v.estimateAt > kGuestEstimateMs)) continue;
+        const int takes = v.guest ? std::max(v.estimate, Reference(id) / kGuestFloorPart) : v.estimate;
+        out = out ? std::min(out, takes) : takes;
+    }
+    return out;
+}
+
+void VideoShare::GiveUp(uint64_t id, Viewer& v, const char* line) {
+    Log(line);
+    Detach(id, v);
+    v.dead = true;
+    if (v.guest) barred_[id] = Now() + kGuestBarMs;
+    StopIfUnwatched(false);
+    Tell(id, false, "slow");
 }
 
 void VideoShare::Fresh(bool guest) {
@@ -72,10 +141,17 @@ void VideoShare::Want(uint64_t id, PhoneLink& link, bool guest, bool on) {
     v.guest = guest;
     v.wanted = on;
     if (!on) {
-        if (v.watching) Log("video: a phone stopped watching");
+        const bool watched = v.watching;
+        if (watched) Log("video: a phone stopped watching");
         Detach(id, v);
-        StopIfUnwatched();
+        if (watched) StopIfUnwatched(guest);
         Tell(id, false, "off");
+    } else if (guest && !guestsMay_) {
+        v.wanted = false;
+        Tell(id, false, "off");
+    } else if (const auto bar = barred_.find(id); bar != barred_.end() && Now() < bar->second) {
+        v.wanted = false;
+        Tell(id, false, "slow");
     } else if (!cfg_.video || !link.Peer() || !link.Peer()->VideoNegotiated() || v.dead) {
         v.wanted = false;
         Tell(id, false, "off");
@@ -90,14 +166,14 @@ void VideoShare::Want(uint64_t id, PhoneLink& link, bool guest, bool on) {
 void VideoShare::Leave(uint64_t id) {
     Viewer* v = Find(id);
     if (!v) return;
+    const bool watched = v->watching, guest = v->guest;
     Detach(id, *v);
     viewers_.erase(id);
-    StopIfUnwatched();
+    if (watched) StopIfUnwatched(guest);
 }
 
 void VideoShare::StopAll(const std::string& why) {
-    source_.reset();
-    keyDue_ = false;
+    Release();
     Log("video: stopped, " + why);
     const bool again = why == "no_window";
     if (again) nextAt_ = Now() + static_cast<uint64_t>(cfg_.videoRetryMs);
@@ -139,15 +215,15 @@ void VideoShare::Keyframe(uint64_t id) {
     if (const Viewer* v = Find(id); v && v->watching) Fresh(v->guest);
 }
 
-// A viewer's estimate of its line: down with the lowest at once, up with it a step at a time.
+// A viewer's estimate of its line: down with the lowest at once, up with it a step at a time. A guest's counts within limits.
 void VideoShare::Bitrate(uint64_t id, int kbps) {
     Viewer* v = Find(id);
     if (!source_ || !v || !v->live) return;
     v->estimate = kbps;
+    v->estimateAt = Now();
     if (kbps >= kVideoSlowKbps) v->low = 0;
     else if (!v->low) v->low = Now(), v->lowFrom = *v->sent;
-    for (const auto& [other, x] : viewers_)
-        if (x.live && x.estimate > 0) kbps = std::min(kbps, x.estimate);
+    if (const int lowest = Lowest(Now())) kbps = lowest;
     int next = kbps_;
     if (kbps < kbps_) next = std::max(kbps, kVideoMinKbps);
     else if (kbps > kbps_ * 11 / 10) next = std::min({kbps_ * 23 / 20, kbps, kVideoMaxKbps});
@@ -164,15 +240,22 @@ void VideoShare::Tend(uint64_t now) {
         if (!v || !v->watching || !v->low || now - v->low < static_cast<uint64_t>(cfg_.videoSlowMs)) continue;
         const uint64_t sent = (*v->sent - v->lowFrom) * 8 / std::max<uint64_t>(now - v->low, 1);   // kbit/s
         if (sent >= kVideoMinKbps / 2 && sent > static_cast<uint64_t>(v->estimate)) {
-            Log("video: a phone's line is too slow");
-            Detach(id, *v);
-            v->dead = true;
-            StopIfUnwatched();
-            Tell(id, false, "slow");
+            GiveUp(id, *v, "video: a phone's line is too slow");
         } else {
             v->low = now, v->lowFrom = *v->sent;
         }
     }
+    // Nor may one guest's line hold everybody's picture down: not for long, and not by a word now and then.
+    for (const uint64_t id : Ids()) {
+        Viewer* v = Find(id);
+        if (!v || !v->guest || !v->live || v->estimate <= 0) continue;
+        const int reference = Reference(id);
+        if (v->estimate * kGuestFarPart >= reference) v->farFrom = 0;
+        else if (!v->farFrom) v->farFrom = now;
+        else if (now - v->farFrom >= static_cast<uint64_t>(cfg_.videoFarMs)) GiveUp(id, *v, "video: a guest's line is far below the others'");
+    }
+    std::erase_if(barred_, [now](const auto& b) { return now >= b.second; });
+    if (lingerUntil_ && now >= lingerUntil_) Release();
     if (keyDue_) Fresh(true);
 
     bool owner = false, guest = false;
@@ -181,7 +264,7 @@ void VideoShare::Tend(uint64_t now) {
         if (waits(v)) (v.guest ? guest : owner) = true;
     if (!owner && !guest) return;
     const bool fresh = !source_;
-    if (fresh && (now < nextAt_ || (!owner && startedAt_ && now - startedAt_ < kGuestStartMs))) return;
+    if (fresh && (closing_ || now < nextAt_ || (!owner && startedAt_ && now - startedAt_ < kGuestStartMs))) return;
     for (auto& [id, v] : viewers_)
         if (waits(v)) Attach(id, v);
     if (!fresh) return Fresh(!owner);   // the new viewer can start only at a key frame

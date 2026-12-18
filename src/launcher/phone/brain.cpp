@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstdlib>
 #include <memory>
 
@@ -108,6 +109,7 @@ const char* Words(const std::string& code) {
     if (code == "busy") return "Your PC is already on it.";
     if (code == "not_now") return "That can't be done right now.";
     if (code == "too_soon") return "Give it a few minutes before trying again.";
+    if (code == "replaced") return "Your newer order counts.";
     if (code == "not_allowed") return "Only the phone that set up this PC can do that.";
     if (code == "full") return "Three guests are in already. Remove one first.";
     if (code == "bad_seat") return "That player isn't connected any more.";
@@ -248,6 +250,8 @@ void Brain::OnGameState(const json::Value& s) {
     const long long serial = static_cast<long long>(Num(s, "matchSerial", -1));
     demo_ = m && m->IsObject() && Flag(*m, "attract");
     online_ = inMatch && Flag(*m, "online");
+    const json::Value* online = inMatch ? m->Get("online") : nullptr;
+    local_ = online && online->IsBool() && !online->boolean;
     if (!inMatch) {
         if (inMatch_ || !rounds_.empty()) ClearMatch();
         inMatch_ = false;
@@ -848,7 +852,7 @@ void Brain::OnIcons(const json::Value& reply, const std::vector<std::string>& as
 }
 
 void Brain::Ack(const std::string& id, const std::string& code) {
-    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", Words(code)).End();
+    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", guest_ && code == "too_soon" ? "Give it a moment, then try again." : Words(code)).End();
     const auto [it, added] = acks_.insert_or_assign(id, ack);
     if (added) {
         ackOrder_.push_back(id);
@@ -962,7 +966,17 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     if (turn != "next" && !yours_) return *code = "not_your_turn", false;
     // (with several people, an order ahead says whose it is: not before the team is known)
     if (team_.empty() && (guest_ || several_ == 1 || !names_.empty())) return *code = "not_your_turn", false;
-    if (guest_ && inFlight_.size() >= kGuestInFlight) return *code = "busy", false;
+    if (guest_ && ordering_) {
+        Waiting& w = waiting_[turn == "next"];
+        const std::string old = std::exchange(w.id, id);
+        w.order = m;
+        inFlight_.insert(id);
+        if (!old.empty()) {
+            inFlight_.erase(old);
+            Ack(old, "replaced");
+        }
+        return true;
+    }
 
     const json::Value* d = m.Get("dest");
     std::string dest = "null";
@@ -1014,6 +1028,7 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     }
     // The helper's own copies of the game's values go back, never the phone's text.
     inFlight_.insert(id);
+    ordering_ = true;
     Submit([this, game = &game_, id, to = turn == "next" ? std::string("next") : turn_, dest, weaponId, target, stops, fire, hide,
             team = turn == "next" && several_ == 1 ? team_ : std::string()]() -> std::function<void()> {
         const GameApi::Command c = game->Order(to, dest, weaponId, target, stops, fire, hide, team);
@@ -1021,6 +1036,14 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
             inFlight_.erase(id);
             wantPoll_ = true;
             Ack(id, CommandCode(c));
+            ordering_ = false;
+            while (!ordering_ && !waiting_.empty()) {   // looked at afresh: the turn may have gone on
+                const Waiting w = std::move(waiting_.begin()->second);
+                waiting_.erase(waiting_.begin());
+                inFlight_.erase(w.id);
+                std::string why = "bad_request";
+                if (!Order(w.order, w.id, &why)) Ack(w.id, why);
+            }
         };
     }, true);
     return true;
