@@ -447,7 +447,6 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press(`${CARD} [data-line="go-easy"]`);
     await Promise.all([sam, mia].map((p) => says(p, `${CARD} li`, /Host:\s*Go easy on me\./)));
     check("chat: three phones hear each other, each by name, the host as Host", (await sam.locator(`${CARD} li`).count()) === 3 && (await mia.locator(`${CARD} li`).count()) === 2);
-    const heard = t.knocks.find((g) => g.name === "Robin").helper.received.length;
     const words = await robin.text("main");
     check("chat: at the door there is nothing of it", !(await robin.has(`${CARD}, [data-action="talk-peek"]`)) && !/hello all|Go easy|One sec/.test(words));
     check("chat: the guest's table with it fits", await sam.fits("a6-chat"));
@@ -473,7 +472,11 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await mia.gone(CARD);
     await ann.see(`${CARD} li.gone`);
     check("chat: one leaves: her words stay for the others, and nothing of it on her phone", /Mia:\s*hello all/.test(await ann.text(`${CARD} li.gone`)) && !/hello all/.test(await mia.text("body")));
-    check("chat: and still nothing at the door", !(await robin.has(CARD)) && heard === t.knocks.find((x) => x.name === "Robin").helper.received.filter((m) => m.type !== "chat.send").length);
+    // A PC that sends it to the door all the same: the phone takes none of it.
+    const door = t.knocks.find((x) => x.name === "Robin");
+    door.helper.push({ type: "chat", table: "x", peers: 2, items: [{ n: 900, from: 1_000_001, seat: 0, name: "", k: "text", x: "not for the door" }] });
+    await robin.waitForTimeout(400);
+    check("chat: and still nothing at the door, whatever the PC sends there", !(await robin.has(CARD)) && !/not for the door/.test(await robin.text("body")) && (await robin.has('[data-state="waiting"]')) && !door.helper.received.some((m) => m.type === "chat.send"));
     await ann.shot("a6-chat-host");
   });
 
