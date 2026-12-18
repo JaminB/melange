@@ -115,8 +115,8 @@ export const LEVELS = ["Sleepy", "Wobbly", "Steady", "Sharp", "Ace", "Legend"] a
 export const BELOW_ZERO = "Below zero";
 export const clampLevel = (level: number) => (Number.isFinite(level) ? Math.max(0, Math.min(6, Math.round(level))) : 1);
 export const levelName = (level: number) => { const n = clampLevel(level); return n === 0 ? BELOW_ZERO : LEVELS[n - 1]!; };
-/** The game's own name for it, shown small for players who know it. */
-export const cpuName = (level: number) => (clampLevel(level) === 0 ? "Self-destruct" : clampLevel(level) >= 6 ? "God" : `CPU ${clampLevel(level)}`);
+/** The game's own name for it, shown small for players who know it. Level 6 is "Expert", as the PC's match setup says it. */
+export const cpuName = (level: number) => (clampLevel(level) === 0 ? "Self-destruct" : clampLevel(level) >= 6 ? "Expert" : `CPU ${clampLevel(level)}`);
 /** How a level aims, in a few words. */
 const AIM = ["wild aim", "shaky aim", "fair aim", "good aim", "sharp aim", "perfect aim"];
 const FEET = ["sleepy feet", "wobbly feet", "steady feet", "quick feet", "nimble feet", "dancing feet"];

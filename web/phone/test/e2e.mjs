@@ -279,9 +279,9 @@ try {
   check("puzzle: the move went to the PC", helper.answers[0]?.uci === "e2e4");
   await see('[data-screen="result"]', 20000);
   await page.locator('[data-juice="reveal"]').waitFor({ state: "detached", timeout: 15000 });
-  check("postcard: whose turn, the level in words and the weapon",
+  check("postcard: whose turn, the level in words and the weapon, and level 6 is 'Expert' as on the PC",
     /Paul's turn/.test(await page.locator('[data-screen="result"] h2').innerText())
-    && /Level 6 · Legend/.test(await page.locator('[data-screen="result"] .sub').innerText()), await page.locator('[data-screen="result"]').innerText());
+    && /Level 6 · Legend \(Expert\)/.test(await page.locator('[data-screen="result"] .sub').innerText()), await page.locator('[data-screen="result"]').innerText());
   check("postcard: the best move, said in words", /^Best was Pawn to e4\. You found it!$/.test(await page.locator('[data-result="best"]').innerText()), await page.locator('[data-screen="result"]').innerText());
   check("postcard: the stop is ticked", (await page.locator('[data-result="stops"]').count()) === 1);
   check("postcard: and it hid where it was told", /hid where you said/.test(await page.locator('[data-result="hide"]').innerText()));

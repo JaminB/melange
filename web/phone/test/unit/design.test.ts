@@ -200,7 +200,8 @@ test("levels have friendly names and say what they mean", () => {
   assert.equal(reasonText("self_destruct"), "Below zero: your worm fired at its own feet.");
   assert.match(reasonText("self_destruct_failed"), /had nothing that explodes/);
   assert.equal(cpuName(4), "CPU 4");
-  assert.equal(cpuName(6), "God");
+  assert.equal(cpuName(6), "Expert");
+  assert.equal(levelName(6), "Legend");
   assert.deepEqual(levelMeaning(4, { stops: 2, weapon: "Bazooka", target: "Feyd" }), ["Walks to both stops, quick feet", "Bazooka at Feyd, good aim (4 of 6)"]);
   assert.deepEqual(levelMeaning(1, { stops: 0, weapon: null, target: null }), ["Stays put"]);
 });

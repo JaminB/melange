@@ -447,7 +447,7 @@ when it runs out or Melange's window is closed.
 
 ## 6. Levels and timing
 
-Level 1..6 = CPU1..CPU5, God, and level 0, "below zero" (the game's self-destruct). The helper maps the winning-chance
+Level 1..6 = CPU1..CPU5, Expert (the PC's setup names level 6 so; the phone calls it "Legend"), and level 0, "below zero" (the game's self-destruct). The helper maps the winning-chance
 points the answer gave up: 0 = 6, up to 3 = 5, up to 7 = 4, up to 12 = 3, up to 20 = 2, under 50 = 1, **50 or more = 0**.
 No answer = 1: a dropped connection never earns level 0. A Mentat from before level 0 answers it with `bad_level`; the
 helper then gives level 1 for that turn (once), and `graded` says the level the worm really got.

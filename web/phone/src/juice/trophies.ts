@@ -26,7 +26,7 @@ export interface Trophy { id: string; icon: string; name: string; why: string }
 export const TROPHIES: Trophy[] = [
   { id: "first-hit", icon: "star", name: "First Bonk", why: "Hurt an enemy worm." },
   { id: "first-kill", icon: "crown", name: "Lawn Mower", why: "Sent an enemy worm home." },
-  { id: "god", icon: "brain", name: "Touched the Sky", why: "Found a God move." },
+  { id: "god", icon: "brain", name: "Touched the Sky", why: "Found an Expert move." },
   { id: "double", icon: "burst", name: "Two for One", why: "Hurt two worms in one turn." },
   { id: "hundred", icon: "bomb", name: "Demolition Permit", why: "100 damage in one turn." },
   { id: "streak3", icon: "flame", name: "Hot Wiggle", why: "Three turns running with a hit." },
