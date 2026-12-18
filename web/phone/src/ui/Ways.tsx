@@ -18,6 +18,8 @@ export interface GridSeat {
   onTap?(): void;
   /** Beside the name's button, not in it: another small button, say. */
   more?: ComponentChildren;
+  /** Attributes of the seat, for the tests. */
+  marks?: Record<`data-${string}`, string>;
 }
 
 /** One screen with phones round it, or two screens joined. */
@@ -58,20 +60,20 @@ const Token = ({ place, size }: { place: number; size: number }) => (
   <svg class={`way-token team${place & 3}`} viewBox="-16 -16 32 32" width={size} height={size} aria-hidden="true"><path d={teamShape(place, 10)} /></svg>
 );
 
-/** Four seats, two by two. `empty`: what the first empty one offers. */
-export function SeatGrid({ seats, empty }: { seats: GridSeat[]; empty?: ComponentChildren }) {
+/** The seats, two by two: four, unless `max` says else. `empty`: what the first empty one offers. */
+export function SeatGrid({ seats, empty, max = 4 }: { seats: GridSeat[]; empty?: ComponentChildren; max?: number }) {
   return (
     <ul class="way-seats">
       {seats.map((s) => {
         const inside = <><Token place={s.place} size={40} /><b>{s.name}</b><span class={`way-ticket${s.tone === "ready" ? " on" : ""}`}>{s.ticket}</span></>;
         return (
-          <li key={s.key} class={`way-seat ${s.tone ?? ""}`} data-place={s.place} data-tone={s.tone ?? ""}>
+          <li key={s.key} class={`way-seat ${s.tone ?? ""}`} data-place={s.place} data-tone={s.tone ?? ""} {...s.marks}>
             {s.onTap ? <button class="way-sit" onClick={s.onTap}>{inside}</button> : <div class="way-sit">{inside}</div>}
             {s.more}
           </li>
         );
       })}
-      {Array.from({ length: Math.max(0, 4 - seats.length) }, (_, i) => (
+      {Array.from({ length: Math.max(0, max - seats.length) }, (_, i) => (
         <li key={`empty-${i}`} class="way-seat empty"><span>{PARTY.empty}</span>{i === 0 && empty}</li>
       ))}
     </ul>

@@ -6,7 +6,7 @@ import type { KeyPair } from "../proto/crypto";
 import type { PairingLink } from "../proto/link";
 import type { Transport } from "./transport";
 
-export type DoorEnd = { ok: true; room: string; wait: boolean } | { ok: false; why: "full" | "no" | "over" | "busy" | "stopped" };
+export type DoorEnd = { ok: true; room: string; wait: boolean } | { ok: false; why: "full" | "no" | "over" | "busy" | "old" | "stopped" };
 
 const TRIES = 6, ANSWER_MS = 5000;
 
@@ -91,7 +91,7 @@ export function knock(o: {
         if (code === "bad_token") end({ ok: false, why: "over" });
         else if (code === "no_room") off();
         else if (code === "replaced") failed();
-        else end({ ok: false, why: "busy" });   // the relay speaks a newer version: opening the link again gets a newer app
+        else end({ ok: false, why: "old" });   // the relay speaks a newer version: this app has to be updated
       },
     });
   }
