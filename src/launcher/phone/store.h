@@ -26,8 +26,9 @@ void DeleteKeys(const std::wstring& dir);
 
 // The guests (section 15), beside the owner's keys and protected the same way, in <dir>\guests.bin: each one's own room,
 // tokens and device key, and who plays which team of the match that the owner's phone started.
+constexpr int kMaxSeat = 99;   // a guest's number is 1 to this
 struct Guest {
-    int seat = 0;        // its number for as long as it stays; never given to another
+    int seat = 0;        // its number for as long as it stays; given again only after all the others
     std::string name;    // "" until the player gives one
     Keys keys;           // keys.helper is the owner's: there is one PC
 };

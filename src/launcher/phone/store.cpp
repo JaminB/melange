@@ -75,7 +75,7 @@ std::vector<int> SeatsOf(const json::Value* v) {
     std::vector<int> out;
     if (v && v->IsArray())
         for (const json::Value& s : v->items)
-            if (out.size() < 3) out.push_back(s.IsInteger() && s.number >= 0 && s.number < 1e9 ? static_cast<int>(s.number) : 0);
+            if (out.size() < 3) out.push_back(s.IsInteger() && s.number >= 0 && s.number <= kMaxSeat ? static_cast<int>(s.number) : 0);
     return out;
 }
 }  // namespace
@@ -91,20 +91,20 @@ bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
     };
     if (owner.device.empty() || str(v, "owner") != OwnerMark(owner)) return false;
     Guests g;
-    if (const json::Value* n = v.Get("next"); n && n->IsInteger() && n->number >= 1 && n->number < 1e9) g.next = static_cast<int>(n->number);
+    if (const json::Value* n = v.Get("next"); n && n->IsInteger() && n->number >= 1 && n->number <= kMaxSeat) g.next = static_cast<int>(n->number);
     const json::Value* list = v.Get("guests");
     for (size_t i = 0; list && list->IsArray() && i < list->items.size() && g.list.size() < 3; ++i) {
         const json::Value& o = list->items[i];
         Guest one;
         const json::Value* seat = o.Get("seat");
         auto get = [&](const char* k, size_t len, std::string* s) { return crypto::UnB64(str(o, k), s) && s->size() == len; };
-        if (!seat || !seat->IsInteger() || seat->number < 1 || seat->number >= 1e9 || !get("room", 16, &one.keys.room) || !get("host", 32, &one.keys.host) ||
+        if (!seat || !seat->IsInteger() || seat->number < 1 || seat->number > kMaxSeat || !get("room", 16, &one.keys.room) || !get("host", 32, &one.keys.host) ||
             !get("join", 16, &one.keys.join) || !get("device", 65, &one.keys.device))
             continue;
         one.seat = static_cast<int>(seat->number);
         one.name = str(o, "name");
         one.keys.helper = owner.helper;
-        if (g.next <= one.seat) g.next = one.seat + 1;
+        if (g.next <= one.seat) g.next = one.seat % kMaxSeat + 1;
         g.list.push_back(std::move(one));
     }
     g.match = str(v, "match");

@@ -3762,7 +3762,7 @@ void TestSeatTurns() {
     r.Start();
     r.Say(MentatFor("3:7", "ordering", 0, "[0,2]"));
     Expect(B(P(r.Last(r.ownerOut, "turn")), "yours") && !r.Last(r.ownerOut, "puzzle").empty(), "seats: the owner plays the first phone team");
-    Expect(B(P(r.Last(r.guestOut, "status")), "controller") && !B(P(r.Last(r.guestOut, "turn")), "yours") && r.Last(r.guestOut, "puzzle").empty() &&
+    Expect(!B(P(r.Last(r.guestOut, "status")), "controller") && !r.Last(r.guestOut, "state").empty() && !r.Last(r.guestOut, "turn").empty() && !B(P(r.Last(r.guestOut, "turn")), "yours") && r.Last(r.guestOut, "puzzle").empty() &&
                r.Last(r.guestOut, "options").empty(), "seats: a guest with no team watches: the match, and no puzzle or options");
     Expect(r.Send(r.guest, order("a", "3:7")) == "not_your_turn" && r.Send(r.guest, order("b", "next")) == "not_your_turn" &&
                r.Send(r.guest, R"({"type":"answer","id":"c","turn":"3:7","uci":"e1d2"})") == "not_your_turn" && r.game.calls.empty(),
@@ -3784,7 +3784,7 @@ void TestSeatTurns() {
 
     r.ownerOut.clear();
     r.Say(MentatFor("3:8", "ordering", 2, "[0,2]"));
-    Expect(B(P(r.Last(r.guestOut, "turn")), "yours") && !r.Last(r.guestOut, "puzzle").empty() && !r.Last(r.guestOut, "options").empty(),
+    Expect(B(P(r.Last(r.guestOut, "status")), "controller") && B(P(r.Last(r.guestOut, "turn")), "yours") && !r.Last(r.guestOut, "puzzle").empty() && !r.Last(r.guestOut, "options").empty(),
            "seats: the second person plays the second phone team");
     Expect(!B(P(r.Last(r.ownerOut, "turn")), "yours") && r.Last(r.ownerOut, "puzzle").empty() && r.Last(r.ownerOut, "options").empty(),
            "seats: and the owner hears only that the turn is another's");

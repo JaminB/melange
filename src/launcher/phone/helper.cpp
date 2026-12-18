@@ -498,7 +498,7 @@ private:
         }
         if (type == "seat.remove") {
             const json::Value* s = m.Get("seat");
-            Phone* p = s && s->IsInteger() && s->number >= 1 && s->number < 1e9 ? FindSeat(static_cast<int>(s->number)) : nullptr;
+            Phone* p = s && s->IsInteger() && s->number >= 1 && s->number <= kMaxSeat ? FindSeat(static_cast<int>(s->number)) : nullptr;
             if (!p) return "bad_seat";
             Log("the owner's phone removed a guest");
             Remove(*p);
@@ -589,7 +589,9 @@ private:
             p.gone = true;
             return;
         }
-        p.seat = kept_.next++;
+        while (FindSeat(kept_.next)) kept_.next = kept_.next % kMaxSeat + 1;   // a number comes round again only after all the others
+        p.seat = kept_.next;
+        kept_.next = kept_.next % kMaxSeat + 1;
         guests_.push_back(std::move(invite_));
         inviteQr_.clear();
         if (!StoreGuests()) Log("could not save a guest");
@@ -649,7 +651,7 @@ private:
             return out;
         }
         for (const json::Value& s : list->items) {
-            const int seat = s.IsInteger() && s.number >= 1 && s.number < 1e9 ? static_cast<int>(s.number) : 0;
+            const int seat = s.IsInteger() && s.number >= 1 && s.number <= kMaxSeat ? static_cast<int>(s.number) : 0;
             const Phone* p = seat ? FindSeat(seat) : nullptr;
             if (!seat || std::find(out.seats.begin(), out.seats.end(), seat) != out.seats.end()) out.code = "bad_request";
             else if ((!p || !p->link->Here()) && out.code.empty()) out.code = "bad_seat";

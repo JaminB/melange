@@ -151,7 +151,7 @@ bool Brain::Controller() const { return InMatch() && !team_.empty() && !mentatMi
 
 void Brain::SendStatus(bool force) {
     jm::Obj o;
-    o.Str("type", "status").Str("game", Game()).Bool("controller", Shown());
+    o.Str("type", "status").Str("game", Game()).Bool("controller", Controller());
     if (!problem_.empty()) o.Str("message", problem_);
     if (directOffered_) o.Bool("direct", true);
     if (videoOffered_) o.Bool("video", true);
