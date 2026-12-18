@@ -47,7 +47,7 @@ test("which side a link opens: a lobby's is the own PC's, also in a tab and on a
 });
 
 /** What each try meets. An object: the door's word; "silent": none. */
-type Try = object | "silent" | "replaced" | "pc-off" | "no_room" | "bad_token" | "offline" | "refuse";
+type Try = object | "silent" | "replaced" | "pc-off" | "no_room" | "bad_token" | "version" | "offline" | "refuse";
 /** The door's room with time turned by hand: `ring` sets off the next timer. */
 async function doorRig(plan: Try[], { visible = () => true, random = () => 0.5 } = {}) {
   const identity = await generateKeyPair(), states: string[] = [], timers: { f: () => void; ms: number }[] = [], devices: string[] = [];
@@ -73,7 +73,7 @@ async function doorRig(plan: Try[], { visible = () => true, random = () => 0.5 }
           queueMicrotask(() => {
             if (now === "pc-off") return e.down(true);
             if (now === "offline") return e.down(false);
-            if (now === "no_room" || now === "bad_token") { e.down(false); return e.problem(now); }
+            if (now === "no_room" || now === "bad_token" || now === "version") { e.down(false); return e.problem(now); }
             e.up();
             if (now === "replaced") e.problem("replaced");
           });
@@ -122,6 +122,14 @@ test("door: replaced, it tries again after 1 to 3 s with a new client, and stops
   await late.ring();
   await until(() => late.end(), "in at last");
   assert.deepEqual(late.end(), { ok: true, room: ROOM, wait: true });
+});
+
+test("door: a relay that wants a newer app is no busy door", async () => {
+  const d = await doorRig(["version"]);
+  await until(() => d.end(), "the end");
+  assert.deepEqual(d.end(), { ok: false, why: "old" });
+  assert.equal(d.made(), 1, "no second try");
+  assert.equal(d.timers.length, 0);
 });
 
 test("door: no answer in 5 s is a try; an unsigned refusal, and an answer that makes no sense, are no answers", async () => {

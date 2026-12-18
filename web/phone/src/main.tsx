@@ -120,8 +120,16 @@ const visit: Visit | null = visiting ? {
 const toVisit = !visiting && holds(away) ? () => { setStaying(false); reopen(); } : undefined;
 
 const root = document.getElementById("app")!;
-const land = (page: LandingPage, yes: () => void, no: () => void, again?: () => void) =>
+const land = (page: LandingPage, yes: () => void, no: () => void, again?: () => void) => {
+  document.getElementById("juice")?.remove();   // the app's own buttons, when the door comes after it
   render(<main><Landing page={page} yes={yes} no={no} again={again} /></main>, root);
+};
+
+/** A newer app, then the same link again: it was said yes to already. */
+async function update(link: PairingLink) {
+  await navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+  follow(`#p=3&r=${link.r}&h=${link.h}&s=${link.s}&j=${link.j}&g=1`);
+}
 
 /** At a party's door until it has an answer (app/door.ts). Let in or to wait, this phone has a room of its own there, which is
  *  a visit like any other. The key is kept before the first knock: every try is the same phone to the PC. */
@@ -143,7 +151,8 @@ async function knockAt(link: PairingLink) {
     });
     const end = await visitor.done;
     if (!end.ok) {
-      if (end.why !== "stopped") show(end.why, back, end.why === "over" ? undefined : () => void knockAt(link));
+      if (end.why === "stopped") return;
+      show(end.why, back, end.why === "over" ? undefined : end.why === "old" ? () => void update(link) : () => void knockAt(link));
       return;
     }
     const j = b64(await pairedJoin(identity.privateKey, unb64(link.h, 65)!));
@@ -157,7 +166,16 @@ async function knockAt(link: PairingLink) {
 }
 
 if (lobby) {
-  land({ kind: "lobby", pc: holds(own), tab, lobby }, () => { keepLobby(lobby); setStaying(holds(away)); reopen(); }, () => reopen());
+  // The PC is looked for while the question is on the screen. Nothing is asked of it before the yes.
+  const ask = () => {
+    const { link, problem } = session.view, online = link === "ready" ? true : link === "no-pc" || problem ? false : undefined;
+    land({ kind: "lobby", pc: holds(own), tab, lobby, online }, () => { keepLobby(lobby); setStaying(holds(away)); reopen(); }, () => reopen());
+  };
+  ask();
+  if (holds(own)) {
+    session.subscribe(ask);
+    void session.start();
+  }
 } else if (asks) {
   const to = parseLink(asks), was = away.paired ?? away.pending;
   land({ kind: "party", own: holds(own), replaces: !!was && to.ok && was.h !== to.link.h }, () => follow(asks), () => reopen());
