@@ -30,6 +30,7 @@
 #include "launcher/phone/helper.h"
 #include "launcher/phone/log.h"
 #include "launcher/phone/pc_game.h"
+#include "launcher/phone/phone_link.h"
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
 #include "launcher/phone/social.h"
@@ -2932,6 +2933,7 @@ struct FakeOasis {
     oa::ChannelId stateCh = 0, remoteCh = 0;
     bool local = false;   // it has local.* (section 14); with peopleMax 0 it takes one person
     int peopleMax = 4;
+    std::string lobby;     // what lobby.status says; "" at the start: a game without lobbies
     std::string localStatus = R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":false,"op":null})";
     static inline FakeOasis* now = nullptr;   // the methods stay registered when a test is over
 
@@ -2949,7 +2951,8 @@ struct FakeOasis {
             return;
         }
         g.calls.push_back(m + " " + std::string(c.paramsJson));
-        if (m == "local.status") r.json = g.localStatus;
+        if (m == "lobby.status") r.json = g.lobby;
+        else if (m == "local.status") r.json = g.localStatus;
         else if (m == "local.options")
             r.json = R"({"v":1,"ready":true,"code":"","modes":[{"id":"s","title":"Standard","blurb":""}],"left":[],"maps":[],"wormsMax":8,"wormsTotal":16)" +
                      (g.peopleMax ? ",\"peopleMax\":" + std::to_string(g.peopleMax) : std::string()) + "}";
@@ -2975,6 +2978,8 @@ struct FakeOasis {
         now = this;
         if (local)
             for (const char* m : {"local.options", "local.status", "local.start", "local.end"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
+        if (!lobby.empty())
+            for (const char* m : {"lobby.status", "lobby.join"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         for (const char* m : {"mod.mentat.state", "mod.mentat.options", "mod.mentat.order", "mod.mentat.answer", "mod.mentat.terrain", "lua.eval", "ini.set", "mods.setEnabled"})
             oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         oc::Config cfg;
@@ -4920,6 +4925,548 @@ void TestGuests(const std::wstring& dir) {
     oc::Stop();
     relay.Stop();
 }
+
+std::string HelloOf(const cr::KeyPair& device, const std::string& secret, int direct = -1) {
+    cr::KeyPair eph;
+    cr::Generate(&eph);
+    const std::string nonce = cr::Random(16);
+    jm::Obj o;
+    o.Int("v", 1).Str("device", cr::B64(device.pub)).Str("eph", cr::B64(eph.pub)).Str("nonce", cr::B64(nonce))
+        .Str("pair", cr::B64(cr::Hmac(secret, "melange-pair-v1" + device.pub + eph.pub + nonce)));
+    if (direct >= 0) o.Int("direct", direct);
+    return std::string(1, 1) + o.End();
+}
+
+// The door's link by itself: who is answered, and how many are heard.
+void TestDoorLink() {
+    ph::HelperConfig cfg;
+    cfg.appUrl = "https://app.example";
+    std::vector<std::pair<std::string, uint64_t>> knocks;
+    ph::PhoneLink::Hooks h;
+    int apps = 0;
+    h.app = [&](const std::string&) { ++apps; };
+    h.paired = [&](const std::string&) { ++apps; };
+    h.save = [&] { ++apps; };
+    h.knock = [&](const std::string& device, uint64_t gen) { knocks.push_back({device, gen}); };
+    ph::PhoneLink door(cfg, ph::Role::Door, h);
+    ph::NewKeys(&door.keys);
+    const std::string secret = cr::Random(16), join = door.keys.join;
+    door.OpenDoor(secret, GetTickCount64() + 60000);
+    const Link link(door.Code());
+    Expect(door.Code().rfind("https://app.example/#p=3&r=", 0) == 0 && Has(door.Code(), "&g=1") && link.secret == secret && link.room == door.keys.room, "door: a link of its own kind: " + door.Code());
+    auto frame = [&](const std::string& f) { door.OnRelay(0, {ph::Relay::Event::Kind::Frame, false, f}); };
+    cr::KeyPair a, b;
+    cr::Generate(&a), cr::Generate(&b);
+    frame(HelloOf(a, secret));
+    frame(std::string(1, 2) + std::string(60, 'x'));
+    frame(HelloOf(b, secret));
+    Expect(knocks.size() == 2 && knocks[0].first == a.pub && knocks[1].first == b.pub && apps == 0, "door: two phones knock, and nothing else is read");
+    Expect(!door.Answer(knocks[0].second, "{}") && door.Answer(knocks[1].second, "{}"), "door: the answer for the first does not go to the second");
+    Expect(door.keys.device.empty() && door.keys.join == join && door.CodeOpen(), "door: it keeps no phone, and its secret is not spent");
+    door.OnRelay(0, {ph::Relay::Event::Kind::Peer, true, {}});
+    Expect(!door.Answer(knocks[1].second, "{}"), "door: nor to whoever comes after them");
+    for (int i = 0; i < 8; ++i) frame(HelloOf(a, secret));
+    Expect(knocks.size() == 4, "door: four hellos at once, the rest are not heard: " + std::to_string(knocks.size()));
+
+    cfg.doorHelloMs = 1;
+    ph::PhoneLink shut(cfg, ph::Role::Door, h);
+    ph::NewKeys(&shut.keys);
+    knocks.clear();
+    shut.OpenDoor(secret, GetTickCount64() - 1);
+    shut.OnRelay(0, {ph::Relay::Event::Kind::Frame, false, HelloOf(a, secret)});
+    shut.OpenDoor(secret, GetTickCount64() + 60000);
+    shut.OnRelay(0, {ph::Relay::Event::Kind::Frame, false, HelloOf(a, cr::Random(16))});
+    Expect(knocks.empty(), "door: nobody after its time, nor with another secret");
+}
+
+void TestDoorStore(const std::wstring& dir) {
+    const std::wstring at = dir + L"\\door-store", file = at + L"\\guests.bin";
+    ph::Keys owner;
+    cr::KeyPair phone, visitor;
+    cr::Generate(&phone), cr::Generate(&visitor);
+    ph::NewKeys(&owner);
+    owner.device = phone.pub;
+    ph::Guests g, back;
+    ph::NewKeys(&g.door.keys);
+    g.door.secret = cr::Random(16);
+    g.door.until = ph::UnixMs() + 3600000;
+    g.door.knocks = 5;
+    g.door.no = {cr::Sha256("somebody")};
+    ph::Guest w{7, 0, "Robin", {}};
+    ph::NewKeys(&w.keys);
+    w.keys.device = visitor.pub;
+    g.door.waiting.push_back(w);
+    Expect(ph::SaveGuests(at, owner, g) && ph::LoadGuests(at, owner, &back), "door: kept with no guest at all");
+    const ph::Door& d = back.door;
+    Expect(back.list.empty() && d.Open() && d.keys.room == g.door.keys.room && d.keys.host == g.door.keys.host && d.keys.join == g.door.keys.join && d.secret == g.door.secret && d.until == g.door.until &&
+               d.knocks == 5 && d.no == g.door.no && d.waiting.size() == 1 && d.waiting[0].seat == 7 && d.waiting[0].name == "Robin" && d.waiting[0].keys.room == w.keys.room &&
+               d.waiting[0].keys.join == ph::PairedJoin(visitor, owner.helper.pub), "door: all of it, and the visitor's token is worked out");
+    auto text = [&] {
+        std::string blob, plain;
+        L::ReadAll(file, &blob);
+        cr::Unprotect(blob, &plain);
+        return plain;
+    };
+    const json::Value v = P(text());
+    Expect(v.Get("guests") && v.Get("guests")->items.empty() && v.Get("door") && !Has(text(), cr::B64(d.waiting[0].keys.join)), "door: an older helper, which reads `guests`, finds nobody");
+    g.door.until = ph::UnixMs() + 100ull * 3600000;
+    ph::SaveGuests(at, owner, g);
+    ph::LoadGuests(at, owner, &back);
+    Expect(back.door.until <= ph::UnixMs() + ph::kDoorMs && back.door.until > ph::UnixMs() + ph::kDoorMs - 60000, "door: never open for more than 12 hours from now");
+    std::string plain = text(), blob;
+    const size_t s = plain.find("\"secret\":\"");
+    plain.replace(s, 16, "\"secret\":\"short\"");
+    cr::Protect(plain, &blob);
+    L::WriteAtomic(file, blob);
+    back = {};
+    Expect(!ph::LoadGuests(at, owner, &back) || !back.door.Open(), "door: one that cannot be read whole is none");
+    g.door = {};
+    Expect(ph::SaveGuests(at, owner, g) && !L::FileExists(file), "door: closed, nothing is kept");
+}
+
+// A party's door (section 15), against the running helper.
+void TestDoor(const std::wstring& dir) {
+    FakeRelay relay;
+    FakeOasis oasis;
+    oasis.local = true;
+    const std::string noLobby = R"({"state":"menu","lobbyId":null,"isHost":false,"members":[]})";
+    oasis.lobby = noLobby;
+    const std::string menuState = R"({"v":1,"phase":"waiting","yours":false,"msLeft":0,"phones":{}})";
+    oasis.state = menuState;
+    Expect(relay.Start() && oasis.Start(), "door: the stand-ins listen");
+    const std::wstring game = dir + L"\\game3", data = dir + L"\\data3";
+    L::MakeDirs(game + L"\\Melange");
+    L::WriteAtomic(game + L"\\Melange.ini", "[Oasis]\r\nEnabled=1\r\nAutoStart=1\r\n");
+    L::WriteAtomic(game + L"\\Melange\\oasis_url.txt", oc::LaunchUrl());
+    ph::HelperConfig cfg;
+    cfg.dataDir = data;
+    cfg.gameDir = game;
+    cfg.appUrl = "https://app.example/";
+    cfg.relayUrl = "ws://127.0.0.1:" + std::to_string(relay.port);
+    cfg.puzzles = kPack;
+    cfg.names.mutex = L"Local\\Melange-Phone-Test3-" + std::to_wstring(GetCurrentProcessId());
+    cfg.names.quit = cfg.names.mutex + L"-Quit";
+    cfg.autostart = [](bool) {};
+    cfg.gameRunning = [] { return true; };
+    cfg.startGame = [] {};
+    cfg.tickMs = 20;
+    cfg.social.lobbyMs = 100;
+    cfg.social.localOptionsMs = 200;
+    cfg.doorHelloMs = 5;
+    std::atomic<int> directs{0};
+    cfg.direct = [&]() -> std::unique_ptr<ph::DirectPeer> {
+        ++directs;
+        return std::make_unique<FakeDirectPeer>(std::make_shared<FakeWire>());
+    };
+    std::atomic<bool> stop{false}, publish{true};
+    auto run = [&] { return std::thread([&] { ph::RunHelper(cfg, stop); }); };
+    auto status = [&] { return P(ph::ReadStatus(data)); };
+    std::mutex snapMx;
+    const std::string menu = R"({"available":true,"matchSerial":4,"match":{"inMatch":false}})";
+    std::string snapshot = menu;
+    std::thread pump([&] {
+        while (publish) {
+            {
+                std::lock_guard lk(snapMx);
+                oa::Publish(oasis.stateCh, snapshot);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    });
+    auto play = [&](const std::string& snap, const std::string& local, const std::string& mentat) {
+        {
+            std::lock_guard lk(oasis.mx);
+            oasis.state = mentat;
+            oasis.localStatus = local;
+        }
+        std::lock_guard lk(snapMx);
+        snapshot = snap;
+    };
+    int ids = 0;
+    auto ask = [&](FakePhone& p, const std::string& type, const std::string& fields = "") {
+        const std::string id = "d" + std::to_string(++ids);
+        p.mark = p.seen.size();
+        p.Send(R"({"type":")" + type + R"(","id":")" + id + "\"" + (fields.empty() ? "" : "," + fields) + "}");
+        for (;;) {
+            const std::string m = p.Next("ack");
+            if (m.empty() || S(P(m), "re") == id) return m.empty() ? std::string("(no ack)") : S(P(m), "code");
+        }
+    };
+    auto until = [&](FakePhone& p, const std::string& type, const std::function<bool(const json::Value&)>& good) {
+        for (size_t i = p.seen.size(); i-- > p.mark;) {
+            json::Value v = P(p.seen[i]);
+            if (S(v, "type") != type) continue;
+            if (good(v)) return v;
+            break;
+        }
+        for (int i = 0; i < 200; ++i) {
+            const std::string m = p.Next(type);
+            if (m.empty()) break;
+            json::Value v = P(m);
+            if (good(v)) return v;
+        }
+        return json::Value{};
+    };
+    auto find = [](const json::Value* list, int n) -> const json::Value* {
+        for (size_t i = 0; list && list->IsArray() && i < list->items.size(); ++i)
+            if (N(list->items[i], "seat") == n) return &list->items[i];
+        return nullptr;
+    };
+    auto knocksOf = [](const json::Value& seats) { return seats.Get("party") ? seats.Get("party")->Get("knocks") : nullptr; };
+    auto refused = [&](const std::string& room, const std::string& token) {
+        return WaitFor([&] {
+            FakePhone p;
+            return !p.Join(cfg.relayUrl, room, token);
+        });
+    };
+    struct Visitor {
+        FakePhone ph;
+        std::string own, room;
+    };
+    std::string secrets;   // everything that must never be in the log
+    auto visitor = [&] {
+        auto v = std::make_unique<Visitor>();
+        v->ph.steady = true;
+        cr::Generate(&v->ph.key);
+        return v;
+    };
+    // At the door: what it says, and the phone has left again.
+    auto knock = [&](Visitor& v, const Link& door) {
+        v.ph.ws.Close();
+        v.own = ph::PairedJoin(v.ph.key, door.helperPub);
+        if (!v.ph.Join(cfg.relayUrl, door.room, door.j)) return std::string("(no room)");
+        if (const std::string e = v.ph.Hello(door.helperPub, door.secret); !e.empty()) return "(" + e + ")";
+        const std::string m = v.ph.Next("door");
+        v.ph.ws.Close();
+        if (const std::string r = Str64(S(P(m), "r")); !r.empty()) v.room = r;
+        v.ph.seen.clear();
+        v.ph.mark = 0;
+        return m;
+    };
+    auto in = [&](Visitor& v, const Link& door) {
+        v.ph.ws.Close();
+        v.ph.seen.clear();
+        v.ph.mark = 0;
+        return WaitFor([&] { return v.ph.Join(cfg.relayUrl, v.room, v.own) && v.ph.Hello(door.helperPub, "").empty(); });
+    };
+    auto waits = [](const std::string& m) { return B(P(m), "ok") && B(P(m), "wait"); };
+    auto code = [](const std::string& m) { return B(P(m), "ok") ? std::string("ok") : P(m).IsObject() ? S(P(m), "code") : m; };
+    auto drained = [&](FakePhone& p) {
+        p.Send(R"({"type":"ping","t":1})");
+        p.Next("pong");
+        std::string all;
+        for (const std::string& m : p.seen) all += m + "\n";
+        p.seen.clear();
+        p.mark = 0;
+        return all;
+    };
+    auto any = [](const json::Value&) { return true; };
+
+    // ---- the owner
+    ph::WriteRequest(data, "pair");
+    std::thread helper = run();
+    std::string url;
+    Expect(WaitFor([&] { return B(status(), "online") && !(url = S(status(), "link")).empty() && S(status(), "game") == "menu"; }), "door: the owner's code");
+    auto pairOwner = [&](const std::string& with) {
+        auto o = visitor();
+        const Link l(with);
+        o->room = l.room, o->own = ph::PairedJoin(o->ph.key, l.helperPub);
+        Expect(WaitFor([&] { return o->ph.Join(cfg.relayUrl, l.room, l.j); }) && o->ph.Hello(l.helperPub, l.secret).empty(), "door: an owner's phone");
+        o->ph.Send(R"({"type":"sync"})");
+        o->ph.Next("status");
+        return o;
+    };
+    auto owner = pairOwner(url);
+    const Link pc(url);
+    Expect(in(*owner, pc), "door: with its own token");
+    owner->ph.Send(R"({"type":"sync"})");
+    json::Value seats = until(owner->ph, "seats", [](const json::Value& v) { return B(v, "can"); });
+    Expect(B(seats, "doors") && !seats.Get("party"), "door: none is open, and the phone hears that one may be");
+
+    // ---- it opens
+    auto& o = owner->ph;
+    auto openDoor = [&](FakePhone& p) {
+        Expect(ask(p, "seat.door", R"("open":true)") == "ok", "door: opened");
+        p.Send(R"({"type":"sync"})");   // what did not change is not sent by itself
+        const json::Value s = until(p, "seats", [](const json::Value& v) { return v.Get("party") && v.Get("party")->Get("link"); });
+        const std::string link = s.Get("party") ? S(*s.Get("party"), "link") : std::string();
+        const Link l(link);
+        secrets += cr::B64(l.secret) + " " + cr::B64(l.j) + " ";
+        Expect(WaitFor([&] {
+                   std::lock_guard lk(relay.mx);
+                   return !relay.rooms["/r/" + cr::B64(l.room)].joinHash.empty();
+               }), "door: its room is there");
+        return std::pair{link, s};
+    };
+    Expect(ask(o, "seat.door") == "bad_request" && ask(o, "seat.door", R"("open":1)") == "bad_request" && ask(o, "seat.door", R"("open":false)") == "ok", "door: closed already is closed");
+    const auto [link1, with1] = openDoor(o);
+    const Link door(link1);
+    const json::Value* party = with1.Get("party");
+    Expect(link1.rfind("https://app.example/#p=3&r=", 0) == 0 && Has(link1, "&g=1") && party && party->Get("qr")->items.size() >= 21 && N(*party, "msLeft") > 11.9 * 3600000 && N(*party, "msLeft") <= 12.0 * 3600000 &&
+               party->Get("knocks")->items.empty(), "door: a link for a party, for 12 hours: " + link1);
+    Expect(door.room != pc.room && door.helperPub == pc.helperPub && openDoor(o).first == link1, "door: open already, it keeps its link");
+
+    // ---- phones at it
+    auto anna = visitor(), ben = visitor(), cleo = visitor(), dora = visitor();
+    const std::string forAnna = knock(*anna, door), forBen = knock(*ben, door), room = anna->room;
+    Expect(waits(forAnna) && waits(forBen) && anna->room.size() == 16 && anna->room != ben->room && anna->room != door.room, "door: two phones, one link, two rooms");
+    Expect(forAnna == R"({"type":"door","ok":true,"r":")" + cr::B64(room) + R"(","wait":true})", "door: the answer says no more than that: " + forAnna);
+    Expect(waits(knock(*anna, door)) && anna->room == room, "door: the same phone again has the same room");
+    seats = until(o, "seats", [&](const json::Value& v) { return knocksOf(v) && knocksOf(v)->items.size() == 2; });
+    Expect(!seats.IsNull() && seats.Get("list")->items.empty() && N(knocksOf(seats)->items[0], "seat") == 1 && S(knocksOf(seats)->items[0], "label").empty() && !B(knocksOf(seats)->items[0], "online"),
+           "door: the owner sees two at the door, and nobody in");
+    
+    // Anna waits in her room while a match is on.
+    const std::string inMatch = R"({"available":true,"matchSerial":5,"match":{"inMatch":true,"attract":false,"online":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","active":true},{"slot":2,"name":"B","active":true}],"worms":[]})";
+    const std::string theirs = R"({"v":1,"state":"match","match":"77-1","ours":false,"online":false,"played":true,"op":null})";
+    const std::string idle = R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":true,"op":null})";
+    play(inMatch, theirs, MentatFor("5:1", "ordering", 0, "[0]"));
+    Expect(WaitFor([&] { return S(status(), "game") == "match"; }), "door: a match is on");
+    anna->ph.keep = 3;   // as a phone with a direct connection would say
+    Expect(in(*anna, door), "door: she joins with the token she worked out");
+    anna->ph.keep = -1;
+    anna->ph.Send(R"({"type":"sync","app":"0.1.0"})");
+    const json::Value me = until(anna->ph, "guest", any);
+    Expect(N(me, "seat") == 1 && B(me, "waiting") && !B(me, "playing") && !B(me, "match") && S(me, "label").empty() && !me.Get("over"), "door: she hears that she waits");
+    Expect(ask(anna->ph, "seat.name", R"("name":"Anna")") == "ok", "door: she may say her name");
+    Expect(!until(o, "seats", [&](const json::Value& v) { const json::Value* k = find(knocksOf(v), 1); return k && S(*k, "label") == "Anna" && B(*k, "online"); }).IsNull(), "door: which the owner sees");
+    const int before = directs;
+    for (const char* type : {"order", "answer", "video", "icons", "warmup", "warmup.answer", "seat.door", "seat.admit", "seat.invite", "seat.remove", "seat.wish", "seat.ready", "table.deal", "local.start",
+                             "lobby.join", "game", "rtc.offer", "rtc.ice"})
+        Expect(ask(anna->ph, type, R"("seat":1,"open":true,"on":true,"n":4,"sdp":"m=video","turn":"5:1","weapon":"Bazooka","want":["x"],"action":"start","rev":1)") == "not_allowed",
+               std::string("door: refused: ") + type);
+    anna->ph.Send(R"({"type":"rtc.offer","n":5,"sdp":"m=video"})");
+    anna->ph.Send(R"({"type":"sync"})");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));   // a poll of the game, and a second sync
+    const std::string heard = drained(anna->ph);
+    bool only = !heard.empty();
+    for (size_t from = 0, to; (to = heard.find('\n', from)) != std::string::npos; from = to + 1) {
+        const std::string type = S(P(heard.substr(from, to - from)), "type");
+        only &= type == "guest" || type == "ack" || type == "pong";
+    }
+    Expect(only && !Has(heard, R"("match":true)"), "door: she hears nothing of the match, the PC or the others: " + heard);
+    Expect(directs == before, "door: no direct connection was made for her");
+
+    // ---- full, and sent away
+    Expect(waits(knock(*cleo, door)) && code(knock(*dora, door)) == "full", "door: the fourth finds it full");
+    Expect(in(*ben, door), "door: Ben waits too");
+    Expect(ask(o, "seat.remove", R"("seat":9)") == "bad_seat" && ask(o, "seat.remove", R"("seat":2)") == "ok", "door: not him");
+    const json::Value bye = until(ben->ph, "guest", [](const json::Value& v) { return v.Get("over") != nullptr; });
+    Expect(S(bye, "over") == "no" && B(bye, "waiting") && refused(ben->room, ben->own), "door: he hears it, and his room is closed");
+    Expect(code(knock(*ben, door)) == "no", "door: and is not asked about again");
+    Expect(ask(o, "seat.admit") == "bad_request", "door: let in whom?");
+
+    // ---- let in
+    Expect(ask(o, "seat.admit", R"("seat":2)") == "bad_seat" && ask(o, "seat.admit", R"("seat":1,"instead":"x")") == "bad_request", "door: nobody there with that number");
+    drained(anna->ph);
+    Expect(ask(o, "seat.admit", R"("seat":1)") == "ok", "door: Anna is let in");
+    until(anna->ph, "state", any);
+    const json::Value first = P(anna->ph.seen.empty() ? "" : anna->ph.seen[0]);
+    Expect(S(first, "type") == "guest" && !first.Get("waiting") && B(first, "match") && N(first, "seat") == 1, "door: she hears that first, then what a guest is told");
+    Expect(!anna->ph.seen.empty() && S(P(anna->ph.seen.back()), "type") == "state", "door: the match too");
+    seats = until(o, "seats", [&](const json::Value& v) { return find(v.Get("list"), 1) != nullptr; });
+    Expect(!seats.IsNull() && !find(knocksOf(seats), 1) && S(*find(seats.Get("list"), 1), "label") == "Anna", "door: she is in the list and not at the door");
+    anna->ph.Send(R"({"type":"rtc.offer","n":6,"sdp":"m=video"})");
+    Expect(!anna->ph.Next("rtc.answer").empty() && directs == before + 1, "door: now a direct connection is hers");
+    const std::string back = knock(*anna, door);
+    Expect(B(P(back), "ok") && !B(P(back), "wait") && anna->room == room, "door: with the link again she is sent to her room at once: " + back);
+
+    // ---- the helper starts again
+    Expect(in(*cleo, door) && ask(cleo->ph, "seat.name", R"("name":"anna")") == "ok" && S(until(cleo->ph, "guest", [](const json::Value& v) { return !S(v, "name").empty(); }), "label") == "anna 2",
+           "door: a name that is taken is told apart");
+    Expect(ph::StopHelper(cfg.names), "door: the helper stops");
+    helper.join();
+    std::string blob, kept;
+    L::ReadAll(data + L"\\guests.bin", &blob);
+    cr::Unprotect(blob, &kept);
+    const json::Value file = P(kept);
+    Expect(file.Get("guests") && file.Get("guests")->items.size() == 1 && N(file.Get("guests")->items[0], "seat") == 1 && file.Get("door") && file.Get("door")->Get("waiting")->items.size() == 1 &&
+               file.Get("door")->Get("no")->items.size() == 1 && N(*file.Get("door"), "knocks") == 3, "door: in the file only Anna is a guest");
+    helper = run();
+    Expect(WaitFor([&] { return B(status(), "online"); }) && in(*owner, pc), "door: and starts");
+    o.Send(R"({"type":"sync"})");
+    seats = until(o, "seats", [&](const json::Value& v) { return find(knocksOf(v), 3) && find(v.Get("list"), 1); });
+    Expect(!seats.IsNull() && S(*seats.Get("party"), "link") == link1 && seats.Get("list")->items.size() == 1 && S(*find(knocksOf(seats), 3), "name") == "anna", "door: open as before, with the same one at it");
+    Expect(in(*cleo, door), "door: who finds the way to her room");
+    cleo->ph.Send(R"({"type":"sync"})");
+    Expect(B(until(cleo->ph, "guest", any), "waiting") && ask(cleo->ph, "warmup") == "not_allowed", "door: and waits still");
+    Expect(code(knock(*ben, door)) == "no", "door: who was sent away is still not asked about");
+
+    // ---- a full list
+    Expect(in(*anna, door) && waits(knock(*dora, door)) && in(*dora, door), "door: Dora is at it");
+    Expect(WaitFor([&] { const json::Value v = status(); return v.Get("guests") && v.Get("guests")->items.size() == 1 && v.Get("guests")->items[0].string == "Anna"; }) &&
+               !Has(ph::ReadStatus(data), "#p="), "door: the launcher hears of Anna, not of the two who wait, nor of the link");
+
+    // ---- a lobby on the network: its link is the owner's alone
+    auto setLobby = [&](const std::string& json) {
+        std::lock_guard lk(oasis.mx);
+        oasis.lobby = json;
+    };
+    drained(anna->ph), drained(dora->ph);
+    setLobby(R"({"state":"hosting","lobbyId":"109775241234567890","isHost":true,"members":[{"id":"11","name":"Me","ready":false,"self":true,"host":true}]})");
+    const json::Value lobby = until(o, "lobby", [](const json::Value& v) { return v.Get("link") != nullptr; });
+    Expect(B(lobby, "links") && S(lobby, "state") == "hosting" && !lobby.IsNull() && S(*lobby.Get("link"), "link") == "https://app.example/#p=4&l=109775241234567890" && lobby.Get("link")->Get("qr")->items.size() >= 21,
+           "lobby: the owner's phone has its link");
+    for (Visitor* v : {anna.get(), dora.get()}) {
+        Expect(ask(v->ph, "lobby.join", R"("lobby":"109775241234567890")") == "not_allowed", "lobby: neither a guest nor who waits may join one");
+        v->ph.Send(R"({"type":"sync"})");
+        until(v->ph, "guest", any);
+        const std::string got = drained(v->ph);
+        Expect(Has(got, R"("type":"guest")") && !Has(got, R"("type":"lobby")") && !Has(got, "109775241234567890") && !Has(got, "#p="), "lobby: nor do they hear of it: " + got);
+    }
+    {
+        std::lock_guard lk(oasis.mx);
+        Expect(std::none_of(oasis.calls.begin(), oasis.calls.end(), [](const std::string& c) { return c.rfind("lobby.join", 0) == 0; }), "lobby: nothing of that reached the game");
+    }
+    setLobby(noLobby);
+    Expect(!until(o, "lobby", [](const json::Value& v) { return S(v, "state") == "none" && !v.Get("link"); }).IsNull(), "lobby: closed, the link is gone");
+    Expect(ask(o, "seat.admit", R"("seat":3,"instead":1)") == "ok", "door: with a seat free");
+    Expect(ask(o, "seat.invite") == "ok" && !until(o, "seats", [](const json::Value& v) { return v.Get("code") != nullptr; }).IsNull(), "door: a code beside it");
+    auto hugo = visitor();
+    Expect(waits(knock(*hugo, door)), "door: Hugo is behind her");
+    Expect(ask(o, "seat.admit", R"("seat":4)") == "ok", "door: the third");
+    seats = until(o, "seats", [](const json::Value& v) { return v.Get("list")->items.size() == 3; });
+    Expect(!seats.IsNull() && find(seats.Get("list"), 1) && !seats.Get("code") && seats.Get("party"), "door: nobody was removed for nothing; the code for one more is over, the door is not");
+    auto emil = visitor(), finn = visitor();
+    Expect(code(knock(*emil, door)) == "full", "door: full with three who are here");
+
+    // Dora plays, and goes: she still has her seat.
+    Expect(ask(o, "local.start", R"("skill":1,"worms":2,"mode":"","map":"","opponents":1,"guests":[4],"replace":"77-1")") == "ok", "door: a match with Dora");
+    dora->ph.ws.Close();
+    Expect(!until(o, "seats", [&](const json::Value& v) { const json::Value* s = find(v.Get("list"), 4); return s && !B(*s, "online"); }).IsNull(), "door: who is away now");
+    Expect(code(knock(*emil, door)) == "full", "door: a match that is being started counts");
+    std::string next = inMatch;
+    next.replace(next.find("\"matchSerial\":5"), 15, "\"matchSerial\":6");
+    play(next, R"({"v":1,"state":"match","match":"77-2","ours":true,"online":false,"played":false,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("6:1", "ordering", 0, "[0,2]"));
+    Expect(!until(o, "seats", [&](const json::Value& v) { const json::Value* s = find(v.Get("list"), 4); return s && B(*s, "playing"); }).IsNull(), "door: the match is on");
+    Expect(code(knock(*emil, door)) == "full", "door: and so does one that is on");
+    Expect(ask(o, "seat.admit", R"("seat":5,"instead":4)") == "full", "door: nobody who plays makes room, here or not");
+    play(menu, idle, menuState);
+    Expect(WaitFor([&] { return S(status(), "game") == "menu"; }) && waits(knock(*emil, door)), "door: after it there is room for one at the door");
+    Expect(ask(o, "seat.admit", R"("seat":6)") == "full" && ask(o, "seat.admit", R"("seat":6,"instead":1)") == "full" && ask(o, "seat.admit", R"("seat":6,"instead":77)") == "full" &&
+               ask(o, "seat.admit", R"("seat":6,"instead":6)") == "full", "door: not without a seat, nor in place of who is here, or of nobody");
+    Expect(ask(o, "seat.admit", R"("seat":6,"instead":4)") == "ok", "door: in place of Dora");
+    seats = until(o, "seats", [&](const json::Value& v) { return find(v.Get("list"), 6) != nullptr; });
+    Expect(!seats.IsNull() && !find(seats.Get("list"), 4) && seats.Get("list")->items.size() == 3 && refused(dora->room, dora->own), "door: who is out");
+    Expect(code(knock(*finn, door)) == "ok" && in(*finn, door), "door: Emil is not here yet, so one more may wait");
+
+    // ---- it closes
+    Expect(ask(o, "seat.door", R"("open":false)") == "ok", "door: closed");
+    Expect(S(until(finn->ph, "guest", [](const json::Value& v) { return v.Get("over") != nullptr; }), "over") == "closed" && refused(finn->room, finn->own), "door: who waited hears it");
+    seats = until(o, "seats", [](const json::Value& v) { return !v.Get("party"); });
+    Expect(!seats.IsNull() && seats.Get("list")->items.size() == 3 && refused(door.room, door.j), "door: the guests stay, and the link is dead");
+    Expect(ask(o, "seat.admit", R"("seat":7)") == "bad_seat", "door: nobody is left to let in");
+    for (const int n : {1, 3, 6}) Expect(ask(o, "seat.remove", R"("seat":)" + std::to_string(n)) == "ok", "door: everybody goes");
+    Expect(WaitFor([&] { return !L::FileExists(data + L"\\guests.bin"); }), "door: and nothing is kept");
+
+    // ---- too many tries
+    const Link many(openDoor(o).first);
+    Expect(many.room != door.room && many.secret != door.secret && many.j != door.j, "door: another one has another link");
+    int seat = 0;
+    bool each = true, again = true;
+    auto known = visitor();
+    for (int i = 0; i < 30; ++i) {
+        auto v = i ? visitor() : std::move(known);
+        each &= waits(knock(*v, many));
+        seats = until(o, "seats", [&](const json::Value& s) { return knocksOf(s) && knocksOf(s)->items.size() == 1; });
+        seat = seats.IsNull() ? 0 : static_cast<int>(N(knocksOf(seats)->items[0], "seat"));
+        if (i < 5) again &= waits(knock(*v, many));
+        each &= ask(o, "seat.remove", R"("seat":)" + std::to_string(seat)) == "ok";
+        until(o, "seats", [&](const json::Value& s) { return knocksOf(s) && knocksOf(s)->items.empty(); });
+        if (!i) known = std::move(v);
+    }
+    Expect(each && again, "door: thirty phones, one after the other");
+    Expect(code(knock(*known, many)) == "no", "door: one it knows does not close it");
+    auto last = visitor();
+    Expect(last->ph.Join(cfg.relayUrl, many.room, many.j) && last->ph.Hello(many.helperPub, many.secret).empty(), "door: one more");
+    seats = until(o, "seats", [](const json::Value& v) { return v.Get("party") && v.Get("party")->Get("closed"); });
+    Expect(!seats.IsNull() && S(*seats.Get("party"), "closed") == "tries" && !seats.Get("party")->Get("link") && refused(many.room, many.j), "door: it closes by itself, and says why");
+    Expect(ask(o, "seat.door", R"("open":false)") == "ok" && !until(o, "seats", [](const json::Value& v) { return !v.Get("party"); }).IsNull(), "door: until the owner has seen it");
+
+    // ---- a game that knows one phone
+    openDoor(o);
+    {
+        std::lock_guard lk(oasis.mx);
+        oasis.peopleMax = 0;
+    }
+    Expect(!until(o, "seats", [](const json::Value& v) { return !B(v, "can") && v.Get("party"); }).IsNull() && ask(o, "seat.door", R"("open":true)") == "ok", "door: an older game: an open one stays");
+    Expect(ask(o, "seat.door", R"("open":false)") == "ok" && ask(o, "seat.door", R"("open":true)") == "old_game", "door: but none is opened");
+    {
+        std::lock_guard lk(oasis.mx);
+        oasis.peopleMax = 4;
+    }
+    Expect(!until(o, "seats", [](const json::Value& v) { return B(v, "can"); }).IsNull(), "door: a newer one again");
+
+    // ---- time
+    const Link timed(openDoor(o).first);
+    Expect(ph::StopHelper(cfg.names), "door: the helper stops");
+    helper.join();
+    cfg.doorAwayMs = 700;
+    cfg.doorMs = 4000;
+    helper = run();
+    Expect(WaitFor([&] { return B(status(), "online"); }) && in(*owner, pc), "door: and starts again");
+    auto gus = visitor();
+    Expect(WaitFor([&] { return waits(knock(*gus, timed)); }), "door: somebody knocks");
+    Expect(refused(gus->room, gus->own), "door: and does not come: gone after a while");
+    Expect(waits(knock(*gus, timed)) && in(*gus, timed), "door: but may knock again");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    gus->ph.Send(R"({"type":"sync"})");
+    Expect(B(until(gus->ph, "guest", any), "waiting"), "door: whoever is there may wait");
+    Expect(ask(gus->ph, "seat.leave") == "ok" && refused(gus->room, gus->own) && waits(knock(*gus, timed)), "door: or leave, and come back");
+    Expect(ask(o, "seat.door", R"("open":false)") == "ok", "door: closed");
+    const Link brief(openDoor(o).first);
+    seats = until(o, "seats", [](const json::Value& v) { return v.Get("party") && v.Get("party")->Get("closed"); });
+    Expect(!seats.IsNull() && S(*seats.Get("party"), "closed") == "time" && refused(brief.room, brief.j), "door: after its time it closes by itself");
+
+    const Link missed(openDoor(o).first);
+    Expect(ph::StopHelper(cfg.names), "door: its time passes while the helper is off");
+    helper.join();
+    std::this_thread::sleep_for(std::chrono::milliseconds(4200));
+    helper = run();
+    Expect(WaitFor([&] { return B(status(), "online"); }) && in(*owner, pc), "door: which then starts");
+    o.Send(R"({"type":"sync"})");
+    seats = until(o, "seats", any);
+    Expect(seats.Get("party") && S(*seats.Get("party"), "closed") == "time" && refused(missed.room, missed.j), "door: and closes it");
+
+    // ---- another owner, and none
+    Expect(ph::StopHelper(cfg.names), "door: once more");
+    helper.join();
+    cfg.doorMs = ph::kDoorMs;
+    cfg.doorAwayMs = 600000;
+    helper = run();
+    Expect(WaitFor([&] { return B(status(), "online"); }) && in(*owner, pc), "door: the same owner");
+    const Link old(openDoor(o).first);
+    Expect(waits(knock(*gus, old)), "door: somebody at it");
+    Expect(ask(o, "seat.invite") == "ok", "door: who scans a code as well");
+    seats = until(o, "seats", [](const json::Value& v) { return v.Get("code") != nullptr; });
+    const Link one(seats.Get("code") ? S(*seats.Get("code"), "link") : std::string());
+    Expect(WaitFor([&] { return gus->ph.Join(cfg.relayUrl, one.room, one.j); }) && gus->ph.Hello(one.helperPub, one.secret).empty(), "door: comes in that way");
+    seats = until(o, "seats", [&](const json::Value& v) { return v.Get("list")->items.size() == 1 && knocksOf(v) && knocksOf(v)->items.empty(); });
+    Expect(!seats.IsNull() && refused(gus->room, gus->own), "door: and is not at the door as well");
+    auto hana = visitor();
+    Expect(waits(knock(*hana, old)), "door: another one waits");
+    ph::WriteRequest(data, "pair");
+    Expect(WaitFor([&] { return !(url = S(status(), "link")).empty(); }), "door: a code for a different phone");
+    auto second = pairOwner(url);
+    Expect(refused(old.room, old.j) && refused(hana->room, hana->own), "door: another owner's phone closes it");
+    const Link pc2(url);
+    Expect(in(*second, pc2), "door: the new owner");
+    const Link end(openDoor(second->ph).first);
+    ph::WriteRequest(data, "forget");
+    helper.join();
+    Expect(refused(end.room, end.j) && !L::FileExists(data + L"\\guests.bin"), "door: the phone is forgotten, and the door with it");
+
+    std::string log;
+    L::ReadAll(data + L"\\phone.log", &log);
+    bool clean = !log.empty() && !Has(log, "Anna") && !Has(log, cr::B64(anna->room));
+    for (size_t from = 0, to; (to = secrets.find(' ', from)) != std::string::npos; from = to + 1) clean = clean && to - from >= 20 && !Has(log, secrets.substr(from, to - from));
+    Expect(clean, "door: no secret, token, room or name in the log");
+    Expect(relay.leaked == 0 && oasis.forbidden == 0, "door: nothing readable crossed the relay");
+    publish = false;
+    pump.join();
+    oc::Stop();
+    relay.Stop();
+}
 }  // namespace
 
 // With `seats`: only what section 15 added, which takes seconds.
@@ -4961,6 +5508,9 @@ int main(int argc, char** argv) {
     TestLocalPeople(dir);
     if (all) TestHelper(dir);
     TestGuests(dir);
+    TestDoorLink();
+    TestDoorStore(dir);
+    TestDoor(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

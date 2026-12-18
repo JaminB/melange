@@ -92,6 +92,8 @@ public:
     // seat.* (section 15), by whoever keeps the guests: returns the ack code.
     using SeatCommand = std::function<std::string(const std::string& type, const json::Value& m)>;
     void SetSeatCommand(SeatCommand run) { seatCommand_ = std::move(run); }
+    // At a party's door (section 15): a name, leaving and `ping` are all it takes, until the owner lets them in.
+    void SetAtDoor(bool on) { atDoor_ = on; }
     void SetGameMessage(const std::string& message);   // the `game` message, sent when it changes and on `sync`
     bool Online() const { return online_; }           // the match being played has other players
     // A match with nobody but this PC's players is on: false unless the game says so.
@@ -213,6 +215,7 @@ private:
     std::string seatOf_;       // the match its place is of
     uint64_t unknownUntil_ = 0, askAt_ = 0;
     bool asking_ = false;
+    bool atDoor_ = false;
     uint64_t asks_ = 0;        // counts the game connections
     int several_ = -1;       // the game's Mentat knows several phones: -1 while it has not been asked
     bool watch_ = false;     // the match has a phone team here, if not this phone's
