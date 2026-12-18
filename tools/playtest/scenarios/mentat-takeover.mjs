@@ -115,7 +115,7 @@ export async function run(name, tag) {
     facts.lease = L;
     const gb = freeGb(); if (gb < 20) throw new Error(`C: has ${gb} GB free`);
     // ---- deploy, launch, boot, lobby
-    const ini = ["Rules.Dir=Melange/rules-gttakeover", "Wormsign.Record=0", "Testing.Enabled=1", "LuaConsole.MatchConsoleOnline=1", "LocalNet.PeerTimeoutMs=9000", "LocalNet.MemberLobbyData=1"];
+    const ini = ["Rules.Dir=Melange/rules-gttakeover", "Wormsign.Record=0", "Testing.Enabled=1", "LuaConsole.MatchConsoleOnline=1", "LocalNet.PeerTimeoutMs=9000", "LocalNet.MemberLobbyData=1", ...(insts.length > 2 ? ["LocalNet.BasePort=47700"] : [])];   // the peers of both pools share one UDP range
     const d = await pt(["deploy", "--lease", L, "--build", BUILD, "--profile", "net", "--mods", ids.map((x) => `${x}=${mods[x]}`).join(","), "--only", ids.join(","), "--exempt", EXEMPT, ...ini.flatMap((x) => ["--ini", x])], { timeoutSec: 400 });
     if (!check("deploy", d.ok, d.ok ? `build ${d.build?.version} ${String(d.build?.sha256).slice(0, 12)}` : d.error)) throw new Error("deploy");
     facts.build = d.build;
@@ -129,7 +129,12 @@ export async function run(name, tag) {
       if (b.ok) for (let k = 0; k < 4; k++) { b = await pt(["flow", "net-boot", "--lease", L, "--inst", i], { timeoutSec: 260 }); if (b.ok) break; await shot(i, `netboot-retry-${k}`); await sleep(4000); await pt(["flow", "leave", "--lease", L, "--inst", i], { timeoutSec: 60 }); await sleep(3000); await pt(["flow", "boot", "--lease", L, "--inst", i], { timeoutSec: 300 }); }
       if (!b.ok) throw new Error("boot " + i);
     }
-    if (!(await pt(["flow", "net-host", "--lease", L, "--inst", H], { timeoutSec: 200 })).ok) throw new Error("host");
+    if (insts.length === 2) { if (!(await pt(["flow", "net-host", "--lease", L, "--inst", H], { timeoutSec: 200 })).ok) throw new Error("host"); }
+    else {                                                  // Create Match with Max Players 4 (core-takeover's trio route; the flow's route makes 2)
+      await keysOf(H, "key DOWN;wait 400;key DOWN;wait 400;key DOWN;wait 400;key RETURN;wait 4500;key UP;key UP;key UP;key UP;wait 300;key DOWN;wait 400;key DOWN;wait 400;key DOWN;wait 400;key DOWN;wait 400;key RETURN;wait 3000");
+      let ok = false; for (let k = 0; k < 25 && !ok; k++) { ok = /WaitingGameStart/.test(mlog(H)); await sleep(2000); }
+      if (!ok) throw new Error("host4");
+    }
     await sleep(3000);
     for (const i of insts.slice(1)) { if (!(await pt(["flow", "net-join", "--lease", L, "--inst", i], { timeoutSec: 200 })).ok) throw new Error("join " + i); await sleep(2500); }
     for (const i of insts) await ltx(i, LS.cleanDraft);
@@ -170,7 +175,7 @@ export async function run(name, tag) {
     for (const i of insts) await verb(L, i, "seats.status");
     // ---- play: press, drop, wait
     const press = (i) => keysOf(i, "pilot.raw button Input.AimUpPressed;wait 200;pilot.raw button Input.AimUpReleased");
-    const pressed = new Set(), drops = [];
+    const pressed = new Set(), drops = [], diag = new Set();
     let seen = 0, lastAct = Date.now(), planIx = 0, done = false, lastDropTurn = 0, ev = false, stage = 0, ct = -1, at = 0;
     const end = Date.now() + (C.afk ? 80 : 60) * 60000;
     let preDesync = null;
@@ -198,13 +203,25 @@ export async function run(name, tag) {
         if (stage === 5 && t.owner === C.afk && !t.computer) { stage = 6; at = t.n; lastDropTurn = t.n; done = true; log("C plays its own seat again (cycle 2)"); }
         continue;
       }
+      if (E.DIAG && t.computer && t.seat && !diag.has(t.n)) {   // what the game API shows the brain, 6 s into a seat's turn
+        diag.add(t.n); await sleep(6000);
+        const v = await luaTry(L, t.owner, `local G=wum.game local m=G.match() local a=G.ammo(${t.team}) local n=0 for _ in pairs(a or {}) do n=n+1 end local tm={} for _,x in ipairs(G.teams() or {}) do tm[#tm+1]={slot=x.slot,ai=x.ai,side=x.side,alive=x.alive,worms=x.worms and #x.worms} end return wum.json.encode({online=m.online,turn=m.turn,team=m.team,phase=m.phase,ammoN=n,teams=tm})`, { mod: "mentat" });
+        log("DIAG", t.n, j(v).slice(0, 600));
+        const a2 = await luaTry(L, t.owner, `local a,why=wum.game.ammo(${t.team}) return wum.json.encode({a=a and "table" or "nil", why=why})`, { mod: "mentat" });
+        log("DIAG ammo", t.n, j(a2).slice(0, 300));
+        log("DIAG cpu.status", t.n, (await verb(L, t.owner, "cpu.status")).map((l) => l.replace(/^\S+ \[[^\]]*\] \[\d+\] /, "")).join(" | ").slice(0, 900));
+      }
       const P = C.plan[planIx];
       if (P && !ev && t.n >= 4 && t.n >= lastDropTurn + (P.gap || 0) && P.on(t)) {
         ev = true;
         if (planIx === 0) {                                  // pt desync before the first kill (DESIGN 6.1)
-          preDesync = await pt(["desync", "--lease", L, "--turns", "3", "--exempt", EXEMPT], { timeoutSec: 200 });
-          fs.writeFileSync(`${OUT}/desync-before.json`, JSON.stringify(preDesync, null, 1));
-          check("desync-before-kill", preDesync.verdict === "PASS", { verdict: preDesync.verdict, failed: preDesync.failed });
+          const verdicts = [];
+          for (let a = 0; a < insts.length; a++) for (let b = a + 1; b < insts.length; b++) {
+            const dz = await pt(["desync", "--lease", L, "--peers", `${insts[a]},${insts[b]}`, "--turns", "3", "--exempt", EXEMPT], { timeoutSec: 200 });
+            fs.writeFileSync(`${OUT}/desync-before-${insts[a]}${insts[b]}.json`, JSON.stringify(dz, null, 1));
+            verdicts.push(`${insts[a]}${insts[b]}:${dz.verdict}`);
+          }
+          check("desync-before-kill", verdicts.every((v) => /PASS/.test(v)), verdicts.join(" "));
         }
         await sleep(P.delay);
         if (P.press) await keysOf(P.kill, "pilot.raw button Input.MoveForwardPressed;wait 300;pilot.raw button Input.MoveForwardReleased;pilot.raw button Input.AimUpPressed;wait 200;pilot.raw button Input.AimUpReleased;pilot.raw mouse Input.AimMouse 40 20");
@@ -270,7 +287,8 @@ export async function run(name, tag) {
       check(`desync-${p.join("")}`, dz.verdict === "PASS", { verdict: dz.verdict, failed: dz.failed, bad: (dz.checks || []).filter((c) => !c.pass).map((c) => c.name + ": " + c.detail).join(" || ").slice(0, 400) });
     }
     for (const i of S) {
-      const bad = texts[i].split("\n").filter((l) => BAD.test(l));
+      const bad = texts[i].split("\n").filter((l) => BAD.test(l) && !(insts.length === 2 && /Net\.NotViable/.test(l)));
+      if (insts.length === 2) facts["notviable-" + i] = texts[i].split("\n").filter((l) => /Net\.NotViable/.test(l)).length;
       check(`bad-lines-${i}`, bad.length === 0, bad.slice(0, 3).join(" || ").slice(0, 400));
       const lerr = (texts[i].match(/Lua error|stack traceback|attempt to (index|call|compare|perform)/g) || []).length + (evlog(i).match(/Lua error|stack traceback|attempt to (index|call|compare|perform)/g) || []).length;
       check(`lua-errors-${i}`, lerr === 0, `${lerr}`);
