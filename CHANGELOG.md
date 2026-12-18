@@ -15,6 +15,13 @@
   draft, one to four people and its computer teams, on a map of choice. Landsraad's **Start match** uses it. docs/lua-api.md.
 - The game's demo no longer starts behind a mod's open panel, where it took the mouse cursor away.
 
+### Phone companion: several phones at one PC
+
+- The phone helper lets up to three guests play a local match at your PC, each from their own phone and each with a team of
+  their own (docs/phone-protocol.md section 15). A guest comes in with a code from your phone, can do nothing but play their
+  own turns, and is gone when you remove them, forget your phone or connect a different one.
+- **Connect phone** on the PC says who else is connected.
+
 ### Phone companion: an order ends in a shot
 
 - With a Mentat that finds shots, the weapon list shows what each weapon can do: clear shots first, then those your worm walks
