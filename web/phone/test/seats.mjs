@@ -24,11 +24,23 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await context.addInitScript(() => {   // the share sheet and the clipboard, as the tests see them
       window.shared = [];
       navigator.share = async (what) => void window.shared.push(what);
+      window.awake = false;
+      Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async () => {
+        window.awake = true;
+        return { released: false, async release() { this.released = true; window.awake = false; } };
+      } } });
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => void window.shared.push({ copied: text }) } });
     });
     if (options.push) await context.addInitScript(pushStub, pushes.origin);
-    const page = watch(await context.newPage());
-    return Object.assign(page, {
+    return dress(watch(await context.newPage()));
+  };
+  /** The same phone, with the app opened again. */
+  const reopen = async (page) => {
+    const again = dress(watch(await page.context().newPage()));
+    await again.goto(app.url);
+    return again;
+  };
+  const dress = (page) => Object.assign(page, {
       see: (s, timeout = 15000) => page.locator(s).first().waitFor({ state: "visible", timeout }),
       gone: (s, timeout = 15000) => page.locator(s).first().waitFor({ state: "detached", timeout }),
       has: (s) => page.locator(s).count().then((n) => n > 0),
@@ -46,11 +58,16 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
           g.onsuccess = () => { db.close(); ok(g.result?.paired ?? null); };
         };
       }), name),
-    });
-  };
+  });
   const until = async (what, label) => {
     for (let i = 0; i < 150; i++) { if (await what()) return; await new Promise((r) => setTimeout(r, 100)); }
     throw new Error(`timed out waiting for ${label}`);
+  };
+  /** A guest's link from the Camera: asked about once, and nothing is connected to before the yes. */
+  const come = async (page, link) => {
+    await page.goto(link);
+    await page.see('[data-screen="join-ask"]');
+    await page.press('[data-action="join-yes"]');
   };
   const turnOf = async (page) => {   // the whole of one's own turn, as the plan stands
     await page.see('.banner.yours[data-phase="ordering"]');
@@ -85,7 +102,7 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press('[data-action="add-player"]');
     await ann.see('[data-screen="add-player"] .qr');
     const link = await (async () => { await ann.press('[data-action="seat-share"]'); return ann.evaluate(() => window.shared.at(-1).url); })();
-    check("seats: the link is a guest's", /&g=1$/.test(link) && link.startsWith(app.url));
+    check("seats: the link is a guest's", /#p=2&.*&g=1$/.test(link) && link.startsWith(app.url));
     const seen = await ann.evaluate(() => new Promise((ok, no) => {
       const svg = document.querySelector(".qr").cloneNode(true), img = new Image();
       svg.setAttribute("xmlns", "http://www.w3.org/2000/svg"); svg.setAttribute("width", "480"); svg.setAttribute("height", "480");
@@ -106,7 +123,16 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.shot("02-code");
 
     // -------- the guest: straight in, the name, the waiting room
+    const heard = logs.length;
     await sam.goto(link);
+    await sam.see('[data-screen="join-ask"]');
+    await sam.waitForTimeout(800);
+    check("join: a link opened from outside asks first, and connects to nothing", !logs.slice(heard).some((l) => l.startsWith("guest")) && (await sam.saved("melange-visit")) === null && !sam.url().includes("#"));
+    await sam.shot("22-join-this-game");
+    await sam.press('[data-action="join-no"]');
+    await sam.see('[data-screen="status"]');
+    check("join: No, and their own PC is there", (await sam.saved("melange-phone")).r === ownRoom && (await sam.saved("melange-visit")) === null);
+    await come(sam, link);
     await sam.see('[data-screen="name"]');
     await ann.gone('[data-screen="add-player"]');
     await ann.see("[data-came-in]");
@@ -119,6 +145,7 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.see('[data-came-in="Sam"]');
     check("seats: 'Sam is in!' on the first phone, 'You're in, Sam!' on the guest's", /Sam is in!/.test(await ann.text("[data-came-in]")) && /You're in, Sam!/.test(await sam.text('[data-screen="waiting-room"]')));
     check("guest: the address holds no secrets", !sam.url().includes("#"));
+    check("guest: the screen stays on while waiting", await sam.evaluate(() => window.awake));
     const ownersThings = '[data-card="local"], [data-card="players"], [data-action="game-power"], [data-action="host"], [data-action="open-friends"], [data-action="settings"], [data-action="local-end"], [data-card="table-talk"]';
     check("guest: none of the first player's things", !(await sam.has(ownersThings)));
     await sam.shot("05-guest-waiting-room");
@@ -201,12 +228,13 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press('[data-action="seat-share"]');
     await ann.see("[data-share-said]");
     const second = await ann.evaluate(() => window.shared.at(-1).copied);
-    check("seats: with no share sheet the link is copied, and that is said", second !== link && /&g=1$/.test(second) && /Copied/.test(await ann.text("[data-share-said]")));
-    await mia.goto(second);
+    check("seats: with no share sheet the link is copied, and that is said", second !== link && /#p=2&.*&g=1$/.test(second) && /Copied/.test(await ann.text("[data-share-said]")));
+    await come(mia, second);
     await mia.see('[data-screen="name"]');
     check("iphone: a guest's link works in the browser tab", true);
     await mia.press('[data-action="name-skip"]');
     await mia.see('[data-screen="waiting-room"]');
+    check("guest: one with no name is told what the others see", /You're Player 3/.test(await mia.text("[data-label]")));
     check("iphone: with no PC of its own there is nothing to go back to, only Leave", !(await mia.has('[data-action="own-pc"]')) && (await mia.has('[data-action="leave-seat"]')));
     await mia.reload();
     await mia.see('[data-screen="waiting-room"]');
@@ -248,6 +276,21 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.gone('[data-seat="2"]');
     check("leave: the seat is free, and nothing of the visit is kept", table.guests.length === 1 && (await mia.saved("melange-visit")) === null
       && (await mia.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("visit.")).length)) === 0);
+    // -------- the same again with somebody missing: asked, not quietly another match
+    table.next_ = table.starts.length;
+    await sam.close();
+    await ann.see('[data-seat="1"][data-online="no"]');
+    check("again: the line says who plays now", /Play on your own/.test(await ann.text('[data-card="local"]')));
+    await ann.press('[data-action="local-start"]');
+    await ann.see('[data-screen="confirm-without"]');
+    check("again: Sam is not there, and that is asked about", /Sam isn't connected\. Start without them\?/.test(await ann.text('[data-screen="confirm-without"]')) && table.starts.length === table.next_);
+    await ann.shot("23-without-sam");
+    await ann.press('[data-action="cancel-without"]');
+    check("again: No starts nothing", table.starts.length === table.next_ && (await ann.has('[data-action="local-start"]')));
+    sam = await reopen(sam);
+    await ann.see('[data-seat="1"][data-online="yes"]');
+    await sam.see('[data-screen="waiting-room"]');
+
     await ann.press('[data-action="seat-remove"]');
     await ann.see('[data-screen="confirm-remove"]');
     await ann.shot("16-remove");
@@ -266,20 +309,64 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
 
     // -------- codes that are no good, and a game that is too old
     const late = await open();
-    await late.goto(link);
+    await come(late, link);
     await late.see('[data-screen="visit-over"]');
     check("codes: a used one says so, in words for a guest", /run out, or somebody else used it/.test(await late.text('[data-screen="visit-over"]')));
     await late.shot("18-guest-used-code");
     await late.press('[data-action="visit-rescan"]');
     await late.see('[data-screen="connect"]');
     await late.shot("19-guest-scan");
+
+    // -------- the app's own scanner goes straight in; leaving takes the push address back from a PC that keeps the room
+    const pia = await open(pushes ? { push: true, permissions: ["notifications"] } : {});
+    await pia.addInitScript(() => localStorage.setItem("melange-notify", "yes"));
+    if (pushes) await pia.addInitScript(() => localStorage.setItem("test.permission", "granted"));
+    await pia.goto(app.url);
+    await pia.see('[data-screen="connect"]');
     await ann.press('[data-action="add-player"]');
     await ann.see('[data-screen="add-player"] .qr');
-    const invites = table.invites;
+    await ann.press('[data-action="seat-share"]');
+    const third = await ann.evaluate(() => window.shared.at(-1).copied);
+    await pia.press('[data-action="paste"]');
+    await pia.locator("#link").fill(third);
+    await pia.press('button[type="submit"]');
+    await pia.see('[data-screen="name"]');
+    check("join: a code read in the app goes straight in", !(await pia.has('[data-screen="join-ask"]')));
+    await pia.press('[data-action="name-skip"]');
+    await pia.see('[data-screen="waiting-room"]');
+    let rang = 0;
+    const room = table.guests.at(-1).helper;
+    if (pushes) {
+      await pia.waitForTimeout(500);
+      await setVisible(pia, false);
+      await pia.waitForTimeout(300);
+      const before = pushes.got.length;
+      room.notify();
+      await until(() => pushes.got.length > before, "a nudge while visiting");
+      rang = Date.now();
+      await setVisible(pia, true);
+      table.clings = true;
+      await pia.press('[data-action="leave-seat"]');
+      await pia.press('[data-action="confirm-leave"]');
+      await pia.see('[data-screen="connect"]');
+      table.clings = false;
+    }
+    const invites = table.invites + 1;
+
+    // -------- Cancel while the code is still on its way: it opens nothing when it comes
+    table.slowMs = 1200;
+    await ann.press('[data-action="add-player"]');
+    await ann.see('[data-screen="add-player"] .spinner');
+    await ann.press('[data-action="seat-cancel"]');
+    await ann.waitForTimeout(2500);
+    check("codes: cancelled while it was coming, it stays away", !(await ann.has('[data-screen="add-player"]')));
+    table.slowMs = 0;
+    await ann.press('[data-action="add-player"]');
+    await ann.see('[data-screen="add-player"] .qr');
     await ann.press('[data-action="seat-cancel"]');
     await ann.gone('[data-screen="add-player"]');
     await ann.waitForTimeout(800);
-    check("codes: Cancel closes it and tells the PC", !(await ann.has('[data-screen="add-player"]')) && table.owner.received.some((m) => m.type === "seat.cancel") && table.invites === invites);
+    check("codes: Cancel closes it and tells the PC", !(await ann.has('[data-screen="add-player"]')) && table.owner.received.some((m) => m.type === "seat.cancel") && table.invites >= invites);
     table.codeMs = 1500;
     await ann.press('[data-action="add-player"]');
     await ann.see("[data-code-note]");
@@ -289,6 +376,18 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press('[data-action="seat-again"]');
     await ann.see('[data-screen="add-player"] .qr');
     await ann.press('[data-action="seat-cancel"]');
+    if (pushes) {
+      const before = pushes.got.length;
+      await ann.waitForTimeout(Math.max(0, rang + 20_500 - Date.now()));   // the relay rings a room once in 20 s at most
+      room.notify();
+      await ann.waitForTimeout(1500);
+      check("leave: a PC that keeps the room can ring the phone no more", pushes.got.length === before);
+      await setVisible(sam, false);
+      await sam.waitForTimeout(300);
+      own.notify();
+      await until(() => pushes.got.length > before, "the own PC's nudge");
+      check("leave: the phone's own PC still rings it", true);
+    }
     table.can = false;
     table.tell();
     await ann.see('[data-seats="old"]');

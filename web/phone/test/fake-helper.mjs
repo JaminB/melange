@@ -68,7 +68,7 @@ export async function startFakeHelper({ relay, appUrl, log = () => {}, online = 
   helper.notify = () => ws?.send('{"t":"notify"}');   // as the helper does when a turn begins
   const stopCore = helper.stop;
   helper.stop = () => { helper.disconnect(); stopCore(); };
-  helper.link = `${appUrl}/#p=1&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(linkJ)}${options.guest ? "&g=1" : ""}`;
+  helper.link = `${appUrl}/#p=${options.guest ? 2 : 1}&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(linkJ)}${options.guest ? "&g=1" : ""}`;
   /** Shuts the phone out of the room, as the PC does with one that is forgotten. */
   helper.revoke = () => { J = R.random(16); return connect(); };
   await connect();
@@ -89,13 +89,14 @@ const TEAMS = ["Fremen", "Harkonnen", "Corrino", "Ordos"], SPOTS = [[-42, 8, -18
  * one scripted match they all see. `next()` gives the turn to the next team; everything else the phones do themselves.
  */
 export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, codeMs = 300_000 }) {
-  const t = { codeMs, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0 };
-  let invite = null, seat = 0, played = false;
+  const t = { slowMs: 0, codeMs, clings: false /* a PC that keeps the room of a guest who left */, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0 };
+  let invite = null, seat = 0, played = false, asked = "";
+  const label = (g) => g.name || `Player ${g.seat + 1}`;
   const seats = () => ({ type: "seats", can: t.can, max: 3,
-    list: t.guests.map((g) => ({ seat: g.seat, name: g.name, online: g.online, playing: !!t.match && g.helper.team !== null })),
+    list: t.guests.map((g) => ({ seat: g.seat, name: g.name, label: label(g), online: g.online, playing: !!t.match && g.helper.team !== null })),
     ...(invite ? { code: { link: invite.helper.link, qr: QR_ROWS(invite.helper.link), msLeft: Math.max(0, invite.until - Date.now()) } } : {}) });
   const local = () => ({ type: "local", available: true, state: t.match ? "match" : "menu", match: t.match ? `${t.serial}-1` : "", ours: !!t.match, online: false, played, note: "" });
-  const guestSays = (g) => ({ type: "guest", seat: g.seat, name: g.name, playing: !!t.match && g.helper.team !== null, match: !!t.match });
+  const guestSays = (g) => ({ type: "guest", seat: g.seat, name: g.name, label: label(g), playing: !!t.match && g.helper.team !== null, match: !!t.match });
   t.tell = () => {
     t.owner.push(seats());
     t.owner.push(local());
@@ -126,7 +127,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     g.helper.onPhase = phase(g.helper);
     g.helper.handle = (m, ack) => {
       if (m.type === "seat.name") { g.name = m.name; ack(true); t.tell(); return true; }
-      if (m.type === "seat.leave") { ack(true); setTimeout(() => void drop(g), 50); return true; }
+      if (m.type === "seat.leave") { ack(true); if (t.clings) return true; setTimeout(() => void drop(g), 50); return true; }
       return false;
     };
     invite = { helper: g.helper, until: Date.now() + t.codeMs };
@@ -143,7 +144,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     t.starts.push(m);
     ack(true);
     t.serial++;
-    const names = [TEAMS[0], ...with_.map((g, i) => g.name || `Player ${i + 2}`), ...TEAMS.slice(1)].slice(0, teams);
+    const names = [TEAMS[0], ...with_.map(label), ...TEAMS.slice(1)].slice(0, teams);
     t.match = { teams: names.map((name, id) => ({ id, name, colour: id, active: true })), people, turn: 0 };
     const worms = names.flatMap((name, id) => [0, 1].map((k) => ({ id: id * 4 + k, team: id, name: `${name} ${k + 1}`, pos: [SPOTS[id][0] + k * 12, SPOTS[id][1], SPOTS[id][2] + k * 9], hp: 100, active: false })));
     for (const h of all()) Object.assign(h, { game: "match", controller: true, serial: t.serial, worms: worms.map((w) => ({ ...w })), teams: t.match.teams, team: people.includes(h) ? people.indexOf(h) : null, graded: null, result: null, hadTurn: false });
@@ -180,7 +181,9 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     t.owner.push({ type: "local.options", ready: true, code: "", wormsMax: 8, wormsTotal: 16, modes: [{ id: "std", title: "Standard", blurb: "" }], left: [], maps: [{ id: "a", title: "Diner Might", mod: false }] });
   };
   t.owner.handle = (m, ack) => {
-    if (m.type === "seat.invite") void open(ack);
+    if (m.type === "seat.invite") {
+      if (m.id !== asked) { asked = m.id; setTimeout(() => void open(ack), t.slowMs); }   // sent again until it is acked: one code for each ask
+    }
     else if (m.type === "seat.cancel") { cancel(); ack(true); t.owner.push(seats()); }
     else if (m.type === "seat.remove") {
       const g = t.guests.find((x) => x.seat === m.seat);
