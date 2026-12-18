@@ -163,8 +163,25 @@ const LOCAL: Record<string, string> = {
   bad_mode: "That kind of match isn't installed any more. Pick another.",
   bad_map: "That map isn't installed any more. Pick another.",
   no_local: "Update Melange on your PC to start matches from your phone.",
+  bad_seat: "Somebody who was ticked isn't connected any more. Check who's playing, then try again.",
+  old_game: "Update Melange on your PC to play with more people.",
 };
 export const localText = (code: string) => LOCAL[code] ?? "That didn't work. Look at your PC, then try again.";
+
+/** Several phones at one PC (section 15): why the PC did not do what was tapped. */
+const SEAT: Record<string, string> = {
+  not_allowed: "Only the first player's phone can do that.",
+  full: "Everybody's in: three more players is the most.",
+  bad_seat: "That player has already left.",
+  old_game: "Update Melange on your PC to play with more people.",
+};
+export const seatText = (code: string) => SEAT[code] ?? "That didn't work. Try again.";
+export const SEATS_OLD = "Want to play with other people here? Update Melange on your PC, and its Mentat plugin, then restart the game.";
+/** What a guest's phone is told: there is no "Connect phone" for them to press. */
+export const GUEST_EXPIRED = "That code has run out, or somebody else used it. Ask the first player to tap Add a player again.";
+export const GUEST_GONE = "You're not in this game any more. To play again, ask the first player for a new code.";
+export const GUEST_NO_ROOM = "Can't find the PC yet. If this stays, ask the first player for a new code.";
+export const GUEST_UPDATE_PC = "Melange on this PC is out of date. Ask its owner to update it.";
 
 /** Setting up the lobby with AI (section 13): why the PC did not do what was tapped. */
 const AI: Record<string, string> = {

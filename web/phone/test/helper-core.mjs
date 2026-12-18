@@ -38,18 +38,19 @@ export const FINDS = {
   ],
 };
 
+/** What a guest may ask for (protocol section 15), of the messages that are acked. */
+const GUESTS = new Set(["order", "answer", "warmup", "warmup.answer", "seat.name", "seat.leave"]);
+
 /** The fake PC's clock runs this far from the phone's: an answer's `at` must be in it. */
 export const PC_CLOCK = -1_000_000_000;
 
-export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, hide = true, rejoin = null }) {
-  const identity = R.keypair();
+export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, hide = true, rejoin = null, identity = R.keypair(), guest = false }) {
   const secret = R.random(16);
   const born = now();
   const devices = new Set();
   let ownJoinDue = null;   // the phone just paired: its own J, for `rejoin` once it has sent a message (protocol section 1)
   const acks = new Map();   // id -> the ack first given
   let secretUsed = false, actTimer;
-  const worms = WORMS.map((w) => ({ ...w }));
   const land = fakeLand({ half: 60, relief: 9, worms: WORMS.map((w) => ({ name: w.name, x: w.pos[0], y: w.pos[1], z: w.pos[2] })) });
   // One secure channel per path (section 8); app messages go out on `active`.
   const path = (out) => ({ send: out, keys: null, sent: 0, received: 0n });
@@ -76,9 +77,18 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     options: OPTIONS,  // a test may have FINDS here, and what the next attack comes to
     came: null,
     loot: null,        // what the next walk brings in: {crates, health, gained}
+    serial: 1,
+    worms: WORMS.map((w) => ({ ...w })),
+    teams: [{ id: 0, name: "Fremen", colour: 0, active: true }, { id: 1, name: "Harkonnen", colour: 1, active: true }],
+    team: 0,           // the one this phone plays; null: it only watches
+    plain: false,      // the first puzzle in every turn
+    // Several phones at one PC (protocol section 15): what this end says first on a sync, what it does with the messages
+    // the rest of this file knows nothing of (true: taken), and who is told of a pairing and of the turn going on.
+    first: null, handle: null, onPaired: null, onPhase: null,
   };
-  const turnKey = () => `1:${h.turnNo}`;
-  const puzzle = () => (h.turnNo >= 3 ? { puzzle: "promo", fen: PROMO_FEN, moves: PROMO_MOVES } : { puzzle: "start", fen: START_FEN, moves: START_MOVES });
+  const turnKey = () => `${h.serial}:${h.turnNo}`;
+  const promo = () => h.turnNo >= 3 && !h.plain;
+  const puzzle = () => (promo() ? { puzzle: "promo", fen: PROMO_FEN, moves: PROMO_MOVES } : { puzzle: "start", fen: START_FEN, moves: START_MOVES });
   const msLeft = () => Math.max(0, 95_000 - (now() - h.turnStarted));
 
   const pushOn = (p, message) => {
@@ -98,13 +108,13 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   const sendPuzzle = () => h.push({ type: "puzzle", turn: turnKey(), ...puzzle(), msLeft: msLeft() - 25_000 });
   const state = () => h.push({
     type: "state",
-    teams: [{ id: 0, name: "Fremen", colour: 0, active: true, yours: true }, { id: 1, name: "Harkonnen", colour: 1, active: true, yours: false }],
-    worms, water: 1.5, wind: { speed: 0.6, dir: 0.8 },
+    teams: h.teams.map((t) => ({ ...t, yours: t.id === h.team })),
+    worms: h.worms, water: 1.5, wind: { speed: 0.6, dir: 0.8 },
   });
 
   /** A worm's hp changes, as the game's state channel would show it. */
   h.hurt = (id, hp) => {
-    worms.find((w) => w.id === id).hp = hp;
+    h.worms.find((w) => w.id === id).hp = hp;
     state();
   };
   const terrain = (have) => h.push({ type: "terrain", map: "1:1", ...land.since(have) });
@@ -113,7 +123,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   h.things = (items) => h.push({ type: "things", items });
   /** A worm walks: the next `state` has it at (x, z). */
   h.moveWorm = (id, x, z) => {
-    const w = worms.find((v) => v.id === id);
+    const w = h.worms.find((v) => v.id === id);
     w.pos = [x, w.pos[1], z];
     state();
   };
@@ -124,13 +134,24 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     terrain(had);
   };
 
+  /** A turn as several phones see it: everybody is told whose it is not, and only its own phone gets the orders. */
+  h.begin = (patch) => {
+    Object.assign(h, patch, { turnStarted: now() });
+    if (h.yours) Object.assign(h, { graded: null, result: null });
+    state();
+    turn();
+    if (h.yours) { options(); sendPuzzle(); }
+  };
+  h.sendTurn = turn;
+
   h.sync = () => {
+    h.first?.();
     status();
     if (h.game !== "match" || !h.controller) return;
     state();
     terrain(0);
     turn();
-    options();
+    if (h.yours || h.hadTurn !== false) options();
     if (h.yours && h.graded?.turn !== turnKey()) sendPuzzle();
     if (h.graded) h.push({ type: "graded", ...h.graded });
     if (h.result) h.push({ type: "result", ...h.result });
@@ -197,6 +218,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
       devices.add(m.device);
       ownJoinDue = R.pairedJoin(identity, device);
       log("paired a phone");
+      h.onPaired?.();
     }
     const mine = R.keypair(), myNonce = R.random(16);
     p.keys = R.deriveKeys(R.ecdh(mine, eph), R.ecdh(identity, device), nonce, myNonce);
@@ -243,12 +265,13 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     log(`answer: ${m.uci}`);
     ack(m.id, true, "ok", "Move received.");
     const level = h.level ?? (["e2e4", "d2d4", "e7e8q"].includes(m.uci) ? 6 : 3);
-    const best = h.turnNo >= 3 ? "e7e8q" : "e2e4";
+    const best = promo() ? "e7e8q" : "e2e4";
     // As the real helper: the best move and the points given up come with the grade, unless a test plays an older PC.
     h.graded = { turn: m.turn, level, ...(h.noReveal ? {} : { best, gave: m.uci === best ? 0 : 12 }) };
     h.push({ type: "graded", ...h.graded });
     h.phase = "acting";
     turn();
+    h.onPhase?.("acting");
     actTimer = setTimeout(() => {
       const order = h.orders.at(-1), move = order?.fire === false;
       h.result = { turn: m.turn, level, arrived: true, fired: !move, weapon: move ? null : order?.weapon ?? "bazooka", reason: order ? "ok" : "no_order",
@@ -309,6 +332,8 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     if (m.type === "sync") return h.sync();
     if (!m.id) return;
     if (acks.has(m.id)) return h.dropAcks ? undefined : h.push(acks.get(m.id));
+    if (guest && !GUESTS.has(m.type)) return ack(m.id, false, "not_allowed", "");
+    if (h.handle?.(m, (ok, code = "ok") => ack(m.id, ok, code, ""))) return;
     if (m.type === "order") order(m);
     else if (m.type === "answer") answer(m);
     else if (m.type === "warmup") warmup(m);

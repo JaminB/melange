@@ -8,6 +8,7 @@ import { parseLink } from "../proto/link";
 import type { Peer, Signal } from "./direct";
 import { TALK_TEXT } from "./chat";
 import { memoryValue, type Value } from "./kv";
+import { keepPlays } from "./localPicks";
 import * as M from "./messages";
 import type { Saved, Store } from "./store";
 import { type Terrain, terrain } from "./terrain";
@@ -19,7 +20,8 @@ export type Link = "offline" | "no-pc" | "securing" | "ready";
 
 export interface Problem {
   text: string;
-  action: "scan" | "use-here" | "reload" | "none";
+  /** "gone": a guest whose seat is no more (protocol section 15). */
+  action: "scan" | "use-here" | "reload" | "gone" | "none";
 }
 
 export interface Command {
@@ -109,6 +111,14 @@ export interface View {
   localOptions: M.LocalOptions | null;
   /** The latest start or end of a local match. */
   localAsk: Command | null;
+  /** Several phones at this PC (section 15), for the owner's phone; null: nothing of it is shown. */
+  seats: M.Seats | null;
+  /** Said to a guest's phone only: it shows a guest's screens. */
+  guest: M.Guest | null;
+  /** The latest `seat.*` command. */
+  seatAsk: Command | null;
+  /** The guest who came in last, until that has been seen. */
+  seatIn: number | null;
   /** Every weapon's name as this player's game has it (section 12); empty with a PC that does not say. */
   arsenal: Arm[];
   /** The pictures this phone has, by hash, as data URLs. */
@@ -138,6 +148,12 @@ export interface SessionOptions {
   icons?: Value<Kept>;
   /** Where what this PC can play is kept, for while its game is closed; left out: in memory. */
   localOptions?: Value<unknown>;
+  /** This session is a visit to another player's PC, with a store of its own (protocol section 15). */
+  guest?: boolean;
+  /** A code for the other kind of session: a guest's link in the phone's own app, or the other way round. */
+  reroute?(link: string): void;
+  /** A new code for the PC this guest is at already: how long the seat it has may take to answer before the code is used. */
+  spareMs?: number;
 }
 
 /**
@@ -169,8 +185,12 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: M.NO_THINGS, booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, reveal: null, warm: null, result: null, order: null, answer: null, game: null, power: null,
-  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, presets: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
+  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, presets: null, local: null, localOptions: null, localAsk: null,
+  seats: null, guest: null, seatAsk: null, seatIn: null, arsenal: [], icons: new Map(),
 };
+
+/** Never for a guest's phone, whatever a PC sends: sections 10, 11, 13, 14 and the owner's part of 15. */
+const OWNERS = new Set(["game", "social", "lobby", "chat", "ai", "presets", "local", "local.options", "seats"]);
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
 const POWER_RESEND_MS = 20_000;
@@ -211,9 +231,18 @@ export class Session {
   /** Table talk sent and not yet answered, oldest first (`view.talk` is only the latest, for the screen). */
   private talks: Command[] = [];
 
+  private known: Set<number> | null = null;   // the guests the PC named last
+  /** A new code for the PC this guest is at, unused while the seat it has may still answer. */
+  private spare = "";
+  private spareTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly words;
+
   private readonly book: IconBook;
 
   constructor(private readonly o: SessionOptions) {
+    this.words = o.guest
+      ? { expired: T.GUEST_EXPIRED, unpaired: T.GUEST_GONE, noRoom: T.GUEST_NO_ROOM, updatePc: T.GUEST_UPDATE_PC }
+      : { expired: T.EXPIRED, unpaired: T.UNPAIRED, noRoom: T.NO_ROOM, updatePc: T.UPDATE_PC };
     this.book = new IconBook(o.icons ?? memoryValue<Kept>(), (want) => {
       const channel = this.current();
       if (!channel?.ready) return false;
@@ -229,6 +258,9 @@ export class Session {
     const first = (options?.weapons ?? []).map((w) => armOf(list, w.id)?.icon ?? "");
     void this.book.want([...first, ...list.map((a) => a.icon)].filter(Boolean));
   }
+
+  /** This phone is a guest's: by its link, or because the PC says so. */
+  get asGuest() { return !!this.o.guest || !!this.view.guest; }
 
   subscribe(f: () => void) {
     this.listeners.add(f);
@@ -253,8 +285,26 @@ export class Session {
       if (kept && !this.view.localOptions) this.set({ localOptions: kept });
     }, () => {});
     this.set({ loaded: true, paired: !!(this.saved.paired || this.saved.pending) });
+    const code = link ? parseLink(link) : null;
+    if (link && this.o.guest && code?.ok && code.guest && this.saved.paired?.h === code.link.h && !this.saved.pending) {
+      // At this PC already: the code may be meant for somebody else, and would take a second seat.
+      this.spare = link;
+      this.spareTimer = setTimeout(() => void this.useSpare(), this.o.spareMs ?? 8000);
+      return this.connect();
+    }
     if (link && (await this.pair(link))) return;
     this.connect();
+  }
+
+  private async useSpare() {
+    const link = this.dropSpare();
+    if (link) await this.pair(link);
+  }
+  private dropSpare(): string {
+    const link = this.spare;
+    this.spare = "";
+    clearTimeout(this.spareTimer);
+    return link;
   }
 
   /** A scanned or pasted code. Returns false (and says why) if it is not one. */
@@ -264,7 +314,14 @@ export class Session {
       this.set({ problem: { text: parsed.why === "newer" ? T.NEWER : T.NOT_A_CODE, action: "scan" } });
       return false;
     }
+    if (parsed.guest !== !!this.o.guest && this.o.reroute) {
+      this.o.reroute(text);
+      return false;
+    }
+    if (this.o.guest && this.view.link === "ready" && this.saved.paired?.h === parsed.link.h) return true;   // in already
+    this.dropSpare();
     this.kept = null;
+    this.known = null;
     this.talks = [];
     this.saved = { ...this.saved, identity: this.saved.identity ?? (await generateKeyPair()), pending: parsed.link, pendingAt: Date.now() };
     await this.o.store.save(this.saved);
@@ -311,9 +368,9 @@ export class Session {
     if (this.saved.pending && this.saved.paired) {
       // A code that no helper answers (its window closed, or it ran out) must not hold the app off the working PC.
       const left = (this.saved.pendingAt ?? 0) + (this.o.pendingMs ?? PENDING_MS) - Date.now();
-      if (left <= 0) return void this.giveUpPending({ text: T.EXPIRED, action: "scan" });
+      if (left <= 0) return void this.giveUpPending({ text: this.words.expired, action: "scan" });
       const gen = this.generation;
-      this.pendingTimer = setTimeout(() => { if (gen === this.generation) void this.giveUpPending({ text: T.EXPIRED, action: "scan" }); }, left);
+      this.pendingTimer = setTimeout(() => { if (gen === this.generation) void this.giveUpPending({ text: this.words.expired, action: "scan" }); }, left);
     }
     const target = this.saved.pending ?? this.saved.paired;
     const identity = this.saved.identity;
@@ -350,7 +407,7 @@ export class Session {
         if (!current()) return;
         clearTimeout(this.helloTimer);
         channel.reset();
-        if (connected && this.view.problem?.text === T.NO_ROOM) this.set({ problem: null });
+        if (connected && this.view.problem?.text === this.words.noRoom) this.set({ problem: null });
         this.relayLink = connected ? "no-pc" : "offline";
         if (this.direct?.active) return;
         this.leaveDirect();
@@ -497,7 +554,7 @@ export class Session {
   private transportProblem(code: TransportProblem) {
     this.leaveDirect();
     // A code's J is let in only until a phone has paired with it: refused, the code was used (or replaced).
-    if (code === "bad_token" && this.saved.pending) return void this.giveUpPending({ text: T.EXPIRED, action: "scan" });
+    if (code === "bad_token" && this.saved.pending) return void this.giveUpPending({ text: this.words.expired, action: "scan" });
     if (code === "bad_token" && this.saved.paired) return void this.refusedJoin();
     this.sayTransportProblem(code);
   }
@@ -519,11 +576,12 @@ export class Session {
   }
 
   private sayTransportProblem(code: TransportProblem) {
+    if (code === "bad_token" && this.spare) return void this.useSpare();   // that seat is gone: the new code is for this phone
     const problem: Problem =
       code === "replaced" ? { text: T.REPLACED, action: "use-here" }
       : code === "version" ? { text: T.UPDATE_APP, action: "reload" }
-      : code === "bad_token" ? { text: T.UNPAIRED, action: "scan" }
-      : { text: T.NO_ROOM, action: "none" };
+      : code === "bad_token" ? { text: this.words.unpaired, action: this.o.guest ? "gone" : "scan" }
+      : { text: this.words.noRoom, action: "none" };
     this.set({ problem, link: "offline" });
   }
 
@@ -531,6 +589,7 @@ export class Session {
     if (e.type === "refused") return this.refused(e.code, e.version);
     if (e.type === "ready") {
       clearTimeout(this.helloTimer);
+      this.dropSpare();
       this.relayLink = "ready";
       if (this.saved.pending) {
         clearTimeout(this.pendingTimer);   // the code worked: nothing to give up
@@ -544,7 +603,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: M.NO_THINGS, booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, presets: null, local: null, arsenal: [],
+      this.set({ link: "ready", paired: true, problem, status: null, things: M.NO_THINGS, booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, presets: null, local: null, seats: null, guest: null, arsenal: [],
         power: this.view.power?.ok === false ? null : this.view.power });
       this.book.reset();
       void this.channel?.send({ type: "sync", app: this.o.app });
@@ -574,11 +633,12 @@ export class Session {
     clearTimeout(this.helloTimer);
     this.leaveDirect();
     if (code === "version") {
-      this.set({ problem: version > 1 ? { text: T.UPDATE_APP, action: "reload" } : { text: T.UPDATE_PC, action: "none" } });
+      this.set({ problem: version > 1 ? { text: T.UPDATE_APP, action: "reload" } : { text: this.words.updatePc, action: "none" } });
       return;
     }
-    const problem: Problem = { text: code === "expired" ? T.EXPIRED : T.UNPAIRED, action: "scan" };
-    if (this.saved.pending) return this.giveUpPending(problem);
+    if (this.saved.pending) return this.giveUpPending({ text: code === "expired" ? this.words.expired : this.o.guest ? T.GUEST_EXPIRED : T.UNPAIRED, action: "scan" });
+    if (this.spare) return this.useSpare();
+    const problem: Problem = { text: code === "expired" ? this.words.expired : this.words.unpaired, action: this.o.guest ? "gone" : "scan" };
     // Not forgotten: this reply is not authenticated, so keep trying quietly and offer a new scan.
     this.set({ problem });
     this.helloTimer = setTimeout(() => this.hello(3), 30_000);
@@ -597,6 +657,7 @@ export class Session {
 
   private message(m: Record<string, unknown>) {
     const v = this.view;
+    if (this.o.guest && OWNERS.has(m.type as string)) return;
     switch (m.type) {
       case "status": {
         const game = m.game as M.Game;
@@ -674,11 +735,12 @@ export class Session {
         void this.book.receive(m.hash, m.png);
         return;
       case "puzzle":
+        if (this.others(m.turn)) return;
         this.set({ puzzle: M.puzzle(m, this.now()) });
         return;
       case "graded": {
         const g = M.graded(m);
-        if (!g) return;
+        if (!g || this.others(g.turn)) return;
         // The best move in words, while the puzzle it is about is still on the screen.
         const words = g.best !== undefined ? (v.puzzle?.turn === g.turn ? bestWords(v.puzzle.fen, v.puzzle.moves, g.best) : `${g.best.slice(0, 2)} to ${g.best.slice(2, 4)}`) : undefined;
         const full = words === undefined ? g : { ...g, words };
@@ -733,6 +795,22 @@ export class Session {
         void this.o.localOptions?.save(m).catch(() => {});
         return;
       }
+      case "seats": {
+        const seats = M.seats(m, this.now());
+        if (!seats) return this.set({ seats });
+        const came = this.known && seats.list.find((s) => !this.known!.has(s.seat));
+        this.known = new Set(seats.list.map((s) => s.seat));
+        keepPlays(seats.list);
+        // A refusal is about how things were.
+        const moved = seats.list.length !== v.seats?.list.length || seats.code?.link !== v.seats?.code?.link || seats.can !== v.seats?.can;
+        this.set({ seats, ...(came ? { seatIn: came.seat } : {}), ...(moved && v.seats && v.seatAsk?.ok === false ? { seatAsk: null } : {}) });
+        return;
+      }
+      case "guest": {
+        const guest = M.guest(m);
+        if (guest) this.set({ guest });
+        return;
+      }
       case "ack": {
         const done = (c: Command | null): Command | null => {
           if (!c || c.id !== m.re) return c;
@@ -742,6 +820,7 @@ export class Session {
             : isAi(c) ? T.aiText(String(m.code ?? ""))
             : isPresets(c) ? T.presetsText(String(m.code ?? ""))
             : /^local\./.test(String(c.message.type)) ? T.localText(String(m.code ?? ""))
+            : /^seat\./.test(String(c.message.type)) ? T.seatText(String(m.code ?? ""))
             : /^warmup/.test(String(c.message.type)) ? T.WARM_TEXT[String(m.code)] ?? T.ackText(String(m.code ?? ""), String(m.message ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
           return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...shownAt(c, v) };
@@ -754,7 +833,7 @@ export class Session {
         const talk = answered && answered.ok === false && v.talk?.id !== said.id ? answered : done(v.talk);
         this.set({
           ...(v.warm ? { warm: { ...v.warm, ask: done(v.warm.ask), answer: done(v.warm.answer) } } : {}),
-          order: done(v.order), answer: done(v.answer), join: done(v.join), localAsk: done(v.localAsk), talk, asks: v.asks.map((c) => done(c)!),
+          order: done(v.order), answer: done(v.answer), join: done(v.join), localAsk: done(v.localAsk), seatAsk: done(v.seatAsk), talk, asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
         });
@@ -782,6 +861,9 @@ export class Session {
     const local = this.view.localAsk;
     if (local && stale(local)) this.set({ localAsk: { ...local, ok: false, text: T.NO_REPLY } });
     else if (local?.ok === null) void channel.send(local.message);
+    const seat = this.view.seatAsk;
+    if (seat && stale(seat)) this.set({ seatAsk: { ...seat, ok: false, text: T.NO_REPLY } });
+    else if (seat?.ok === null) void channel.send(seat.message);
     // A warm-up request is asked again for a short while. A PC from before warm-ups never answers it: that is said.
     const warm = this.view.warm;
     if (warm) {
@@ -837,12 +919,51 @@ export class Session {
     this.set({ localAsk: { ...this.command(message), sent: this.now() } });
     return true;
   }
-  /** `replace`: the running match the player said to end, as it was named when they were asked. */
-  localStart(p: M.LocalPicks, replace = ""): boolean {
-    return this.localAsk({ type: "local.start", opponents: p.opponents, skill: p.skill, worms: p.worms, mode: p.mode, map: p.map, ...(replace ? { replace } : {}) });
+  /** `replace`: the running match the player said to end, as it was named when they were asked. `guests`: who plays along. */
+  localStart(p: M.LocalPicks, replace = "", guests: number[] = []): boolean {
+    return this.localAsk({ type: "local.start", opponents: p.opponents, skill: p.skill, worms: p.worms, mode: p.mode, map: p.map, ...(guests.length ? { guests } : {}), ...(replace ? { replace } : {}) });
   }
   /** Only after the player confirmed. */
   localEnd(match: string): boolean { return !!match && this.localAsk({ type: "local.end", match }); }
+
+  // ---------------------------------------------------------------- several phones at one PC (section 15)
+
+  /** The newest is the one that counts: a cancel right after an invite takes its place. */
+  private seatCommand(message: Record<string, unknown>): boolean {
+    if (!this.current()?.ready) return false;
+    this.set({ seatAsk: { ...this.command(message), sent: this.now() } });
+    return true;
+  }
+  /** The owner: a code for one more phone. */
+  seatInvite(): boolean { return this.view.seats?.can === true && this.seatCommand({ type: "seat.invite" }); }
+  seatCancel(): boolean { return !!this.view.seats && this.seatCommand({ type: "seat.cancel" }); }
+  /** Only after the player confirmed. */
+  seatRemove(seat: number): boolean { return !!this.view.seats?.list.some((s) => s.seat === seat) && this.seatCommand({ type: "seat.remove", seat }); }
+  /** That somebody came in has been seen. */
+  seatSeen() { if (this.view.seatIn !== null) this.set({ seatIn: null }); }
+  /** A guest's own name. */
+  giveName(text: string): boolean {
+    const name = M.seatName(text);
+    return !!name && !!this.view.guest && this.seatCommand({ type: "seat.name", name });
+  }
+  /** A guest gives up their seat. Done when the PC knows, or after a moment: they leave whether it can be told or not. */
+  async leaveSeat(waitMs = 3000): Promise<void> {
+    if (!this.seatCommand({ type: "seat.leave" })) return;
+    await new Promise<void>((done) => {
+      const end = () => { off(); clearTimeout(timer); done(); };
+      const off = this.subscribe(() => { if (this.view.seatAsk?.ok !== null || this.view.problem) end(); });
+      const timer = setTimeout(end, waitMs);
+    });
+  }
+  /** Forgets the PC. */
+  async forget(): Promise<void> {
+    this.stop();
+    this.saved = { identity: this.saved.identity };
+    await this.o.store.save(this.saved);
+    this.set({ ...EMPTY, loaded: true });
+  }
+  /** `turn` is on and it is somebody else's: their puzzle and level are not this phone's to show. */
+  private others(turn: unknown) { return this.view.turn?.turn === turn && this.view.turn?.yours === false; }
 
   // Setting up the lobby with AI (section 13). What is on the screen goes with every command, so the PC can refuse one
   // about something that has changed. One at a time.

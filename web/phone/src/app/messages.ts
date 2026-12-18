@@ -1,4 +1,6 @@
 // Section 4 messages. Everything from the PC is normalised here, so the screens never see a malformed value.
+import { parseLink } from "../proto/link";
+
 export type Game = "closed" | "menu" | "lobby" | "match";
 export type Phase = "waiting" | "ordering" | "acting" | "done";
 export type Id = string | number;
@@ -308,6 +310,47 @@ export function local(m: Raw): Local | null {
   const state = str(m.state) as LocalState;
   if (m.available !== true || !["closed", "menu", "lobby", "match", "starting", "ending"].includes(state)) return null;
   return { state, match: str(m.match), ours: m.ours === true, online: m.online === true, played: m.played === true, note: words(m.note, 300) };
+}
+
+// ---------------------------------------------------------------- several phones at one PC (section 15)
+/** A guest's phone. `name`: "" until they have given one. `playing`: in the match that is on. */
+export interface Seat { seat: number; name: string; online: boolean; playing: boolean }
+/** The open invite. `qr`: rows of 0 and 1 with no border, [] when it cannot be drawn (the link still works). */
+export interface SeatCode { link: string; qr: string[]; msLeft: number; at: number }
+export interface Seats { can: boolean; max: number; list: Seat[]; code: SeatCode | null }
+/** What this phone is to the PC when it is a guest's. */
+export interface Guest { seat: number; name: string; playing: boolean; match: boolean }
+
+const seatNo = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? (v as number) : null);
+/** A guest's name as it is sent and shown: cleaned, at most 16 characters. */
+export const seatName = (v: unknown) => words(v, 16);
+
+/** Only a guest's link of this app's kind is ever shown or shared. */
+function seatCode(c: Raw, now: number): SeatCode | null {
+  const link = str(c.link), msLeft = num(c.msLeft), parsed = parseLink(link);
+  if (link.length > 1000 || !/^https?:\/\/[^\s#]+#[^\s#]+$/.test(link) || !parsed.ok || !parsed.guest || msLeft <= 0) return null;
+  const rows = Array.isArray(c.qr) ? c.qr : [], n = rows.length;
+  // The sizes a QR code comes in; anything else is not one.
+  const good = n >= 21 && n <= 177 && n % 4 === 1 && rows.every((r) => typeof r === "string" && r.length === n && /^[01]+$/.test(r));
+  return { link, qr: good ? (rows as string[]) : [], msLeft: Math.min(msLeft, 600_000), at: now };
+}
+
+/** null: nothing of section 15 is shown. */
+export function seats(m: Raw, now: number): Seats | null {
+  if (typeof m.can !== "boolean" || !Array.isArray(m.list)) return null;
+  const seen = new Set<number>(), all: Seat[] = [];
+  for (const g of list(m.list)) {
+    const seat = seatNo(g.seat);
+    if (seat === null || seen.has(seat)) continue;
+    seen.add(seat);
+    all.push({ seat, name: seatName(g.name), online: g.online === true, playing: g.playing === true });
+  }
+  return { can: m.can, max: Math.min(3, Math.max(0, Math.floor(num(m.max, 3)))), list: all.slice(0, 3), code: m.code ? seatCode(obj(m.code), now) : null };
+}
+
+export function guest(m: Raw): Guest | null {
+  const seat = seatNo(m.seat);
+  return seat === null ? null : { seat, name: seatName(m.name), playing: m.playing === true, match: m.match === true };
 }
 
 // ---------------------------------------------------------------- setting up the lobby with AI (section 13)

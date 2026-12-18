@@ -503,3 +503,40 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .report-pic { display: block; width: 100%; height: auto; border: 3px solid var(--ink); border-radius: 16px; background: #fff; margin: 6px 0; }
 .report .shelf-card > button { width: 100%; margin: 6px 0 0; }
 .report .shelf-card .row > button { width: auto; margin: 0; }
+
+/* ---- several phones at one PC (protocol section 15) ---- */
+.players { background: #fff; }
+.players.row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.players.row > .grow b { font: 400 1.1rem var(--display); display: block; }
+.players.row small { color: var(--dim); }
+.players.card.row > button { width: auto; margin: 0 0 4px; flex: none; }
+.players h2 { margin: 0; }
+.players ul.people li { background: var(--smoke); min-height: 52px; padding: 4px 8px; }
+.players li > b, .seat-pick b { font: 400 1.1rem var(--display); }
+.seat-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; }
+ul.people li .seat-pick { border: 0; background: none; box-shadow: none; padding: 0; min-height: 44px; }
+.seat-pick:disabled { opacity: 1; box-shadow: none; }
+.seat-pick:disabled b { color: var(--dim); }
+.seat-pick small { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.seat-pick .light { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); background: var(--smoke-deep); }
+.seat-pick .light.on { background: var(--grass); }
+.tick { flex: none; width: 28px; height: 28px; border: 3px solid var(--ink); border-radius: 9px; background: #fff; display: grid; place-items: center; }
+.tick.on { background: var(--grass); }
+.tick.on::after { content: ""; width: 7px; height: 13px; margin-top: -3px; border: solid var(--ink); border-width: 0 4px 4px 0; rotate: 42deg; }
+.seat-ask { border: 3px solid var(--ink); border-radius: 16px; background: var(--paper-deep); padding: 10px 12px; margin: 8px 0; }
+.seat-ask p { margin: 0 0 8px; }
+.seat-ask .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.seat-ask .pair button { margin: 0 0 4px; font-size: 1.1rem; }
+.came-in { display: flex; align-items: center; gap: 8px; border: 3px solid var(--ink); border-radius: 16px; background: var(--zing); padding: 4px 4px 4px 8px; margin: 0 0 10px; }
+.came-in .art { flex: none; margin: 0; }
+.came-in b { font: 400 1.2rem/1.15 var(--display); overflow-wrap: anywhere; }
+/* Black on white whatever the phone's theme: a browser that darkens pages must leave the code alone. */
+.add-player { color-scheme: only light; }
+.add-player h1 { margin: 4px 0 10px; text-wrap: balance; }
+.add-player > button { width: 100%; margin-top: 8px; }
+.qr { display: block; width: 100%; max-width: min(100%, 62vh); height: auto; margin: 0 auto; background: #fff; border: 4px solid var(--ink); border-radius: 18px; forced-color-adjust: none; }
+.code-left { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 10px 0 4px; }
+.name-input { text-align: center; font: 400 1.5rem var(--display); min-height: 56px; }
+.ways-out { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; }
+.to-visit { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; background: var(--zing); }
+.to-visit.card > button { width: auto; margin: 0 0 4px; flex: none; }

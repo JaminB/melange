@@ -1,4 +1,5 @@
 // The pairing link: https://<app>/#p=1&r=<room>&h=<helper static public key>&s=<one-time secret>&j=<join token>
+// With &g=1 it invites a guest to another player's PC (protocol section 15).
 import { unb64 } from "./bytes";
 
 export interface PairingLink {
@@ -8,7 +9,7 @@ export interface PairingLink {
   j: string;
 }
 
-export type LinkResult = { ok: true; link: PairingLink } | { ok: false; why: "not-a-code" | "newer" };
+export type LinkResult = { ok: true; link: PairingLink; guest: boolean } | { ok: false; why: "not-a-code" | "newer" };
 
 export function parseLink(text: string): LinkResult {
   const hash = text.trim().split("#")[1];
@@ -19,5 +20,5 @@ export function parseLink(text: string): LinkResult {
   const r = q.get("r"), h = q.get("h"), s = q.get("s"), j = q.get("j");
   const key = unb64(h, 65);
   if (!p || !unb64(r, 16) || !key || key[0] !== 4 || !unb64(s, 16) || !unb64(j, 16)) return { ok: false, why: "not-a-code" };
-  return { ok: true, link: { r: r!, h: h!, s: s!, j: j! } };
+  return { ok: true, link: { r: r!, h: h!, s: s!, j: j! }, guest: q.get("g") === "1" };
 }
