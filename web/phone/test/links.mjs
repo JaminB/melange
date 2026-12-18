@@ -433,8 +433,8 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press('[data-action="open-party"]');
     const sam = await knocks("Sam");
     await letIn(sam, "Sam");
-    await sam.press(`${CARD} [data-line="kettle"]`);
-    await says(ann, `${CARD} li`, /Sam:\s*Kettle's on!/);
+    await sam.press(`${CARD} [data-line="tea"]`);
+    await says(ann, `${CARD} li`, /Sam:\s*One sec, tea\./);
     const mia = await knocks("Mia", { userAgent: IPHONE });
     const robin = await knocks("Robin");
     await letIn(mia, "Mia");
@@ -444,12 +444,12 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await mia.locator(".talk-write input").fill("hello all");
     await mia.press('[data-action="talk-send"]');
     await Promise.all([ann, sam].map((p) => says(p, `${CARD} li`, /Mia:\s*hello all/)));
-    await ann.press(`${CARD} [data-line="scone"]`);
-    await Promise.all([sam, mia].map((p) => says(p, `${CARD} li`, /Host:\s*Saved you a scone\./)));
+    await ann.press(`${CARD} [data-line="go-easy"]`);
+    await Promise.all([sam, mia].map((p) => says(p, `${CARD} li`, /Host:\s*Go easy on me\./)));
     check("chat: three phones hear each other, each by name, the host as Host", (await sam.locator(`${CARD} li`).count()) === 3 && (await mia.locator(`${CARD} li`).count()) === 2);
     const heard = t.knocks.find((g) => g.name === "Robin").helper.received.length;
     const words = await robin.text("main");
-    check("chat: at the door there is nothing of it", !(await robin.has(`${CARD}, [data-action="talk-peek"]`)) && !/hello all|scone|Kettle/.test(words));
+    check("chat: at the door there is nothing of it", !(await robin.has(`${CARD}, [data-action="talk-peek"]`)) && !/hello all|Go easy|One sec/.test(words));
     check("chat: the guest's table with it fits", await sam.fits("a6-chat"));
 
     await sam.press(`${CARD} [data-action="talk-menu"]`);
