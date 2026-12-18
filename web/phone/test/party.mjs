@@ -292,9 +292,12 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.gone('[data-screen="players"]');
 
     // -------- the same again
-    sit(t, t.guests.find((g) => g.name === "Sam"));
+    sit(t, ...t.guests.filter((g) => g.name === "Sam" || g === alex));   // Alex watched
     t.end();
     await ann.see('[data-card="again"]');
+    check("again: one who only watched does not bring the party screen up", !(await ann.has('[data-screen="party"]')));
+    sit(t, t.guests[0]);
+    await ann.says("[data-local-picks]", /You and Sam ·/);
     check("again: the last match in a line, and both doors below", /You and Sam · 1 opponent, hard · 2 worms each · Crate rush · The Very Long Canyon/.test(await ann.text("[data-local-picks]")) && (await ann.locator("[data-door]").count()) === 2, await ann.text("[data-local-picks]"));
     check("again: Robin was sent away and is not missed", !(await ann.has("[data-away]")) && /Sam is still on your list/.test(await ann.text('[data-card="again"]')));
     check("again: the door says that the party is open", /Open now: 2 of 4/.test(await ann.text('[data-door="party"]')));

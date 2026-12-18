@@ -1,7 +1,7 @@
 // The party screen, on the host's phone (protocol section 15): who is in, the code and the link that let others in, what to
 // play, and Start. It opens with both ways in ready, so that nothing has to be asked for first.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { playersOf, plays, seatWords, setPlays } from "../app/localPicks";
+import { lastParty, playersOf, plays, seatWords, setPlays } from "../app/localPicks";
 import type { Seat } from "../app/messages";
 import type { Session, View } from "../app/session";
 import { share } from "../app/share";
@@ -22,6 +22,17 @@ export type Mark = "open" | "left" | null;
 export const partyMark = (): Mark => { try { const v = sessionStorage.getItem(MARK); return v === "open" || v === "left" ? v : null; } catch { return null; } };
 export function markParty(mark: Mark) {
   try { if (mark) sessionStorage.setItem(MARK, mark); else sessionStorage.removeItem(MARK); } catch { /* this screen only */ }
+}
+
+// Who was there in the last match, playing or watching: they come back to "Same again?", not to a party that is to be set up.
+const SEEN = "melange.party-seen";
+export function seeParty(list: Seat[]) { try { sessionStorage.setItem(SEEN, JSON.stringify(list.map((s) => s.seat))); } catch { /* the party opens, then */ } }
+/** Somebody is in who was not in the last match. */
+export function newcomers(list: Seat[]): boolean {
+  let seen: unknown = [];
+  try { seen = JSON.parse(sessionStorage.getItem(SEEN) ?? "[]"); } catch { /* nobody, then */ }
+  const known = new Set<unknown>([...(Array.isArray(seen) ? seen : []), ...lastParty().map((p) => p.seat)]);
+  return list.some((s) => s.online && !known.has(s.seat));
 }
 
 /** Codes follow each other by themselves for this long: each is a room that the relay keeps for good. */

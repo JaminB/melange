@@ -22,7 +22,7 @@ import { AwayCard, ReplayCard, useAway } from "./Replay";
 import { GameControl } from "./Power";
 import { clearHand } from "./Deal";
 import { EndMatch, rememberPlayed } from "./LocalMatch";
-import { markParty } from "./Party";
+import { markParty, seeParty } from "./Party";
 import { MatchPlayers } from "./Players";
 import { isMuted, TableTalk, useMood } from "./TableTalk";
 import { unseen } from "../app/chat";
@@ -70,6 +70,7 @@ export function Match({ session, view, visit = null }: { session: Session; view:
   // After this one the front page offers the same again, and the party screen other cards.
   useEffect(() => { if (!session.asGuest) { markParty(null); clearHand(); } }, []);
   useEffect(() => { if (view.local?.ours) rememberPlayed(); }, [view.local?.ours]);
+  useEffect(() => { if (view.seats) seeParty(view.seats.list); }, [view.seats]);
 
   // A new turn starts at the first step; the plan for "next" closes when the player's own turn comes.
   useEffect(() => { showStep(stepOf(turn?.turn)); }, [turn?.turn]);

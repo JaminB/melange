@@ -12,12 +12,12 @@ import { HowTo, seenHowTo } from "./Onboarding";
 import { Icon } from "./Icon";
 import { canRepeat, SameAgain } from "./LocalMatch";
 import { keptAs } from "../app/keep";
-import { lastParty, playersOf, seatWords } from "../app/localPicks";
+import { playersOf, seatWords } from "../app/localPicks";
 import type { Person } from "../app/messages";
 import { cardWords } from "../app/deal";
 import { HOME, PARTY_MORE, WAY } from "../app/text";
 import { partyWanted } from "../app/visit";
-import { type Mark, markParty, Party, partyMark } from "./Party";
+import { type Mark, markParty, newcomers, Party, partyMark } from "./Party";
 import { KnockCards, SeatNote, useDoor } from "./Players";
 import { GameControl } from "./Power";
 import { WarmUp } from "./WarmUp";
@@ -105,8 +105,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
   useEffect(() => { if (none && partyWanted()) go("open"); }, [none]);
   // People are in who were not in the last match: they are waiting for one, so this is where the host wants to be.
   const list = seats?.list ?? [];
-  const waiting = list.some((s) => s.online && !lastParty().some((p) => p.seat === s.seat));
-  const party = none && (mark === "open" || (mark === null && waiting));
+  const party = none && (mark === "open" || (mark === null && newcomers(list)));
 
   const team = knownTeam();
   const pc = pcWords(view);

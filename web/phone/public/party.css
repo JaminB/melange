@@ -101,7 +101,8 @@
 
 /* ---- "Players", in a match ---- */
 .match-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 12px; }
-.match-foot > .card { flex-basis: 100%; }
+/* The question before a match ends keeps to the bottom of the whole screen. */
+.match-foot:has([data-screen="confirm-end"]) { display: contents; }
 .match-players { display: inline-flex; align-items: center; gap: 6px; }
 .door-count { background: var(--zing); }
 .players-sheet { outline: none; text-align: left; animation: sheet-up .25s ease-out; }
