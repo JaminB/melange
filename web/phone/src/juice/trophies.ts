@@ -1,5 +1,6 @@
 // The trophy shelf: what this player has managed on this phone. It only ever adds up; there are no targets, timers,
 // daily anything or reminders.
+import { keptAs } from "../app/keep";
 import type { Happening } from "./events";
 import { awardFor } from "./lines";
 
@@ -95,7 +96,7 @@ const KEY = "melange.trophies";
 /** From the phone's storage; anything odd in there is an empty shelf, never a crash. */
 export function loadShelf(store: Pick<Storage, "getItem"> | undefined): Shelf {
   try {
-    const raw = JSON.parse(store?.getItem(KEY) ?? "null") as Partial<Shelf> | null;
+    const raw = JSON.parse(store?.getItem(keptAs(KEY)) ?? "null") as Partial<Shelf> | null;
     const shelf = emptyShelf();
     if (!raw || typeof raw !== "object") return shelf;
     for (const k of ["damage", "kills", "turns", "bestHit", "bestStreak", "callTotal", "callRight", "callPoints", "callStreak", "callBest"] as const)
@@ -111,7 +112,7 @@ export function loadShelf(store: Pick<Storage, "getItem"> | undefined): Shelf {
 
 export function saveShelf(store: Pick<Storage, "setItem"> | undefined, shelf: Shelf) {
   try {
-    store?.setItem(KEY, JSON.stringify(shelf));
+    store?.setItem(keptAs(KEY), JSON.stringify(shelf));
   } catch {
     /* no room or a private window: the shelf lasts as long as the page */
   }

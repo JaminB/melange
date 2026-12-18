@@ -9,6 +9,7 @@ import { type Id, same, type Weapon, type Worm } from "../app/messages";
 import { barred, blastWords, clearShot, defaultTarget, defaultWeapon, inBlast, offered, reachOf, shotWords, targetGroups, usable, walkLevel } from "../app/plan";
 import type { Session, View } from "../app/session";
 import { snap } from "../app/terrain";
+import { keptAs } from "../app/keep";
 import { type Stop, WorldMap } from "./Orders";
 import { teamShape } from "./MapToken";
 
@@ -30,9 +31,9 @@ const PASSING = ["no_game", "not_ready", "refused"];
 /** `turn`: the turn the plan was made in. */
 interface Kept { match: string; turn?: string; plan: PlanState; sent: string; last: Id | null }
 const load = (): Kept | null => {
-  try { return JSON.parse(sessionStorage.getItem(STORE) ?? "null") as Kept | null; } catch { return null; }
+  try { return JSON.parse(sessionStorage.getItem(keptAs(STORE)) ?? "null") as Kept | null; } catch { return null; }
 };
-const keep = (k: Kept) => { try { sessionStorage.setItem(STORE, JSON.stringify(k)); } catch { /* this visit only */ } };
+const keep = (k: Kept) => { try { sessionStorage.setItem(keptAs(STORE), JSON.stringify(k)); } catch { /* this visit only */ } };
 const matchOf = (view: View) => view.turn?.turn.split(":")[0] ?? "";
 
 export interface Planner {
