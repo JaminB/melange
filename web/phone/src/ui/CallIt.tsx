@@ -1,7 +1,7 @@
 // "Call it": on another team's turn, three big buttons for what the shot will do. Part of the waiting screen. It locks when
 // the first shell appears; the score comes from what really happened and goes on the trophy shelf.
 import { useEffect, useState } from "preact/hooks";
-import { CALL_NAMES, CALLS, type Call, callIt, POINTS } from "../app/callit";
+import { CALL_NAMES, CALLS, type Call, callIt, OUTCOME_WORDS, POINTS } from "../app/callit";
 
 export function CallItCard() {
   const [, redraw] = useState(0);
@@ -27,7 +27,7 @@ export function CallItCard() {
       ) : null}
       {last && (
         <p class={`callit-last ${last.right ? "right" : "wrong"}`} data-call-last={last.right ? "right" : "wrong"}>
-          {last.right ? `Called it! ${CALL_NAMES[last.outcome]}: +${last.points}.` : `Last call: not this time, it was a ${CALL_NAMES[last.outcome].toLowerCase()}.`}
+          {last.right ? `Called it! ${CALL_NAMES[last.outcome]}: +${last.points}.` : `Last call: not this time, ${OUTCOME_WORDS[last.outcome]}.`}
         </p>
       )}
     </section>

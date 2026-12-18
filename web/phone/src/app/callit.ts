@@ -7,6 +7,8 @@ import type { View } from "./session";
 export type Call = "hit" | "miss" | "own";
 export const CALLS: Call[] = ["hit", "miss", "own"];
 export const CALL_NAMES: Record<Call, string> = { hit: "Hit", miss: "Miss", own: "Own goal" };
+/** What really happened, as words after "Not this time": "it was a hit", "it missed", "it was an own goal". */
+export const OUTCOME_WORDS: Record<Call, string> = { hit: "it was a hit", miss: "it missed", own: "it was an own goal" };
 /** An own goal is rare, so a right call on one is worth more. */
 export const POINTS: Record<Call, number> = { hit: 1, miss: 1, own: 3 };
 /** After the turn key moves on, health lost is still the last turn's for this long. */
@@ -79,7 +81,7 @@ export class CallIt {
   feed(view: View, now: number): CallEvent[] {
     const out: CallEvent[] = [];
     if (view.link !== "ready" || (view.status && view.status.game !== "match")) {
-      if (view.status && view.status.game !== "match") this.reset();
+      if (view.status && view.status.game !== "match") this.leave(out);
       this.tickInto(now, out);
       this.render();
       return out;
@@ -177,8 +179,20 @@ export class CallIt {
     for (const f of this.listeners) f();
   }
 
+  /** The match is over: its last calls are scored with what was seen of them (the turn that ended it has no next turn to
+   *  close it), a call still open is dropped, then everything is forgotten. */
+  private leave(out: CallEvent[]) {
+    const ended = [this.closing, this.cur?.call && this.locked ? this.cur : null];
+    for (const c of ended) {
+      const e = c && this.score(c);
+      if (e) out.push(e);
+    }
+    this.reset();
+  }
+
   private reset() {
     this.match = "";
+    this.last = null;
     this.cur = this.closing = null;
     this.locked = false;
     this.world = null;

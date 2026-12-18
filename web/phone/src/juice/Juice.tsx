@@ -19,7 +19,7 @@ import { Icon } from "../ui/Icon";
 import { armName } from "../app/arsenal";
 import { WeaponIcon } from "../ui/WeaponIcon";
 import { buzz, isMuted, play, riser, setMuted, unlock } from "./sound";
-import { CALL_NAMES, callIt } from "../app/callit";
+import { CALL_NAMES, callIt, OUTCOME_WORDS } from "../app/callit";
 import { latestReport, ReportBuilder, setReport } from "./report";
 import { ReportCard } from "../ui/Report";
 import { AWARD_NAMES, collect, loadShelf, saveShelf, type Shelf, TROPHIES } from "./trophies";
@@ -169,7 +169,7 @@ function start(session: Session, inbox?: Inbox) {
         break;
       case "call":
         if (e.right) { play("yay"); buzz([40, 30, 40, 30, 120]); line("call", "good", `Called it! ${CALL_NAMES[e.outcome]}: +${e.points}`, 4, 10_000); }
-        else { play("boing"); line("call", "calm", `Not this time. It was a ${CALL_NAMES[e.outcome].toLowerCase()}.`, 2, 8000); }
+        else { play("boing"); line("call", "calm", `Not this time: ${OUTCOME_WORDS[e.outcome]}.`, 2, 8000); }
         break;
       case "order":
         // The plan is saved as it changes, so a saved one is not news; a refused one is.
@@ -213,8 +213,13 @@ function start(session: Session, inbox?: Inbox) {
   };
 
   session.subscribe(() => {
+    const now = Date.now();
+    // The game leaving a match scores its last calls: they go in before the match's report is closed.
+    const calls = callIt.feed(session.view, now);
+    const leaving = !!session.view.status && session.view.status.game !== "match";
+    if (leaving && calls.length) happen(calls);
     reported(builder.observe(session.view), false);
-    happen([...tracker.feed(session.view, Date.now()), ...callIt.feed(session.view, Date.now())]);
+    happen([...tracker.feed(session.view, now), ...(leaving ? [] : calls)]);
   });
   setInterval(() => happen([...tracker.tick(Date.now()), ...callIt.tick(Date.now())]), 250);
 

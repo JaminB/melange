@@ -153,7 +153,7 @@ test("damage with nobody known to be playing is not scored", () => {
   assert.equal(g.out.length, 0);
 });
 
-test("a new match, or the game leaving the match, forgets the pending call", () => {
+test("the game leaving the match forgets a call that never locked", () => {
   const g = game();
   g.turn(2, "acting");
   g.c.choose("hit");
@@ -161,6 +161,44 @@ test("a new match, or the game leaving the match, forgets the pending call", () 
   g.tick(SETTLE_MS + 1);
   assert.equal(g.out.length, 0);
   assert.equal(g.c.state.turn, null);
+});
+
+test("the last call of a match is scored when the game leaves it", () => {
+  const g = game();
+  g.turn(2, "acting");
+  g.c.choose("hit");
+  g.step({ things: [shot] });
+  g.step({ world: world({ 0: 60 }, 4) });
+  g.step({ status: { game: "menu" } });
+  assert.deepEqual(g.out.map((e) => [e.turn, e.outcome, e.right]), [["1:2", "hit", true]]);
+  assert.equal(g.c.state.last, null, "and nothing of it is shown once the match has gone");
+  g.tick(SETTLE_MS + 1);
+  assert.equal(g.out.length, 1, "once");
+});
+
+test("a call still settling when the match ends is scored, not dropped", () => {
+  const g = game();
+  g.turn(2, "acting");
+  g.c.choose("miss");
+  g.step({ things: [shot] });
+  g.step({ things: [] });
+  g.turn(3, "ordering");
+  g.step({ status: { game: "menu" } });
+  assert.deepEqual(g.out.map((e) => [e.turn, e.outcome, e.right]), [["1:2", "miss", true]]);
+});
+
+test("a new match forgets the old one's call, and its last score", () => {
+  const g = game();
+  g.turn(2, "acting");
+  g.c.choose("hit");
+  g.step({ things: [shot] });
+  g.step({ world: world({ 0: 60 }, 4) });
+  g.turn(3, "ordering");
+  g.tick(SETTLE_MS + 1);
+  assert.equal(g.c.state.last?.turn, "1:2");
+  g.step({ turn: { turn: "2:1", phase: "waiting", yours: false, msLeft: 60_000, at: 0 }, things: [], world: world() });
+  assert.equal(g.c.state.last, null);
+  assert.equal(g.out.length, 1);
 });
 
 test("the shelf: points, runs, and the trophies for a right call", () => {
