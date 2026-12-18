@@ -703,9 +703,10 @@ export function planO6(cat, mod, perLevel = 3, seed0 = 680000, levels = [1, 2, 3
   const out = [], maps = ["Multi.DesertOasis", "Multi.LandWormsForgot", "Multi.RobInTheHood", "Multi.DinerMight"];
   for (let k = k0; k < k0 + perLevel; k++) for (const level of levels) {
     const cell = { map: maps[(k + level) % maps.length], windSeed: 701 + k, mirror: k % 2 === 1 };
-    const s = duel(cat, { id: `${tag}-L${level}-${k}`, cell, teams: [{ level, seed: seed0 + level * 100 + k * 10, worms: 4 }, { level, seed: seed0 + level * 100 + k * 10 + 5, worms: 4 }], mods: { mentat: mod, kindjal: KINDJAL, sandtide: SANDTIDE }, maxTurns: 44 });
+    const s = duel(cat, { id: `${tag}-L${level}-${k}`, cell, teams: [{ level, seed: seed0 + level * 100 + k * 10, worms: 4 }, { level, seed: seed0 + level * 100 + k * 10 + 5, worms: 4 }], mods: { mentat: mod, kindjal: KINDJAL, sandtide: SANDTIDE }, maxTurns: maxTurns });
+    if (noStop) s.stopAtSuddenDeath = false;
     s.rules.mode = "sandtide/sandworms"; delete s.rules.scheme; delete s.rules.weapons;
-    s.rules.mods = { sandtide: { teamClockMs: 180000, hungry: true, breakout: true, technique: "player" } };
+    s.rules.mods = { sandtide: { teamClockMs: clockMs, hungry: true, breakout: true, technique: "player" } };
     s.level = level; out.push(s);
   }
   return out;
