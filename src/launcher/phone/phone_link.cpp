@@ -24,7 +24,8 @@ bool Budget::Take(uint64_t now) {
     return true;
 }
 
-PhoneLink::PhoneLink(const HelperConfig& cfg, bool guest, Hooks hooks) : cfg_(cfg), guest_(guest), hooks_(std::move(hooks)) {}
+PhoneLink::PhoneLink(const HelperConfig& cfg, Role role, Hooks hooks)
+    : cfg_(cfg), role_(role), hooks_(std::move(hooks)), hellos_(4, 1000.0 / cfg.doorHelloMs) {}
 
 void PhoneLink::Start() {
     relayUp_ = phoneHere_ = false;
@@ -61,8 +62,18 @@ void PhoneLink::NewJoin(bool keep) {
 void PhoneLink::OpenCode(int ms) {
     secret_ = crypto::Random(16);
     expires_ = Now() + static_cast<uint64_t>(ms);
-    code_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + (guest_ ? "#p=2&r=" : "#p=1&r=") + crypto::B64(keys.room) + "&h=" +
-            crypto::B64(keys.helper.pub) + "&s=" + crypto::B64(secret_) + "&j=" + crypto::B64(keys.join) + (guest_ ? "&g=1" : "");
+    WriteCode(role_ == Role::Owner ? "1" : "2");
+}
+
+void PhoneLink::OpenDoor(const std::string& secret, uint64_t until) {
+    secret_ = secret;
+    expires_ = until;
+    WriteCode("3");
+}
+
+void PhoneLink::WriteCode(const char* kind) {
+    code_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + "#p=" + kind + "&r=" + crypto::B64(keys.room) + "&h=" +
+            crypto::B64(keys.helper.pub) + "&s=" + crypto::B64(secret_) + "&j=" + crypto::B64(keys.join) + (role_ == Role::Owner ? "" : "&g=1");
 }
 
 void PhoneLink::Send(const std::string& message) {
@@ -102,6 +113,8 @@ bool PhoneLink::OnSignal(const std::string& message) {
     if (message.size() > 32768 || !json::Parse(message, &m, &e) || !m.IsObject()) return false;
     const json::Value* t = m.Get("type");
     if (!t || !t->IsString() || t->string.rfind("rtc.", 0) != 0) return false;
+    // At the door neither side learns the other's address: nothing is made, and it is refused like any other command.
+    if (role_ == Role::Waiting || role_ == Role::Door) return false;
     const json::Value* nv = m.Get("n");
     if (!cfg_.direct || !nv || !nv->IsNumber() || !(nv->number >= 0 && nv->number <= 1e9)) return true;
     const long long n = static_cast<long long>(nv->number);
@@ -111,7 +124,7 @@ bool PhoneLink::OnSignal(const std::string& message) {
     };
     if (t->string == "rtc.offer") {
         DropDirect(false);
-        if (guest_ && !offers_.Take(Now())) {   // each one costs this PC sockets and threads
+        if (role_ != Role::Owner && !offers_.Take(Now())) {   // each one costs this PC sockets and threads
             SendOverRelay(RtcMessage("rtc.down", n));
             return true;
         }
@@ -132,6 +145,7 @@ bool PhoneLink::OnSignal(const std::string& message) {
 
 // A relay session has started. It keeps the direct channel only by naming it ("direct": n).
 void PhoneLink::OnRelayHello(const std::string& frame) {
+    if (role_ == Role::Waiting) return;
     json::Value h;
     json::Error e;
     if (frame.size() < 2 || !json::Parse(std::string_view(frame).substr(1), &h, &e) || !h.IsObject()) return;
@@ -162,7 +176,7 @@ void PhoneLink::OnDirect(uint64_t gen, const DirectPeer::Event& e) {
             DropDirect(true);
             break;
         case DirectPeer::Event::Kind::Frame: {
-            if (guest_ && !frames_.Take(Now())) break;
+            if (role_ != Role::Owner && !frames_.Take(Now())) break;
             Identity id{keys.helper, keys.device, {}, 0};   // no pairing this way
             std::string out;
             bool paired = false;
@@ -190,7 +204,8 @@ void PhoneLink::OnDirect(uint64_t gen, const DirectPeer::Event& e) {
 
 // A frame from the relay.
 void PhoneLink::OnFrame(const std::string& frame) {
-    if (guest_ && !frames_.Take(Now())) return;
+    if (role_ == Role::Door) return OnKnock(frame);
+    if (role_ != Role::Owner && !frames_.Take(Now())) return;
     Identity id{keys.helper, keys.device, secret_, expires_};
     std::string out;
     bool paired = false;
@@ -209,6 +224,26 @@ void PhoneLink::OnFrame(const std::string& frame) {
         if (!OnSignal(out)) hooks_.app(out);
         SwitchToOwnJoin();
     }
+}
+
+// Nothing is read at the door but a hello, and every one starts from the same: the door keeps no phone, and no phone spends
+// its secret.
+void PhoneLink::OnKnock(const std::string& frame) {
+    if (frame.empty() || frame[0] != 1 || !hellos_.Take(Now())) return;
+    Identity id{keys.helper, {}, secret_, expires_};
+    std::string out;
+    bool paired = false;
+    const Channel::Result r = channel_.OnFrame(frame, id, Now(), &out, &paired);
+    if (r == Channel::Result::Ignored) return;
+    ++knockGen_;   // an answer still owed to the phone before is not for this one
+    relay_.SendFrame(out);
+    if (r == Channel::Result::Hello && paired) hooks_.knock(id.device, knockGen_);
+}
+
+bool PhoneLink::Answer(uint64_t gen, const std::string& message) {
+    if (gen != knockGen_ || !channel_.Up()) return false;
+    SendOverRelay(message);
+    return true;
 }
 
 // After pairing, the link's J is shut out of the room once the phone has shown it is paired (its first message: the

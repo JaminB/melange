@@ -12,6 +12,7 @@
 #include "launcher/phone/direct.h"
 #include "launcher/phone/power.h"
 #include "launcher/phone/social.h"
+#include "launcher/phone/store.h"
 #include "launcher/phone/video.h"
 
 namespace melange::launcher::phone {
@@ -31,6 +32,12 @@ struct HelperConfig {
     int tickMs = 200;
     int pairingMs = 5 * 60 * 1000;
     int inviteMs = 5 * 60 * 1000;   // a guest's code (section 15)
+    // A party's door (section 15).
+    uint64_t doorMs = kDoorMs;         // it closes by itself after this, and at the first new phone after so many
+    int doorKnocks = 30;
+    int doorHelloMs = 2000;            // four hellos at once, then one in this time
+    int doorClaimMs = 3000;            // the wait for a new room at the relay
+    int doorAwayMs = 10 * 60 * 1000;   // who waits and is away this long is out
     int restartHintMs = 20000;   // how long a running game may be silent before "restart the game"
     DirectFactory direct;        // empty (no firewall rule, or built without it): the relay only
     int directSilenceMs = 8000;  // a direct channel this quiet is given up

@@ -1,7 +1,7 @@
 #pragma once
 // The link with one phone (docs/phone-protocol.md sections 1 to 3 and 8): its room on the relay, its secure channel, its
-// direct connection and its join token. The helper has one for the owner's phone and one for each guest's (section 15);
-// they share nothing but this PC's static key. Everything but the two `*Event` hooks runs on the helper's own thread.
+// direct connection and its join token. The helper has one for the owner's phone, one for each guest's and one for a
+// party's door, which many phones use in turn (section 15); they share nothing but this PC's static key. Everything but the two `*Event` hooks runs on the helper's own thread.
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -26,6 +26,9 @@ private:
     uint64_t at_ = 0;
 };
 
+// Whose link it is. Waiting: a guest at the door, whom the owner has not let in.
+enum class Role { Owner, Guest, Waiting, Door };
+
 class PhoneLink {
 public:
     struct Hooks {
@@ -39,8 +42,11 @@ public:
         std::function<void()> dropping;                   // the direct connection is about to go: nothing may be sent on it after this
         std::function<void(const std::string& was)> paired;   // a phone used the code; `was`: the one before, "" for none
         std::function<void()> save;                       // `keys` changed
+        // Door: the phone with this device key has said hello and has its channel. Answer(gen) reaches it and nobody else.
+        std::function<void(const std::string& device, uint64_t gen)> knock;
     };
-    PhoneLink(const HelperConfig& cfg, bool guest, Hooks hooks);
+    PhoneLink(const HelperConfig& cfg, Role role, Hooks hooks);
+    void SetRole(Role role) { role_ = role; }
 
     Keys keys;
 
@@ -64,6 +70,10 @@ public:
     // A one-time code. Code() is its link. A guest's says p=2 and g=1: an app that knows nothing of guests refuses it, and does
     // not take this PC for its own.
     void OpenCode(int ms);
+    // The door's link, with p=3. Its secret takes any number of phones until then (on GetTickCount64's clock).
+    void OpenDoor(const std::string& secret, uint64_t until);
+    // To the phone whose knock this was; false when its channel is gone.
+    bool Answer(uint64_t gen, const std::string& message);
     void CloseCode() { secret_.clear(), code_.clear(); }
     bool CodeOpen() const { return !secret_.empty(); }
     uint64_t CodeExpires() const { return expires_; }
@@ -91,9 +101,11 @@ private:
     void OnRelayHello(const std::string& frame);
     void OnFrame(const std::string& frame);
     void SwitchToOwnJoin();
+    void OnKnock(const std::string& frame);
+    void WriteCode(const char* kind);
 
     const HelperConfig& cfg_;
-    const bool guest_;
+    Role role_;
     Hooks hooks_;
     Relay relay_;
     Channel channel_, directChannel_;     // the relay's and the direct path's
@@ -104,7 +116,9 @@ private:
     std::string relayError_, secret_, code_;
     bool directActive_ = false;
     long long directN_ = 0;               // the phone's number for this attempt
+    uint64_t knockGen_ = 0;
     uint64_t directGen_ = 0, directStarted_ = 0, directHeard_ = 0;
     Budget frames_{120, 30}, offers_{4, 0.3};   // a guest's: the relay's own limits, on the direct path too
+    Budget hellos_;                             // a door's
 };
 }  // namespace melange::launcher::phone

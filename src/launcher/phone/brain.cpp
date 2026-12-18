@@ -176,6 +176,7 @@ const char* Brain::Say(const std::string& code) const {
         if (code == "busy") return "The PC is already on it.";
         if (code == "not_allowed") return "Only the first player's phone can do that.";
         if (code == "no_mentat" || code == "old_game" || code == "no_puzzles") return kAskFirst;
+        if (code == "changed") return "";   // seat.wish: the new cards are on the screen
     }
     return Words(code);
 }
@@ -1196,8 +1197,8 @@ void Brain::OnPhone(const std::string& text) {
     json::Error e;
     if (text.size() > 8192 || !json::Parse(text, &m, &e) || !m.IsObject()) return;
     const std::string type = Str(m, "type", 16);
-    if (type == "sync") return Resync();
-    if (type == "icons") return WantIcons(m);
+    if (type == "sync" && !atDoor_) return Resync();
+    if (type == "icons" && !atDoor_) return WantIcons(m);
     if (type == "ping") return send_(jm::Obj().Str("type", "pong").Raw("t", NumJson(Num(m, "t"))).UInt("pc", clock_()).End());
     const json::Value* idv = m.Get("id");
     if (!idv || !idv->IsString() || idv->string.empty() || idv->string.size() > 64) return;
@@ -1210,7 +1211,7 @@ void Brain::OnPhone(const std::string& text) {
     if (inFlight_.count(id)) return;
 
     std::string code = "bad_request";
-    if (guest_ && !GuestMay(type)) {
+    if (atDoor_ ? type != "seat.name" && type != "seat.leave" : guest_ && !GuestMay(type)) {
         Ack(id, "not_allowed");
     } else if (seatCommand_ && type.rfind("seat.", 0) == 0) {
         Ack(id, seatCommand_(type, m));
