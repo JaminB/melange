@@ -594,7 +594,7 @@ void TestLocalMatch() {
             break;
         }
     }
-    printf("one person: %016llx\n", static_cast<unsigned long long>(one));
+    Check(one == 0x28afef37b5b65d89ull, "one person's documents are what they were before several could play: " + std::to_string(one));
     Check(number(r.canonical, "TurnTime") == 120000 && number(r.canonical, "RoundTime") == 1800000, "twice the turn, twice the match: " + r.canonical);
     a = {};
     a.mode = "kanly/kanly";
