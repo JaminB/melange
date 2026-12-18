@@ -30,21 +30,21 @@ test("links: p=2 with g=1 is a guest's, p=1 without g the own PC's, and nothing 
   const both = linkOf(other, false), why = (l: string) => { const p = parseLink(l); return p.ok ? "ok" : p.why; };
   for (const g of ["g=1", "g=2", "g="]) assert.equal(why(`${both}&${g}`), "not-a-code", g);
   const two = both.replace("#p=1", "#p=2");
-  for (const l of [two, `${two}&g=2`, `${two}&g=`, linkOf(other).replace("#p=2", "#p=3")]) assert.equal(why(l), "newer", l);
+  for (const l of [two, `${two}&g=2`, `${two}&g=`, linkOf(other).replace("#p=2", "#p=5"), linkOf(other).replace("&g=1", "").replace("#p=2", "#p=3")]) assert.equal(why(l), "newer", l);
 });
 
 test("seats: checked and cleaned; a code that is not a guest's link is never shown", () => {
   const link = linkOf(other), code = { link, qr: QR, msLeft: 300_000 };
   for (const bad of [{}, { can: true }, { can: "yes", list: [] }, { can: true, list: "x" }]) assert.equal(M.seats(bad, 0), null, JSON.stringify(bad));
   const s = M.seats({ can: true, max: 99, code, list: [{ seat: 1, name: " Sam\u202e\n ", label: "Sam\u202e 2", online: true, playing: 1 }, { seat: 1, name: "twice" }, { seat: "2" }, { seat: -1 }, null, { seat: 2, name: "A".repeat(40) }] }, 5)!;
-  assert.deepEqual(s.list, [{ seat: 1, name: "Sam", label: "Sam 2", online: true, playing: false }, { seat: 2, name: "A".repeat(16), label: "", online: false, playing: false }]);
+  assert.deepEqual(s.list, [{ seat: 1, name: "Sam", label: "Sam 2", online: true, playing: false, ready: false, wish: -1 }, { seat: 2, name: "A".repeat(16), label: "", online: false, playing: false, ready: false, wish: -1 }]);
   assert.equal(s.max, 3);
   assert.deepEqual(s.code, { link, qr: QR, msLeft: 300_000, at: 5 });
   const only = (c: object) => M.seats({ can: true, list: [], code: { ...code, ...c } }, 0)!.code;
   for (const bad of [{ link: linkOf(other, false) }, { link: `javascript:alert(1)#${link.split("#")[1]}` }, { link: "https://x.example/" }, { link: 5 }, { msLeft: 0 }, { msLeft: "x" }]) assert.equal(only(bad), null, JSON.stringify(bad));
   for (const qr of [null, QR.slice(1), [...QR.slice(1), "2".repeat(21)], Array(23).fill("1".repeat(23)), Array(500).fill("1".repeat(500))]) assert.deepEqual(only({ qr })!.qr, [], "no code to draw, but still a link");
   assert.equal(M.guest({}), null);
-  assert.deepEqual(M.guest({ seat: 2, name: 7, playing: "x" }), { seat: 2, name: "", label: "", playing: false, match: false });
+  assert.deepEqual(M.guest({ seat: 2, name: 7, playing: "x" }), { seat: 2, name: "", label: "", playing: false, match: false, waiting: false, over: "" });
 });
 
 test("the match fits the people: two to four teams, and playing alone is as before", () => {

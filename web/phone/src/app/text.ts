@@ -175,6 +175,7 @@ const SEAT: Record<string, string> = {
   bad_seat: "That player has already left.",
   old_game: "Update Melange and its Mentat plugin on your PC, then restart the game, to play with more people.",
   too_soon: "That was quick! Wait a few seconds, then try again.",
+  failed: "That didn't work. Check that your PC is online, then try again.",
 };
 export const seatText = (code: string) => SEAT[code] ?? "That didn't work. Try again.";
 export const SEATS_OLD = "Want to play with other people here? Update Melange on your PC, and its Mentat plugin, then restart the game.";
@@ -187,6 +188,135 @@ export const GUEST_NO_REPLY = "The PC didn't answer. Try again, or ask the first
 export const GUEST_NO_WARM = "No warm-ups here right now. Ask the first player if their Melange is up to date.";
 export const GUEST_PC_NEEDS = "Something needs doing on the PC. Ask the first player to look at it.";
 export const GUEST_UPDATE_PC = "Melange on this PC is out of date. Ask its owner to update it.";
+
+// ---------------------------------------------------------------- the two ways to play (sections 11 and 15)
+/** Their names, in this one place: the sentences below are made with them. */
+export const WAY = { party: "Phone party", net: "Network game" } as const;
+const PARTY_WORD = WAY.party.toLowerCase(), NET_WORD = WAY.net.toLowerCase();
+export const JOIN_FAILED = "Couldn't join. This works between Steam friends, and only while the lobby is open.";
+export const JOIN_OLD = "Update Melange on your PC to join from a link.";
+
+const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** "2 of 4" */
+export const countWords = (n: number, max: number) => `${n} of ${max}`;
+export const eachWords = (worms: number) => `${many(worms, "worm")} each`;
+/** The map of a card: "" is a surprise. */
+export const mapWords = (map: string) => map || "Surprise";
+/** "4 worms each · just us" */
+export const matchWords = (c: { worms: number; opponents: number }) => `${eachWords(c.worms)} · ${c.opponents ? many(c.opponents, "computer team") : "just us"}`;
+/** Under the start button. `names`: the guests who play. */
+export function whoPlays(names: string[], opponents: number): string {
+  if (!names.length) return `Just you, against ${many(opponents, "computer team")}.`;
+  return `${listed(["You", ...names])}${opponents ? `, and ${many(opponents, "computer team")}` : ", just us"}.`;
+}
+
+/** The front page. */
+export const HOME = {
+  again: "Same again?", playAgain: "Play again", orNew: "or start something new",
+  stillThere: (names: string[]) => `${listed(names)} ${names.length === 1 ? "is" : "are"} still on your list.`,
+  party: { kick: "Only one of us has the game", text: "My PC runs the game. Everyone plays from a phone, in the room or far away.", facts: ["Up to 4 players", "Friends need nothing", "Or just you"], alone: ["Just you for now"] },
+  net: { kick: "We all have the game", text: "Everyone runs the game on their own PC. You meet in a lobby.", facts: ["Up to 4 PCs", "For Steam friends"], old: `Update Melange on your PC to play ${NET_WORD}s from your phone.` },
+  starts: "This starts the game on your PC too.",
+};
+
+/** The party screen, on the host's phone. */
+export const PARTY = {
+  kick: "At your PC",
+  you: "You", host: "Host", ready: "Ready \u2713", in: "In", offline: "Not connected", out: "Sits out", atDoor: "At the door", empty: "Empty seat",
+  remove: (name: string) => `Remove ${name}`,
+  want: "Want in?", point: "Point a phone's camera here. That's all.", send: "Send a link", getting: "Getting a code\u2026", noCode: "Send them the link instead.",
+  full: "That's everybody: 4 players is the most.",
+  allTaken: (name: string) => `All seats are taken. ${name} isn't here.`, free: "Free their seat",
+  knock: (name: string) => (name ? `${name} is at the door!` : "Somebody is at the door!"), usedLink: "They used your link.", letIn: "Let in", notThem: "Not them",
+  instead: (name: string) => `Let in instead of ${name}`, listen: "Keep this page open to hear a knock.",
+  what: "What shall we play?", deal: "Deal three more", more: "More choices", surprise: "Surprise match",
+  start: "Start the match", asking: "Asking your PC\u2026",
+  close: "Close the party", removeAll: "Remove everybody", removeAllAsk: "Remove everybody? They'd need a new code or link to come back.",
+  players: "Players",
+};
+
+/** The invite sheet, in both ways. */
+export const INVITE = {
+  name: "Invite", done: "Done", send: "Send a link", newLink: "New link",
+  party: {
+    scan: "In the room? Scan this.", one: "One phone, straight in. A new code follows.", far: "far away, or a whole group chat",
+    link: "One link for everybody. Each one knocks, and you say yes. It works until you close the party.",
+    sent: "Sent. You'll hear a knock.", before: "played before", still: "Still on your list. In as soon as they open Melange.", remind: "Remind",
+    full: "That's everybody.", tries: "Too many tries with that link. Send a new one.", time: "That link has run out.",
+  },
+  net: {
+    scan: "Next to you? Scan this.", opens: "It opens the invite on their phone.", link: "For Steam friends who have the game. Their PC joins when they tap it.", sent: "Sent.",
+    invite: "Invite", online: "Online", inGame: "In the game now", none: "Friends you have played with show up here.", full: "The lobby is full.",
+  },
+  copied: "Copied. Paste it into a message.", failed: "That didn't work. Let them scan the code instead.",
+};
+
+/** What goes out with a link (app/share.ts puts the link after it). */
+export const SHARE = {
+  party: "Play Melange with me. Open this on your phone, nothing to install:",
+  net: `Join my Melange ${NET_WORD}. Tap this on the phone you use with Melange:`,
+  remind: "We're playing Melange. Open it:",
+  /** To the friend who sent a lobby's link: there is no link in it. */
+  askParty: `I don't have the game on a PC. Can you start a ${PARTY_WORD} instead? Then I can play from my phone.`,
+};
+
+/** What a party's link or code opens with, for somebody who may never have heard of Melange. */
+export const LANDING = {
+  kick: "You're invited to a",
+  party: {
+    ask: "Join the party?", text: "A friend's PC runs the game. You play your team from this phone.", facts: ["Nothing to install", "No account", "Free"],
+    stranger: "Got this from somebody you don't know? Then leave it.", replaces: "You leave the game you're in now.", own: "Your own PC stays just as it is.",
+  },
+  net: {
+    ask: "Join with your PC?", text: "Your PC starts the game and joins the lobby. You play from this phone.", friends: "This works between Steam friends.",
+    needsPc: "This one needs your own PC", needsPcText: `In a ${NET_WORD} everybody runs the game on their own PC. This phone isn't connected to one.`,
+    have: "I have the game", haveText: "Open Melange on your PC, press Connect phone, then tap the link again.",
+    haveNot: "I don't have it", haveNotText: `Ask your friend for a ${PARTY_WORD} instead. Then you need nothing but this phone.`, askParty: `Ask for a ${PARTY_WORD}`,
+    copy: "Copy invite", iphone: "On an iPhone", iphoneText: "Melange for your own PC lives on your Home Screen. Tap Copy invite, open Melange there, and tap Join with invite.", joinWith: "Join with invite",
+  },
+  join: "Join", no: "No thanks",
+};
+
+/** At the door of a party. */
+export const DOOR = {
+  knocking: "Knock, knock\u2026", asked: "The host is asked to let you in.", keep: "Keep this page open.", leave: "Leave", again: "Try again", ok: "OK",
+  "pc-off": "The PC isn't on right now. This page knocks as soon as it is.",
+  full: "That party is full right now.",
+  no: "The host didn't let you in this time.",
+  over: "That party is over. Ask for a new link.",
+  busy: "The door is busy. Tap the link again in a moment.",
+  /** Away when it was decided: it cannot be known which. */
+  away: "You're not in this party. Ask the host for a new link.",
+};
+
+/** The table, on a guest's phone. */
+export const TABLE = {
+  in: (name: string) => (name ? `You're in, ${name}!` : "You're in!"), unnamed: (label: string) => `You're ${label} until you add a name.`,
+  notReady: "Not ready yet", which: "Which one would you like?", lastWord: "The host has the last word.",
+  ready: "I'm ready", isReady: "Ready!", keep: "Keep this page open. The match starts from the host's phone.",
+  out: "You sit this one out. You can watch.", bring: "Bring someone",
+};
+
+/** "Here we go!", on every phone. */
+export const START = {
+  title: "Here we go!", who: "Who's playing", you: "That's you",
+  loading: "The game is loading on the PC. Your phone tells you when it's your turn.", keep: "Keep this page open.",
+};
+
+/** The lobby of a network game, and the way there by a link. */
+export const LOBBY = {
+  yours: "Your lobby", at: "At the lobby", invite: "Invite", code: "Show a code", link: "Send a link",
+  needs: "Everyone here needs the game on their own PC, and to be your Steam friend.", without: "Somebody without it?", partyInstead: `Start a ${PARTY_WORD} instead.`,
+  partyAsk: `Close this lobby and start a ${PARTY_WORD}?`,
+  nextTime: "Next time, invite each other with one tap.", friendsOn: "Let friends invite me",
+  joining: "Asking your PC to join\u2026", pcOn: "Turn your PC on", waits: "You'll hop in as soon as your phone can reach it. This waits for 10 minutes.", stop: "Stop waiting",
+};
+/** Why the PC did not join from a link (section 11). */
+const JOIN: Record<string, string> = {
+  in_match: FRIENDS.in_match!, busy: FRIENDS.busy!, no_lobby: JOIN_OLD,
+  rate: "That was quick! Wait a few seconds, then tap the link again.",
+};
+export const joinText = (code: string) => JOIN[code] ?? JOIN_FAILED;
 
 /** Setting up the lobby with AI (section 13): why the PC did not do what was tapped. */
 const AI: Record<string, string> = {

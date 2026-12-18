@@ -7,6 +7,8 @@ import { forgetNotes, MATCH_OVER_MS } from "../app/turnNote";
 import { Invites } from "./Friends";
 import { GuestScreens, VisitOver, WaysOut } from "./Guest";
 import { Home } from "./Home";
+import { dropLobby, keptLobby } from "../app/lobbyLink";
+import { JOIN_OLD, LOBBY } from "../app/text";
 import { Match } from "./Match";
 import { Connect } from "./Scan";
 import { atTable } from "./TableTalk";
@@ -61,6 +63,7 @@ export function App({ session, inbox, visit = null, toVisit }: { session: Sessio
           title={view.link === "ready" ? "Connected" : "Not connected"} />
       </header>
       {inbox && !showConnect && !problem && <Invites session={session} view={view} inbox={inbox} />}
+      {!guest && !showConnect && !problem && <Joining view={view} />}
       {toVisit && !inMatch && (
         <section class="card row to-visit" data-card="visit">
           <span class="grow"><b>You're still in at a friend's PC.</b></span>
@@ -95,6 +98,57 @@ export function App({ session, inbox, visit = null, toVisit }: { session: Sessio
         <footer><button class="quiet" data-action="other-pc" onClick={() => setConnecting(true)}>Scan a new code</button></footer>
       )}
     </main>
+  );
+}
+
+/** A lobby's link the player said yes to: how far it is, until the lobby itself is on the screen (below, with Home). */
+function Joining({ view }: { view: View }) {
+  const [, tick] = useState(0);
+  const [seen, setSeen] = useState("");
+  const [silent, setSilent] = useState(false);
+  const kept = keptLobby() !== null, ready = view.link === "ready";
+  const ask = view.asks.filter((c) => c.message.type === "lobby.join").at(-1);
+  const mute = kept && ready && !view.lobby;
+  useEffect(() => {
+    if (!kept) return;
+    const t = setInterval(() => tick((n) => n + 1), 5000);   // the yes runs out
+    return () => clearInterval(t);
+  }, [kept]);
+  // A PC that says nothing of lobbies knows no links either.
+  useEffect(() => {
+    setSilent(false);
+    if (!mute) return;
+    const t = setTimeout(() => setSilent(true), 8000);
+    return () => clearTimeout(t);
+  }, [mute]);
+  const stop = () => { dropLobby(); tick((n) => n + 1); };
+  if (ask?.ok === false) {
+    // At a table, the lobby's own card says why.
+    if (ask.id === seen || (view.lobby && view.lobby.state !== "none")) return null;
+    return (
+      <section class="card center" data-screen="lobby-wait" data-state="refused">
+        <p class="big-note" role="alert">{ask.text}</p>
+        <button data-action="lobby-wait-ok" onClick={() => setSeen(ask.id)}>OK</button>
+      </section>
+    );
+  }
+  if (ask?.ok === null) return <section class="card center" data-screen="lobby-wait" data-state="asking"><div class="spinner" aria-hidden="true" /><p>{LOBBY.joining}</p></section>;
+  if (!kept) return null;
+  if (ready && (silent || view.lobby?.links === false)) {
+    return (
+      <section class="card center" data-screen="lobby-wait" data-state="old">
+        <p class="big-note" role="alert">{JOIN_OLD}</p>
+        <button data-action="lobby-wait-ok" onClick={stop}>OK</button>
+      </section>
+    );
+  }
+  if (ready) return <section class="card center" data-screen="lobby-wait" data-state="asking"><div class="spinner" aria-hidden="true" /><p>{LOBBY.joining}</p></section>;
+  return (
+    <section class="card center" data-screen="lobby-wait" data-state="pc-off">
+      <h2>{LOBBY.pcOn}</h2>
+      <p>{LOBBY.waits}</p>
+      <button data-action="lobby-wait-stop" onClick={stop}>{LOBBY.stop}</button>
+    </section>
   );
 }
 

@@ -39,15 +39,21 @@ export const FINDS = {
 };
 
 /** What a guest may ask for (protocol section 15), of the messages that are acked. */
-const GUESTS = new Set(["order", "answer", "warmup", "warmup.answer", "seat.name", "seat.leave"]);
+const GUESTS = new Set(["order", "answer", "warmup", "warmup.answer", "seat.name", "seat.leave", "seat.wish", "seat.ready"]);
+/** And one at the door, not let in yet. */
+const WAITING = new Set(["seat.name", "seat.leave"]);
 
+/**
+ * `door`: the door of a party (protocol section 15): any number of phones with the one secret, none of them kept; it reads only
+ * their hello and calls `h.onKnock(device, say)`. `device`: a guest who came by the door, known here from the start.
+ */
 /** The fake PC's clock runs this far from the phone's: an answer's `at` must be in it. */
 export const PC_CLOCK = -1_000_000_000;
 
-export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, hide = true, rejoin = null, identity = R.keypair(), guest = false }) {
+export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, hide = true, rejoin = null, identity = R.keypair(), guest = false, door = false, device: own = null }) {
   const secret = R.random(16);
   const born = now();
-  const devices = new Set();
+  const devices = new Set(own ? [own] : []);
   let ownJoinDue = null;   // the phone just paired: its own J, for `rejoin` once it has sent a message (protocol section 1)
   const acks = new Map();   // id -> the ack first given
   let secretUsed = false, actTimer;
@@ -85,6 +91,8 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     // Several phones at one PC (protocol section 15): what this end says first on a sync, what it does with the messages
     // the rest of this file knows nothing of (true: taken), and who is told of a pairing and of the turn going on.
     first: null, handle: null, onPaired: null, onPhase: null,
+    waiting: false,    // a guest at the door: told `guest` and nothing else
+    onKnock: null,
   };
   const turnKey = () => `${h.serial}:${h.turnNo}`;
   const promo = () => h.turnNo >= 3 && !h.plain;
@@ -146,6 +154,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
 
   h.sync = () => {
     h.first?.();
+    if (h.waiting) return;
     status();
     if (h.game !== "match" || !h.controller) return;
     state();
@@ -213,18 +222,22 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     const device = R.unb64(m.device), eph = R.unb64(m.eph), nonce = R.unb64(m.nonce);
     if (!devices.has(m.device)) {
       if (!m.pair || !R.pairMac(secret, device, eph, nonce).equals(R.unb64(m.pair))) return refuse("unpaired");
-      if (secretUsed || now() - born > secretLifeMs) return refuse("expired");
-      secretUsed = true;
-      devices.add(m.device);
-      ownJoinDue = R.pairedJoin(identity, device);
-      log("paired a phone");
-      h.onPaired?.();
+      if ((secretUsed && !door) || now() - born > secretLifeMs) return refuse("expired");
+      if (!door) {
+        secretUsed = true;
+        devices.add(m.device);
+        ownJoinDue = R.pairedJoin(identity, device);
+        log("paired a phone");
+        h.onPaired?.(m.device);
+      }
     }
     const mine = R.keypair(), myNonce = R.random(16);
     p.keys = R.deriveKeys(R.ecdh(mine, eph), R.ecdh(identity, device), nonce, myNonce);
     p.sent = 0;
     p.received = 0n;
     p.send(R.helloFrame({ v: 1, eph: R.b64(mine.pub), nonce: R.b64(myNonce), confirm: R.b64(R.confirmMac(p.keys.kH2P, device, eph, mine.pub)) }));
+    const { keys } = p;
+    if (door) h.onKnock?.(m.device, (answer) => { if (p.keys === keys) pushOn(p, { type: "door", ...answer }); });   // only while it is still that phone's
   }
 
   function ack(id, ok, code, message) {
@@ -312,7 +325,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   function receive(frame, p) {
     const buf = Buffer.from(frame);
     if (buf[0] === 1) return hello(buf, p);
-    if (!p.keys) return;
+    if (!p.keys || door) return;
     let got;
     try { got = R.open(p.keys.kP2H, buf); } catch { return; }
     if (got.counter <= p.received) return;
@@ -327,12 +340,13 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
       queueMicrotask(() => rejoin(j));   // after this message is answered
     }
     if (m.type === "ping") return pushOn(p, { type: "pong", t: m.t, pc: now() + PC_CLOCK });
+    if (h.waiting && /^(rtc\.|video)/.test(m.type)) return;
     if (m.type === "rtc.offer") return h.pushRelay({ type: "rtc.answer", n: m.n, sdp: "answer" });
     if (m.type === "rtc.leave") return void (active = relay);
     if (m.type === "sync") return h.sync();
     if (!m.id) return;
     if (acks.has(m.id)) return h.dropAcks ? undefined : h.push(acks.get(m.id));
-    if (guest && !GUESTS.has(m.type)) return ack(m.id, false, "not_allowed", "");
+    if (guest && !(h.waiting ? WAITING : GUESTS).has(m.type)) return ack(m.id, false, "not_allowed", "");
     if (h.handle?.(m, (ok, code = "ok") => ack(m.id, ok, code, ""))) return;
     if (m.type === "order") order(m);
     else if (m.type === "answer") answer(m);

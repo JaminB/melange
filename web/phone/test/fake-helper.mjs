@@ -35,7 +35,9 @@ export function serve(root, port = 0) {
 /** A host in the relay running the scripted match. */
 export async function startFakeHelper({ relay, appUrl, log = () => {}, online = () => {}, ...options }) {
   const room = R.b64(R.random(16)), H = R.b64(R.random(32)), linkJ = R.random(16);
-  let ws = null, stopped = false, delay = 1000, retry, J = linkJ;
+  // A guest who came by the door has no link: their own J is good from the start.
+  const ownJ = options.device ? R.pairedJoin(options.identity, R.unb64(options.device)) : null;
+  let ws = null, stopped = false, delay = 1000, retry, J = ownJ ?? linkJ;
   // Like the PC: once the paired phone has spoken, the link's J is shut out and the phone's own one joins.
   const rejoin = (own) => { J = own; log("joining with the phone's own J"); void connect(); };
   const helper = createHelper({ ...options, log, rejoin, send: (frame) => { if (ws?.readyState === 1) ws.send(frame); } });
@@ -68,7 +70,8 @@ export async function startFakeHelper({ relay, appUrl, log = () => {}, online = 
   helper.notify = () => ws?.send('{"t":"notify"}');   // as the helper does when a turn begins
   const stopCore = helper.stop;
   helper.stop = () => { helper.disconnect(); stopCore(); };
-  helper.link = `${appUrl}/#p=${options.guest ? 2 : 1}&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(linkJ)}${options.guest ? "&g=1" : ""}`;
+  helper.room = room;
+  helper.link = `${appUrl}/#p=${options.door ? 3 : options.guest ? 2 : 1}&r=${room}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(linkJ)}${options.guest || options.door ? "&g=1" : ""}`;
   /** Shuts the phone out of the room, as the PC does with one that is forgotten. */
   helper.revoke = () => { J = R.random(16); return connect(); };
   await connect();
@@ -82,25 +85,46 @@ const QR_ROWS = (text) => {
   const n = qr.getModuleCount();
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => (qr.isDark(r, c) ? "1" : "0")).join(""));
 };
+const DOOR_MS = 12 * 3_600_000;
+/** What the PC with the table can play. */
+const OPTIONS = { wormsMax: 8, wormsTotal: 16, modes: [{ id: "std", title: "Standard", blurb: "" }], left: [], maps: [{ id: "a", title: "Diner Might", mod: false }] };
 const TEAMS = ["Fremen", "Harkonnen", "Corrino", "Ordos"], SPOTS = [[-42, 8, -18], [28, 6, -8], [-25, 5, 30], [44, 9, 26]];
 
 /**
  * One PC with several phones (protocol section 15): the owner's helper, a helper with a room of its own for each guest, and
  * one scripted match they all see. `next()` gives the turn to the next team; everything else the phones do themselves.
+ *
+ * The party's door is a real one at the relay. `t.knocks`: who is at it; `t.deals`: every `table.deal` taken; `t.table()`: what
+ * a guest is told of the table; `t.closeDoor("tries" | "time")`: it closes by itself. `t.loadMs`: how long a match takes to
+ * load ("Here we go!"); `t.failLoad`: then it fails with this note. `old`: a helper from before all that. `lobby`: this PC
+ * also has lobbies (section 11), with links; `t.joins`: the lobbies it was sent to.
  */
-export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, codeMs = 300_000 }) {
-  const t = { slowMs: 0, codeMs, clings: false /* a PC that keeps the room of a guest who left */, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0 };
-  let invite = null, seat = 0, played = false, asked = "";
+export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, codeMs = 300_000, old = false, lobby = false }) {
+  const t = { slowMs: 0, codeMs, clings: false /* a PC that keeps the room of a guest who left */, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0,
+    knocks: [], deals: [], joins: [], loadMs: 0, failLoad: "", noOptions: false /* it does not know its maps yet */, starting: null, note: "" };
+  let invite = null, seat = 0, played = false, asked = "", door = null, closed = "", dealN = 0, dealt = { cards: [], pick: -1, out: [] };
+  const code = (h) => ({ link: h.link, qr: QR_ROWS(h.link) });
   const label = (g) => g.name || `Player ${g.seat + 1}`;
   const seats = () => ({ type: "seats", can: t.can, max: 3,
-    list: t.guests.map((g) => ({ seat: g.seat, name: g.name, label: label(g), online: g.online, playing: !!t.match && g.helper.team !== null })),
-    ...(invite ? { code: { link: invite.helper.link, qr: QR_ROWS(invite.helper.link), msLeft: Math.max(0, invite.until - Date.now()) } } : {}) });
-  const local = () => ({ type: "local", available: true, state: t.match ? "match" : "menu", match: t.match ? `${t.serial}-1` : "", ours: !!t.match, online: false, played, note: "" });
-  const guestSays = (g) => ({ type: "guest", seat: g.seat, name: g.name, label: label(g), playing: !!t.match && g.helper.team !== null, match: !!t.match });
+    list: t.guests.map((g) => ({ seat: g.seat, name: g.name, label: label(g), online: g.online, playing: !!t.match && g.helper.team !== null, ...(old ? {} : { ready: g.ready, wish: g.wish }) })),
+    ...(old ? {} : { doors: true }),
+    ...(door ? { party: { ...code(door.helper), msLeft: Math.max(0, door.until - Date.now()), knocks: t.knocks.map((g) => ({ seat: g.seat, name: g.name, label: g.name, online: g.online })) } } : closed ? { party: { closed } } : {}),
+    ...(invite ? { code: { ...code(invite.helper), msLeft: Math.max(0, invite.until - Date.now()) } } : {}) });
+  const local = () => ({ type: "local", available: true, state: t.match ? "match" : t.starting ? "starting" : "menu", match: t.match ? `${t.serial}-1` : "", ours: !!t.match, online: false, played, note: t.note });
+  const guestSays = (g) => ({ type: "guest", seat: g.seat, name: g.name, label: label(g), playing: !!t.match && g.helper.team !== null, match: !!t.match, ...(g.helper.waiting ? { waiting: true } : {}) });
+  const titles = (c) => ({ map: OPTIONS.maps.find((m) => m.id === c.map)?.title ?? "", mode: c.mode && c.mode !== OPTIONS.modes[0].id ? OPTIONS.modes.find((m) => m.id === c.mode)?.title ?? "" : "", worms: c.worms, opponents: c.opponents });
+  /** As guest `me` is told it. */
+  t.table = (me = t.guests[0]) => ({ type: "table",
+    people: [{ label: "", host: true, you: false, online: true, ready: false, plays: true, wish: -1 },
+      ...t.guests.map((g) => ({ label: label(g), host: false, you: g === me, online: g.online, ready: g.ready, wish: g.wish,
+        plays: t.match ? g.helper.team !== null : t.starting ? t.starting.guests.includes(g.seat) : g.online && !dealt.out.includes(g.seat) }))],
+    max: 4, n: dealN, deal: dealt.cards.map(titles), pick: dealt.pick, state: t.starting ? "starting" : "open",
+    ...(t.starting ? { match: titles(t.starting) } : {}), ...(door ? { party: code(door.helper) } : {}) });
   t.tell = () => {
     t.owner.push(seats());
     t.owner.push(local());
-    for (const g of t.guests) g.helper.push(guestSays(g));
+    for (const g of t.guests) { g.helper.push(guestSays(g)); if (!old) g.helper.push(t.table(g)); }
+    for (const g of t.knocks) g.helper.push(guestSays(g));
   };
   const all = () => [t.owner, ...t.guests.map((g) => g.helper)];
   const phase = (from) => (p) => { for (const h of all()) if (h !== from) { h.phase = p; h.sendTurn(); } };
@@ -108,28 +132,110 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
 
   const drop = async (g) => {
     t.guests = t.guests.filter((x) => x !== g);
+    t.knocks = t.knocks.filter((x) => x !== g);
     t.tell();
     await g.helper.revoke();
     setTimeout(g.helper.stop, 500);
   };
   const cancel = () => { invite?.helper.stop(); invite = null; };
+  /** Somebody new, by a code or by the door. */
+  async function newcomer(options) {
+    const g = { seat: ++seat, name: "", online: false, ready: false, wish: -1, device: options.device ?? "", helper: null };
+    g.helper = await startFakeHelper({ relay, appUrl, log: (m) => log(`guest ${g.seat}: ${m}`), actMs, guest: true, identity: t.owner.identity, ...options,
+      online: (on) => { if (g.online !== on) { g.online = on; if (t.guests.includes(g) || t.knocks.includes(g)) t.tell(); } } });
+    menu(g.helper);
+    g.helper.first = () => { g.helper.push(guestSays(g)); if (!old && !g.helper.waiting) g.helper.push(t.table(g)); };
+    g.helper.onPhase = phase(g.helper);
+    g.helper.handle = (m, ack) => {
+      if (m.type === "seat.name") { g.name = m.name; ack(true); t.tell(); return true; }
+      if (m.type === "seat.leave") { ack(true); if (t.clings) return true; setTimeout(() => void drop(g), 50); return true; }
+      if (old) return false;
+      if (m.type === "seat.wish") {
+        const ok = m.n === dealN;
+        ack(ok, ok ? "ok" : "changed");
+        if (ok) { g.wish = m.card; t.tell(); }
+        return true;
+      }
+      if (m.type === "seat.ready") { g.ready = m.ready === true; ack(true); t.tell(); return true; }
+      return false;
+    };
+    return g;
+  }
+
+  // The door (protocol section 15): what it answers is a room of the phone's own.
+  async function knocked(device, say) {
+    const here = door, known = () => [...t.guests, ...t.knocks].find((g) => g.device === device);
+    if (!here) return;
+    if (known()) return say({ ok: true, r: known().helper.room, wait: known().helper.waiting });
+    if (here.no.has(device)) return say({ ok: false, code: "no" });
+    if (here.making.has(device)) return;
+    if (t.knocks.length + here.making.size >= 3 || (t.guests.length >= 3 && t.guests.every((g) => g.online || (t.match && g.helper.team !== null)))) return say({ ok: false, code: "full" });
+    if (++here.count > 30) return t.closeDoor("tries");
+    here.making.add(device);
+    const g = await newcomer({ device });
+    here.making.delete(device);
+    if (door !== here) return g.helper.stop();
+    g.helper.waiting = true;
+    t.knocks.push(g);
+    log(`knock: ${g.seat}`);
+    t.tell();
+    say({ ok: true, r: g.helper.room, wait: true });
+  }
+  async function openDoor() {
+    closed = "";
+    if (door) return;
+    const helper = await startFakeHelper({ relay, appUrl, log: (m) => log(`door: ${m}`), door: true, secretLifeMs: DOOR_MS, identity: t.owner.identity });
+    door = { helper, until: Date.now() + DOOR_MS, no: new Set(), making: new Set(), count: 0 };
+    helper.onKnock = (device, say) => void knocked(device, say);
+  }
+  const sendAway = (g, over) => { g.helper.push({ ...guestSays(g), over }); return drop(g); };
+  /** `why`: it closed by itself; "": the owner closed it. */
+  t.closeDoor = async (why = "") => {
+    const was = door;
+    closed = why;
+    door = null;
+    if (was) {
+      for (const g of t.knocks) void sendAway(g, "closed");
+      await was.helper.revoke();
+      setTimeout(was.helper.stop, 500);
+    }
+    t.tell();
+  };
+  function admit(m, ack) {
+    const g = t.knocks.find((x) => x.seat === m.seat), room = t.guests.find((x) => x.seat === m.instead);
+    if (!g) return ack(false, "bad_seat");
+    if (t.guests.length >= 3) {
+      if (!room || room.online || (t.match && room.helper.team !== null)) return ack(false, "full");
+      void drop(room);
+    }
+    ack(true);
+    t.knocks = t.knocks.filter((x) => x !== g);
+    g.helper.waiting = false;
+    t.guests.push(g);
+    if (t.guests.length >= 3) cancel();   // everybody is in: no code for one more
+    if (t.match) watch(g.helper);
+    t.tell();
+    g.helper.sync();
+  }
+  function deal(m, ack) {
+    const good = Array.isArray(m.cards) && m.cards.length <= 3 && Number.isInteger(m.pick) && m.pick >= -1 && m.pick < m.cards.length && Array.isArray(m.out) && m.out.length <= 16;
+    if (!good) return ack(false, "bad_request");
+    if (t.noOptions && m.cards.length) return ack(false, "no_game");
+    if (m.cards.some((c) => c.map && !OPTIONS.maps.some((x) => x.id === c.map))) return ack(false, "bad_map");
+    if (m.cards.some((c) => c.mode && !OPTIONS.modes.some((x) => x.id === c.mode))) return ack(false, "bad_mode");
+    if (JSON.stringify(m.cards) !== JSON.stringify(dealt.cards)) { dealN++; for (const g of t.guests) g.wish = -1; }
+    dealt = { cards: m.cards, pick: m.pick, out: m.out };
+    t.deals.push(dealt);
+    ack(true);
+    t.tell();
+  }
   async function open(ack) {
     cancel();
     if (!t.can) return ack(false, "old_game");
     if (t.guests.length >= 3) return ack(false, "full");
     t.invites++;
-    const g = { seat: ++seat, name: "", online: false, helper: null };
-    g.helper = await startFakeHelper({ relay, appUrl, log: (m) => log(`guest ${g.seat}: ${m}`), actMs, guest: true, identity: t.owner.identity,
-      online: (on) => { if (g.online !== on) { g.online = on; if (t.guests.includes(g)) t.tell(); } } });
-    menu(g.helper);
-    g.helper.first = () => g.helper.push(guestSays(g));
-    g.helper.onPaired = () => { t.guests.push(g); invite = null; g.online = true; t.tell(); };
-    g.helper.onPhase = phase(g.helper);
-    g.helper.handle = (m, ack) => {
-      if (m.type === "seat.name") { g.name = m.name; ack(true); t.tell(); return true; }
-      if (m.type === "seat.leave") { ack(true); if (t.clings) return true; setTimeout(() => void drop(g), 50); return true; }
-      return false;
-    };
+    const g = await newcomer({});
+    g.helper.onPaired = (device) => { g.device = device; t.guests.push(g); invite = null; g.online = true; t.tell(); };
     invite = { helper: g.helper, until: Date.now() + t.codeMs };
     ack(true);
     t.owner.push(seats());
@@ -143,11 +249,28 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     if (teams < 2 || teams > 4) return ack(false, "failed");
     t.starts.push(m);
     ack(true);
+    t.note = "";
+    if (!t.loadMs) return begin(m, people, with_, teams);
+    t.starting = { ...m, guests: m.guests ?? [] };
+    t.tell();
+    setTimeout(() => {
+      t.starting = null;
+      if (!t.failLoad) return begin(m, people, with_, teams);
+      t.note = t.failLoad;
+      t.tell();
+    }, t.loadMs);
+  }
+  const spots = (names) => names.flatMap((name, id) => [0, 1].map((k) => ({ id: id * 4 + k, team: id, name: `${name} ${k + 1}`, pos: [SPOTS[id][0] + k * 12, SPOTS[id][1], SPOTS[id][2] + k * 9], hp: 100, active: false })));
+  /** Puts a phone into the match that is on: its own team's, or (one who was let in since) only looking. */
+  function watch(h) {
+    Object.assign(h, { game: "match", controller: true, serial: t.serial, worms: spots(t.match.teams.map((x) => x.name)), teams: t.match.teams, team: t.match.people.includes(h) ? t.match.people.indexOf(h) : null, graded: null, result: null, hadTurn: false });
+  }
+  function begin(m, people, with_, teams) {
+    for (const g of t.guests) Object.assign(g, { ready: false, wish: -1 });
     t.serial++;
     const names = [TEAMS[0], ...with_.map(label), ...TEAMS.slice(1)].slice(0, teams);
     t.match = { teams: names.map((name, id) => ({ id, name, colour: id, active: true })), people, turn: 0 };
-    const worms = names.flatMap((name, id) => [0, 1].map((k) => ({ id: id * 4 + k, team: id, name: `${name} ${k + 1}`, pos: [SPOTS[id][0] + k * 12, SPOTS[id][1], SPOTS[id][2] + k * 9], hp: 100, active: false })));
-    for (const h of all()) Object.assign(h, { game: "match", controller: true, serial: t.serial, worms: worms.map((w) => ({ ...w })), teams: t.match.teams, team: people.includes(h) ? people.indexOf(h) : null, graded: null, result: null, hadTurn: false });
+    for (const h of all()) watch(h);
     t.tell();
     t.next();
     for (const h of all()) h.sync();
@@ -170,7 +293,32 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     for (const h of all()) { menu(h); h.setGame("menu", false); }
     t.tell();
   };
-  t.stop = () => { cancel(); for (const h of all()) h.stop(); };
+  t.stop = () => { cancel(); door?.helper.stop(); for (const h of [...all(), ...t.knocks.map((g) => g.helper)]) h.stop(); };
+
+  // Lobbies (section 11), as far as links go.
+  const LOBBY = "109775241234567890";
+  t.lobby = { state: "none", host: false, members: [], note: "" };
+  t.sayLobby = (patch = {}) => {
+    Object.assign(t.lobby, patch);
+    const link = `${appUrl}/#p=4&l=${LOBBY}`;
+    t.owner.push({ type: "lobby", available: true, max: 4, ready: false, invites: [], ...t.lobby, ...(old ? {} : { links: true, ...(t.lobby.state === "hosting" ? { link: { link, qr: QR_ROWS(link) } } : {}) }) });
+  };
+  let joined = "";
+  const me = { name: "Jo", ready: true, you: true };
+  function lobbies(m, ack) {
+    if (m.type === "lobby.host") { ack(true); t.sayLobby({ state: "hosting", host: true, members: [{ ...me, host: true }], note: "" }); }
+    else if (m.type === "lobby.leave") { ack(true); t.sayLobby({ state: "none", host: false, members: [], note: "" }); }
+    else if (m.type === "lobby.join" && !old) {
+      if (t.match || t.starting) return ack(false, "in_match");
+      if (t.lobby.state !== "none" && m.lobby === joined) return ack(true, "duplicate");
+      if (t.lobby.state !== "none") return ack(false, "busy");
+      t.joins.push(joined = m.lobby);
+      ack(true);
+      t.sayLobby({ state: "starting", host: false, note: "" });
+      setTimeout(() => t.sayLobby({ state: "joined", members: [{ name: "Ben", ready: true, you: false, host: true }, { ...me, ready: false, host: false }] }), 300);
+    } else return false;
+    return true;
+  }
 
   t.owner = await startFakeHelper({ relay, appUrl, log: (m) => log(`owner: ${m}`), actMs });
   menu(t.owner);
@@ -178,7 +326,8 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
   t.owner.first = () => {
     t.owner.push(seats());
     t.owner.push(local());
-    t.owner.push({ type: "local.options", ready: true, code: "", wormsMax: 8, wormsTotal: 16, modes: [{ id: "std", title: "Standard", blurb: "" }], left: [], maps: [{ id: "a", title: "Diner Might", mod: false }] });
+    if (!t.noOptions) t.owner.push({ type: "local.options", ready: true, code: "", ...OPTIONS });
+    if (lobby) { t.owner.push({ type: "social", on: false, mail: null, friends: [], blocked: [] }); t.sayLobby(); }
   };
   t.owner.handle = (m, ack) => {
     if (m.type === "seat.invite") {
@@ -186,10 +335,20 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     }
     else if (m.type === "seat.cancel") { cancel(); ack(true); t.owner.push(seats()); }
     else if (m.type === "seat.remove") {
-      const g = t.guests.find((x) => x.seat === m.seat);
+      const g = [...t.guests, ...t.knocks].find((x) => x.seat === m.seat);
       ack(!!g, g ? "ok" : "bad_seat");
-      if (g) void drop(g);
-    } else if (m.type === "local.start") start(m, ack);
+      if (g?.helper.waiting) { door?.no.add(g.device); void sendAway(g, "no"); }
+      else if (g) void drop(g);
+    } else if (old && m.type === "table.deal") return true;   // it has never heard of it, and does not answer
+    else if (old && m.type.startsWith("seat.")) ack(false, "bad_request");
+    else if (m.type === "seat.door") {
+      if (!m.open) { ack(true); void t.closeDoor(); }
+      else if (!t.can && !door) ack(false, "old_game");
+      else void openDoor().then(() => { ack(true); t.owner.push(seats()); for (const g of t.guests) g.helper.push(t.table(g)); });
+    } else if (m.type === "seat.admit") admit(m, ack);
+    else if (m.type === "table.deal") deal(m, ack);
+    else if (lobby && lobbies(m, ack)) return true;
+    else if (m.type === "local.start") start(m, ack);
     else if (m.type === "local.end") { ack(true); t.end(); }
     else return false;
     return true;
