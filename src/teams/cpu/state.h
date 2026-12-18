@@ -57,6 +57,12 @@ public:
         if (!engineAi || x.flipped) {
             if (x.Computer() && x.marked && !x.flipped) f = Flip::On;
             else if (x.flipped && (!x.marked || !x.Computer())) f = Flip::Off;
+        } else if (x.taken && !x.roster) {
+            // The engine itself flagged a seat this machine took as a CPU team: a two-player match whose other player left goes on
+            // here alone, and the engine's own net teardown flags the leaver's team (gt-takeover T1: 0 inputs, the stock AI had no
+            // level to play with, and the reads' honesty gate refused the brain its own team's ammo). A taken seat is a human
+            // team played by a pilot: the flag goes off, the brain plays.
+            f = Flip::Off;
         }
         if (f != Flip::None) x.flipped = f == Flip::On;
         stock_ = x.flipped || (engineAi && f != Flip::Off);
