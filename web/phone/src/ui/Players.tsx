@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { seatWords } from "../app/localPicks";
 import type { Knock, Seat, Seats } from "../app/messages";
 import type { Session, View } from "../app/session";
-import { PARTY, PARTY_MORE } from "../app/text";
+import { PARTY, PARTY_MORE, seatText } from "../app/text";
 import { play } from "../juice/sound";
 
 /** A question in the page's flow. It takes the focus, and gives it back; Escape is No. */
@@ -84,6 +84,11 @@ export function useDoor(view: View): Knock[] {
 
 /** A row that has just come, changed or moved takes no tap for this long: it was meant for what was there before. */
 const REST_MS = 600;
+/** Whose name changed while they were being let in: that is said on their row until the next tap on it. Kept beside the screens,
+ *  because letting somebody in on the front page opens another one. `heard`: the last refusal that was looked at. */
+const renamed = new Set<number>();
+let heard = "";
+const refusedName = (ask: View["seatAsk"]) => ask?.ok === false && ask.code === "changed" && ask.message.type === "seat.admit";
 interface Rest { says: string; until: number; top: number | null }
 
 /** A card for each of them (`knocks` is from `useDoor`). `onIn`: somebody was let in here. */
@@ -93,15 +98,20 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
   // How tall each place has been: one that gets shorter would move those below it.
   const tall = useRef<{ width: number; places: number[] }>({ width: 0, places: [] });
   /** What the finger went down on: that is who is meant, whatever the row says when it comes up. */
-  const down = useRef<{ seat: number; name: string; room?: number } | null>(null);
+  const down = useRef<{ seat: number; name: string; label: string; room?: number } | null>(null);
   const { seats, seatAsk: ask } = view;
   const free = seats ? roomFrom(seats) : undefined, full = !!seats && seats.list.length >= seats.max;
   const rows = knocks.length ? door.rows : [], now = performance.now();
   if (!rows.length || tall.current.width !== innerWidth) tall.current = { width: innerWidth, places: [] };
   const fresh = knocks.some((k) => !rests.current.has(k.seat));
   for (const n of [...rests.current.keys()]) if (!knocks.some((k) => k.seat === n)) rests.current.delete(n);
+  if (refusedName(ask) && heard !== ask!.id) {
+    heard = ask!.id;
+    renamed.add(ask!.message.seat as number);
+  }
+  for (const n of [...renamed]) if (!knocks.some((k) => k.seat === n)) renamed.delete(n);
   for (const k of knocks) {
-    const says = [called(k), k.online, full, free?.seat, free && seatWords(free, seats!.list)].join("\n"), was = rests.current.get(k.seat);
+    const says = [called(k), renamed.has(k.seat), k.online, full, free?.seat, free && seatWords(free, seats!.list)].join("\n"), was = rests.current.get(k.seat);
     if (was?.says !== says) rests.current.set(k.seat, { says, until: now + REST_MS, top: was?.top ?? null });
   }
   const resting = (seat: number) => performance.now() < (rests.current.get(seat)?.until ?? Infinity);
@@ -124,14 +134,20 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
     const t = setTimeout(() => redraw((n) => n + 1), Math.min(...left) + 5);
     return () => clearTimeout(t);
   });
-  const tap = (k: Knock, act: (room?: number) => void) => ({
-    onPointerDown: () => { down.current = { seat: k.seat, name: called(k), room: free?.seat }; },
+  const tap = (k: Knock, act: (room: number | undefined, label: string) => void) => ({
+    onPointerDown: () => { down.current = { seat: k.seat, name: called(k), label: k.label, room: free?.seat }; },
     onClick: (e: MouseEvent) => {
-      const meant = e.detail && down.current ? down.current : { seat: k.seat, name: called(k), room: free?.seat };   // a key has no finger
+      const meant = e.detail && down.current ? down.current : { seat: k.seat, name: called(k), label: k.label, room: free?.seat };   // a key has no finger
       down.current = null;
       const s = session.view.seats, is = s?.party?.knocks.find((x) => x.seat === meant.seat);
-      if (meant.seat !== k.seat || resting(k.seat) || !is || called(is) !== meant.name || (s && roomFrom(s)?.seat !== meant.room)) return;
-      act(meant.room);
+      if (meant.seat !== k.seat || resting(k.seat) || !is) return;
+      if (called(is) !== meant.name) {
+        renamed.add(k.seat);
+        return redraw((n) => n + 1);
+      }
+      if ((s && roomFrom(s)?.seat !== meant.room)) return;
+      renamed.delete(k.seat);
+      act(meant.room, meant.label);
     },
   });
   const front = knocks[0]?.seat;
@@ -150,10 +166,11 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
           <section key={k.seat} ref={(e) => { if (e) cards.current.set(k.seat, e); else cards.current.delete(k.seat); }} class={`card center knock${k.seat === front ? " front" : ""}`} data-knock={k.seat} style={style}>
             <h2>{PARTY.knock(called(k))}</h2>
             <p>{PARTY.usedLink}{k.online ? "" : ` ${PARTY.offline}.`}</p>
+            {renamed.has(k.seat) && <p class="knock-changed" role="alert" data-knock-changed>{seatText("changed")}</p>}
             {full && !free && <p class="knock-full">{PARTY.full}</p>}
             <div class={`pair${full ? " one" : ""}`}>
               {(!full || free) && (
-                <button class="primary" data-action="let-in" disabled={busy} {...tap(k, (room) => { if (session.seatAdmit(k.seat, room)) onIn?.(); })}>
+                <button class="primary" data-action="let-in" disabled={busy} {...tap(k, (room, label) => { if (session.seatAdmit(k.seat, room, label)) onIn?.(); })}>
                   {free ? PARTY.instead(seatWords(free, seats!.list)) : PARTY.letIn}
                 </button>
               )}
@@ -170,6 +187,7 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
 export function SeatNote({ view }: { view: View }) {
   const ask = view.seatAsk;
   if (ask?.ok !== false || !["seat.admit", "seat.remove"].includes(String(ask.message.type))) return null;
+  if (refusedName(ask) && view.seats?.party?.knocks.some((k) => k.seat === ask.message.seat)) return null;   // it is on their row
   return <p class="card big-note" role="alert" data-seat-note>{ask.text}</p>;
 }
 

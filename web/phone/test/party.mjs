@@ -115,6 +115,21 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     t.tell();
     return g;
   };
+  /** `g` is drawn as Zed and is `real` by the time Let in is tapped: nobody comes in, and the row says so. */
+  const changes = async (page, t, g, real, where) => {
+    g.name = "Zed"; t.tell();
+    const row = `[data-knock="${g.seat}"]`;
+    await page.says(row, /Zed is at the door!/);
+    g.name = real;
+    await page.press(`${row} [data-action="let-in"]:not([disabled])`);
+    await page.see(`${row} [data-knock-changed]`);
+    t.tell();
+    await page.says(row, new RegExp(`${real} is at the door!`));
+    const rests = await page.locator(`${row} [data-action="let-in"]`).isDisabled(), asked = t.got("seat.admit").at(-1);
+    check(`changed name, ${where}: the name that was tapped is sent, nobody is let in, and the row says the new one and rests`, asked.seat === g.seat && asked.label === "Zed" && !t.guests.includes(g) && rests
+      && (await page.text(`${row} [data-knock-changed]`)) === "Their name has just changed. Look again before you let them in." && !(await page.has("[data-seat-note]")), JSON.stringify([asked, rests]));
+    await page.see(`${row} [data-action="let-in"]:not([disabled])`);
+  };
   const sit = (t, ...all) => { t.guests = all; t.tell(); };
   const seatText = (page, n) => page.locator(`.way-seat[data-place="${n}"]`).first().innerText();
   const scene = async (name, run) => {
@@ -273,10 +288,18 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     const alex = knock(t, "Alex");
     await ann.says('[data-action="players"]', /1 at the door/);
     await ann.shot("11-match-players-button");
+    const over = [];
+    for (const width of [320, 390, 430]) {
+      await ann.setViewportSize({ width, height: 640 });
+      over.push(await ann.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll(".legend")].map((e) => e.getBoundingClientRect().bottom)) - document.querySelector(".stage").nextElementSibling.getBoundingClientRect().top)));
+    }
+    await ann.setViewportSize(PHONE.viewport);
+    check("match: the names under the map are over nothing, at any width", (await ann.locator(".legend").count()) === 4 && over.every((px) => px <= 0), over.join());
     await ann.press('[data-action="players"]');
     await ann.see('[data-screen="players"]');
     check("match: who is in, connected or not", /Sam\s+Connected/.test(await ann.text('[data-screen="players"]')) && /Robin\s+Connected/.test(await ann.text('[data-screen="players"]')));
     await ann.shot("12-match-players");
+    await changes(ann, t, alex, "Alex", "behind Players");
     await ann.press('[data-action="let-in"]');
     await ann.see(`[data-screen="players"] [data-seat="${alex.seat}"]`);
     check("match: somebody at the door can be let in to watch", t.guests.length === 3);
@@ -374,14 +397,19 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ready();
     await ann.evaluate((b) => document.querySelector(b).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })), button);
     await new Promise((r) => setTimeout(r, 300));
-    check("door: nor when the card has rested by then", t.got("seat.admit").length === asked && t.guests.length === 1);
+    check("door: nor when the card has rested by then, and it says why", t.got("seat.admit").length === asked && t.guests.length === 1 && /Look again/.test(await ann.text(`[data-knock="${kim.seat}"]`)));
+    await ready();
     seen = await cards();
     const pip = knock(t, "Pip");
     await ann.see(`[data-knock="${pip.seat}"]`);
     const after = await cards();
     check("door: who comes takes the free place, and moves nobody", [kim, away].every((g) => after[g.seat].top === seen[g.seat].top) && after[pip.seat].top < after[kim.seat].top && after[pip.seat].off && !(await ann.has("[data-knock-gone]")), JSON.stringify([seen, after]));
     await until(() => t.guests.length === 1, "the first one in");
-    t.knocks = t.knocks.filter((k) => k === kim);
+    await changes(ann, t, kim, "Kim", "on the party screen");
+    await ann.shot("48-name-has-changed");
+    t.knocks = []; t.tell();
+    await until(async () => !(await ann.has("[data-knock], [data-knock-gone]")), "nobody at the door");
+    t.knocks = [kim];
     t.guests.push(ghost("Alexandra-Louise", { ready: true }), ghost("Bo"));
     t.tell();
     await ann.see("[data-seats-full]");
@@ -395,6 +423,8 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.see('[data-seats-full="away"]');
     check("full: somebody who isn't here can make room", /All seats are taken\. Bo isn't here\./.test(await ann.text("[data-seats-full]")) && /Let in instead of Bo/.test(await ann.text('[data-action="let-in"]')));
     await ann.shot("19-full-somebody-away");
+    await changes(ann, t, kim, "Kim", "instead of somebody");
+    check("full: and Bo has kept the seat", t.guests.includes(bo) && t.got("seat.admit").at(-1).instead === bo.seat);
     await ann.press('[data-action="let-in"]');
     await until(() => t.guests.some((g) => g.name === "Kim"), "Kim to be in");
     check("full: in one step", !t.guests.includes(bo) && t.got("seat.admit").at(-1).instead === bo.seat && t.got("seat.remove").length === 0);
@@ -449,6 +479,8 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     knock(t, "Pat");
     await ann.see("[data-knock]");
     await ann.shot("24-knock-on-home");
+    await changes(ann, t, t.knocks[0], "Pat", "on the front page");
+    check("back: the party screen has the row, with what it says", await ann.has('[data-screen="party"] [data-knock-changed]'));
     await ann.press('[data-action="let-in"]');
     await ann.see('[data-screen="party"]');
     check("back: a knock is heard on the front page too, and leads to the party", await until(() => t.guests.length === 1, "Pat to be in").then(() => true));
@@ -475,9 +507,34 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.see(".small-code .qr");
     const push = t.owner.push;
     const twist = (change) => { t.owner.push = (m) => push(m.type === "seats" ? change(m) : m); t.tell(); };
-    twist((m) => (m.code ? { ...m, code: { ...m.code, qr: [] } } : m));
+    // The PC's own picture of the code is not looked at: this one is of something else.
+    const drawn = await scan(ann, ".small-code");
+    twist((m) => (m.code ? { ...m, code: { ...m.code, qr: m.code.qr.map((row) => [...row].reverse().join("")) } } : m));
+    await new Promise((r) => setTimeout(r, 300));
+    check("code: it is drawn here from the link, not from the PC's picture", /#p=2&.*&g=1$/.test(drawn) && (await scan(ann, ".small-code")) === drawn);
+    t.owner.push = push; t.tell();
+    // Drawing fails on this phone, so the next code has no picture.
+    await ann.evaluate(() => { const real = Array.from; window.draws = () => { Array.from = real; }; Array.from = (a, ...rest) => { if (Object.getPrototypeOf(a) === Object.prototype && a.length >= 21) throw new Error("no"); return real.call(Array, a, ...rest); }; });
+    await ann.press('[data-action="party-back"]');
+    await ann.press('[data-action="open-party"]');
     await ann.says(".code-box", /Send them the link instead\./);
+    check("code: one that cannot be drawn says to send the link, which is there", await ann.locator('[data-action="send-link"]').isEnabled());
     await ann.shot("26-code-cannot-be-drawn");
+    await ann.evaluate(() => window.draws());
+    await ann.press('[data-action="party-back"]');
+    await ann.press('[data-action="open-party"]');
+    await ann.see(".small-code .qr");
+
+    // The door rests: said in a line, with the one-phone code beside it, until its time is up.
+    t.rest(60);
+    await ann.see("[data-door-rests]");
+    check("rest: it is said, and the code for one phone is still there", /the door is resting for a few minutes\. A one-phone code still works\./.test(await ann.text("[data-door-rests]")) && (await ann.has(".small-code .qr")));
+    await ann.shot("49-door-rests");
+    t.rest(2);
+    await new Promise((r) => setTimeout(r, 200));
+    t.owner.push = (m) => { if (m.type !== "seats") push(m); };
+    await ann.gone("[data-door-rests]", 6000);
+    check("rest: it goes by itself, with nothing new from the PC", true);
     t.owner.push = push; t.tell();
 
     await t.closeDoor("tries");
@@ -660,6 +717,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
       return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }));
     await ann.shot("42-knock-over-the-sheet");
+    await changes(ann, t, kim, "Kim", "over the invite sheet");
     await ann.press('[data-action="let-in"]');
     await until(() => t.guests.includes(kim), "Kim to be in");
 
