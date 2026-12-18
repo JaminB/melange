@@ -970,6 +970,7 @@ private:
         if (!on) {
             lastState_ = {};
             news_.peopleMax = -1;   // the next game may be newer
+            mentat_ = -1;
         }
         Each([on](Phone& p) { p.brain->SetConnected(on); });
         video_.AllowGuests(owner_->brain->LocalMatch());

@@ -205,11 +205,12 @@ private:
     std::string turn_, phase_, team_;
     const bool guest_;
     int seat_ = 0, people_ = 1;
-    struct {
+    struct {                   // the last place a guest had, for as long as its rounds are kept
         int place = kUnknown, people = 0;
         long long serial = -1;
         std::string match;
-    } had_;                    // the last place a guest had, for as long as its rounds are kept
+    } had_;
+    std::string seatOf_;       // the match its place is of
     uint64_t unknownUntil_ = 0, askAt_ = 0;
     bool asking_ = false;
     uint64_t asks_ = 0;        // counts the game connections

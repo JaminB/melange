@@ -144,7 +144,9 @@ void Brain::SetSeat(int place, int people, const std::string& match) {
         if (!unknownUntil_) unknownUntil_ = clock_() + kUnknownMs;
         place = -1;
     } else {
+        if (unknownUntil_) wantPoll_ = true;   // what was held back
         unknownUntil_ = 0;
+        seatOf_ = match;
     }
     if (guest_ && place == -1 && !unknownUntil_ && inMatch_ && had_.place >= 0) {   // not its match any more, after the game was away
         seat_ = -1;
@@ -160,6 +162,7 @@ void Brain::SetSeat(int place, int people, const std::string& match) {
     const bool back = place >= 0 && place == had_.place && people == had_.people && matchSerial_ == had_.serial && match == had_.match;
     // Nothing of the team it had stays with it: not its options, its puzzle or its result.
     if (!back) ClearMatch();
+    else reoffer_ = true;
     if (place >= 0) had_ = {place, people, matchSerial_, match};
     wantPoll_ = true;
     SendStatus(false);
@@ -310,6 +313,7 @@ void Brain::OnGameState(const json::Value& s) {
     if (!inMatch_ || serial != matchSerial_) {
         if (matchSerial_ != serial) ClearMatch();
         matchSerial_ = serial;
+        if (guest_ && seat_ >= 0) had_ = {seat_, people_, serial, seatOf_};   // placed before it heard of the match
         inMatch_ = true;
         wantPoll_ = true;
         SendStatus(false);
@@ -790,10 +794,7 @@ void Brain::OnState(GameApi::Status st, const json::Value& s) {
     mentatMissing_ = false;
     // Whose team is whose is about to be known: until then this would only tell a player who was away for a moment that they
     // do not play.
-    if (guest_ && unknownUntil_ && clock_() < unknownUntil_) {
-        wantPoll_ = true;
-        return;
-    }
+    if (guest_ && unknownUntil_ && clock_() < unknownUntil_) return;
     OnMentat(s);
     SendStatus(false);
     GiveUp();
