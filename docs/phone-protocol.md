@@ -1244,7 +1244,7 @@ of phones may open until the party is closed. It leads no further than the door;
 - `seat.door` `{"open":true}` opens it. Open already, it stays as it is, with the same link. `{"open":false}` closes it; closed
   already, that is `ok` too. One door is open at a time, and a one-phone code may be open beside it.
 - It closes by itself 12 hours after it was opened (the PC's clock; a time further off than that counts as 12 hours from now),
-  and after 30 knocks. A knock is a device that the door has not had before; saying hello again is none, and neither is an
+  and at the 31st knock. A knock is a device that the door has not had before; saying hello again is none, and neither is an
   answer of `full` or `no`. "Forget phone" and pairing a different owner phone close it too.
 - Closing removes everybody still at the door, and the door's room is revoked as a removed guest's is: its link is `bad_token`
   at the relay from then on. Opened again, it has a new link. Guests who are in stay.
@@ -1293,7 +1293,7 @@ of phones may open until the party is closed. It leads no further than the door;
 
 **Letting somebody in when the list is full.** Guests stay in the list, so last week's may fill it. `seat.admit` with `instead`
 names a guest who makes room: one who is not connected and does not play. A match that is on or being started counts. Both are
-done as one step, or nothing is. They are removed as by `seat.remove`.
+done as one step, or nothing is. They are removed as by `seat.remove`. With a seat free, `instead` is passed over.
 
 ### What a guest may do
 
