@@ -98,6 +98,7 @@
 /* The place of one who was at the door, while others still are: nobody moves up under a finger. */
 .card.knock-gone { display: grid; place-content: center; padding: 8px 14px; border-style: dashed; box-shadow: none; background: #fff6dc99; overflow-wrap: anywhere; }
 .card.knock, .card.knock-gone { box-sizing: border-box; }
+.knock .knock-changed { font-weight: 600; }
 .knock-gone p { margin: 0; font: 400 1.1rem/1.25 var(--display); }
 .knock h2 { margin: 0; font-size: 1.45rem; line-height: 1.15; overflow-wrap: anywhere; }
 .knock p { margin: 2px 0 8px; }

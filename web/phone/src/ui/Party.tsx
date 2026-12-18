@@ -79,6 +79,8 @@ function WantIn({ session, view, big }: { session: Session; view: View; big(): v
   };
   const shut = doors && party?.closed ? INVITE.party[party.closed] : "";
   const refused = doors && !link && view.doorAsk?.ok === false ? view.doorAsk.text : "";
+  // Counted from when the PC said so; this is drawn again every second.
+  const rests = doors && !!party?.rest && party.at + party.rest * 1000 > Date.now();
   return (
     <div class="want-in" data-code={code ? "ready" : failed ? "failed" : tired ? "tired" : "coming"}>
       {code ? (
@@ -93,6 +95,7 @@ function WantIn({ session, view, big }: { session: Session; view: View; big(): v
           <><p class="want-note" role="alert" data-link-note>{shut || refused}</p><button data-action="new-link" onClick={() => session.seatDoor(true)}>{INVITE.newLink}</button></>
         ) : <><p>{PARTY.point}</p><button data-action="send-link" disabled={!link} onClick={send}>{PARTY.send}</button></>}
       </div>
+      {rests && <p class="want-said" role="status" data-door-rests>{PARTY.resting}</p>}
       {said && !shut && (
         <p class="want-said" role="status" data-share-said={said}>
           {said === "sent" ? INVITE.net.sent : said === "copied" ? INVITE.copied : INVITE.failed}

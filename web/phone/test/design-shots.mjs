@@ -116,7 +116,7 @@ try {
   helper.push({ type: "social", on: true, mail: null, friends: [
     { id: 1, name: "Sam", online: true, inGame: true }, { id: 2, name: "Alex", online: true }, { id: 3, name: "Rin", online: false }], blocked: [] });
   helper.push({ type: "lobby", state: "none", available: true, host: false, max: 4, ready: false, members: [], invites: [] });
-  await see('[data-action="host"]');
+  await see('[data-action="open-net"]');
   await shot("07c-home-demo");
   helper.push({ type: "lobby", state: "hosting", available: true, host: true, max: 4, ready: false,
     members: [{ name: "Fremen", you: true, host: true, ready: false }, { name: "Sam", ready: false }], invites: [{ friend: 2, state: "sent" }] });

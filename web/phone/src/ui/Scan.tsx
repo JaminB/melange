@@ -22,7 +22,7 @@ export function Connect({ onCode, onCancel, note, guest }: { onCode(text: string
     <section class="card" data-screen="connect">
       <h1>{guest ? "Scan the first player's code" : "Connect to your PC"}</h1>
       {mode === "choose" && !guest && <PcPicture />}
-      <p>{note ?? (guest ? "Ask them to tap Add a player on their phone, then point yours at the code." : "On your PC, open Melange, choose Play with your phone and press Connect phone. Then scan the code it shows.")}</p>
+      <p>{note ?? (guest ? "Ask them to open Phone party on their phone, then point yours at the code." : "On your PC, open Melange, choose Play with your phone and press Connect phone. Then scan the code it shows.")}</p>
       {mode === "scan" && <Camera onText={accept} onFail={(m) => { setError(m); setMode("paste"); }} />}
       {mode === "paste" && (
         <form onSubmit={(e) => { e.preventDefault(); accept(text); }}>

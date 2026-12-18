@@ -116,7 +116,7 @@ try {
   check("privacy: no Steam id is written to a log or shown", ![anna, ben].some((h) => h.log().includes("7656119")) && !(await anna.page.content()).includes("7656119"));
 
   // -------- host, invite, join, ready, start
-  await anna.tap('[data-action="host"]');
+  await anna.tap('[data-action="open-net"]');
   await anna.see('[data-lobby="hosting"]');
   const before = pushes.got.length, rang = Date.now();
   await anna.tap('[data-action="invite"][data-friend="Ben"]');
@@ -354,8 +354,8 @@ try {
   ben.open = false;
   ben.game.close();
   await ben.page.close();
-  await anna.see('[data-action="host"]');
-  await anna.tap('[data-action="host"]');
+  await anna.see('[data-action="open-net"]');
+  await anna.tap('[data-action="open-net"]');
   await anna.see('[data-lobby="hosting"]');
   // The relay rings for one friend at most every 15 seconds (MAIL.ringGapMs); a person is never this quick.
   await sleep(Math.max(1500, rang + 16_000 - Date.now()));
@@ -411,7 +411,7 @@ try {
   await sleep(1500);
   await anna.tap('[data-action="leave"]');
   await friendsCard(anna);
-  await anna.tap('[data-action="host"]');
+  await anna.tap('[data-action="open-net"]');
   await anna.see('[data-lobby="hosting"]');
   await anna.tap('[data-action="invite"][data-friend="Ben"]');
   await ben.see('[data-invite="Anna"]');
@@ -428,7 +428,7 @@ try {
 
   // -------- a link instead of the list: the phone asks, the PC joins
   await sleep(1500);
-  await anna.tap('[data-action="host"]');
+  await anna.tap('[data-action="open-net"]');
   await anna.see('[data-card="invite-friends"] [data-action="send-link"]');
   await anna.page.evaluate(() => { navigator.share = async (what) => { window.sharedLink = what; }; });
   await anna.tap('[data-card="invite-friends"] [data-action="send-link"]');
@@ -451,7 +451,7 @@ try {
   await ben.tap('[data-action="block"][data-friend="Anna"]');
   await ben.see("text=Blocked");
   await sleep(1500);
-  await anna.tap('[data-action="host"]');
+  await anna.tap('[data-action="open-net"]');
   await anna.see('[data-lobby="hosting"]');
   await anna.tap('[data-action="invite"][data-friend="Ben"]');
   await anna.see('[data-result="refused"]');
