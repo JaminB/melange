@@ -2863,7 +2863,13 @@ struct FakeRelay {
     static void Closed(const mg_connection* c, void* self) {
         auto& r = *static_cast<FakeRelay*>(self);
         std::lock_guard lk(r.mx);
-        r.conns.erase(const_cast<mg_connection*>(c));
+        const auto it = r.conns.find(const_cast<mg_connection*>(c));
+        if (it == r.conns.end()) return;
+        const Conn gone = it->second;
+        r.conns.erase(it);
+        if (gone.role == "phone")
+            for (auto& [conn, i] : r.conns)
+                if (i.role == "host" && i.room == gone.room) Text(conn, R"({"t":"peer","online":false})");
     }
     bool Start() {
         mg_init_library(0);
@@ -3058,12 +3064,21 @@ struct FakePhone {
     std::shared_ptr<FakeWire> wire;   // set: this is the phone's end of a direct channel, not of the relay
     std::string extra;                // "direct" for the hello, when >= 0
     long long keep = -1;
+    bool steady = false, pinged = false;
+    size_t mark = 0;                  // `seen` from here on came after the last command
 
     void Put(const std::string& frame) {
         if (wire) wire->Emit({ph::DirectPeer::Event::Kind::Frame, frame, {}});
         else ws.SendBinary(frame);
     }
     bool Get(std::string* msg, std::string* err, bool* binary) {
+        if (!wire && steady) {   // the relay always has a pong to give: waiting for what never comes ends
+            if (!pinged) ws.Send("ping");
+            pinged = true;
+            if (!ws.Receive(msg, err, binary)) return false;
+            if (!*binary && *msg == "pong") pinged = false, std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            return true;
+        }
         if (!wire) return ws.Receive(msg, err, binary);
         std::unique_lock lk(wire->mx);
         if (!wire->cv.wait_for(lk, std::chrono::seconds(8), [&] { return !wire->toPhone.empty(); })) return false;
@@ -3082,6 +3097,7 @@ struct FakePhone {
         std::string err, msg;
         if (!ph::ParseRelayUrl(relay, room, &u) || !ws.Open(u, 4000, &err)) return false;
         ws.SetReceiveTimeout(8000);
+        pinged = false;
         ws.Send(jm::Obj().Str("t", "join").Int("v", 1).Str("role", "phone").Str("token", cr::B64(j)).End());
         return ws.Receive(&msg, &err) && Has(msg, "joined");
     }
@@ -3096,7 +3112,7 @@ struct FakePhone {
         Put(std::string(1, 1) + o.End());
         std::string msg, err;
         bool binary = false;
-        while (Get(&msg, &err, &binary)) {
+        for (const ULONGLONG until = GetTickCount64() + 8000; GetTickCount64() < until && Get(&msg, &err, &binary);) {
             if (!binary || msg.empty() || msg[0] != 1) continue;
             const json::Value h = P(msg.substr(1));
             if (!S(h, "error").empty()) return S(h, "error");
@@ -3861,6 +3877,7 @@ void TestSeatTurns() {
 
     // In a computer's turn `team` is the phone team that comes next.
     named.guest.SetSeat(1, 2);
+    named.Say(MentatFor("3:7", "ordering", 2, "[0,2]"));   // (its weapons are known from a turn of its own)
     named.Say(R"({"v":1,"turn":"3:8","phase":"waiting","yours":false,"msLeft":1000,"team":2,"turnTeam":1,"phones":[0,2]})");
     Expect(!B(P(named.Last(named.guestOut, "turn")), "yours") && !B(P(named.Last(named.ownerOut, "turn")), "yours"), "seats: a computer's turn is nobody's");
     Expect(named.Send(named.guest, order("y", "next")) == "ok" && LastCall(named.game) == R"(order next null "Bazooka" 5 team 2)", "seats: where a guest plans ahead for their own team");
@@ -4111,14 +4128,22 @@ void TestGuests(const std::wstring& dir) {
     // The code of the ack.
     auto ask = [&](FakePhone& p, const std::string& type, const std::string& fields = "", std::string id = "") {
         if (id.empty()) id = "x" + std::to_string(++ids);
+        p.mark = p.seen.size();
         p.Send(R"({"type":")" + type + R"(","id":")" + id + "\"" + (fields.empty() ? "" : "," + fields) + "}");
         for (;;) {
             const std::string m = p.Next("ack");
             if (m.empty() || S(P(m), "re") == id) return m.empty() ? std::string("(no ack)") : S(P(m), "code");
         }
     };
-    // The next message of the type that is as wanted; null when none comes.
+    // The last message of the type, if it is as wanted, or the next that is; null when none comes. (What did not change is not
+    // sent again.)
     auto until = [&](FakePhone& p, const std::string& type, const std::function<bool(const json::Value&)>& good) {
+        for (size_t i = p.seen.size(); i-- > p.mark;) {
+            json::Value v = P(p.seen[i]);
+            if (S(v, "type") != type) continue;
+            if (good(v)) return v;
+            break;
+        }
         for (int i = 0; i < 200; ++i) {
             const std::string m = p.Next(type);
             if (m.empty()) break;
@@ -4134,6 +4159,7 @@ void TestGuests(const std::wstring& dir) {
         std::string all;
         for (const std::string& m : p.seen) all += m + "\n";
         p.seen.clear();
+        p.mark = 0;
         return all;
     };
     auto seat = [](const json::Value& seats, int n) -> const json::Value* {
@@ -4164,6 +4190,7 @@ void TestGuests(const std::wstring& dir) {
     };
     auto enter = [&](const std::string& url) {
         auto g = std::make_unique<Player>();
+        g->ph.steady = true;
         cr::Generate(&g->ph.key);
         g->link = std::make_unique<Link>(url);
         g->own = ph::PairedJoin(g->ph.key, g->link->helperPub);
