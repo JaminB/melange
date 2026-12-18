@@ -699,11 +699,11 @@ async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
 
 // ================================================================ O6: Sandtide
 export const SANDTIDE = `${DESK}/melange-plugins-sandtide-12/plugins/sandtide/mod`;
-export function planO6(cat, mod, perLevel = 3, seed0 = 680000, levels = [1, 2, 3, 4, 5, 6], k0 = 0) {
+export function planO6(cat, mod, perLevel = 3, seed0 = 680000, levels = [1, 2, 3, 4, 5, 6], k0 = 0, { clockMs = 180000, noStop = false, maxTurns = 44, tag = "O6" } = {}) {
   const out = [], maps = ["Multi.DesertOasis", "Multi.LandWormsForgot", "Multi.RobInTheHood", "Multi.DinerMight"];
   for (let k = k0; k < k0 + perLevel; k++) for (const level of levels) {
     const cell = { map: maps[(k + level) % maps.length], windSeed: 701 + k, mirror: k % 2 === 1 };
-    const s = duel(cat, { id: `O6-L${level}-${k}`, cell, teams: [{ level, seed: seed0 + level * 100 + k * 10, worms: 4 }, { level, seed: seed0 + level * 100 + k * 10 + 5, worms: 4 }], mods: { mentat: mod, kindjal: KINDJAL, sandtide: SANDTIDE }, maxTurns: 44 });
+    const s = duel(cat, { id: `${tag}-L${level}-${k}`, cell, teams: [{ level, seed: seed0 + level * 100 + k * 10, worms: 4 }, { level, seed: seed0 + level * 100 + k * 10 + 5, worms: 4 }], mods: { mentat: mod, kindjal: KINDJAL, sandtide: SANDTIDE }, maxTurns: 44 });
     s.rules.mode = "sandtide/sandworms"; delete s.rules.scheme; delete s.rules.weapons;
     s.rules.mods = { sandtide: { teamClockMs: 180000, hungry: true, breakout: true, technique: "player" } };
     s.level = level; out.push(s);
@@ -720,7 +720,7 @@ function analyzeO6(outs) {
   const runs = String(outs).split(",").map((o) => readRun(o)), matches = runs.flatMap((r) => r.matches), rows = runs.flatMap((r) => r.rows);
   const res = { test: "O6", levels: {} };
   for (let level = 1; level <= 6; level++) {
-    const ms = matches.filter((m) => new RegExp(`^O6-L${level}-`).test(m.setup));
+    const ms = matches.filter((m) => new RegExp(`^O6[a-z]*-L${level}-`).test(m.setup));
     let turns = 0, eligible = 0, above = 0, aboveAll = 0, clockMin = Infinity, clockEmptyTurns = 0, breakouts = 0, anchoredTurns = 0; const sandEvents = {}; const think = [], perTurn = [];
     for (const m of ms) {
       const msgs = mentatMsgs(m), safe = safeLines(msgs), S = selects(msgs);
@@ -766,7 +766,7 @@ async function main() {
   }
   if (!cmd || !test || !out) { console.error("mentat-offline.mjs plan|run|analyze <test> --out <dir> ..."); process.exit(2); }
   const mod = opt("mod", `${SCR}/mod-census2`);
-  const builders = { o4: () => planO4(cat, Number(opt("n", 10)), mod), o8: () => planO8(cat, mod, 700000 + 100000 * (Number(opt("round", 1)) - 1), Number(opt("round", 1))), o5a: () => planO5a(cat, mod, Number(opt("n", 4))), o6: () => planO6(cat, mod, Number(opt("n", 3)), 680000, String(opt("levels", "1,2,3,4,5,6")).split(",").map(Number), Number(opt("k0", 0))) };
+  const builders = { o4: () => planO4(cat, Number(opt("n", 10)), mod), o8: () => planO8(cat, mod, 700000 + 100000 * (Number(opt("round", 1)) - 1), Number(opt("round", 1))), o5a: () => planO5a(cat, mod, Number(opt("n", 4))), o6: () => planO6(cat, mod, Number(opt("n", 3)), 680000, String(opt("levels", "1,2,3,4,5,6")).split(",").map(Number), Number(opt("k0", 0)), { clockMs: Number(opt("clock", 180000)), noStop: opt("nostop", "0") === "1", maxTurns: Number(opt("maxturns", 44)), tag: opt("tag", "O6") }) };
   const analyzers = { o6: analyzeO6, o5a: analyzeO5a, o4: analyzeO4, o8: analyzeO8, o8first: analyzeO8first };
   if (cmd !== "analyze") fs.mkdirSync(out, { recursive: true });
   if (cmd === "plan" || cmd === "run") {
