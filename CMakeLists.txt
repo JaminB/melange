@@ -297,7 +297,7 @@ set(LOG_EXPORT_CORE_SOURCES
 set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislink/link.cpp)
 set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
     src/launcher/phone/puzzles.cpp src/launcher/phone/brain.cpp src/launcher/phone/game.cpp src/launcher/phone/relay.cpp
-    src/launcher/phone/helper.cpp src/launcher/phone/social.cpp src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_mail.cpp src/launcher/phone/third_party/qrcodegen.cpp src/launcher/phone/power.cpp
+    src/launcher/phone/helper.cpp src/launcher/phone/phone_link.cpp src/launcher/phone/video_share.cpp src/launcher/phone/social.cpp src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_mail.cpp src/launcher/phone/third_party/qrcodegen.cpp src/launcher/phone/power.cpp
     src/launcher/phone/social_local.cpp src/launcher/phone/pc_game.cpp src/launcher/play.cpp src/launcher/setup/running.cpp
     src/oasis/standalone/game_lock.cpp)
 

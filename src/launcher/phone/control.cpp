@@ -128,6 +128,7 @@ void ForgetPhone(const std::wstring& gameDir) {
     // The friends' side too (section 11): no link is kept for a phone paired later. The mailbox is deleted at the relay
     // by a helper: started now when there is one to start, and again at each login until it is gone.
     const bool boxLeft = ForgetFriendsOffline(DataDir());
+    DeleteGuests(DataDir());   // and everyone who came in by that phone's code
     DeleteKeys(DataDir());
     RestoreOasis(DataDir());
     DeleteFileW((DataDir() + L"\\status.json").c_str());

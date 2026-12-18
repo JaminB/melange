@@ -38,9 +38,10 @@ public:
     }
     // destJson: "null" or "[x,y,z]"; weaponJson and targetJson: the values the game itself offered, "null" for a move only.
     // stopsJson: "" or "[[x,y,z],...]". fire false: a move only, which the game never ends with a shot. hideJson: "" or
-    // "[x,y,z]", where the worm runs to after its shot.
+    // "[x,y,z]", where the worm runs to after its shot. teamJson: the phone team an order for "next" is for, "" when the game
+    // knows only one.
     virtual Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
-                          const std::string& stopsJson, bool fire, const std::string& hideJson) = 0;
+                          const std::string& stopsJson, bool fire, const std::string& hideJson, const std::string& teamJson) = 0;
     virtual Command Answer(const std::string& turn, int level) = 0;
 };
 
@@ -59,6 +60,10 @@ constexpr long long kUntimedMs = 1500;      // an answer with no tap time may ar
 // A warm-up puzzle (section 7) is handed out no more often than this, to anyone: practice must stay cheap for the PC.
 constexpr long long kWarmupGapMs = 2000;
 constexpr size_t kWarmupKept = 8;           // warm-up puzzles waiting for their answer
+constexpr size_t kGuestInFlight = 8;        // a guest's commands that wait for the game at once
+
+// What a guest's phone may send (section 15). Everything else is acked `not_allowed` and does nothing.
+bool GuestMay(const std::string& type);
 
 class Brain {
 public:
@@ -68,7 +73,14 @@ public:
     using Work = std::function<std::function<void()>()>;
     // `command`: an order or an answer, which goes before the reads. Never two at once, and commands in their order.
     using Executor = std::function<void(Work, bool command)>;
-    Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock);
+    // `guest`: this one is for a guest's phone, which has no team until SetSeat gives it one.
+    Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock, bool guest = false);
+    // The phone plays the team at this place among the match's phone teams, `people` of them played by people; -1: it only
+    // watches. The owner's is 0, the first, and stays so.
+    void SetSeat(int place, int people);
+    // The people of this match, cleaned, in the order of its phone teams: what the phone is told a team is called, in place of
+    // the game's name for it ("" keeps that). None: nobody but the owner plays from a phone, and every name is the game's.
+    void SetNames(std::vector<std::string> names) { names_ = std::move(names); }
     void SetExecutor(Executor run) { run_ = std::move(run); }   // left out: at once, on the caller
     // Once a turn of the phone's own. `turnBegan` returns false when the word did not leave this PC (the relay is
     // down): it is asked again at the next poll of the same turn.
@@ -76,6 +88,9 @@ public:
     // Start or restart the game (section 10): returns the ack code. Left out: the helper cannot.
     using GameCommand = std::function<std::string(bool restart, double rev)>;
     void SetGameCommand(GameCommand run) { gameCommand_ = std::move(run); }
+    // seat.* (section 15), by whoever keeps the guests: returns the ack code.
+    using SeatCommand = std::function<std::string(const std::string& type, const json::Value& m)>;
+    void SetSeatCommand(SeatCommand run) { seatCommand_ = std::move(run); }
     void SetGameMessage(const std::string& message);   // the `game` message, sent when it changes and on `sync`
     bool Online() const { return online_; }           // the match being played has other players
     bool Demo() const { return demo_; }               // the menu's attract demo is running
@@ -96,6 +111,8 @@ public:
     bool InMatch() const { return connected_ && inMatch_; }
     bool Controller() const;
     bool MentatMissing() const { return mentatMissing_; }
+    long long MatchSerial() const { return InMatch() ? matchSerial_ : -1; }
+    bool MentatTooOld() const { return several_ == 0; }   // it was asked in a match, and knows one phone at most
     std::string Game() const;                          // "closed" | "menu" | "match"
 
 private:
@@ -123,6 +140,7 @@ private:
     };
 
     void ClearMatch();
+    bool Shown() const { return Controller() || (InMatch() && watch_ && !mentatMissing_); }   // the phone has a match to show
     void SendStatus(bool force);
     void FlushThings();
     void SendTurn();
@@ -171,6 +189,12 @@ private:
     long long matchSerial_ = -1;
     std::string problem_, statusMsg_, stateMsg_, turnMsg_, optionsMsg_, resultMsg_;
     std::string turn_, phase_, team_;
+    const bool guest_;
+    int seat_ = 0, people_ = 1;
+    int several_ = -1;       // the game's Mentat knows several phones: -1 while it has not been asked
+    bool watch_ = false;     // the match has a phone team here, if not this phone's
+    std::vector<std::string> names_, slots_;   // slots_: the match's phone teams, as Mentat last said
+    std::string seatMatch_;  // a guest's: the match of the first turn seen since it was given its seat
     bool yours_ = false, optionsReady_ = false, hasLevel_ = false;
     int stops_ = 0;   // how many stops an order may hold; 0: the game's Mentat knows neither stops nor a move only
     bool hides_ = false;   // the game's Mentat takes where to hide after the shot
@@ -189,6 +213,7 @@ private:
     double iconTokens_ = 0;
     std::function<bool()> notify_;
     GameCommand gameCommand_;
+    SeatCommand seatCommand_;
     std::string gameMsg_;
     bool online_ = false, demo_ = false;
     std::string notified_;   // the turn it was last called for

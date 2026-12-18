@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DllInfo, GameCheck, MelangeState, SetupStatus, Verdict } from "../../src/launcher/api";
 import { LauncherErrorCode, phoneStatusOf } from "../../src/launcher/api";
-import { busyNotice, checkCopy, errorCopy, findCopy, loaderChecklistLine, loaderCopy, melangeCopy, planLine, vanillaFoundText, vanillaOthers, vanillaVerifyText, viewSaidText } from "../../src/launcher/copy";
+import { busyNotice, checkCopy, errorCopy, findCopy, guestsText, loaderChecklistLine, loaderCopy, melangeCopy, planLine, vanillaFoundText, vanillaOthers, vanillaVerifyText, viewSaidText } from "../../src/launcher/copy";
 
 const VERDICTS: Verdict[] = ["ok", "wrongBuild", "noExe", "notFound", "unreadable"];
 const check = (verdict: Verdict, extra: Partial<GameCheck> = {}): GameCheck =>
@@ -131,6 +131,15 @@ test("vanillaFoundText: names frameworks, counts plugins and the rest", () => {
   assert.equal(vanillaFoundText([{ id: "asi", label: "ASI plugins", files: 1 }]), "1 ASI plugin");
   assert.equal(vanillaFoundText([]), "");
   assert.deepEqual(vanillaOthers(groups).map((g) => g.id), ["renewation", "wumpatch", "asi"]);
+});
+
+test("guestsText: who else is connected, by name", () => {
+  assert.deepEqual(phoneStatusOf({}).guests, []);
+  assert.equal(guestsText([]), null);
+  assert.equal(guestsText(["Anna"]), "Also connected: Anna.");
+  assert.equal(guestsText(["Anna", "Ben", "Cleo"]), "Also connected: Anna, Ben and Cleo.");
+  assert.equal(guestsText([""]), "Also connected: one other player.");
+  assert.equal(guestsText(["", "Anna", ""]), "Also connected: Anna and 2 more players.");
 });
 
 test("viewSaidText: a No to Windows' prompt is said, with what the phone shows now", () => {

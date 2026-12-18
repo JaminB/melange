@@ -17,6 +17,13 @@
 
 namespace melange::launcher::phone {
 
+struct LocalNews {
+    uint64_t matches = 0;
+    std::string match;       // "" for none
+    bool ours = false;       // started by local.start
+    int peopleMax = -1;      // how many phones the game takes in one match; -1: not known yet
+};
+
 struct SocialIo {
     // lobby.*, local.*, friends.*, mod.landsraad.ai.* and mod.landsraad.presets.*. NoMentat: the game has no such method.
     std::function<GameApi::Status(const char* method, const std::string& params, json::Value* out)> game;
@@ -27,6 +34,19 @@ struct SocialIo {
     std::function<void()> startGame;                 // empty: the helper cannot start the game
     std::function<uint64_t()> clock;                 // ms, monotonic
     std::function<void(const std::string&)> log;     // never a name, an id or a secret
+    // Several phones at this PC (section 15); all may be left out. `matches` counts the changes of the match the helper has
+    // seen; `local` gets what was read with the count as it was before the read, so old news is known for what it is.
+    std::function<uint64_t()> matches;
+    std::function<void(const LocalNews&)> local;
+    // A start was accepted: its players beside the owner, and the match that was on. Or (started false) it came to nothing.
+    std::function<void(bool started, const std::vector<int>& seats, const std::string& over)> players;
+};
+
+// Who plays a match the owner's phone starts, as the helper found the guests it named. `code`: why it cannot be, or "".
+struct Party {
+    std::string code;
+    std::vector<int> seats;
+    std::vector<std::string> names;
 };
 
 struct SocialTimes {
@@ -54,7 +74,10 @@ class Social {
 public:
     Social(SocialIo io, std::wstring dataDir, const SocialTimes& times = {});
     static bool Handles(const std::string& type);   // the app messages that are this class's (sync is shared)
-    void OnPhone(const std::string& message);
+    void OnPhone(const std::string& message, const Party& party = {});
+    // Guests wait to hear which match is on: local.status is read with the owner's phone away too.
+    void SetGuestsPlay(bool on) { guestsPlay_ = on; }
+    void MatchChanged() { localAt_ = 0; }
     void OnFriendMessage(const json::Value& d);      // the `friends.msg` channel
     void SetPhoneHere(bool here) { phoneHere_ = here; }
     // The game a local match was waiting for could not be started: why, in words (section 14).
@@ -128,7 +151,7 @@ private:
     void EndGoal(const char* reply, const std::string& note);
     void FailJoin(const std::string& note);
     bool TakenBack(const std::string& sid, const std::string& inv);
-    std::string Command(const std::string& type, const json::Value& m);
+    std::string Command(const std::string& type, const json::Value& m, const Party& party);
     std::string Host(int max);
     std::string Invite(int friendId);
     std::string Accept(const std::string& item);
@@ -162,7 +185,9 @@ private:
     void ReadLocal();
     void ReadLocalOptions();
     std::string LocalCall(const char* method, const std::string& params, double* seq);
-    std::string LocalStart(const json::Value& m);
+    void ReadPeople();   // how many phones the game takes
+    void TellLocal(uint64_t matches);
+    std::string LocalStart(const json::Value& m, const Party& party);
     std::string LocalEnd(const json::Value& m);
     void LocalAdvance();
     void LocalFailed(const std::string& words);
@@ -246,11 +271,14 @@ private:
         uint64_t deadline = 0, asked = 0, tried = 0;
         double seq = -1, was = -1;             // the game's operation for it; the last one before it
         std::string params, over;              // over: the match that was on when it was asked for
+        int people = 1;
     } localGoal_;
     double localEnd_ = -1;   // the operation that ends a match, while its answer is awaited
     std::string localEndNote_, localEndMatch_;   // why a match did not end, and which: said only while it is on
     std::string localNote_, localMsg_, localOptions_, localOptionsMsg_;
-    uint64_t localAt_ = 0, localOptionsAt_ = 0;
+    uint64_t localAt_ = 0, localOptionsAt_ = 0, peopleAt_ = 0;
+    bool guestsPlay_ = false;
+    int peopleMax_ = -1;
 };
 
 // Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is

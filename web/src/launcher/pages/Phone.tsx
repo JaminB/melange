@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Client } from "../../sdk/client";
 import { errorText } from "../../sdk/hooks";
 import { phoneStatusOf, type PhoneStatus } from "../api";
-import { viewSaidText } from "../copy";
+import { guestsText, viewSaidText } from "../copy";
 import { Picture } from "../../shell/Art";
 
 function Qr({ rows }: { rows: string[] }) {
@@ -59,6 +59,7 @@ export function Phone({ client }: { client: Client }) {
   const state = !s?.paired ? undefined
     : s.phoneOnline ? "Your phone is connected."
     : "Your phone is set up. Open Melange on it and it connects by itself.";
+  const guests = s?.paired ? guestsText(s.guests) : null;
 
   return (
     <div data-page="phone">
@@ -80,6 +81,7 @@ export function Phone({ client }: { client: Client }) {
           {state ? <p style="margin:0" role="status">{state}</p> : (
             <p style="margin:0">Use your phone to pick where your worm goes and earn its aim. No account, nothing to set up: press the button and scan the code.</p>
           )}
+          {guests ? <p style="margin:0" role="status" data-phone-guests>{guests}</p> : null}
           <div class="row">
             <button class={`btn${s?.paired ? "" : " btn-primary btn-lg"}`} data-action="phone-connect" disabled={waiting} onClick={connect}>
               {waiting ? "Getting a code…" : s?.paired ? "Connect a different phone" : "Connect phone"}
