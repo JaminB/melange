@@ -206,6 +206,14 @@ try {
   await page.setViewportSize({ width: 390, height: 763 });   // what a phone's own bars leave of 844
   check("layout: and with the phone's own bars taken off", await fits(), await heights());
   await page.setViewportSize(PHONE.viewport);
+  // "Then hide here": one tap on the button and one on the map. A flag marks the place, and the order carries it.
+  const hint = () => page.locator('[data-hint="stops"]').innerText();
+  await page.locator('[data-action="hide"]').tap();
+  check("hide: the next tap is the hiding place, and that is said", /hides after its shot/.test(await hint()), await hint());
+  await map.tap({ position: { x: 120, y: 110 } });
+  await see(".map [data-hide]");
+  check("hide: a flag on the map, the stop stays, and the plan says it", (await marks()) === 1 && /runs for the flag/.test(await hint())
+    && (await page.locator('[data-action="hide"]').getAttribute("aria-pressed")) === "true" && (await fits()), await hint());
   await shot("02-orders");
   await page.locator(".map").screenshot({ path: join(shots, "map-before-crater.png") });
   await see('[data-action="to-brain"][data-order="ok"]');
@@ -214,6 +222,8 @@ try {
   check("orders: the PC gets the chosen stops, weapon and target as they change",
     o && o.turn === "1:1" && o.weapon === "bazooka" && o.target === 5 && o.stops?.length === 1 && to.every(Number.isFinite), JSON.stringify(o));
   check("orders: the stop is on the ground", Math.abs(helper.land.heightAt(to[0], to[2]) - to[1]) < 0.01 && to[1] >= 1.5, JSON.stringify(to));
+  check("hide: the PC gets the hiding place, on the ground", o?.hide?.length === 3 && Math.abs(helper.land.heightAt(o.hide[0], o.hide[2]) - o.hide[1]) < 0.01
+    && Math.hypot(o.hide[0] - to[0], o.hide[2] - to[2]) > 1, JSON.stringify(o?.hide));
   const picture = () => page.locator(".map image.land").getAttribute("href");
   const whole = await picture();
   helper.crater(12, 4, 14);
@@ -273,6 +283,7 @@ try {
     /Paul's turn/.test(await page.locator('[data-screen="result"] h2').innerText())
     && /Level 6 · Legend/.test(await page.locator('[data-screen="result"] .sub').innerText()), await page.locator('[data-screen="result"]').innerText());
   check("postcard: the stop is ticked", (await page.locator('[data-result="stops"]').count()) === 1);
+  check("postcard: and it hid where it was told", /hid where you said/.test(await page.locator('[data-result="hide"]').innerText()));
   check("between: no clock when there is nothing to order", (await page.locator(".clock").count()) === 0);
   await shot("04-result");
 

@@ -41,7 +41,7 @@ export const FINDS = {
 /** The fake PC's clock runs this far from the phone's: an answer's `at` must be in it. */
 export const PC_CLOCK = -1_000_000_000;
 
-export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, rejoin = null }) {
+export function createHelper({ send, log = () => {}, now = () => Date.now(), secretLifeMs = 300_000, actMs = 1500, direct = false, stops = 3, hide = true, rejoin = null }) {
   const identity = R.keypair();
   const secret = R.random(16);
   const born = now();
@@ -92,7 +92,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
   let optionsTurn = turnKey();
   const options = () => {
     if (h.yours) optionsTurn = turnKey();
-    h.push({ type: "options", turn: optionsTurn, ...h.options, ...(stops ? { stops } : {}) });
+    h.push({ type: "options", turn: optionsTurn, ...h.options, ...(stops ? { stops } : {}), ...(stops && hide ? { hide: true } : {}) });
   };
   h.sendOptions = options;
   const sendPuzzle = () => h.push({ type: "puzzle", turn: turnKey(), ...puzzle(), msLeft: msLeft() - 25_000 });
@@ -221,6 +221,7 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     }
     if (m.turn !== turnKey() && m.turn !== "next") return ack(m.id, false, "stale_turn", "That turn is over.");
     if ((m.stops?.length ?? 0) > stops) return ack(m.id, false, "bad_request", "Too many stops.");
+    if (m.hide !== undefined && (!hide || !Array.isArray(m.hide) || m.hide.length !== 3)) return ack(m.id, false, "bad_request", "No such hiding place.");
     if (m.fire === false) {
       if (!m.stops?.length) return ack(m.id, false, "bad_request", "Nowhere to go.");
     } else {
@@ -249,7 +250,8 @@ export function createHelper({ send, log = () => {}, now = () => Date.now(), sec
     actTimer = setTimeout(() => {
       const order = h.orders.at(-1), move = order?.fire === false;
       h.result = { turn: m.turn, level, arrived: true, fired: !move, weapon: move ? null : order?.weapon ?? "bazooka", reason: order ? "ok" : "no_order",
-        ...(move ? { move } : {}), ...(order?.stops?.length ? { stops: order.stops.map(() => true) } : {}), ...h.loot, ...h.came };
+        ...(move ? { move } : {}), ...(order?.stops?.length ? { stops: order.stops.map(() => true) } : {}), ...(order?.hide && !move ? { hid: true } : {}),
+        ...h.loot, ...h.came };
       h.phase = "done";
       h.push({ type: "result", ...h.result });
       turn();

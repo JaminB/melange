@@ -837,17 +837,18 @@ export class Session {
   }
 
   /** Only a weapon and target pair found in `options` is ever sent. */
-  sendOrder(dest: [number, number, number] | null, weapon: M.Id, target: M.Id): boolean {
+  /** `hide`: where the worm runs to after its shot, for a PC whose options say it takes one. */
+  sendOrder(dest: [number, number, number] | null, weapon: M.Id, target: M.Id, hide: [number, number, number] | null = null): boolean {
     const turn = this.orderTurn();
     const w = this.view.options?.weapons.find((x) => M.same(x.id, weapon));
     const t = w?.targets.find((x) => M.same(x, target));
     if (turn === null || !w || t === undefined) return false;
-    this.set({ order: this.command({ type: "order", turn, dest, weapon: w.id, target: t }) });
+    this.set({ order: this.command({ type: "order", turn, dest, weapon: w.id, target: t, ...this.hiding(hide) }) });
     return true;
   }
 
   /** Stops walked in order, and then a shot; with no weapon, a move only, which shoots nothing. For a PC that knows stops. */
-  sendStops(stops: [number, number, number][], shot: { weapon: M.Id; target: M.Id } | null): boolean {
+  sendStops(stops: [number, number, number][], shot: { weapon: M.Id; target: M.Id } | null, hide: [number, number, number] | null = null): boolean {
     const turn = this.orderTurn(), options = this.view.options;
     if (turn === null || !options || stops.length > options.stops || !options.stops) return false;
     if (!shot) {
@@ -858,8 +859,13 @@ export class Session {
     const w = options.weapons.find((x) => M.same(x.id, shot.weapon));
     const t = w?.targets.find((x) => M.same(x, shot.target));
     if (!w || t === undefined) return false;
-    this.set({ order: this.command({ type: "order", turn, dest: null, stops, weapon: w.id, target: t }) });
+    this.set({ order: this.command({ type: "order", turn, dest: null, stops, weapon: w.id, target: t, ...this.hiding(hide) }) });
     return true;
+  }
+
+  /** The hiding place of an order, only to a PC that takes one. */
+  private hiding(hide: [number, number, number] | null): { hide?: [number, number, number] } {
+    return hide && this.view.options?.hide ? { hide } : {};
   }
 
   /** `tappedAt`: when the player played it, by `now()`, if it is sent later than that. */

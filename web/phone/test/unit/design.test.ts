@@ -8,7 +8,7 @@ import { MatchLog } from "../../src/app/match";
 import type { Options, World } from "../../src/app/messages";
 import { barred, blastWords, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, inBlast, offered, reachOf, shotWords, targetGroups, usable, walkLevel, walkRings } from "../../src/app/plan";
 import { options as parseOptions, result as parseResult } from "../../src/app/messages";
-import { answerClock, clampLevel, cpuName, levelMeaning, levelName, LEVELS, reasonText, switchedText } from "../../src/app/text";
+import { answerClock, clampLevel, cpuName, hideText, levelMeaning, levelName, LEVELS, reasonText, switchedText } from "../../src/app/text";
 import { Director, LINE_MAX_MS } from "../../src/juice/director";
 import { burstPath } from "../../src/juice/Art";
 import { LINES } from "../../src/juice/lines";
@@ -109,7 +109,14 @@ test("the options and the result carry it, and an older PC's still read", () => 
   const r = parseResult({ turn: "1:1", fired: true, weapon: "b", target: 5, closer: true, asked: { weapon: "a", target: 4 }, why: "reach", reason: "fallback_shot" })!;
   assert.deepEqual([r.target, r.closer, r.asked, r.why], [5, true, { weapon: "a", target: 4 }, "reach"]);
   const old = parseResult({ turn: "1:1", fired: true, weapon: "b", reason: "ok" })!;
-  assert.deepEqual([old.target, old.closer, old.asked], [null, false, null]);
+  assert.deepEqual([old.target, old.closer, old.asked, old.hid], [null, false, null, null]);
+  assert.deepEqual([true, false, "yes"].map((hid) => parseResult({ turn: "1:1", hid })!.hid), [true, false, null]);
+  assert.equal(parseOptions({ turn: "1:1", worm: 0, hide: true, weapons: [] })!.hide, true);
+  assert.equal(parseOptions({ turn: "1:1", worm: 0, weapons: [] })!.hide, undefined);
+  assert.equal(hideText(null, true), "", "an older PC, or no hiding place: nothing is said");
+  assert.equal(hideText(true, true), "Then it hid where you said.");
+  assert.match(hideText(false, true), /as far as it could/);
+  assert.equal(hideText(false, false), "It did not get to hide.");
 });
 
 test("the map's rings: each level's walk from a PC that says, and who else a single blast could catch, ours marked", () => {

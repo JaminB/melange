@@ -28,10 +28,12 @@ function useSize<T extends Element>(): [RefObject<T>, number, number] {
   return [ref, size[0], size[1]];
 }
 
-export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove, target = null, onWorm, corner, interactive = true, rings = false, blast }: {
+export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove, target = null, onWorm, corner, interactive = true, rings = false, blast, hide = null }: {
   view: View; stops?: Stop[]; numbered?: boolean; onStop?(s: Stop): void; onRemove?(i: number): void; target?: Id | null; onWorm?(w: Worm): boolean;
   /** `rings`: how far the worm may walk, ringed round it (from a PC that says). `blast`: the chosen weapon's, round the target. */
   rings?: boolean; blast?: number;
+  /** Where the worm hides after its shot: a little flag. */
+  hide?: Dest | null;
   /** Drawn in the frame's top right corner (the Map | Game switch). */
   corner?: ComponentChildren; interactive?: boolean;
 }) {
@@ -178,6 +180,14 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
           })}
           {things.filter((t) => t.kind === "shot").map((t) => <Thing key={`${t.kind}${t.id}`} t={t} r={r} />)}
           <Booms booms={view.booms} r={r} />
+          {hide && (
+            // A flag on a pole, planted where the worm runs to after its shot.
+            <g class="hide-mark" data-hide aria-hidden="true" transform={`translate(${hide[0]} ${hide[2]})`}>
+              <path class="pole" d={`M0 0v${-r * 2.6}`} stroke-width={r / 3} />
+              <path class="flag" d={`M0 ${-r * 2.6}l${r * 1.7} ${r * .55}l${-r * 1.7} ${r * .55}z`} stroke-width={r / 5} />
+              <circle class="foot" r={r * .45} stroke-width={r / 5} />
+            </g>
+          )}
           {stops.map(({ at }, i) => (
             <g key={i} class="stop" data-stop={i + 1}>
               {numbered ? (

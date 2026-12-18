@@ -12,8 +12,12 @@ import { snap } from "../app/terrain";
 import { type Stop, WorldMap } from "./Orders";
 import { teamShape } from "./MapToken";
 
-/** `picked`: the player chose the weapon or the target; until then they follow what has a shot from here. */
-export interface PlanState { marks: Stop[]; move: boolean; weapon: Id | null; target: Id | null; stay: boolean; picked?: boolean }
+/** `picked`: the player chose the weapon or the target; until then they follow what has a shot from here. `hide`: where the
+ * worm runs to after its shot ("Then hide here"); `hiding`: the next tap on the map is that place. */
+export interface PlanState {
+  marks: Stop[]; move: boolean; weapon: Id | null; target: Id | null; stay: boolean; picked?: boolean;
+  hide?: [number, number, number] | null; hiding?: boolean;
+}
 const EMPTY: PlanState = { marks: [], move: false, weapon: null, target: null, stay: false };
 const STORE = "melange.plan";
 const DEBOUNCE_MS = 400;
@@ -48,6 +52,9 @@ export interface Planner {
   /** Send now what is waiting: for the debounce, or to be sent again after a passing refusal. */
   flush(): void;
   orderTurn: string | null;
+  /** Whether this PC takes a place to hide after the shot, and the one chosen (null: none). */
+  hides: boolean;
+  hide: [number, number, number] | null;
 }
 
 /** The plan of the turn, kept across steps and screens, and saved to the PC as it changes. */
@@ -70,7 +77,7 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const forNext = ahead || sentKey.current.includes('"turn":"next"');
-    if (!view.turn?.yours && !forNext) setPlan((p) => ({ ...p, marks: [], move: false, target: null, stay: false, picked: false }));
+    if (!view.turn?.yours && !forNext) setPlan((p) => ({ ...p, marks: [], move: false, target: null, stay: false, picked: false, hide: null, hiding: false }));
   }, [turnKey]);
   // A new match: nothing of the last one is kept. The same turn after a reload: the plan comes back, already saved (and a
   // plan saved for "next" comes back for the turn it was made for). A later turn of the same match keeps only the weapon.
@@ -91,6 +98,9 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
   const moveOnly = most > 0 && plan.move;
   const stops = plan.marks.slice(0, Math.max(1, most));
   const me = options?.worm ?? null;
+  // "Then hide here": for a PC that takes it, and only with a shot to hide after.
+  const hides = !!options?.hide && !moveOnly;
+  const hide = hides ? plan.hide ?? null : null;
 
   // Defaults: a weapon that can be used, and the nearest enemy it reaches, whenever there is none (or it is gone).
   const listed = !!options?.weapons.length && (!view.turn?.yours || options.turn === view.turn.turn);
@@ -115,7 +125,7 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
   const missing = !listed ? "Getting your weapons…"
     : moveOnly ? (stops.length || stay ? "" : "Just walk needs a stop: tap the map.")
     : !weapon ? "Choose a weapon." : target === undefined ? "Choose a target." : "";
-  const message = missing ? null : { turn: orderTurn, stops: stay ? [stay] : stops.map((s) => s.at), crate: stops.map((s) => s.crate ?? null), move: moveOnly, weapon: moveOnly ? null : weapon!.id, target: moveOnly ? null : target! };
+  const message = missing ? null : { turn: orderTurn, stops: stay ? [stay] : stops.map((s) => s.at), crate: stops.map((s) => s.crate ?? null), move: moveOnly, weapon: moveOnly ? null : weapon!.id, target: moveOnly ? null : target!, hide };
   const enabled = orderTurn !== null && (orderTurn !== "next" || ahead);
   const key = message && enabled ? JSON.stringify(message) : "";
 
@@ -130,8 +140,9 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
       if (s.crate !== undefined) return c ? [c.x, c.y, c.z] as [number, number, number] : s.at;
       return t ? snap(t, world?.water ?? null, world?.worms ?? [], s.at[0], s.at[2]) ?? s.at : s.at;
     });
-    const ok = !most ? session.sendOrder(places[0] ?? null, weapon!.id, target!)
-      : session.sendStops(places, moveOnly ? null : { weapon: weapon!.id, target: target! });
+    const hideAt = hide && (t ? snap(t, world?.water ?? null, world?.worms ?? [], hide[0], hide[2]) ?? hide : hide);
+    const ok = !most ? session.sendOrder(places[0] ?? null, weapon!.id, target!, hideAt)
+      : session.sendStops(places, moveOnly ? null : { weapon: weapon!.id, target: target! }, hideAt);
     if (!ok) {   // not connected just now: tried again, and shown as still saving meanwhile
       timer.current = setTimeout(() => latest.current(), RETRY_MS);
       return redraw((n) => n + 1);
@@ -181,7 +192,7 @@ export function usePlanner(session: Session, view: View, ahead: boolean): Planne
   // After a reload the PC's last ack is not known again: what was saved before it counts as saved.
   const reloaded = !sentId.current && !!key && key === sentKey.current;
   return {
-    plan, set, most, stops, moveOnly, weapon, target, missing, orderTurn,
+    plan, set, most, stops, moveOnly, weapon, target, missing, orderTurn, hides, hide,
     saved: !!key && key === sentKey.current && !timer.current && (mine?.ok === true || reloaded),
     sending: !!timer.current || mine?.ok === null,
     refused: mine?.ok === false ? mine.text : "",
@@ -201,24 +212,30 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
   useEffect(() => { setSheet(false); setFull(false); }, [view.turn?.turn]);
   const worms = view.world?.worms ?? [];
   const nameOf = (id: Id) => worms.find((x) => same(x.id, id));
+  // The next tap on the map is where to hide after the shot (only while there is a shot to hide after).
+  const hiding = !!plan.hiding && planner.hides;
   // Taken when the worm can be aimed at; any other tap is left to the map, as a place to walk to.
   const tapWorm = (w: Worm) => {
-    if (moveOnly || !weapon?.targets.some((t) => same(t, w.id))) return false;
+    if (hiding || moveOnly || !weapon?.targets.some((t) => same(t, w.id))) return false;
     set({ target: w.id, picked: true });
     return true;
   };
   const addStop = (stop: Stop) => {
+    if (hiding) return set({ hide: stop.at, hiding: false });
     if (most && stops.length >= most) return setFull(true);
     setFull(false);
     set({ marks: most ? [...stops, stop] : [stop], stay: false });
   };
   const removeStop = (i: number) => { setFull(false); set({ marks: stops.filter((_, k) => k !== i) }); };
   const count = stops.length === 1 ? "1 stop" : `${stops.length} stops`;
+  const after = planner.hide ? " Then it runs for the flag." : "";
   const hint = planner.refused ? planner.refused
+    : hiding ? "Tap the map where your worm hides after its shot."
     : full ? `${most} stops at most. Tap a number to remove it.`
     : moveOnly ? (stops.length ? `Just walk: ${count}. It will not shoot.` : "Stays put and does not shoot. Tap the map to walk somewhere.")
     : stops.length ? (most ? `${count}, then it shoots.` : "Your worm walks to the marker, then shoots.")
     : most ? `Tap the map to walk (up to ${most} stops), or stay put.` : "Tap the map to walk there, or stay put.";
+  const said = moveOnly || planner.refused || full || hiding ? hint : hint + after;
   const t = target !== undefined ? nameOf(target) : undefined;
   const team = t && view.world?.teams.find((x) => same(x.id, t.team));
   const groups = weapon ? targetGroups(weapon.targets, view.world, options?.worm ?? null) : [];
@@ -241,13 +258,20 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
         {live?.shown && <div class="map-corner on-video">{live.toggle}</div>}
         <div class="stage-map" hidden={!!live?.shown}>
           {view.world && worms.length > 0
-            ? <WorldMap view={view} stops={stops} numbered={most > 0} onStop={addStop} onRemove={removeStop} target={moveOnly ? null : target ?? null} onWorm={tapWorm} corner={live?.toggle} rings blast={blast} />
+            ? <WorldMap view={view} stops={stops} numbered={most > 0} onStop={addStop} onRemove={hiding ? undefined : removeStop} target={moveOnly ? null : target ?? null} onWorm={tapWorm} corner={live?.toggle} rings blast={blast} hide={planner.hide} />
             : <p class="card">Waiting for the map…</p>}
         </div>
       </div>
       {live?.note}
       <div class="row walk">
-        <span class={`grow${planner.refused ? " error" : ""}`} data-hint="stops" role={planner.refused ? "alert" : undefined}>{hint}</span>
+        <span class={`grow${planner.refused ? " error" : ""}`} data-hint="stops" role={planner.refused ? "alert" : undefined}>{said}</span>
+        {planner.hides && (
+          // One optional tap: where to hide after the shot. Pressed again, it is taken away.
+          <button data-action="hide" aria-pressed={!!planner.hide || hiding}
+            onClick={() => { setFull(false); set(hiding ? { hiding: false } : planner.hide ? { hide: null } : { hiding: true }); }}>
+            {hiding ? "Cancel" : planner.hide ? "No hiding" : "Then hide"}
+          </button>
+        )}
         <button data-action="stay" aria-pressed={plan.stay && !stops.length}
           onClick={() => { setFull(false); set({ marks: [], stay: true }); }}>{most && stops.length ? "Clear" : "Stay put"}</button>
       </div>
@@ -329,6 +353,6 @@ export function planWords(planner: Planner, view: View): string {
   const walk = stops ? `${stops === 1 ? "1 stop" : `${stops} stops`}` : "stays put";
   if (planner.moveOnly) return `${walk}, no shot`;
   const t = view.world?.worms.find((w) => same(w.id, planner.target));
-  return `${walk}, ${planner.weapon ? armName(view.arsenal, planner.weapon.id, planner.weapon.name) : "a weapon"}${t ? ` at ${t.name}` : ""}`;
+  return `${walk}, ${planner.weapon ? armName(view.arsenal, planner.weapon.id, planner.weapon.name) : "a weapon"}${t ? ` at ${t.name}` : ""}${planner.hide ? ", then hides" : ""}`;
 }
 

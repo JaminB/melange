@@ -24,8 +24,9 @@ export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; her
  * `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. `finds`: an attack order finds its
  * shot by itself: the worm walks for it, or something else is used.
  */
-/** `reach`: from a PC that says, how far the worm may walk at each level, 1 to 6 (index 0 is level 1); a straight line at best. */
-export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean; reach?: number[] }
+/** `reach`: from a PC that says, how far the worm may walk at each level, 1 to 6 (index 0 is level 1); a straight line at best.
+ * `hide`: an attack order may say where the worm hides after its shot. */
+export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean; reach?: number[]; hide?: boolean }
 export interface Puzzle { turn: string; puzzle: string; fen: string; moves: string[]; msLeft: number; at: number }
 /** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
 export interface Result {
@@ -33,6 +34,8 @@ export interface Result {
   move: boolean; stops: boolean[]; crates: number; health: number; gained: { id?: string; name: string; count: number }[];
   /** Who was shot at; whether it walked to get the shot; and what was asked for when something else was used, and why. */
   target: Id | null; closer: boolean; asked: { weapon: string; target: Id | null } | null; why: string;
+  /** Whether the worm got to where it was told to hide after the shot; null when no such place was asked for (or the PC does not say). */
+  hid: boolean | null;
 }
 
 /** The game on the PC (section 10). `rev` goes back with a command: it is good only for what was on the screen. */
@@ -125,7 +128,8 @@ export function options(m: Raw): Options | null {
   // All six levels or nothing: a ring for the wrong level would be worse than none.
   const reach = Array.isArray(m.reach) && m.reach.length === 6 && m.reach.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)
     ? { reach: m.reach as number[] } : {};
-  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true, ...reach };
+  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true, ...reach,
+    ...(m.hide === true ? { hide: true } : {}) };
 }
 
 export function puzzle(m: Raw, now: number): Puzzle | null {
@@ -144,7 +148,7 @@ export function result(m: Raw): Result | null {
   if (typeof m.turn !== "string") return null;
   const asked = m.asked && typeof m.asked === "object" ? m.asked as Raw : null;
   return {
-    target: id(m.target), closer: m.closer === true, why: str(m.why),
+    target: id(m.target), closer: m.closer === true, why: str(m.why), hid: typeof m.hid === "boolean" ? m.hid : null,
     asked: asked && { weapon: String(id(asked.weapon) ?? ""), target: id(asked.target) },
     turn: m.turn, level: num(m.level, 1), arrived: m.arrived === true, fired: m.fired === true, weapon: String(id(m.weapon) ?? ""), reason: str(m.reason),
     move: m.move === true,

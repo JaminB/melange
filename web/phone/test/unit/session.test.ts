@@ -499,7 +499,24 @@ test("stops and a move only are sent only to a PC that knows them", async () => 
   assert.ok(s.sendStops([[1, 2, 3]], { weapon: "bazooka", target: 5 }));
   await until(() => s.view.order?.ok === true);
   assert.equal(w.helper.orders.at(-1).fire, undefined);
+  assert.equal(w.helper.orders.at(-1).hide, undefined, "no hiding place unless one is chosen");
+  // "Then hide here": with a shot only, and only to a PC that takes it
+  assert.equal(s.view.options!.hide, true);
+  assert.ok(s.sendStops([[1, 2, 3]], { weapon: "bazooka", target: 5 }, [7, 8, 9]));
+  await until(() => s.view.order?.ok === true);
+  assert.deepEqual(w.helper.orders.at(-1).hide, [7, 8, 9]);
+  assert.ok(s.sendStops([[1, 2, 3]], null, [7, 8, 9]));
+  await until(() => s.view.order?.ok === true);
+  assert.equal(w.helper.orders.at(-1).hide, undefined, "a move only has no shot to hide after");
   s.stop();
+
+  const noHide = await paired({ hide: false });
+  await until(() => noHide.s.view.options?.ready === true);
+  assert.equal(noHide.s.view.options!.hide, undefined);
+  assert.ok(noHide.s.sendStops([[1, 2, 3]], { weapon: "bazooka", target: 5 }, [7, 8, 9]));
+  await until(() => noHide.s.view.order?.ok === true);
+  assert.equal(noHide.helper.orders.at(-1).hide, undefined, "an older PC never gets one");
+  noHide.s.stop();
 
   const old = await paired({ stops: 0 });
   await until(() => old.s.view.options?.ready === true);

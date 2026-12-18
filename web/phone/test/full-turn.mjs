@@ -630,12 +630,16 @@ try {
   await page.locator(".map-frame > svg").tap({ position: { x: 120, y: 120 } });
   await pick("kWeaponBazooka");
   await page.locator('[data-worm="5"] circle.body').tap();
+  await tap('[data-action="hide"]');
+  await page.locator(".map-frame > svg").tap({ position: { x: 90, y: 150 } });
+  await see(".map [data-hide]");
   await shot("02-orders");
   await saved();
   const o = game.orders.at(-1);
   const to = o.stops?.[0];
   check("turn 1: the game gets destination, weapon and target", o.turn === "8:1" && o.weapon === "kWeaponBazooka" && o.target === 5 && o.stops?.length === 1 && o.fire === undefined, JSON.stringify(o));
   check("turn 1: the destination is on the ground", Math.abs(game.land.heightAt(to[0], to[2]) - to[1]) < 0.01, JSON.stringify(to));
+  check("turn 1: the hiding place goes to the game, on the ground", o.hide?.length === 3 && Math.abs(game.land.heightAt(o.hide[0], o.hide[2]) - o.hide[1]) < 0.01, JSON.stringify(o.hide));
   check("turn 1: the walk rings and the bazooka's blast come through the helper", (await page.locator(".map .reach").getAttribute("data-rings")) === "1 3 6"
     && (await page.locator(".map .blast").getAttribute("data-blast")) === "75");
   await tap('[data-action="to-brain"]');
@@ -649,6 +653,7 @@ try {
   await see('[data-screen="result"]');
   await shot("04-result");
   const result = await text('[data-screen="result"]');
+  check("turn 1: the result says it hid", /hid where you said/.test(result), JSON.stringify(result));
   check("turn 1: the result is in plain words", /Level 6 · Legend/.test(result) && /got where you sent it/.test(result) && /It fired: Ripper\./.test(result) && (await page.locator('[data-result="shot"] [data-weapon-icon="game"]').count()) === 1 && !/kWeapon|_/.test(result), JSON.stringify(result));
 
   // -------- turn 2, the other team's: plan the next turn
