@@ -402,6 +402,17 @@ target_link_libraries(launcher_phone_selftest PRIVATE oasis_core civetweb winhtt
 add_dependencies(launcher_phone_selftest phone_test_window)
 target_compile_definitions(launcher_phone_selftest PRIVATE MELANGE_TEST_GAME="$<TARGET_FILE:phone_test_window>")
 
+# Joining a lobby by a link and checking what is dealt at a party's table: the friends' half of the helper alone, with a game
+# that is made up. It starts nothing and reaches nobody.
+add_executable(launcher_social_link_selftest tests/launcher_social_link_selftest.cpp src/launcher/phone/social.cpp
+    src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_local.cpp src/launcher/phone/brain.cpp
+    src/launcher/phone/puzzles.cpp src/launcher/phone/crypto.cpp src/launcher/phone/log.cpp src/launcher/phone/third_party/qrcodegen.cpp
+    ${OASISLINK_SOURCES} src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp src/oasis/standalone/json_write.cpp)
+target_include_directories(launcher_social_link_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_social_link_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_options(launcher_social_link_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_social_link_selftest PRIVATE winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32)
+
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)
 target_compile_definitions(json_read_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
