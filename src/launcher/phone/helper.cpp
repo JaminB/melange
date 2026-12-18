@@ -363,7 +363,10 @@ private:
         Phone* p = made.get();
         p->id = ++lastPhone_;
         p->guest = guest;
-        p->brain = std::make_unique<Brain>(shared_, puzzles_, [p](const std::string& m) { p->link->Send(m); }, &Now, guest);
+        p->brain = std::make_unique<Brain>(shared_, puzzles_, [this, p](const std::string& m) {
+            if (p->seat && p->told.empty()) SendGuest(*p, true);   // a guest hears first that it is one
+            p->link->Send(m);
+        }, &Now, guest);
         p->brain->SetDirectOffered(static_cast<bool>(cfg_.direct));
         p->brain->SetVideoOffered(cfg_.direct && cfg_.video);
         p->brain->SetExecutor([this, alive = std::weak_ptr<int>(p->alive)](Brain::Work w, bool command) {
