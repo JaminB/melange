@@ -1323,6 +1323,17 @@ void TestCpu() {
     x.s.GiveBack(0);
     Expect(!x.s.t[0].Computer() && x.s.t[0].player == "A" && x.Start(0) == Flip::Off, "cpu: reclaimed in a fallback: the human plays");
     x.End(false);
+    // a seat taken when the match goes on alone: the engine's own CPU flag is switched off at its Activate (gt-takeover T1)
+    {
+        Cpu y;
+        y.s.Take(0, 3, "", 0, "A");
+        y.engineAi[0] = true;
+        Expect(y.Start(0) == Flip::Off && !y.s.FallbackTurn(0) && !y.engineAi[0], "cpu: a seat the engine flagged as a CPU team is switched off");
+        y.End(true);
+        Expect(y.s.t[0].marked && y.Start(0) == Flip::On, "cpu: and a dead turn of its pilot falls back as any seat's");
+        Cpu z;
+        Expect(z.Start(4) == Flip::None && z.engineAi[4], "cpu: a frontend CPU team is still the game's own");
+    }
     x.s.Take(2, 1, "x", 1, "B");
     Expect(!x.s.t[2].taken, "cpu: a roster team cannot be taken");
     Expect(c::StockLevel(6) == 5 && c::StockLevel(1) == 1 && c::StockLevel(0) == 1, "cpu: God is CPU5");
