@@ -359,7 +359,7 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await ann.see('[data-door="party"]');
     await until(() => table.owner.received.at(-1)?.type === "seat.cancel", "the code to be taken back");
     const invites = table.invites, sent = () => table.owner.received.map((m) => m.type);
-    table.slowMs = 1200;
+    Object.assign(table, { slowMs: 1200, codeMs: 2500 });   // this PC makes the late code in spite of the Cancel before it: it must not last
     await ann.press('[data-action="open-party"]');
     await ann.see('[data-code="coming"]');
     await until(() => sent().lastIndexOf("seat.invite") > sent().lastIndexOf("seat.cancel"), "the question for a code");
@@ -370,7 +370,6 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     table.slowMs = 0;
 
     // -------- one that runs out with nobody in: the next one is there by itself
-    table.codeMs = 2500;
     const fifth = await codeOf(ann, fourth);
     table.codeMs = 300_000;
     const sixth = await codeOf(ann, fifth);
