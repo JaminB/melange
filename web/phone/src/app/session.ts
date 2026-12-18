@@ -16,6 +16,7 @@ import { type Terrain, terrain } from "./terrain";
 import { bestWords } from "./chess";
 import * as T from "./text";
 import type { Transport, TransportProblem } from "./transport";
+import { visible } from "./visible";
 
 export type Link = "offline" | "no-pc" | "securing" | "ready";
 
@@ -233,6 +234,7 @@ export class Session {
   private pingedAt = 0;
   private boomed = 0;
   private pushTo: string | null | undefined;   // this phone's push endpoint; undefined until known
+  private rung: string | null | undefined;   // what the room was told last of `pushTo`, since the PC in it proved itself
   private quieted = false;   // the PC is being left: its room gets no address of this phone any more
   private visible = true;
   private said: number[] = [];          // when this player last said something (Table talk's limit)
@@ -483,15 +485,26 @@ export class Session {
   }
 
   /** Where "your turn" goes: an endpoint, or nowhere. The room gets an address only once the PC in it has proved that it is
-   *  the one this phone is paired with: whoever else made a link has no way to ring this phone. */
+   *  the one this phone is paired with: whoever else made a link has no way to ring this phone. A guest's gets it only when the
+   *  PC says that they are in: not at the door, and not from one that sent them away. */
   setPush(endpoint: string | null) {
     this.pushTo = endpoint;
-    if (!this.view.pushKey || (endpoint !== null && (this.quieted || this.relayLink !== "ready"))) return;
-    this.transport?.control?.({ t: "push", sub: endpoint === null ? null : { endpoint } });
+    this.ring();
+  }
+  private ring() {
+    const { guest, pushKey } = this.view;
+    if (!pushKey || this.pushTo === undefined) return;
+    const out = !!guest && (guest.waiting || !!guest.over);
+    const to = out ? null : this.pushTo;
+    if (to !== null && (this.quieted || this.relayLink !== "ready" || (!!this.o.guest && !guest))) return;
+    if (to === this.rung) return;
+    this.rung = to;
+    this.transport?.control?.({ t: "push", sub: to === null ? null : { endpoint: to } });
   }
   /** Before this PC is left: its room forgets where to ring. The relay keeps an address for as long as the room lasts, and
    *  the room is the PC's. */
   private unring() {
+    this.rung = null;
     if (this.view.pushKey) this.transport?.control?.({ t: "push", sub: null });
   }
   /** The app is done with this PC for good. */
@@ -620,7 +633,7 @@ export class Session {
   private gone(): string {
     const { guest } = this.view;
     if (!this.o.guest) return this.words.unpaired;
-    return guest?.over === "no" ? T.DOOR.no : guest?.over === "closed" ? T.DOOR.over : guest?.waiting || this.saved.waiting ? T.DOOR.away : this.words.unpaired;
+    return guest?.over === "no" ? T.DOOR.no : guest?.over === "closed" ? T.DOOR.over : guest?.over === "later" ? T.DOOR.later : guest?.waiting || this.saved.waiting ? T.DOOR.away : this.words.unpaired;
   }
 
   private sayTransportProblem(code: TransportProblem) {
@@ -639,7 +652,8 @@ export class Session {
       clearTimeout(this.helloTimer);
       this.dropSpare();
       this.relayLink = "ready";
-      if (this.pushTo !== undefined) this.setPush(this.pushTo);
+      this.rung = undefined;
+      if (!this.o.guest) this.ring();   // a guest's, with the PC's word that they are in
       if (this.saved.pending) {
         clearTimeout(this.pendingTimer);   // the code worked: nothing to give up
         const { s: _used, ...paired } = this.saved.pending;
@@ -712,7 +726,7 @@ export class Session {
       case "status": {
         const game = m.game as M.Game;
         if (!["closed", "menu", "lobby", "match"].includes(game)) return;
-        const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
+        const patch: Partial<View> = { status: { game, controller: m.controller === true, message: visible(typeof m.message === "string" ? m.message : "") } };
         if (game !== "match") Object.assign(patch, { world: null, things: M.NO_THINGS, booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, reveal: null, result: null, order: null, answer: null, arsenal: [] });
         patch.videoPc = m.video === true;
         this.set(patch);
@@ -865,6 +879,7 @@ export class Session {
         const guest = M.guest(m);
         if (!guest) return;
         this.set({ guest, ...(guest.waiting ? { table: null } : {}) });
+        this.ring();
         if (this.saved.waiting && !guest.waiting) {
           const { waiting: _in, ...saved } = this.saved;
           this.saved = saved;
@@ -899,7 +914,7 @@ export class Session {
             : /^warmup/.test(String(c.message.type)) ? (m.code === "no_puzzles" ? this.words.noPuzzles : T.WARM_TEXT[String(m.code)]) ?? T.ackText(String(m.code ?? ""), String(m.message ?? ""))
             : c.message.type === "lobby.join" ? T.joinText(String(m.code ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
-          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...shownAt(c, v) };
+          return { ...c, ok, code: String(m.code ?? ""), text: visible(ok ? String(m.message ?? "") : why), ...shownAt(c, v) };
         };
         const power = done(v.power);
         // An earlier line than the one on the screen can be refused too: that is said, not lost.
@@ -1042,9 +1057,12 @@ export class Session {
     this.set({ doorAsk: { ...this.command({ type: "seat.door", open }), sent: this.now() } });
     return true;
   }
-  /** Lets in somebody at the door. `instead`: the guest who makes room, when the list is full. */
-  seatAdmit(seat: number, instead?: number): boolean {
-    return !!this.view.seats?.party?.knocks.some((k) => k.seat === seat) && this.seatCommand({ type: "seat.admit", seat, ...(instead === undefined ? {} : { instead }) });
+  /** Lets in somebody at the door. `instead`: the guest who makes room, when the list is full. `label`: the name that was on the
+   *  screen when it was tapped, "" for none. If they have another one by now the PC says `changed` and lets nobody in. */
+  seatAdmit(seat: number, instead?: number, label?: string): boolean {
+    const k = this.view.seats?.party?.knocks.find((x) => x.seat === seat);
+    // The PC compares with the name as it wrote it, which may hold more than a screen shows.
+    return !!k && this.seatCommand({ type: "seat.admit", seat, label: label === undefined || label === k.label ? k.said : label, ...(instead === undefined ? {} : { instead }) });
   }
   /** The owner's cards, which of them is picked (-1: none) and who sits out, for the guests to see. */
   deal(d: { cards: Card[]; pick: number; out: number[] }): boolean {

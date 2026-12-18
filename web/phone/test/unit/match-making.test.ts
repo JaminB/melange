@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { type Card, cardWords, dealCards } from "../../src/app/deal";
 import { dropLobby, followLobby, keepLobby, keptLobby, LOBBY_WAIT_MS, lobbyHref } from "../../src/app/lobbyLink";
 import * as M from "../../src/app/messages";
+import { qrRows } from "../../src/app/qr";
 import { Session, type SessionOptions } from "../../src/app/session";
 import { share } from "../../src/app/share";
 import { memoryStore } from "../../src/app/store";
@@ -16,6 +17,7 @@ import { createHelper } from "../helper-core.mjs";
 // @ts-ignore
 import * as R from "../../../../tests/fixtures/phone/reference.mjs";
 
+Object.defineProperty(globalThis, "location", { configurable: true, value: { origin: "https://app.example", pathname: "/" } });   // where the app is open
 const QR = Array.from({ length: 21 }, (_, i) => (i % 2 ? "01".repeat(11).slice(0, 21) : "1".repeat(21)));
 const pc = { identity: R.keypair(), secret: R.random(16) };
 const linkOf = (p: 1 | 2 | 3, helper: { identity: { pub: Buffer }; secret: Buffer } = pc) =>
@@ -42,8 +44,8 @@ test("seats: the door, who is at it, and only links of the right kind", () => {
   const door = { link: linkOf(3), qr: QR, msLeft: 43_000_000, knocks: [{ seat: 7, name: " Robin\u202e ", label: "Robin", online: true }, { seat: 7 }, { seat: 8 }, { seat: "x" }, { seat: 9 }, { seat: 10 }] };
   const s = (party: unknown, doors = true) => M.seats({ can: true, doors, list: [{ seat: 1, name: "Sam", online: true, ready: true, wish: 2 }, { seat: 2, wish: 3 }], party }, 5)!;
   assert.deepEqual(s(door).list.map((g) => [g.ready, g.wish]), [[true, 2], [false, -1]]);
-  assert.deepEqual(s(door).party, { link: door.link, qr: QR, msLeft: 43_000_000, at: 5, closed: "", knocks: [
-    { seat: 7, name: "Robin", label: "Robin", online: true }, { seat: 8, name: "", label: "", online: false }, { seat: 9, name: "", label: "", online: false }] });
+  assert.deepEqual(s(door).party, { link: door.link, qr: qrRows(door.link), msLeft: 43_000_000, at: 5, closed: "", rest: 0, knocks: [
+    { seat: 7, name: "Robin", label: "Robin", online: true, said: "Robin" }, { seat: 8, name: "", label: "", online: false, said: "" }, { seat: 9, name: "", label: "", online: false, said: "" }] });
   assert.equal(s({ ...door, msLeft: 1e12 }).party!.msLeft, 12 * 3_600_000);
   for (const link of [linkOf(1), linkOf(2), lobbyLink, "https://x/", "javascript:1"]) assert.equal(s({ ...door, link }).party, null, link);
   assert.equal(s(door, false).party, null, "a PC that does not say it knows doors");
@@ -66,7 +68,7 @@ test("the table and the lobby's link, checked and cleaned", () => {
   assert.equal(M.table({ ...raw, state: "starting", match: raw.deal[0] })!.match!.map, "Green hills");
   assert.equal(M.table({ people: [] }), null);
   const l = (link: string) => M.lobby({ state: "hosting", host: true, links: true, link: { link, qr: QR } })!;
-  assert.deepEqual([l(lobbyLink).links, l(lobbyLink).link], [true, { link: lobbyLink, qr: QR }]);
+  assert.deepEqual([l(lobbyLink).links, l(lobbyLink).link], [true, { link: lobbyLink, qr: qrRows(lobbyLink) }]);
   assert.equal(l(linkOf(3)).link, null);
   assert.equal(M.lobby({ state: "none" })!.links, false);
 });

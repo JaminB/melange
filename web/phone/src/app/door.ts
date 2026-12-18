@@ -6,7 +6,7 @@ import type { KeyPair } from "../proto/crypto";
 import type { PairingLink } from "../proto/link";
 import type { Transport } from "./transport";
 
-export type DoorEnd = { ok: true; room: string; wait: boolean } | { ok: false; why: "full" | "no" | "over" | "busy" | "old" | "stopped" };
+export type DoorEnd = { ok: true; room: string; wait: boolean } | { ok: false; why: "full" | "resting" | "no" | "over" | "busy" | "old" | "stopped" };
 
 const TRIES = 6, ANSWER_MS = 5000;
 
@@ -66,7 +66,8 @@ export function knock(o: {
         if (!here() || e.type !== "message" || e.message.type !== "door") return;
         const m = e.message;
         if (m.ok === true && unb64(m.r, 16)) end({ ok: true, room: m.r as string, wait: m.wait !== false });
-        else if (m.ok === false && (m.code === "full" || m.code === "no")) end({ ok: false, why: m.code });
+        else if (m.ok === false && (m.code === "full" || m.code === "no"))
+          end({ ok: false, why: m.code === "full" && typeof m.rest === "number" && m.rest > 0 ? "resting" : m.code });
       },
     });
     t.start({

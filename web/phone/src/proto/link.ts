@@ -11,6 +11,17 @@ export interface PairingLink {
   j: string;
 }
 
+/** A lobby's id as the game writes it: a plain number that fits 64 bits. Anything longer would be read as another lobby's,
+ *  and one with zeros before it would be a second name for the same one. */
+export const isLobby = (id: unknown): id is string =>
+  typeof id === "string" && /^[1-9][0-9]{0,19}$/.test(id) && (id.length < 20 || id <= "18446744073709551615");
+
+/** The address this app was opened at. */
+const page = () => (typeof location === "undefined" ? "" : location.origin + location.pathname);
+/** The links, made anew on the app's own address: what a PC sends may lead anywhere, so only its fields are used. */
+export const lobbyHref = (lobby: string, at = page()): string => `${at}#p=4&l=${lobby}`;
+export const partyHref = (l: PairingLink, door: boolean, at = page()): string => `${at}#p=${door ? 3 : 2}&r=${l.r}&h=${l.h}&s=${l.s}&j=${l.j}&g=1`;
+
 export type LinkResult =
   | { ok: true; link: PairingLink; guest: boolean; door: boolean }
   | { ok: false; why: "lobby"; lobby: string }
@@ -23,7 +34,7 @@ export function parseLink(text: string): LinkResult {
   const p = q.get("p"), door = p === "3" && q.get("g") === "1", guest = door || (p === "2" && q.get("g") === "1");
   if (p === "4") {
     const lobby = q.get("l") ?? "";
-    return /^[0-9]{1,20}$/.test(lobby) ? { ok: false, why: "lobby", lobby } : { ok: false, why: "not-a-code" };
+    return isLobby(lobby) ? { ok: false, why: "lobby", lobby } : { ok: false, why: "not-a-code" };
   }
   if (p && !guest && p !== "1") return { ok: false, why: "newer" };
   if (!guest && q.has("g")) return { ok: false, why: "not-a-code" };

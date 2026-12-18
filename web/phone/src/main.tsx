@@ -7,7 +7,7 @@ import { relayHttp } from "./app/invite";
 import { idbValue } from "./app/kv";
 import type { Social } from "./app/messages";
 import { RelayTransport } from "./app/relay";
-import { type PairingLink, parseLink } from "./proto/link";
+import { type PairingLink, parseLink, partyHref } from "./proto/link";
 import { Session } from "./app/session";
 import { startJuice } from "./juice/Juice";
 import { clearNudges, endpoint, notifyState, unsubscribe } from "./app/push";
@@ -128,7 +128,7 @@ const land = (page: LandingPage, yes: () => void, no: () => void, again?: () => 
 /** A newer app, then the same link again: it was said yes to already. */
 async function update(link: PairingLink) {
   await navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
-  follow(`#p=3&r=${link.r}&h=${link.h}&s=${link.s}&j=${link.j}&g=1`);
+  follow(partyHref(link, true));
 }
 
 /** At a party's door until it has an answer (app/door.ts). Let in or to wait, this phone has a room of its own there, which is

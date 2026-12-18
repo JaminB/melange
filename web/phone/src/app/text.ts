@@ -173,6 +173,7 @@ const SEAT: Record<string, string> = {
   not_allowed: "Only the first player's phone can do that.",
   full: "Everybody's in: three more players is the most.",
   bad_seat: "That player has already left.",
+  changed: "Their name has just changed. Look again before you let them in.",
   old_game: "Update Melange and its Mentat plugin on your PC, then restart the game, to play with more people.",
   too_soon: "That was quick! Wait a few seconds, then try again.",
   failed: "That didn't work. Check that your PC is online, then try again.",
@@ -229,6 +230,8 @@ export const PARTY = {
   allTaken: (name: string) => `All seats are taken. ${name} isn't here.`, free: "Free their seat",
   knock: (name: string) => (name ? `${name} is at the door!` : "Somebody is at the door!"), usedLink: "They used your link.", letIn: "Let in", notThem: "Not them",
   instead: (name: string) => `Let in instead of ${name}`, listen: "Keep this page open to hear a knock.",
+  /** `party.rest`: the door takes no new phones for a while. */
+  resting: "Many phones knocked at once, so the door is resting for a few minutes. A one-phone code still works.",
   what: "What shall we play?", deal: "Deal three more", more: "More choices", surprise: "Surprise match",
   start: "Start the match", asking: "Asking your PC\u2026",
   close: "Close the party", removeAll: "Remove everybody", removeAllAsk: "Remove everybody? They'd need a new code or link to come back.",
@@ -282,11 +285,14 @@ export const DOOR = {
   knocking: "Knock, knock\u2026", asked: "The host is asked to let you in.", keep: "Keep this page open.", leave: "Leave", again: "Try again", ok: "OK",
   "pc-off": "The PC isn't on right now. This page knocks as soon as it is.",
   full: "That party is full right now.",
+  resting: "Many phones knocked here, so the door is resting for a few minutes. Try again later, or ask the host for a one-phone code.",
   no: "The host didn't let you in this time.",
   over: "That party is over. Ask for a new link.",
   busy: "The door is busy. Tap the link again in a moment.",
-  /** Away when it was decided: it cannot be known which. */
-  away: "You're not in this party. Ask the host for a new link.",
+  /** The place went to others, and nobody refused anything. */
+  later: "Others were waiting too, so your place at the door went to them. Tap the link again to knock once more.",
+  /** Away when it was decided: it cannot be known which, but the link knows. */
+  away: "You're not at the door any more. Tap the link again to knock once more.",
 };
 
 /** The table, on a guest's phone. */

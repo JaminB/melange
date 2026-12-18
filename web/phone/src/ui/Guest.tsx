@@ -55,7 +55,7 @@ export function WaysOut({ session, visit }: { session: Session; visit: Visit | n
 export function VisitOver({ text, visit, rescan }: { text: string; visit: Visit; rescan(): void }) {
   return (
     <section class="card center" data-screen="visit-over">
-      <Picture kind="smoke" size={96} />
+      <Picture kind={text === DOOR.later || text === DOOR.away ? "crate" : "smoke"} size={96} />
       <p class="big-note" role="alert">{text}</p>
       <button class="primary" data-action="visit-end" onClick={visit.end}>{visit.own ? "Back to my own PC" : "OK"}</button>
       <button data-action="visit-rescan" onClick={rescan}>Scan a new code</button>
@@ -213,7 +213,7 @@ function WaitingRoom({ session, view, rename, visit }: { session: Session; view:
 export function GuestScreens({ session, view, visit }: { session: Session; view: View; visit: Visit | null }) {
   const { guest, status } = view;
   const [naming, setNaming] = useState<"no" | "first" | "again">(() => (skippedName() ? "no" : "first"));
-  if (guest?.over) return <VisitOver text={guest.over === "no" ? DOOR.no : DOOR.over} visit={visit ?? { own: false, back: () => {}, end: () => void session.forget() }} rescan={() => dispatchEvent(new Event("melange-rescan"))} />;
+  if (guest?.over) return <VisitOver text={DOOR[guest.over === "closed" ? "over" : guest.over]} visit={visit ?? { own: false, back: () => {}, end: () => void session.forget() }} rescan={() => dispatchEvent(new Event("melange-rescan"))} />;
   if (guest?.waiting) {
     return naming === "again" || (naming === "first" && !guest.name) ? <AskName session={session} view={view} first={naming === "first"} done={() => setNaming("no")} />
       : <AtTheDoor session={session} view={view} visit={visit} rename={() => setNaming("again")} />;
