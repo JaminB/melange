@@ -468,6 +468,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     await ann.shot("23-remove-everybody");
     await ann.press('[data-action="confirm-remove-all"]');
     await until(() => t.guests.length === 0, "everybody to be gone");
+    await ann.gone('[data-action="remove-all"]');
     check("remove everybody: all of them, and the party stays", (await ann.has('[data-screen="party"]')) && !(await ann.has('[data-action="remove-all"]')));
 
     // -------- going away, and closing it
@@ -825,7 +826,8 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     // -------- a quick line, a few typed words
     await sam.press(`${CARD} [data-line="tea"]`);
     await ann.says(PEEK, /Sam:\s*One sec, tea\./);
-    check("chat: a quick line, with the name of who said it, in the bubble and in the card", /Sam:\s*One sec, tea\./.test(await ann.text(`${CARD} [data-talk-item="Sam"]`)) && /You:\s*One sec, tea\./.test(await sam.text(PEEK)));
+    await sam.says(PEEK, /You:\s*One sec, tea\./);
+    check("chat: a quick line, with the name of who said it, in the bubble and in the card", /Sam:\s*One sec, tea\./.test(await ann.text(`${CARD} [data-talk-item="Sam"]`)));
     check("chat: no friend's phone, no lobby: it went over the party's own link", !t.owner.received.some((m) => m.type === "chat.send") && t.guests[0].helper.received.some((m) => m.type === "chat.send" && m.l === "tea" && m.table));
     await ann.press(PEEK);
     await until(() => free(ann, `${CARD} h2`), "the card to be on the screen");
@@ -906,6 +908,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     check("lobby: what was half typed for the party is not in the lobby's field", !(await ann.has(".talk-write")) || (await ann.locator(".talk-write input").inputValue()) === "");
     await sam.shot("chat-09-guest-while-paused");
     t.sayLobby({ state: "none", host: false, members: [] });
+    await ann.see('[data-screen="party"], [data-action="open-party"]');   // it comes back to where it was, or to the front page
     if (!(await ann.has('[data-screen="party"]'))) await ann.press('[data-action="open-party"]');
     await ann.see(CARD);
     await sam.see(CARD);
