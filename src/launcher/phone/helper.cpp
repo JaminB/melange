@@ -215,6 +215,7 @@ public:
             queue_.Push(std::move(e));
         };
         if (c.startGame || c.pc) io.startGame = [this] { queue_.Push(Event{Event::Kind::StartGame}); };
+        io.appUrl = c.appUrl;
         io.clock = &Now;
         io.log = [](const std::string& m) { Log(m); };
         io.matches = [this] { return matches_.load(); };

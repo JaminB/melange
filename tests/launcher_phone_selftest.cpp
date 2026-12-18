@@ -2933,6 +2933,7 @@ struct FakeOasis {
     oa::ChannelId stateCh = 0, remoteCh = 0;
     bool local = false;   // it has local.* (section 14); with peopleMax 0 it takes one person
     int peopleMax = 4;
+    std::string lobby;     // what lobby.status says; "" at the start: a game without lobbies
     std::string localStatus = R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":false,"op":null})";
     static inline FakeOasis* now = nullptr;   // the methods stay registered when a test is over
 
@@ -2950,7 +2951,8 @@ struct FakeOasis {
             return;
         }
         g.calls.push_back(m + " " + std::string(c.paramsJson));
-        if (m == "local.status") r.json = g.localStatus;
+        if (m == "lobby.status") r.json = g.lobby;
+        else if (m == "local.status") r.json = g.localStatus;
         else if (m == "local.options")
             r.json = R"({"v":1,"ready":true,"code":"","modes":[{"id":"s","title":"Standard","blurb":""}],"left":[],"maps":[],"wormsMax":8,"wormsTotal":16)" +
                      (g.peopleMax ? ",\"peopleMax\":" + std::to_string(g.peopleMax) : std::string()) + "}";
@@ -2976,6 +2978,8 @@ struct FakeOasis {
         now = this;
         if (local)
             for (const char* m : {"local.options", "local.status", "local.start", "local.end"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
+        if (!lobby.empty())
+            for (const char* m : {"lobby.status", "lobby.join"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         for (const char* m : {"mod.mentat.state", "mod.mentat.options", "mod.mentat.order", "mod.mentat.answer", "mod.mentat.terrain", "lua.eval", "ini.set", "mods.setEnabled"})
             oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         oc::Config cfg;
@@ -5025,6 +5029,8 @@ void TestDoor(const std::wstring& dir) {
     FakeRelay relay;
     FakeOasis oasis;
     oasis.local = true;
+    const std::string noLobby = R"({"state":"menu","lobbyId":null,"isHost":false,"members":[]})";
+    oasis.lobby = noLobby;
     const std::string menuState = R"({"v":1,"phase":"waiting","yours":false,"msLeft":0,"phones":{}})";
     oasis.state = menuState;
     Expect(relay.Start() && oasis.Start(), "door: the stand-ins listen");
@@ -5290,6 +5296,30 @@ void TestDoor(const std::wstring& dir) {
     Expect(in(*anna, door) && waits(knock(*dora, door)) && in(*dora, door), "door: Dora is at it");
     Expect(WaitFor([&] { const json::Value v = status(); return v.Get("guests") && v.Get("guests")->items.size() == 1 && v.Get("guests")->items[0].string == "Anna"; }) &&
                !Has(ph::ReadStatus(data), "#p="), "door: the launcher hears of Anna, not of the two who wait, nor of the link");
+
+    // ---- a lobby on the network: its link is the owner's alone
+    auto setLobby = [&](const std::string& json) {
+        std::lock_guard lk(oasis.mx);
+        oasis.lobby = json;
+    };
+    drained(anna->ph), drained(dora->ph);
+    setLobby(R"({"state":"hosting","lobbyId":"109775241234567890","isHost":true,"members":[{"id":"11","name":"Me","ready":false,"self":true,"host":true}]})");
+    const json::Value lobby = until(o, "lobby", [](const json::Value& v) { return v.Get("link") != nullptr; });
+    Expect(B(lobby, "links") && S(lobby, "state") == "hosting" && !lobby.IsNull() && S(*lobby.Get("link"), "link") == "https://app.example/#p=4&l=109775241234567890" && lobby.Get("link")->Get("qr")->items.size() >= 21,
+           "lobby: the owner's phone has its link");
+    for (Visitor* v : {anna.get(), dora.get()}) {
+        Expect(ask(v->ph, "lobby.join", R"("lobby":"109775241234567890")") == "not_allowed", "lobby: neither a guest nor who waits may join one");
+        v->ph.Send(R"({"type":"sync"})");
+        until(v->ph, "guest", any);
+        const std::string got = drained(v->ph);
+        Expect(Has(got, R"("type":"guest")") && !Has(got, R"("type":"lobby")") && !Has(got, "109775241234567890") && !Has(got, "#p="), "lobby: nor do they hear of it: " + got);
+    }
+    {
+        std::lock_guard lk(oasis.mx);
+        Expect(std::none_of(oasis.calls.begin(), oasis.calls.end(), [](const std::string& c) { return c.rfind("lobby.join", 0) == 0; }), "lobby: nothing of that reached the game");
+    }
+    setLobby(noLobby);
+    Expect(!until(o, "lobby", [](const json::Value& v) { return S(v, "state") == "menu" && !v.Get("link"); }).IsNull(), "lobby: closed, the link is gone");
     Expect(ask(o, "seat.admit", R"("seat":3,"instead":1)") == "ok", "door: with a seat free");
     Expect(ask(o, "seat.invite") == "ok" && !until(o, "seats", [](const json::Value& v) { return v.Get("code") != nullptr; }).IsNull(), "door: a code beside it");
     auto hugo = visitor();
