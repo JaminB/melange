@@ -67,6 +67,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isM
 /** Keeps what the page decrypts, and lets the test put its own words in place of the app's next ping: what a changed
  *  app could send over that phone's link, with that phone's keys. */
 const tapChannel = () => {
+  if (!crypto.subtle) return;   // about:blank
   const s = crypto.subtle, decrypt = s.decrypt.bind(s), encrypt = s.encrypt.bind(s);
   const ours = (a) => a?.additionalData?.length === 1 && a.additionalData[0] === 2;   // the secure channel's frames
   window.__say = [];
@@ -156,7 +157,7 @@ async function play(p, target) {
   await p.see('[data-action="to-brain"][data-order="ok"]');
   if (target !== undefined) {
     await p.page.locator(`[data-worm="${target}"] circle.body`).tap();
-    await until(() => game.orders.at(-1).turn === key && game.orders.at(-1).target === target, `${p.who}'s target`);
+    await until(() => game.orders.findLast((o) => o.turn === key)?.target === target, `${p.who}'s target`);   // not the last of all: another phone may have planned ahead since
   }
   await p.see('[data-action="to-brain"][data-order="ok"]');
   await p.tap('[data-action="to-brain"]');
