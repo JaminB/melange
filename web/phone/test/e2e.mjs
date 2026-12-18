@@ -430,7 +430,10 @@ try {
   helper.nextTurn();
   await see('.banner.yours[data-phase="ordering"]');
   await page.locator('[data-juice="reveal"]').waitFor({ state: "detached" });
-  await page.waitForTimeout(500);
+  // The sign says one line at a time, 2.5 s each, and drops a line not started within 6 s. The last turn's award, its
+  // trophies and "your turn" can still be waiting here, and on a busy machine the hit would wait behind them until it was
+  // dropped. The sign empties only once nothing is waiting: from then on the hit is said at once.
+  await page.locator('[data-juice="line"]').waitFor({ state: "detached", timeout: 30000 });
   helper.hurt(4, 45);
   await see('[data-juice="line"][data-kind="hit"]');
   await page.waitForTimeout(150);
