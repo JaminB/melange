@@ -39,7 +39,7 @@ export const FINDS = {
 };
 
 /** What a guest may ask for (protocol section 15), of the messages that are acked. */
-const GUESTS = new Set(["order", "answer", "warmup", "warmup.answer", "seat.name", "seat.leave", "seat.wish", "seat.ready"]);
+const GUESTS = new Set(["order", "answer", "warmup", "warmup.answer", "seat.name", "seat.leave", "seat.wish", "seat.ready", "chat.send"]);
 /** And one at the door, not let in yet. */
 const WAITING = new Set(["seat.name", "seat.leave"]);
 

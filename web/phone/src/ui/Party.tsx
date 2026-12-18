@@ -13,6 +13,7 @@ import { InviteSheet } from "./InviteSheet";
 import { blocked, StartButton } from "./LocalMatch";
 import { KnockCards, Question, RemoveAsk, roomFrom, SeatNote, useDoor } from "./Players";
 import { Qr } from "./Qr";
+import { TableTalk, TalkPeek } from "./TableTalk";
 import { type GridSeat, Head, SeatGrid } from "./Ways";
 
 // Whether the party screen is the one to show: "open" also after the share sheet cost the phone the page, "left" when the
@@ -208,6 +209,7 @@ export function Party({ session, view, close }: { session: Session; view: View; 
         <Head way="party" kick={PARTY.kick} count={countWords(list.length + 1, max)} />
         <div class="way-in">
           <SeatGrid seats={grid} max={max} empty={can && !full ? <button data-action="invite" onClick={() => setInviting(true)}>{INVITE.net.invite}</button> : undefined} />
+          <TalkPeek view={view} />
           {gone && <RemoveAsk key={gone.seat} session={session} seat={gone} list={list} close={() => setRemoving(null)} />}
           {!can ? <p class="want-in all-in" data-seats="old">{SEATS_OLD}</p>
             : full ? <Full seat={roomFrom(seats!)} list={list} free={() => setRemoving(roomFrom(seats!)?.seat ?? null)} />
@@ -225,6 +227,7 @@ export function Party({ session, view, close }: { session: Session; view: View; 
           {PARTY.removeAllAsk}
         </Question>
       )}
+      <TableTalk session={session} view={view} mood="lobby" />
       <footer class="party-foot">
         <button class="quiet" data-action="party-back" onClick={close}>{PARTY_MORE.back}</button>
         {list.length > 0 && <button class="quiet" data-action="remove-all" onClick={() => setRemoving("all")}>{PARTY.removeAll}</button>}
