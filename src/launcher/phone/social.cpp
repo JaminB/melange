@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "launcher/phone/third_party/qrcodegen.hpp"
 #include "launcher/util.h"
 #include "tools/json_mini.h"
 
@@ -13,6 +14,8 @@ namespace {
 constexpr size_t kMaxFriends = 100;   // the relay's grant limit
 constexpr size_t kMaxCard = 1000;     // friends.send
 const std::string kAad = "melange-invite-v1|";
+// The game cannot say whether a lobby is full, closed or a stranger's.
+const char kLinkNote[] = "Couldn't join. This works between Steam friends, and only while the lobby is open.";
 
 std::string Str(const json::Value& o, const char* k, size_t max = 512) {
     const json::Value* v = o.Get(k);
@@ -35,16 +38,35 @@ std::string HashOf(const std::string& token) { return crypto::B64(crypto::Sha256
 bool Waiting(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match" || s == "starting" || s == "accepted"; }
 // Not taken up yet: these run out with the invite.
 bool Unanswered(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match"; }
+// A lobby id as a link carries it.
+bool LobbyDigits(const std::string& s) {
+    return !s.empty() && s.size() <= 20 && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+std::string QrRows(const std::string& text) {
+    jm::Arr rows;
+    try {
+        const qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+        for (int y = 0; y < qr.getSize(); ++y) {
+            std::string row;
+            for (int x = 0; x < qr.getSize(); ++x) row += qr.getModule(x, y) ? '1' : '0';
+            rows.Str(row);
+        }
+    } catch (const std::exception&) {
+        return "[]";
+    }
+    return rows.End();
+}
 }  // namespace
 
 Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io_(std::move(io)), dir_(std::move(dataDir)), t_(times) {
     Load();
+    LoadOptions();
     chatSid_ = crypto::B64(crypto::Random(16));
 }
 
 bool Social::Handles(const std::string& type) {
     return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set" || type == "chat.send" ||
-           type == "local.start" || type == "local.end" || type == "ai.ask" || type == "ai.stop" || type == "ai.decide" ||
+           type == "local.start" || type == "local.end" || type == "table.deal" || type == "ai.ask" || type == "ai.stop" || type == "ai.decide" ||
            type == "presets.use" || type == "presets.undo";
 }
 
@@ -156,6 +178,8 @@ void Social::Forget() {
     ChatClear();
     if (drops_.empty()) DeleteFileW((dir_ + L"\\friends.bin").c_str());
     else Save();   // only what is still to be deleted, for the next start
+    DeleteFileW((dir_ + L"\\options.json").c_str());
+    optionsKept_.clear();   // written again with the next read, for the next phone
 }
 
 Social::Friend* Social::Find(const std::string& sid) {
@@ -180,19 +204,24 @@ Social::Friend& Social::Add(const std::string& sid) {
 }
 
 // ---------------------------------------------------------------- friends and cards
-bool Social::ReadFriends() {
+bool Social::FetchFriends(std::map<std::string, Presence>* out) {
     json::Value v;
-    if (io_.game("friends.list", "{}", &v) != GameApi::Status::Ok) return false;   // unknown: the links stay
+    if (io_.game("friends.list", "{}", &v) != GameApi::Status::Ok) return false;
     const json::Value* list = v.IsArray() ? &v : v.Get("friends");
     // Lua has one empty table for both: {"friends":{}} is an empty list.
     if (!list || (!list->IsArray() && !(list->IsObject() && list->members.empty()))) return false;
-    roster_.clear();
+    out->clear();
     for (const json::Value& f : list->items) {
         const std::string sid = Str(f, "id", 32);
         // "inGame" is any game at all where the game also says "inThisGame".
         const char* playing = f.Get("inThisGame") ? "inThisGame" : "inGame";
-        if (!sid.empty() && roster_.size() < 2000) roster_[sid] = {Str(f, "name", 128), Flag(f, "online"), Flag(f, playing)};
+        if (!sid.empty() && out->size() < 2000) (*out)[sid] = {Str(f, "name", 128), Flag(f, "online"), Flag(f, playing)};
     }
+    return true;
+}
+
+bool Social::ReadFriends() {
+    if (!FetchFriends(&roster_)) return false;   // unknown: the links stay
     // Steam that is not ready yet lists nobody: that must not drop every link at once.
     if (!roster_.empty()) emptySince_ = 0;
     else if (!emptySince_) emptySince_ = Now();
@@ -388,6 +417,17 @@ std::string Social::LobbyCall(const char* method, const std::string& params, dou
 }
 
 void Social::EndGoal(const char* reply, const std::string& note) {
+    const std::string how = reply ? reply : "";
+    if (goal_.kind == Goal::Kind::Join && goal_.link) {
+        // Given up, but the game may still be on its way in: it is not left there, its host unseen.
+        if (how != "joined") {
+            if (goal_.tried) link_.leave = true, link_.until = Now() + static_cast<uint64_t>(t_.joinMs);
+            else link_ = {};
+        }
+        goal_ = {};
+        note_ = how == "failed" ? kLinkNote : note;
+        return;
+    }
     if (goal_.kind == Goal::Kind::Join && reply) Reply(goal_.sid, goal_.inv, reply);
     goal_ = {};
     note_ = note;
@@ -431,7 +471,47 @@ void Social::Ready() {
     if (code == "ok") ready_ = readyWant_;
 }
 
+int Social::HostIsFriend() {
+    const auto host = std::find_if(members_.begin(), members_.end(), [](const Member& m) { return m.host && !m.sid.empty(); });
+    if (host == members_.end()) return -1;
+    std::map<std::string, Presence> friends;
+    if (!FetchFriends(&friends) || friends.empty()) return -1;   // Steam that is not ready lists nobody
+    return friends.count(host->sid) ? 1 : 0;
+}
+
+bool Social::TendLink() {
+    if (link_.lobby.empty()) return false;
+    const bool up = io_.gameUp() && lobbyKnown_, pending = up && op_.pending && link_.seq >= 0 && op_.seq == link_.seq;
+    if (link_.until && pending) link_.until = Now() + static_cast<uint64_t>(t_.joinMs);
+    else if (link_.until && Now() >= link_.until) link_ = {};   // it never turned up there
+    if (!up || link_.lobby.empty()) return false;
+    const bool goal = goal_.kind == Goal::Kind::Join && goal_.link;
+    if (!InLobby() || lobbyId_ != link_.lobby) {
+        if (!goal && !pending && !link_.until && state_ != "ingame") link_ = {};   // left
+        return false;
+    }
+    if (!link_.leave) {
+        if (pending) return false;
+        const int is = HostIsFriend();
+        if (is > 0) link_ = {};
+        if (is) return false;   // not known yet: looked up again each time round
+        link_.leave = true;
+        io_.log("a link led to the lobby of someone who is no Steam friend: leaving it");
+    }
+    // Refused while the game is still busy with the join: asked again.
+    LobbyCall("lobby.leave", "{}");
+    ReadLobby();
+    lobbyAt_ = 0;
+    if (link_.until) link_.until = Now() + static_cast<uint64_t>(t_.joinMs);
+    else note_ = kLinkNote;
+    if (InLobby() && lobbyId_ == link_.lobby) return true;
+    if (goal) goal_ = {};
+    link_ = {};
+    return true;
+}
+
 void Social::Advance() {
+    if (TendLink()) return;
     if (goal_.kind == Goal::Kind::None) return;
     const uint64_t now = Now();
     const bool join = goal_.kind == Goal::Kind::Join;
@@ -483,6 +563,7 @@ void Social::Advance() {
              : LobbyCall("lobby.host", jm::Obj().Int("maxPlayers", goal_.max).Bool("friendsOnly", true).Bool("phone", true).End(), &goal_.seq);
     if (code == "ok") {
         goal_.asked = now;
+        if (goal_.link) link_.seq = goal_.seq;
         lobbyAt_ = 0;
     } else if (code == "no_lobby") {
         EndGoal("failed", "Update Melange on your PC to play with friends.");
@@ -589,6 +670,7 @@ std::string Social::Accept(const std::string& item) {
     goal_ = {};
     goal_.kind = Goal::Kind::Join;
     goal_.lobby = lobby;
+    if (link_.lobby == lobby) link_ = {};   // a friend's word, not a link's
     goal_.sid = sid;
     goal_.inv = id;
     goal_.deadline = Now() + static_cast<uint64_t>(t_.startMs);
@@ -601,6 +683,54 @@ std::string Social::Accept(const std::string& item) {
     return "ok";
 }
 
+// As an accepted invite, but the id came in a link: from anybody, perhaps for the lobby of a stranger (TendLink).
+std::string Social::JoinByLink(const json::Value& m) {
+    std::string lobby = Str(m, "lobby", 20);
+    if (!LobbyDigits(lobby)) return "bad_request";
+    lobby.erase(0, std::min(lobby.find_first_not_of('0'), lobby.size() - 1));   // as the game writes it
+    if (!available_) return "no_lobby";
+    const bool up = io_.gameUp();
+    if (up) {
+        ReadLobby();
+        if (local_.available) ReadLocal();
+    } else {
+        lobbyKnown_ = false, state_ = "none";
+    }
+    if (!available_) return "no_lobby";
+    if (state_ == "ingame" || (up && local_.state == "match")) return "in_match";
+    if ((InLobby() && lobbyId_ == lobby) || (goal_.kind == Goal::Kind::Join && goal_.lobby == lobby)) return "duplicate";
+    if (InLobby() || goal_.kind != Goal::Kind::None || localGoal_.on) return "busy";
+    // Another link was given up, but the game is still on its way there: that one is seen to first.
+    if (up && link_.until && link_.lobby != lobby && op_.pending && op_.seq == link_.seq) return "busy";
+    const uint64_t now = Now();
+    while (!linksAt_.empty() && now - linksAt_.front() >= static_cast<uint64_t>(t_.linkWindowMs)) linksAt_.pop_front();
+    if (static_cast<int>(linksAt_.size()) >= t_.linksPerWindow || (!linksAt_.empty() && now - linksAt_.back() < static_cast<uint64_t>(t_.linkGapMs))) return "rate";
+    linksAt_.push_back(now);
+    goal_ = {};
+    goal_.kind = Goal::Kind::Join;
+    goal_.link = true;
+    goal_.lobby = lobby;
+    goal_.deadline = now + static_cast<uint64_t>(t_.startMs);
+    link_ = {};
+    link_.lobby = lobby;
+    max_ = 4;   // the link does not say
+    if (!up) {
+        if (io_.startGame) io_.startGame();
+        else note_ = "Start Worms Ultimate Mayhem on your PC. You'll join as soon as it is up.";
+    }
+    return "ok";
+}
+
+std::string Social::LobbyLink() {
+    if (io_.appUrl.empty() || goal_.kind != Goal::Kind::None || state_ != "hosting" || !LobbyDigits(lobbyId_)) return {};
+    if (linkFor_ != lobbyId_) {
+        linkFor_ = lobbyId_;
+        const std::string link = io_.appUrl + (io_.appUrl.back() == '/' ? "" : "/") + "#p=4&l=" + lobbyId_;
+        linkJson_ = jm::Obj().Str("link", link).Raw("qr", QrRows(link)).End();
+    }
+    return linkJson_;
+}
+
 std::string Social::Command(const std::string& type, const json::Value& m, const Party& party) {
     if (type == "chat.send") return ChatSend(m);   // says nothing about the lobby
     if (type.rfind("ai.", 0) == 0) return AiCommand(type, m);
@@ -609,6 +739,7 @@ std::string Social::Command(const std::string& type, const json::Value& m, const
         localNote_.clear();
         return type == "local.start" ? LocalStart(m, party) : type == "local.end" ? LocalEnd(m) : "bad_request";
     }
+    if (type == "table.deal") return Deal(m);
     note_.clear();
     if (type == "invites.set") {
         if (Flag(m, "on")) {
@@ -663,6 +794,7 @@ std::string Social::Command(const std::string& type, const json::Value& m, const
     if (type == "lobby.host") return Host(static_cast<int>(std::clamp(Num(m, "max", 4), 2.0, 4.0)));
     if (type == "lobby.invite") return Invite(static_cast<int>(Num(m, "friend", -1)));
     if (type == "invite.accept") return Accept(Str(m, "item", 64));
+    if (type == "lobby.join") return JoinByLink(m);
     if (type == "lobby.leave") {
         if (goal_.kind != Goal::Kind::None) EndGoal("declined", "");
         CancelInvites();
@@ -742,6 +874,7 @@ void Social::Tick() {
             members_.clear();
             if (state_ == "hosting") CancelInvites();
             state_ = "none";
+            if (!goal_.link) link_ = {};
             emptySince_ = 0;   // an empty list from this run of the game says nothing about the next
         }
     }
@@ -772,7 +905,7 @@ void Social::Tick() {
             }
         }
     }
-    const bool wanted = phoneHere_ || goal_.kind != Goal::Kind::None || InLobby();
+    const bool wanted = phoneHere_ || goal_.kind != Goal::Kind::None || InLobby() || !link_.lobby.empty();
     if (up && wanted && available_ && now >= lobbyAt_) {
         lobbyAt_ = now + static_cast<uint64_t>(t_.lobbyMs);
         ReadLobby();
@@ -831,9 +964,12 @@ void Social::Publish(bool force) {
     for (const Sent& x : sent_)
         if (const Friend* f = Find(x.sid)) invites.Raw(jm::Obj().Int("friend", f->id).Str("state", x.state).End());
     const std::string state = goal_.kind != Goal::Kind::None ? std::string("starting") : state_;
-    const std::string lobby = jm::Obj().Str("type", "lobby").Bool("available", available_).Str("state", state)
-                                  .Bool("host", state_ == "hosting" || (state_ == "joined" && isHost_)).Int("max", max_).Bool("ready", ready_)
-                                  .Raw("members", members.End()).Raw("invites", invites.End()).Str("note", note_).End();
+    jm::Obj l;
+    l.Str("type", "lobby").Bool("available", available_).Str("state", state)
+        .Bool("host", state_ == "hosting" || (state_ == "joined" && isHost_)).Int("max", max_).Bool("ready", ready_)
+        .Raw("members", members.End()).Raw("invites", invites.End()).Str("note", note_).Bool("links", !io_.appUrl.empty());
+    if (const std::string link = LobbyLink(); !link.empty()) l.Raw("link", link);
+    const std::string lobby = l.End();
     if (force || lobby != lobbyMsg_) {
         lobbyMsg_ = lobby;
         io_.phone(lobby);

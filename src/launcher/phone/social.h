@@ -46,6 +46,7 @@ struct SocialIo {
     std::function<void()> startGame;                 // empty: the helper cannot start the game
     std::function<uint64_t()> clock;                 // ms, monotonic
     std::function<void(const std::string&)> log;     // never a name, an id or a secret
+    std::string appUrl;                              // the phone app's address, for links to a lobby; empty: no such links
     // Several phones at this PC (section 15); all may be left out. `matches` counts the changes of the match the helper has
     // seen; `local` gets what was read with the count as it was before the read, so old news is known for what it is.
     std::function<uint64_t()> matches;
@@ -76,6 +77,9 @@ struct SocialTimes {
     int invitesPerHour = 10;
     int startMs = 300000;        // for the game to start and the lobby to be had
     int joinMs = 30000;          // for the game to be in the lobby once asked
+    int linkGapMs = 5000;        // one join by a link in this long
+    int linksPerWindow = 6;      // ... and so many in linkWindowMs
+    int linkWindowMs = 600000;
     int emptyMs = 60000;         // an empty friend list is believed once it has stayed empty this long
     int aiMs = 1000;             // between reads of Landsraad's AI tab while this player hosts (section 13)
     int aiNoneMs = 5000;         // ... where the game has none
@@ -139,6 +143,14 @@ private:
         double seq = -1;                     // of the game's operation that was started
         int max = 4;
         std::string lobby, sid, inv;
+        bool link = false;                   // Join: by a link to the lobby, so there is nobody to reply to
+    };
+    // The lobby a link led to, for as long as its host is not known to be a Steam friend. A link may name anybody's.
+    struct Link {
+        std::string lobby;
+        bool leave = false;                  // left as soon as the game is found in it
+        double seq = -1;                     // the game's operation that joins it
+        uint64_t until = 0;                  // given up: how long the game may still turn up in it; 0: not given up
     };
 
     void Load();
@@ -147,6 +159,8 @@ private:
     Friend* Find(const std::string& sid);
     Friend* FindId(int id);
     Friend& Add(const std::string& sid);
+    // The game's friend list as it is now; false when it cannot be read.
+    bool FetchFriends(std::map<std::string, Presence>* out);
     bool ReadFriends();
     void SendCard(const Friend& f, bool want);
     std::string PairKey(const Friend& f) const;
@@ -171,6 +185,10 @@ private:
     std::string Host(int max);
     std::string Invite(int friendId);
     std::string Accept(const std::string& item);
+    std::string JoinByLink(const json::Value& m);
+    bool TendLink();                         // true: the goal waits
+    int HostIsFriend();                      // 1 yes, 0 no, -1 not known yet
+    std::string LobbyLink();                 // `link` of the message `lobby`, "" while there is none
     void Publish(bool force);
     // Table talk (social_chat.cpp)
     bool AtTable() const { return (InLobby() || state_ == "ingame") && !lobbyId_.empty(); }
@@ -201,7 +219,12 @@ private:
     void ReadLocal();
     void ReadLocalOptions();
     std::string LocalCall(const char* method, const std::string& params, double* seq);
-    void ReadPeople();   // how many phones the game takes
+    void ReadPeople();   // how many phones the game takes, and what it offers when it says
+    // What a local match can be made of, from the game's answer or the kept one: cleaned, for the phone and for `offer_`.
+    void TakeOptions(const json::Value& v);
+    void LoadOptions();
+    void KeepOptions();
+    std::string Deal(const json::Value& m);
     void TellLocal(uint64_t matches);
     std::string LocalStart(const json::Value& m, const Party& party);
     std::string LocalEnd(const json::Value& m);
@@ -241,6 +264,9 @@ private:
     } op_;
     uint64_t emptySince_ = 0;
     Goal goal_;
+    Link link_;
+    std::deque<uint64_t> linksAt_;             // joins by link that were taken
+    std::string linkFor_, linkJson_;           // the lobby that the last link was made for
     bool phoneHere_ = false, wasUp_ = false, grantsDirty_ = false;
     uint64_t friendsAt_ = 0, lobbyAt_ = 0, mailAt_ = 0, grantsAt_ = 0, dropAt_ = 0;
     std::vector<std::pair<std::string, std::string>> drops_;   // boxes (and their owner tokens) still to be deleted at the relay
@@ -292,6 +318,12 @@ private:
     double localEnd_ = -1;   // the operation that ends a match, while its answer is awaited
     std::string localEndNote_, localEndMatch_;   // why a match did not end, and which: said only while it is on
     std::string localNote_, localMsg_, localOptions_, localOptionsMsg_;
+    std::string optionsKept_;                  // what <dir>\options.json holds
+    struct Offer {                             // the maps and modes last known, id -> title
+        std::map<std::string, std::string> maps, modes;
+        int wormsMax = 1;
+        bool Known() const { return !maps.empty() || !modes.empty(); }
+    } offer_;
     uint64_t localAt_ = 0, localOptionsAt_ = 0, peopleAt_ = 0;
     bool guestsPlay_ = false;
     int peopleMax_ = -1;
