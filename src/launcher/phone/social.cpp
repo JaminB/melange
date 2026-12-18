@@ -6,6 +6,7 @@
 
 #include "launcher/phone/third_party/qrcodegen.hpp"
 #include "launcher/util.h"
+#include "tools/decimal.h"
 #include "tools/json_mini.h"
 
 namespace melange::launcher::phone {
@@ -16,6 +17,7 @@ constexpr size_t kMaxCard = 1000;     // friends.send
 const std::string kAad = "melange-invite-v1|";
 // The game cannot say whether a lobby is full, closed or a stranger's.
 const char kLinkNote[] = "Couldn't join. This works between Steam friends, and only while the lobby is open.";
+const char kNoFriendsNote[] = "Steam didn't say who your friends are, so Melange left that lobby. Check that Steam is online on your PC, then try again.";
 
 std::string Str(const json::Value& o, const char* k, size_t max = 512) {
     const json::Value* v = o.Get(k);
@@ -38,9 +40,10 @@ std::string HashOf(const std::string& token) { return crypto::B64(crypto::Sha256
 bool Waiting(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match" || s == "starting" || s == "accepted"; }
 // Not taken up yet: these run out with the invite.
 bool Unanswered(const std::string& s) { return s == "sent" || s == "pc_off" || s == "busy" || s == "in_match"; }
-// A lobby id as a link carries it.
-bool LobbyDigits(const std::string& s) {
-    return !s.empty() && s.size() <= 20 && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+// A lobby id as the game writes it, from one that a link carries; "" when it is none.
+std::string LobbyId(const std::string& s) {
+    uint64_t id = 0;
+    return ParseU64(s, &id) && id ? std::to_string(id) : std::string();
 }
 std::string QrRows(const std::string& text) {
     jm::Arr rows;
@@ -486,6 +489,11 @@ bool Social::TendLink() {
     else if (link_.until && Now() >= link_.until) link_ = {};   // it never turned up there
     if (!up || link_.lobby.empty()) return false;
     const bool goal = goal_.kind == Goal::Kind::Join && goal_.link;
+    // Where the link's own join has led is the link's lobby, whatever the game calls it.
+    if (InLobby() && !lobbyId_.empty() && link_.seq >= 0 && op_.seq == link_.seq && op_.error.empty()) {
+        link_.lobby = lobbyId_;
+        if (goal) goal_.lobby = lobbyId_;
+    }
     if (!InLobby() || lobbyId_ != link_.lobby) {
         if (!goal && !pending && !link_.until && state_ != "ingame") link_ = {};   // left
         return false;
@@ -493,17 +501,22 @@ bool Social::TendLink() {
     if (!link_.leave) {
         if (pending) return false;
         const int is = HostIsFriend();
-        if (is > 0) link_ = {};
-        if (is) return false;   // not known yet: looked up again each time round
+        if (is > 0) {
+            link_ = {};
+            return false;
+        }
+        if (!link_.askedAt) link_.askedAt = Now();
+        link_.unknown = is < 0;
+        if (is < 0 && Now() - link_.askedAt < static_cast<uint64_t>(t_.emptyMs)) return false;   // looked up again each time round
         link_.leave = true;
-        io_.log("a link led to the lobby of someone who is no Steam friend: leaving it");
+        io_.log(is < 0 ? "a link led to a lobby, and Steam does not say who is a friend: leaving it" : "a link led to the lobby of someone who is no Steam friend: leaving it");
     }
     // Refused while the game is still busy with the join: asked again.
     LobbyCall("lobby.leave", "{}");
     ReadLobby();
     lobbyAt_ = 0;
     if (link_.until) link_.until = Now() + static_cast<uint64_t>(t_.joinMs);
-    else note_ = kLinkNote;
+    else note_ = link_.unknown ? kNoFriendsNote : kLinkNote;
     if (InLobby() && lobbyId_ == link_.lobby) return true;
     if (goal) goal_ = {};
     link_ = {};
@@ -643,7 +656,7 @@ std::string Social::Accept(const std::string& item) {
         break;
     }
     if (!from) return "expired";
-    const std::string id = Str(inv, "inv", 64), lobby = Str(inv, "lobby", 64), sid = from->sid;
+    const std::string id = Str(inv, "inv", 64), lobby = LobbyId(Str(inv, "lobby", 64)), sid = from->sid;
     if (id.empty() || lobby.empty()) return "expired";
     for (const json::Value& i : items->items) {
         json::Value m;
@@ -685,9 +698,8 @@ std::string Social::Accept(const std::string& item) {
 
 // As an accepted invite, but the id came in a link: from anybody, perhaps for the lobby of a stranger (TendLink).
 std::string Social::JoinByLink(const json::Value& m) {
-    std::string lobby = Str(m, "lobby", 20);
-    if (!LobbyDigits(lobby)) return "bad_request";
-    lobby.erase(0, std::min(lobby.find_first_not_of('0'), lobby.size() - 1));   // as the game writes it
+    const std::string lobby = LobbyId(Str(m, "lobby", 20));
+    if (lobby.empty()) return "bad_request";
     if (!available_) return "no_lobby";
     const bool up = io_.gameUp();
     if (up) {
@@ -722,7 +734,7 @@ std::string Social::JoinByLink(const json::Value& m) {
 }
 
 std::string Social::LobbyLink() {
-    if (io_.appUrl.empty() || goal_.kind != Goal::Kind::None || state_ != "hosting" || !LobbyDigits(lobbyId_)) return {};
+    if (io_.appUrl.empty() || goal_.kind != Goal::Kind::None || state_ != "hosting" || LobbyId(lobbyId_) != lobbyId_ || lobbyId_.empty()) return {};
     if (linkFor_ != lobbyId_) {
         linkFor_ = lobbyId_;
         const std::string link = io_.appUrl + (io_.appUrl.back() == '/' ? "" : "/") + "#p=4&l=" + lobbyId_;

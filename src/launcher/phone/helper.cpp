@@ -16,6 +16,7 @@
 #include "launcher/phone/game.h"
 #include "launcher/phone/game_thread.h"
 #include "launcher/phone/log.h"
+#include "launcher/phone/names.h"
 #include "launcher/phone/phone_link.h"
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
@@ -176,6 +177,8 @@ class Helper {
         uint64_t namedAt = 0, syncedAt = 0;   // a guest's last new name and last full answer to `sync`
         bool syncDue = false;
         uint64_t awayAt = 0;     // waiting: not connected since
+        uint64_t since = 0;      // waiting: at the door since
+        std::string labelled;    // the name that `label` was made for
         bool ready = false;      // what a guest said at the table (section 15): shown, and nothing else
         int wish = -1;           // the card they would like, of the deal that is on the table
         std::string tableTold;   // the last `table`
@@ -333,6 +336,7 @@ private:
         p->id = ++lastPhone_;
         p->guest = guest;
         p->waiting = role == Role::Waiting;
+        p->since = Now();
         p->brain = std::make_unique<Brain>(shared_, puzzles_, [this, p](const std::string& m) {
             if (p->waiting && m.rfind(R"({"type":"ack")", 0) != 0 && m.rfind(R"({"type":"pong")", 0) != 0) return;
             if (p->seat && p->told.empty()) SendGuest(*p, true);   // a guest hears first that it is one
@@ -369,6 +373,7 @@ private:
             e.direct = std::move(ev);
             queue_.Push(std::move(e));
         };
+        h.hello = [p] { p->told.clear(); };   // `guest` comes first again
         h.app = [this, p](const std::string& m) { OnApp(*p, m); };
         h.video = [this, p](bool on) {
             if (!p->gone && !p->waiting) video_.Want(p->id, *p->link, p->guest, on);
@@ -444,19 +449,21 @@ private:
             auto p = NewPhone(Role::Guest);
             p->seat = g.seat;
             p->number = g.number;
-            p->name = CleanWords(g.name, kNameChars);
+            TakeName(*p, g);
             p->link->keys = g.keys;
             guests_.push_back(std::move(p));
         }
         for (const Guest& g : kept_.door.waiting) {
             auto p = NewPhone(Role::Waiting);
             p->seat = g.seat;
-            p->name = CleanWords(g.name, kNameChars);
+            TakeName(*p, g);
             p->link->keys = g.keys;
             waiting_.push_back(std::move(p));
         }
         Label();
         if (kept_.door.Open()) StartDoor();
+        for (const auto* list : {&guests_, &waiting_})   // of the devices it has had, those it still knows
+            for (const auto& p : *list) doorHad_[crypto::Sha256(p->link->keys.device)] = 1;
         for (const auto& p : waiting_) p->link->Start();
         for (const Revoked& r : kept_.revoked) {   // the relay was out of reach when they went
             auto p = NewPhone(Role::Guest);
@@ -475,10 +482,10 @@ private:
         saveAt_ = 0;
         kept_.list.clear();
         for (const auto& p : guests_)
-            if (!p->gone) kept_.list.push_back({p->seat, p->number, p->name, p->link->keys});
+            if (!p->gone) kept_.list.push_back({p->seat, p->number, p->name, p->link->keys, p->label});
         kept_.door.waiting.clear();
         for (const auto& p : waiting_)
-            if (!p->gone) kept_.door.waiting.push_back({p->seat, 0, p->name, p->link->keys});
+            if (!p->gone) kept_.door.waiting.push_back({p->seat, 0, p->name, p->link->keys, p->label});
         return SaveGuests(cfg_.dataDir, Own().keys, kept_);
     }
 
@@ -530,7 +537,7 @@ private:
     std::string GuestCommand(Phone& p, const std::string& type, const json::Value& m) {
         if (type == "seat.name") {
             const json::Value* n = m.Get("name");
-            const std::string name = n && n->IsString() ? CleanWords(n->string, kNameChars) : std::string();
+            const std::string name = n && n->IsString() ? names::Clean(n->string, kNameChars) : std::string();
             if (name.empty()) return "bad_request";
             if (name != p.name) {
                 const uint64_t now = Now();
@@ -594,6 +601,7 @@ private:
     void StartDoor() {
         const Door& d = kept_.door;
         const uint64_t unixNow = UnixMs();
+        doorRest_ = d.rest > unixNow ? Now() + std::min<uint64_t>(d.rest - unixNow, cfg_.doorRestMs) : 0;
         doorUntil_ = Now() + (d.until > unixNow ? std::min<uint64_t>(d.until - unixNow, kDoorMs) : 0);
         doorHad_.clear();
         knock_ = {};
@@ -655,28 +663,52 @@ private:
     void OnKnock(const std::string& device, uint64_t gen) {
         knock_ = {};
         if (!door_) return;
-        auto refuse = [&](const char* code) { door_->link->Answer(gen, jm::Obj().Str("type", "door").Bool("ok", false).Str("code", code).End()); };
+        auto refuse = [&](const char* code, uint64_t rest = 0) {
+            jm::Obj o;
+            o.Str("type", "door").Bool("ok", false).Str("code", code);
+            if (rest) o.UInt("rest", rest);
+            door_->link->Answer(gen, o.End());
+        };
         auto answerFor = [&](const Phone& p) { knock_ = {gen, p.id, Now() + static_cast<uint64_t>(cfg_.doorClaimMs)}; };
         const std::string hash = crypto::Sha256(device);
         if (std::find(kept_.door.no.begin(), kept_.door.no.end(), hash) != kept_.door.no.end()) return refuse("no");
         for (const auto* list : {&guests_, &waiting_})
             for (const auto& p : *list)
                 if (!p->gone && p->link->keys.device == device) return answerFor(*p);
-        const size_t waits = static_cast<size_t>(std::count_if(waiting_.begin(), waiting_.end(), [](const auto& p) { return !p->gone; }));
-        if (waits >= kMaxAtDoor || (GuestCount() >= kMaxGuests && std::none_of(guests_.begin(), guests_.end(), [this](const auto& p) { return MakesRoom(*p); })))
+        if (GuestCount() >= kMaxGuests && std::none_of(guests_.begin(), guests_.end(), [this](const auto& p) { return MakesRoom(*p); }))
             return refuse("full");
+        // Three at the door: who has waited longest goes, if that is long enough to have been seen and not let in.
+        Phone* longest = nullptr;
+        size_t waits = 0;
+        for (const auto& p : waiting_)
+            if (!p->gone && (++waits, !longest || p->since < longest->since)) longest = p.get();
+        if (waits < kMaxAtDoor) longest = nullptr;
+        else if (Now() - longest->since < static_cast<uint64_t>(cfg_.doorWaitMs)) return refuse("full");
 
-        if (const auto had = doorHad_.find(hash); had == doorHad_.end() || had->second > kDoorReturns) {
-            if (kept_.door.knocks >= cfg_.doorKnocks) {
-                CloseDoor("tries");
-                return;
-            }
-            ++kept_.door.knocks;
+        // One visitor with ever new keys must not shut the door for the others: it rests in between, and closes late.
+        const auto had = doorHad_.find(hash);
+        const bool fresh = had == doorHad_.end() || had->second > kDoorReturns;
+        if (fresh && kept_.door.knocks >= cfg_.doorKnocksMax) {
+            CloseDoor("tries");
+            return;
         }
+        if (fresh && Resting()) return refuse("full", RestLeft());
         Keys keys;
         const std::string join = PairedJoin(Own().keys.helper, device);
         if (join.empty() || !RoomKeys(&keys)) return;   // no answer: it asks again
         ++doorHad_[hash];
+        if (fresh) {
+            const int n = ++kept_.door.knocks;
+            if (n >= cfg_.doorKnocks && n < cfg_.doorKnocksMax && (n - cfg_.doorKnocks) % cfg_.doorKnocksMore == 0) {
+                kept_.door.rest = UnixMs() + cfg_.doorRestMs;
+                doorRest_ = Now() + cfg_.doorRestMs;
+                Log("many phones at a party's door: nobody new for a while");
+            }
+        }
+        if (longest) {
+            Log("somebody who waited long at the door makes room");
+            SendAway(*longest, "later", false);
+        }
         keys.helper = Own().keys.helper;
         keys.device = device;
         keys.join = join;   // its own from the start: no link was ever made for this room
@@ -690,6 +722,9 @@ private:
         Log("somebody is at the door");
         answerFor(*waiting_.back());
     }
+
+    bool Resting() const { return door_ && Now() < doorRest_; }
+    uint64_t RestLeft() const { return Resting() ? (doorRest_ - Now() + 999) / 1000 : 0; }   // s
 
     void TendDoor(uint64_t now) {
         // By the PC's clock, and by the time that has really gone by.
@@ -724,9 +759,11 @@ private:
     std::string Admit(const json::Value& m) {
         const json::Value* s = m.Get("seat");
         const json::Value* i = m.Get("instead");
-        if (!s || !s->IsInteger() || (i && !i->IsNull() && !i->IsInteger())) return "bad_request";
+        const json::Value* label = m.Get("label");
+        if (!s || !s->IsInteger() || (i && !i->IsNull() && !i->IsInteger()) || (label && !label->IsString())) return "bad_request";
         Phone* p = FindWaiting(SeatOf(s));
         if (!p) return "bad_seat";
+        if (label && label->string != p->label) return "changed";   // not who the owner saw
         if (GuestCount() >= kMaxGuests) {
             Phone* makesRoom = FindSeat(SeatOf(i));
             if (!makesRoom || !MakesRoom(*makesRoom)) return "full";
@@ -833,31 +870,31 @@ private:
         const auto it = std::find(kept_.players.begin(), kept_.players.end(), p.seat);
         return it == kept_.players.end() ? -1 : 1 + static_cast<int>(it - kept_.players.begin());
     }
-    // Everybody's label: the name they gave, or "Player N", and no two alike.
+    // Everybody's label: the name they gave, or "Player N", and no two that look alike. Whoever has one keeps it: another who
+    // takes the same name later, at the door or in, gets a number after it.
     void Label() {
-        auto small = [](std::string s) {
-            for (char& c : s)
-                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-            return s;
-        };
-        std::vector<std::string> taken;
-        auto take = [&](Phone& p, const std::string& wish) {
-            std::string label = wish;
-            for (int n = 2; std::find(taken.begin(), taken.end(), small(label)) != taken.end(); ++n) label = CleanWords(wish, kNameChars - 2) + " " + std::to_string(n);
-            taken.push_back(small(label));
-            p.label = std::move(label);
-        };
-        for (const bool named : {false, true})   // the numbers first: they stay as they are whatever the others call themselves
-            for (const auto& p : guests_) {
-                if (p->gone || p->name.empty() == named) continue;
-                take(*p, named ? p->name : "Player " + std::to_string(NumberOf(*p)));
-            }
         for (const auto& p : guests_)
             if (!p->gone) NumberOf(*p);
-        for (const auto& p : waiting_) {   // last, so nobody who is in is called otherwise for them; and they are nobody's "Player N"
-            p->label.clear();
-            if (!p->gone && !p->name.empty()) take(*p, p->name);
-        }
+        for (const auto* list : {&guests_, &waiting_})
+            for (const auto& p : *list) {
+                if (p->gone || (!p->name.empty() && !p->label.empty() && p->labelled == p->name)) continue;
+                p->labelled = p->name;
+                if (p->name.empty()) {
+                    p->label = p->waiting ? std::string() : "Player " + std::to_string(p->number);   // nobody may ask for that one
+                    continue;
+                }
+                std::vector<std::string> taken;
+                for (const auto* others : {&guests_, &waiting_})
+                    for (const auto& x : *others)
+                        if (!x->gone && x != p && !x->label.empty()) taken.push_back(x->label);
+                p->label = names::Distinct(p->name, kNameChars, taken);
+            }
+    }
+    static void TakeName(Phone& p, const Guest& g) {
+        p.name = names::Clean(g.name, kNameChars);
+        if (p.name.empty() || p.name != g.name) return;
+        p.label = names::Clean(g.label, kNameChars);
+        p.labelled = p.name;
     }
     int NumberOf(Phone& p) {
         for (int n = 2; !p.number; ++n)
@@ -952,7 +989,7 @@ private:
             if (!p->gone) knocks.Raw(jm::Obj().Int("seat", p->seat).Str("name", p->name).Str("label", p->label).Bool("online", p->link->Here()).End());
         const std::string atDoor = knocks.End();
         // (The time left is not news.)
-        const std::string key = msg + (invite_ ? invite_->link->Code() : std::string()) + "\n" + (door_ ? door_->link->Code() + atDoor : doorClosed_);
+        const std::string key = msg + (invite_ ? invite_->link->Code() : std::string()) + "\n" + (door_ ? door_->link->Code() + atDoor + (Resting() ? "rest" : "") : doorClosed_);
         if (!force && key == seatsTold_) return;
         seatsTold_ = key;
         seatsAt_ = Now();
@@ -964,8 +1001,13 @@ private:
         if (door_ || !doorClosed_.empty()) {
             const uint64_t now = Now();
             jm::Obj party;
-            if (door_) party.Str("link", door_->link->Code()).Raw("qr", doorQr_).UInt("msLeft", doorUntil_ > now ? doorUntil_ - now : 0).Raw("knocks", atDoor);
-            else party.Str("closed", doorClosed_);
+            if (door_) {
+                party.Str("link", door_->link->Code()).Raw("qr", doorQr_).UInt("msLeft", doorUntil_ > now ? doorUntil_ - now : 0);
+                if (Resting()) party.UInt("rest", RestLeft());
+                party.Raw("knocks", atDoor);
+            } else {
+                party.Str("closed", doorClosed_);
+            }
             msg.pop_back();
             msg += ",\"party\":" + party.End() + "}";
         }
@@ -1427,7 +1469,7 @@ private:
     };
     Knock knock_;
     std::map<std::string, int> doorHad_;                     // the devices this door has had, and how often they came
-    uint64_t doorUntil_ = 0;                                 // on Now()'s clock
+    uint64_t doorUntil_ = 0, doorRest_ = 0;                  // on Now()'s clock
     std::string doorQr_, doorClosed_;                        // doorClosed_: why it closed by itself
     // The table. In memory only: the owner's phone deals again when it connects.
     TableNews deal_;
