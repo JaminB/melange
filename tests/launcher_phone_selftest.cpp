@@ -343,6 +343,17 @@ void TestTurns() {
             r.brain.OnGameState(P(s));
             return r.Last("state");
         };
+        {
+            // Whose turn it is comes from the match: every worm's slot is `active`.
+            Rig t;
+            t.Start();
+            Expect(t.Last("state").find(R"("up":null)") != std::string::npos, "state: between turns no worm is up");
+            std::string s = kSnapshot;
+            s.replace(s.find(R"("windDir":1)"), 11, R"("windDir":1,"activeWorm":5)");
+            t.now += 1000;
+            t.brain.OnGameState(P(s));
+            Expect(t.Last("state").find(R"("up":5)") != std::string::npos, "state: the worm whose turn it is");
+        }
         Expect(!Has(moved("2.04", 200), "\"pos\":[1,"), "a moved worm is sent");
         Expect(moved("3.04", 100).empty(), "not sooner than the gap");
         Expect(Has(moved("3.04", 100), "\"pos\":[3,2,-3]"), "the held position follows");

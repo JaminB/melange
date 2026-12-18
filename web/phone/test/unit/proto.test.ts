@@ -77,6 +77,12 @@ test("chess: drawing and grouping only", () => {
 test("messages from the PC are normalised", () => {
   const w = M.world({ worms: [{ slot: 3, team: 1, name: "A", pos: { x: 1, y: 2, z: 3 }, health: 9, alive: true }, { id: 4, pos: null }, { id: 6, hp: 0, pos: [0, 0, 0] }, { id: 5, alive: false, pos: [0, 0, 0] }] });
   assert.deepEqual(w.worms, [{ id: 3, team: 1, name: "A", x: 1, y: 2, z: 3, hp: 9, active: false }]);
+  // Whose turn it is: `up`, and never the game's "slot in use", which every worm has.
+  const marked = (more: object, ...active: boolean[]) => M.world({ worms: active.map((a, i) => ({ id: i, team: i, name: "w", pos: [0, 0, 0], hp: 1, active: a })), ...more }).worms.filter((x) => x.active).map((x) => x.id);
+  assert.deepEqual(marked({ up: 1 }, true, true, true), [1]);
+  assert.deepEqual(marked({ up: null }, true, true), []);
+  assert.deepEqual(marked({}, true, true, true), [], "an older PC that says nothing of it");
+  assert.deepEqual(marked({}, false, true), [1]);
   assert.equal(M.result({ turn: "1:1", weapon: 7 })!.weapon, "7");
   assert.equal(M.turn({ turn: "1:1", phase: "bogus" }, 0), null);
   assert.equal(M.puzzle({ turn: "1:1", fen: "x", moves: ["zz"] }, 0), null);

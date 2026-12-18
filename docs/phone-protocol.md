@@ -179,7 +179,7 @@ Helper to phone:
 | --- | --- |
 | `status` | `game` `"closed"\|"menu"\|"lobby"\|"match"` (the helper sends no `lobby` yet), `controller` bool (this match has a phone team here), `message` (only when the player should do something on the PC; plain words, shown as they are) |
 | `game` | `state` `"closed"\|"starting"\|"running"\|"unresponsive"\|"crashed"`, `rev`, `canStart`, `canRestart`, `match`, `online`, `note` (section 10) |
-| `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `water`, `wind` `{"speed","dir"}` (below) |
+| `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `up`, `water`, `wind` `{"speed","dir"}` (below) |
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
 | `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below); from a game that says, `reach` and per weapon `blast` (the map's rings, below), and `hide` true (an attack order may say where to hide after the shot) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
@@ -322,6 +322,8 @@ A move is judged by when the player tapped it, not by when it arrived.
 - `id` of a team and of a worm is the game's slot number; a worm's `team` is a team's `id`.
 - `colour` is the colour the player sees on the PC: 0 red, 1 blue, 2 green, 3 yellow (the game's alliance).
 - `active` is the game's own flag: the slot is in use. It does not say whose turn it is.
+- `up` is the `id` of the worm whose turn it is, `null` between turns. An older helper leaves it out: then nobody is marked,
+  unless one worm alone is `active`.
 - A dead worm has `hp` 0.
 - `pos` and `water` are world units, **+Y up**. The map is the view from above with **+x to the right and +z
   down** the screen; this is not mirrored (the same view as `erg`'s top-down render, and `n` = -z, `e` = +x).

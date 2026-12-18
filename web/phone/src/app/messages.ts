@@ -76,13 +76,16 @@ export function world(m: Raw): World {
     yours: t.yours === true,
   }));
   const worms: Worm[] = [];
-  for (const w of list(s.worms)) {
+  // A worm's `active` is the game's "this slot is in use", true for all of them: whose turn it is comes as `up`. Without it
+  // (an older PC) only a mark that one worm alone has can mean that.
+  const all = list(s.worms), one = all.filter((w) => w.active === true).length === 1;
+  for (const w of all) {
     const wid = id(w.id) ?? id(w.slot);
     const p = Array.isArray(w.pos) ? w.pos : [obj(w.pos).x, obj(w.pos).y, obj(w.pos).z];
     const hp = num(w.hp, num(w.health));
     if (wid === null || w.alive === false || hp <= 0 || !p.every((c) => typeof c === "number" && Number.isFinite(c))) continue;
     const [x, y, z] = p as number[];
-    worms.push({ id: wid, team: id(w.team) ?? 0, name: str(w.name, "Worm"), x, y, z, hp, active: w.active === true });
+    worms.push({ id: wid, team: id(w.team) ?? 0, name: str(w.name, "Worm"), x, y, z, hp, active: "up" in s ? same(wid, id(s.up)) : one && w.active === true });
   }
   const wind = obj(s.wind);
   return {

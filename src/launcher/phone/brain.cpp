@@ -295,10 +295,12 @@ void Brain::OnGameState(const json::Value& s) {
                           .End());
         }
     water_ = Num(*m, "waterLevel", -1e30);
+    const double up = Num(*m, "activeWorm", -1);   // the worm whose turn it is: a worm's `active` says only that its slot is in use
     pendingState_ = jm::Obj()
                         .Str("type", "state")
                         .Raw("teams", teams.End())
                         .Raw("worms", worms.End())
+                        .Raw("up", up >= 0 ? NumJson(up) : "null")
                         .Raw("water", NumJson(Num(*m, "waterLevel")))
                         .Raw("wind", jm::Obj().Raw("speed", NumJson(Num(*m, "windSpeed"))).Raw("dir", NumJson(Num(*m, "windDir"))).End())
                         .End();
