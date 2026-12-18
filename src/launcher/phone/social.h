@@ -80,7 +80,7 @@ struct SocialTimes {
     int linkGapMs = 5000;        // one join by a link in this long
     int linksPerWindow = 6;      // ... and so many in linkWindowMs
     int linkWindowMs = 600000;
-    int emptyMs = 60000;         // an empty friend list is believed once it has stayed empty this long
+    int emptyMs = 60000;         // an empty friend list is believed once it has stayed empty this long; nor does a link's lobby wait longer for one
     int aiMs = 1000;             // between reads of Landsraad's AI tab while this player hosts (section 13)
     int aiNoneMs = 5000;         // ... where the game has none
     int aiAskGapMs = 5000;       // one request to the AI in this long
@@ -151,6 +151,8 @@ private:
         bool leave = false;                  // left as soon as the game is found in it
         double seq = -1;                     // the game's operation that joins it
         uint64_t until = 0;                  // given up: how long the game may still turn up in it; 0: not given up
+        uint64_t askedAt = 0;                // in it, and Steam has not said who this player's friends are since then
+        bool unknown = false;                // ... and never did: why it is left
     };
 
     void Load();

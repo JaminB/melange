@@ -33,8 +33,10 @@ struct HelperConfig {
     int pairingMs = 5 * 60 * 1000;
     int inviteMs = 5 * 60 * 1000;   // a guest's code (section 15)
     // A party's door (section 15).
-    uint64_t doorMs = kDoorMs;         // it closes by itself after this, and at the first new phone after so many
-    int doorKnocks = 30;
+    uint64_t doorMs = kDoorMs;         // it closes by itself after this, and at the first new phone after doorKnocksMax
+    int doorKnocks = 30, doorKnocksMore = 10, doorKnocksMax = 90;   // after so many new ones, and after each ten more, it rests
+    uint64_t doorRestMs = kDoorRestMs;
+    int doorWaitMs = 10 * 60 * 1000;   // who was not let in for this long makes room when somebody else knocks
     int doorHelloMs = 2000;            // four hellos at once, then one in this time
     int doorClaimMs = 3000;            // the wait for a new room at the relay
     int doorAwayMs = 10 * 60 * 1000;   // who waits and is away this long is out

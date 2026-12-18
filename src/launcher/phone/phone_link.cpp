@@ -219,7 +219,7 @@ void PhoneLink::OnFrame(const std::string& frame) {
         }
         relay_.SendFrame(out);
         if (paired) ownJoinDue_ = true;
-        if (r == Channel::Result::Hello) OnRelayHello(frame);
+        if (r == Channel::Result::Hello) hooks_.hello(), OnRelayHello(frame);
     } else if (r == Channel::Result::Message) {
         if (!OnSignal(out)) hooks_.app(out);
         SwitchToOwnJoin();

@@ -35,6 +35,7 @@ public:
         // On any thread. `gen` names the connection: OnRelay and OnDirect pass over what an earlier one left behind.
         std::function<void(uint64_t gen, Relay::Event)> relayEvent;
         std::function<void(uint64_t gen, DirectPeer::Event)> directEvent;
+        std::function<void()> hello;                      // a phone has just connected through the relay: nothing sent before reached this one
         std::function<void(const std::string&)> app;      // one app message
         std::function<void(bool on)> video;               // the phone wants the picture, or not (direct connection only)
         std::function<void()> keyframe;                   // its decoder asks for one
