@@ -189,7 +189,7 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await leo.again(link);
     await leo.press('[data-action="join-yes"]');
     await leo.see('[data-screen="door"][data-state="no"]', 40000);
-    check("refused: the link again says the same", (await leo.text('[data-screen="door"]')).includes("The host didn't let you in this time."));
+    check("refused: the link again says the same, and offers no other try", (await leo.text('[data-screen="door"]')).includes("The host didn't let you in this time.") && !(await leo.has('[data-action="door-again"]')));
     check("refused: nothing of the app lies over the page", !(await leo.has("#juice")));
     await leo.shot("door-refused");
 

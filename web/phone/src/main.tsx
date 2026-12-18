@@ -152,7 +152,7 @@ async function knockAt(link: PairingLink) {
     const end = await visitor.done;
     if (!end.ok) {
       if (end.why === "stopped") return;
-      show(end.why, back, end.why === "over" ? undefined : end.why === "old" ? () => void update(link) : () => void knockAt(link));
+      show(end.why, back, end.why === "over" || end.why === "no" /* for good, at this link */ ? undefined : end.why === "old" ? () => void update(link) : () => void knockAt(link));
       return;
     }
     const j = b64(await pairedJoin(identity.privateKey, unb64(link.h, 65)!));

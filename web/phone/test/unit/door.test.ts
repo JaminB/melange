@@ -124,6 +124,14 @@ test("door: replaced, it tries again after 1 to 3 s with a new client, and stops
   assert.deepEqual(late.end(), { ok: true, room: ROOM, wait: true });
 });
 
+test("door: the knock that closes it gets no answer, and the next try finds it over", async () => {
+  const d = await doorRig(["silent", "bad_token"]);
+  assert.equal(await d.ring(), 5000);
+  assert.equal(await d.ring(), 2000);
+  await until(() => d.end(), "the end");
+  assert.deepEqual(d.end(), { ok: false, why: "over" });
+});
+
 test("door: a relay that wants a newer app is no busy door", async () => {
   const d = await doorRig(["version"]);
   await until(() => d.end(), "the end");
