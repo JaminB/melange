@@ -111,9 +111,11 @@ export function answerClock(turn: Clock, puzzle: Clock | null): { ms: number; at
 }
 /** The one table of level names: puzzle, reveal, postcard and shelf all say a level this way. */
 export const LEVELS = ["Sleepy", "Wobbly", "Steady", "Sharp", "Ace", "Legend"] as const;
-/** Level 0 is "below zero": a move that threw half the winning chances away or more. Anything else unreadable counts as 1. */
+/** Level 0 is "below zero": a move that threw half the winning chances away or more. Only an exact 0 is: anything outside
+ *  0..6, or unreadable, counts as 1 (a garbled level never blows a worm up on the phone's screen). */
 export const BELOW_ZERO = "Below zero";
-export const clampLevel = (level: number) => (Number.isFinite(level) ? Math.max(0, Math.min(6, Math.round(level))) : 1);
+export const clampLevel = (level: number) =>
+  !Number.isFinite(level) || level < 0 || level > 6 ? 1 : level === 0 ? 0 : Math.max(1, Math.round(level));
 export const levelName = (level: number) => { const n = clampLevel(level); return n === 0 ? BELOW_ZERO : LEVELS[n - 1]!; };
 /** The game's own name for it, shown small for players who know it. Level 6 is "Expert", as the PC's match setup says it. */
 export const cpuName = (level: number) => (clampLevel(level) === 0 ? "Self-destruct" : clampLevel(level) >= 6 ? "Expert" : `CPU ${clampLevel(level)}`);

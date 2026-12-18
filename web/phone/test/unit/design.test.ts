@@ -210,13 +210,15 @@ test("a level is shown only for its own turn", () => {
 
 test("levels have friendly names and say what they mean", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(levelName), [...LEVELS]);
-  assert.equal(levelName(9), "Legend");
+  assert.equal(levelName(9), "Sleepy", "out of range counts as 1");
   assert.equal(levelName(0), "Below zero");
-  assert.equal(levelName(-3), "Below zero");
+  assert.equal(levelName(-3), "Sleepy", "only an exact 0 is below zero");
+  assert.equal(levelName(0.3), "Sleepy");
   assert.equal(levelName(Number.NaN), "Sleepy", "an unreadable level counts as 1");
   assert.equal(cpuName(0), "Self-destruct");
   assert.equal(clampLevel(0), 0);
-  assert.equal(clampLevel(7), 6);
+  assert.equal(clampLevel(7), 1);
+  assert.equal(clampLevel(5.6), 6);
   assert.deepEqual(levelMeaning(0, { stops: 1, weapon: "Bazooka", target: "Feyd" }), ["Your worm loses the plot and tries to blow itself up."]);
   assert.deepEqual(levelMeaning(0, null), ["Your worm loses the plot and tries to blow itself up."]);
   for (let n = 0; n <= 6; n++) for (const m of levelMeaning(n, { stops: 1, weapon: "Bazooka", target: null })) assert.ok(!m.includes("undefined"), `level ${n}`);

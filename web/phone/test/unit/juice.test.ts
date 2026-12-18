@@ -182,6 +182,7 @@ const summary = (extra = {}) => ({ type: "summary", turn: "1:1", dealt: 0, kills
 test("the turn's award fits what happened", () => {
   assert.equal(awardFor(summary() as never).id, "fresh-air");
   assert.equal(awardFor(summary({ level: 0 }) as never).id, "below-zero");
+  assert.equal(awardFor(summary({ level: 0, selfHurt: 40, dealt: 0 }) as never).id, "below-zero", "a real self-destruct hurts only its own side");
   assert.equal(awardFor(summary({ selfHurt: 20, dealt: 5 }) as never).id, "own-goal");
   assert.equal(awardFor(summary({ dealt: 60, victims: 1 }) as never).id, "big-bang");
   assert.equal(awardFor(summary({ dealt: 5, victims: 1 }) as never).id, "tickle");

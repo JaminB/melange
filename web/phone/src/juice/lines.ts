@@ -96,8 +96,9 @@ export interface Award { id: string; icon: string; name: string; why: string }
 /** The one silly award of a turn, from what really happened. */
 export function awardFor(s: Summary): Award {
   const a = (id: string, icon: string, name: string, why: string): Award => ({ id, icon, name, why });
-  if (s.selfHurt + s.friendHurt > s.dealt) return a("own-goal", "boot", "Golden Own Goal", "More bother for your side than theirs.");
+  // Below zero first: a self-destruct nearly always hurts only your own side, which would otherwise make it an own goal.
   if (s.level === 0) return a("below-zero", "bomb", "Below Zero Badge", "Your worm aimed at its own boots.");
+  if (s.selfHurt + s.friendHurt > s.dealt) return a("own-goal", "boot", "Golden Own Goal", "More bother for your side than theirs.");
   if (s.victims > 1) return a("crowd", "burst", "Crowd Pleaser", `${s.victims} worms bothered at once.`);
   if (s.kills) return a("bonker", "crown", "Chief Bonker", "Somebody went home early.");
   if (s.dealt >= 50) return a("big-bang", "bomb", "Big Bang Badge", `${s.dealt} damage in one go.`);
