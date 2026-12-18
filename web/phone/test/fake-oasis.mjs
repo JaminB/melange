@@ -155,8 +155,8 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
 
   // ------------------------------------------------------------ 73_remote.lua
   const no = (code) => ({ ok: false, code });
-  const enemies = () => new Set(WORMS.filter((w) => w[6] > 0 && w[1] !== (cur?.yours ? cur.team : phoneTeam())).map((w) => w[0]));
-  const refusal = (o, mine) => {
+  const enemies = (team = phoneTeam()) => new Set(WORMS.filter((w) => w[6] > 0 && w[1] !== team).map((w) => w[0]));
+  const refusal = (o, mine, team) => {
     const options = mine && cur.options;
     let entry;
     if (o.weapon !== undefined) {
@@ -168,7 +168,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       }
     }
     if (o.target !== undefined) {
-      if (!enemies().has(o.target)) return "bad_target";
+      if (!enemies(team).has(o.target)) return "bad_target";
       if (entry && !entry.targets.includes(o.target)) return "bad_target";
     }
   };
@@ -258,7 +258,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       const slot = turn === "next" ? `next:${p.team ?? phones[0]}` : turn;   // "next" is that team's next turn
       const old = now ? cur.order : pending[slot];
       if (old && same(old, o)) return { ok: true, code: "duplicate" };
-      const refused = refusal(o, now);
+      const refused = refusal(o, now, now ? cur.team : p.team);
       if (refused) return no(refused);
       if (now) cur.order = o;
       else pending[slot] = o;
