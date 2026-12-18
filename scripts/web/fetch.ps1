@@ -105,7 +105,13 @@ function Read-Lock([string]$File) {
 # ---------------------------------------------------------------- licence notices
 function License-Text([string]$Dir) {
     $f = Get-ChildItem $Dir -File | Where-Object { $_.Name -match '^(LICEN[CS]E|COPYING|NOTICE)(\.(md|txt))?$' } | Sort-Object Name
-    ($f | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding UTF8).Trim() }) -join "`n`n"
+    if ($f) { return ($f | ForEach-Object { (Get-Content $_.FullName -Raw -Encoding UTF8).Trim() }) -join "`n`n" }
+    # No licence file: the notice at the head of its source, if there is one.
+    $main = [string](Get-Content (Join-Path $Dir "package.json") -Raw | ConvertFrom-Json).module
+    if (-not $main -or -not (Test-Path (Join-Path $Dir $main))) { return "" }
+    $head = [regex]::Match([IO.File]::ReadAllText((Join-Path $Dir $main)), '\A(//[^\n]*\n)+').Value
+    if ($head -notmatch 'Copyright') { return "" }
+    ($head -split "`r?`n" | ForEach-Object { $_ -replace '^//-*\s?', '' } | Out-String).Trim()
 }
 # Every package of a lock into <To>\node_modules, and the notices of those that ship into node_modules\.licenses.txt.
 function Fetch-Lock($pkgs, [string]$To, [string]$App) {
