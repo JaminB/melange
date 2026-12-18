@@ -43,14 +43,15 @@
 .yay { position: absolute; left: -10px; top: -14px; pointer-events: none; animation: yay 4.6s both; }
 @keyframes yay { 0% { transform: scale(.2) rotate(-30deg); opacity: 0; } 7% { transform: scale(1.2) rotate(6deg); opacity: 1; } 12%, 90% { transform: none; opacity: 1; } 100% { transform: scale(.8); opacity: 0; } }
 
-.want-in { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 12px; align-items: center; background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 8px; margin: 0 0 8px; color-scheme: only light; }
+/* The code is as big as the words beside it allow: a camera has to read it from here. Its white edge lies over the card's own. */
+.want-in { --code: clamp(126px, 39vw, 168px); display: grid; grid-template-columns: var(--code) minmax(0, 1fr); gap: 4px 12px; align-items: center; background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 10px; margin: 0 0 8px; color-scheme: only light; }
 .want-in h2 { margin: 0; }
 .want-words p { margin: 0 0 6px; line-height: 1.25; }
 .want-words button { width: 100%; min-height: 46px; margin: 0 0 5px; padding: 4px 10px; }
 .want-words .want-note { font-weight: 600; }
-.small-code, .small-code:active:not(:disabled) { width: 132px; height: 132px; min-height: 0; margin: 0; padding: 0; border: 0; background: #fff; box-shadow: none; }
-.small-code .qr { border: 0; border-radius: 8px; max-width: none; animation: fade .3s; }
-.code-box { min-height: 132px; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; font-size: .9rem; line-height: 1.2; }
+.small-code, .small-code:active:not(:disabled) { width: var(--code); height: var(--code); min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
+.small-code .qr { border: 0; border-radius: 8px; max-width: none; width: calc(100% + 14px); margin: -7px; animation: fade .3s; }
+.code-box { min-height: var(--code); margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; font-size: .9rem; line-height: 1.2; }
 .code-box .spinner { margin: 0; }
 .code-box p { margin: 0; }
 .code-box button { min-height: 44px; padding: 4px 8px; font-size: .95rem; }
@@ -70,8 +71,11 @@
 .deal-more button { margin: 0; padding: 8px 10px; }
 .party .local-choices { margin-bottom: 12px; }
 
-/* The one big button stays under the thumb, however long the page gets. */
+/* The one big button stays under the thumb, however long the page gets; not over somebody at the door or a question. */
 .start-box { position: sticky; bottom: 0; z-index: 3; margin: 0 -14px -14px; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--paper); border-radius: 0 0 17px 17px; }
+.start-box::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 14px; background: linear-gradient(#fff6dc00, var(--paper)); pointer-events: none; }
+.party[data-ask] .start-box { position: static; }
+.party[data-ask] .start-box::before { display: none; }
 .start-box .primary { width: 100%; min-height: 60px; font-size: 1.45rem; margin: 0 0 5px; }
 .start-box .note-line { margin: 4px 0 0; line-height: 1.3; overflow-wrap: anywhere; }
 .start-box .big-note { margin: 0 0 8px; }
@@ -111,10 +115,17 @@
 .players-sheet .wide { width: 100%; }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 
+@media (max-height: 700px) {
+  .start-box { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+  .start-box .primary { min-height: 52px; font-size: 1.3rem; }
+  .start-box .note-line { margin-top: 2px; font-size: .9rem; }
+}
 @media (max-width: 359px) {
-  .want-in { grid-template-columns: 116px minmax(0, 1fr); gap: 4px 10px; }
-  .small-code, .small-code:active:not(:disabled) { width: 116px; height: 116px; }
-  .code-box { min-height: 116px; }
+  .party .way-head { gap: 8px; padding: 8px 10px; }
+  .party .way-head h1 { font-size: 1.3rem; }
+  .party .way-emblem { width: 50px; height: 40px; }
+  .want-in { gap: 4px 10px; }
+  .want-words button { padding: 4px 4px; }
   .party .way-in { padding-left: 10px; padding-right: 10px; }
   .start-box { margin: 0 -10px -14px; padding-left: 10px; padding-right: 10px; }
 }

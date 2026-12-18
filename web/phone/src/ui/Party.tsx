@@ -80,7 +80,7 @@ function WantIn({ session, view, big }: { session: Session; view: View; big(): v
       </div>
       {said && !shut && (
         <p class="want-said" role="status" data-share-said={said}>
-          {said === "sent" ? (doors ? INVITE.party.sent : INVITE.net.sent) : said === "copied" ? INVITE.copied : INVITE.failed}
+          {said === "sent" ? INVITE.net.sent : said === "copied" ? INVITE.copied : INVITE.failed}
           {doors && said !== "failed" && <> {PARTY.listen}</>}
         </p>
       )}
@@ -175,7 +175,7 @@ export function Party({ session, view, close }: { session: Session; view: View; 
   const gone = list.find((s) => s.seat === removing);
   const leave = () => { session.seatDoor(false); session.seatCancel(); close(); };
   return (
-    <div ref={top} class="party" data-screen="party" data-doors={doors ? "yes" : "no"} tabIndex={-1}>
+    <div ref={top} class="party" data-screen="party" data-doors={doors ? "yes" : "no"} data-ask={knocks.length > 0 || removing !== null || undefined} tabIndex={-1}>
       <KnockCards session={session} view={view} knocks={knocks} />
       <SeatNote view={view} />
       <p class="for-readers" role="status" data-came-in={came?.name}>{came ? PARTY_MORE.isIn(seatWords(came, list)) : ""}</p>
