@@ -13,6 +13,7 @@ import { Icon } from "./Icon";
 import { InviteSheet } from "./InviteSheet";
 import { Tell, WAITING } from "./Landing";
 import { Match } from "./Match";
+import { TableTalk, TalkPeek } from "./TableTalk";
 import { HowTo } from "./Onboarding";
 import { WarmUp } from "./WarmUp";
 import { DealCards, type GridSeat, Head, SeatGrid, StartCard } from "./Ways";
@@ -164,6 +165,7 @@ function Table({ session, view, rename }: { session: Session; view: View; rename
         <div class="way-in">
           {!name && label && <p class="inv-small center" data-label>{TABLE.unnamed(label)}</p>}
           <SeatGrid max={table.max} seats={seats} empty={offer && <button data-action="bring" onClick={() => setBring(true)}>{TABLE.bring}</button>} />
+          <TalkPeek view={view} />
           {table.deal.length > 0 && mine?.plays !== false && (
             <>
               <h2>{TABLE.which}</h2>
@@ -179,6 +181,7 @@ function Table({ session, view, rename }: { session: Session; view: View; rename
           <p class="center"><button class="quiet" data-action="rename" onClick={rename}>{name ? "Change my name" : "Add my name"}</button></p>
         </div>
       </section>
+      <TableTalk session={session} view={view} mood="lobby" />
       {bring && <InviteSheet way="party" session={session} view={view} close={() => setBring(false)} />}
     </>
   );

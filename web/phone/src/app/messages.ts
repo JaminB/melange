@@ -266,6 +266,8 @@ export function lobby(m: Raw): Lobby | null {
 /** One thing said at this table. `from`: the friend's number, 0 for this player. `seat`: place in the lobby, -1 unknown. */
 export interface ChatItem { n: number; from: number; seat: number; name: string; k: "line" | "text"; l: string; x: string }
 /** `peers`: friends at the table who can hear this player. None: no Table talk at all. */
+/** Numbers of the people of a phone party (section 15, "The party's chat") are above this; those of Steam friends never are. */
+export const PARTY_FROM = 1_000_000;
 /** `table`: the PC's name for this table, "" for none; a line is sent naming it. */
 export interface Chat { table: string; peers: number; items: ChatItem[] }
 
@@ -285,7 +287,10 @@ export function chat(m: Raw): Chat {
     const l = k === "line" && typeof i.l === "string" && /^[a-z0-9-]{1,24}$/.test(i.l) ? i.l : "";
     const x = k === "text" ? cleanText(i.x) : "";
     if (!l && !x) continue;
-    items.push({ n, from, seat: Math.floor(num(i.seat, -1)), name: personName(i.name, "A friend"), k, l, x });
+    const seat = Math.floor(num(i.seat, -1));
+    // In a party the one without a name is the host, and only the host: a name with nothing to see in it is not.
+    const name = from > PARTY_FROM ? (i.name === "" && seat === 0 ? "" : personName(i.name, "Somebody")) : personName(i.name, "A friend");
+    items.push({ n, from, seat, name, k, l, x });
   }
   return { table: str(m.table).slice(0, 64), peers: Math.max(0, Math.floor(num(m.peers))), items };
 }

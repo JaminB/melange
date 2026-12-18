@@ -6,7 +6,7 @@ import type { Invite } from "../app/invite";
 import { allow, notifyState } from "../app/push";
 import { isRules, type Session, type View } from "../app/session";
 import { share } from "../app/share";
-import { countWords, INVITE, INVITE_STATE, LANDING, LOBBY, PARTY, SHARE } from "../app/text";
+import { CHAT_HINT, countWords, INVITE, INVITE_STATE, LANDING, LOBBY, PARTY, SHARE } from "../app/text";
 import { wantParty } from "../app/visit";
 import { Picture } from "../juice/Art";
 import { parseLink } from "../proto/link";
@@ -129,6 +129,10 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
     );
   }
   if (state !== "hosting" && state !== "joined") return refused ? <p class="card" role="alert" data-result="refused">{refused}</p> : note || null;
+  // What turns on chat, while nobody at the table can chat with this phone. A friend who can be invited already is linked:
+  // their phone's chat is about to come, or their Melange has none.
+  const others = lobby.members.filter((m) => !m.you).map((m) => m.name);
+  const hint = !view.social || view.chat?.peers || !others.length ? "" : !social.on ? "off" : others.some((n) => social.friends.some((f) => f.name === n)) ? "" : "waiting";
   const waiting = lobby.invites.filter((i) => HOLDING.includes(i.state)).slice(0, Math.max(0, lobby.max - lobby.members.length));
   const reason = lobby.members.length < 2 ? "Invite a friend to the table first."
     : notReady.length ? `Waiting for ${notReady.map((m) => m.name).join(" and ")} to be ready.` : "";
@@ -179,10 +183,14 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
           )}
         </section>
       )}
-      {view.social && !social.on && lobby.members.length >= 2 && (
-        <section class="card center" data-card="next-time">
-          <p class="big-note">{LOBBY.nextTime}</p>
-          <button class="inv-wide" data-action="friends-on" onClick={() => letFriendsInvite(session)}>{LOBBY.friendsOn}</button>
+      {hint && (
+        <section class="card center" data-card="next-time" data-chat-hint={hint}>
+          {hint === "off" ? (
+            <>
+              <p class="big-note">{CHAT_HINT.off} {LOBBY.nextTime}</p>
+              <button class="inv-wide" data-action="friends-on" onClick={() => letFriendsInvite(session)}>{LOBBY.friendsOn}</button>
+            </>
+          ) : <><p class="big-note" role="status">{CHAT_HINT.waiting(others)}</p><p class="inv-small">{CHAT_HINT.where}</p></>}
         </section>
       )}
       {lobby.host && state === "hosting" && <LobbyAi session={session} view={view} />}

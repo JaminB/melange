@@ -84,6 +84,7 @@ function PartyInvite({ session, view }: { session: Session; view: View }) {
               <>
                 <SendLink primary text={SHARE.party} link={party.link} said={INVITE.party.sent} />
                 <p class="inv-small">{INVITE.party.link}</p>
+                {!!party.rest && party.at + party.rest * 1000 > Date.now() && <p class="inv-mind" role="status" data-door-rests>{PARTY.resting}</p>}
               </>
             ) : (
               <>
