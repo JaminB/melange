@@ -120,10 +120,12 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     icons: true,       // false: a Melange without weapons.icons
     arsenal: defaultArsenal(),   // { weapons: [{id, name, icon?}], icons: {hash: base64 PNG} }
     local: null,       // startLocal(): local.* (src/oasis/rpc/local_match.cpp); null: an older Melange (unknown methods)
+    peopleMax: 4,      // phone teams in one local match (protocol section 15); 0: a game and a Mentat that know one
     answerDelayMs: 0,
     land: null,
   };
   let serial = 7, inMatch = false;
+  let phones = [PHONE_TEAM], results = {};   // the teams played from phones, and the last result of each
   let cur = null, last = null, pending = {}, turnsStarted = 0, turnMs = 120_000, playStarted = 0, timers = [];
 
   const later = (ms, fn) => timers.push(setTimeout(fn, ms));
@@ -133,7 +135,10 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
 
   const turnMsLeft = () => (playStarted ? Math.max(0, Math.round(turnMs - (Date.now() - playStarted))) : 0);
   const msLeft = () => (!cur || !inMatch ? 0 : playStarted ? turnMsLeft() : turnMs);
-  const publishTurn = () => cur && publish("mod.mentat.remote", lua({ kind: "turn", turn: cur.key, phase: cur.phase, yours: cur.yours, msLeft: msLeft() }));
+  const publishTurn = () => cur && publish("mod.mentat.remote", lua({ kind: "turn", turn: cur.key, phase: cur.phase, yours: cur.yours, msLeft: msLeft(),
+    ...(game.peopleMax ? { team: phoneTeam(), turnTeam: cur.team } : {}) }));
+  // REMOTE.phoneTeam: the phone team whose turn it is, else the one that comes next.
+  const phoneTeam = () => (!inMatch ? undefined : phones.includes(cur?.team) ? cur.team : phones.find((t) => t > (cur?.team ?? -1)) ?? phones[0]);
 
   const snapshot = () => ({
     available: true, frame: Date.now() % 100000, matchSerial: serial,
@@ -142,7 +147,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       turnMs, turnMsLeft: turnMsLeft(), roundMs: 1_200_000, roundMsLeft: 1_100_000, windSpeed: 0.000012, windDir: 0.8, waterLevel: 1.5,
       turnsStarted, suddenDeath: false, theme: "ARABIAN",
     },
-    teams: TEAMS.map((t) => ({ ...t, active: true, ai: t.slot === PHONE_TEAM, local: true, roundsWon: 0, score: 0 })),
+    teams: TEAMS.map((t) => ({ ...t, active: true, ai: phones.includes(t.slot), local: true, roundsWon: 0, score: 0 })),
     worms: inMatch ? WORMS.map(([slot, team, name, x, y, z, health]) => ({
       slot, team, posInTeam: slot % 4, name, active: true, alive: health > 0, health, physicsState: 0, weapon: -1, pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 },
     })) : [],
@@ -150,7 +155,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
 
   // ------------------------------------------------------------ 73_remote.lua
   const no = (code) => ({ ok: false, code });
-  const enemies = () => new Set(WORMS.filter((w) => w[6] > 0 && w[1] !== PHONE_TEAM).map((w) => w[0]));
+  const enemies = () => new Set(WORMS.filter((w) => w[6] > 0 && w[1] !== (cur?.yours ? cur.team : phoneTeam())).map((w) => w[0]));
   const refusal = (o, mine) => {
     const options = mine && cur.options;
     let entry;
@@ -218,8 +223,9 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     state() {
       const out = {
         v: 1, phase: cur?.phase ?? "waiting", yours: cur?.yours ?? false, msLeft: msLeft(),
-        team: inMatch ? PHONE_TEAM : undefined, result: last,
+        team: phoneTeam(), result: last,
       };
+      if (game.peopleMax) Object.assign(out, { phones: inMatch ? phones : [], turnTeam: inMatch ? cur?.team : undefined, results: Object.values(results) });
       if (cur) {
         out.turn = cur.key;
         if (cur.yours) Object.assign(out, { worm: cur.worm, order: cur.order, level: cur.level });
@@ -248,13 +254,15 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
         if (!cur.yours) return no("not_your_turn");
         if (cur.phase !== "ordering") return no("too_late");
       }
-      const old = now ? cur.order : pending[turn];
+      if (p.team !== undefined && !phones.includes(p.team)) return no("not_your_turn");
+      const slot = turn === "next" ? `next:${p.team ?? phones[0]}` : turn;   // "next" is that team's next turn
+      const old = now ? cur.order : pending[slot];
       if (old && same(old, o)) return { ok: true, code: "duplicate" };
       const refused = refusal(o, now);
       if (refused) return no(refused);
       if (now) cur.order = o;
-      else pending[turn] = o;
-      game.orders.push({ ...o });
+      else pending[slot] = o;
+      game.orders.push({ ...o, ...(phones.length > 1 ? { team: now ? cur.team : p.team } : {}) });
       log(`order ${JSON.stringify(o)}`);
       return { ok: true, code: "ok" };
     },
@@ -274,9 +282,9 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
   // ------------------------------------------------------------ 75_exec.lua, a phone's turn
   function playPhoneTurn(T, actMs) {
     later(30, () => {                                   // REMOTE.begin
-      cur.order = cur.order ?? pending[T.key] ?? pending.next;
+      cur.order = cur.order ?? pending[T.key] ?? pending[`next:${T.team}`];
       delete pending[T.key];
-      delete pending.next;
+      delete pending[`next:${T.team}`];
       cur.order = recheck(cur.order);
       publishTurn();
     });
@@ -285,17 +293,17 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       const all = [...enemies()];
       cur.options = [
         { id: DEFAULT, name: title(DEFAULT), ammo: -1, targets: all, here: all, blast: 75 },
-        { id: "kWeaponShotgun", name: title("kWeaponShotgun"), ammo: 2, targets: all, here: [4] },
+        { id: "kWeaponShotgun", name: title("kWeaponShotgun"), ammo: 2, targets: all, here: all.slice(0, 1) },
         { id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), ammo: 1, targets: all, here: {} },
       ];
       cur.ready = true;
       later(700, () => {                                // SEEK.scout: which of the others have a shot after a walk
         if (cur?.key !== T.key) return;
-        cur.options = cur.options.map((w, i) => ({ ...w, walk: i === 1 ? all.filter((t) => t !== 4) : i === 2 ? all : {}, walkLevel: all.map(() => 1), none: {} }));
+        cur.options = cur.options.map((w, i) => ({ ...w, walk: i === 1 ? all.slice(1) : i === 2 ? all : {}, walkLevel: all.map(() => 1), none: {} }));
         cur.searched = true;
-        publish("mod.mentat.remote", lua({ kind: "options", ...methods.options({ turn: T.key }) }));
+        publish("mod.mentat.remote", lua({ kind: "options", ...(game.peopleMax ? { team: T.team } : {}), ...methods.options({ turn: T.key }) }));
       });
-      publish("mod.mentat.remote", lua({ kind: "options", ...methods.options({ turn: T.key }) }));
+      publish("mod.mentat.remote", lua({ kind: "options", ...(game.peopleMax ? { team: T.team } : {}), ...methods.options({ turn: T.key }) }));
     });
     later(600, () => {                                  // REMOTE.playing
       playStarted = Date.now();
@@ -330,6 +338,8 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
               Object.assign(last, { crates: 1, gained: [{ id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), count: 1 }] });
             }
           }
+          if (game.peopleMax) last.team = T.team;
+          results[T.team] = last;
           game.results.push(last);
           cur.phase = "done";
           publishTurn();
@@ -361,7 +371,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       setTimeout(() => { mine.pending = false; done(); }, ms);
       return localStatus();
     };
-    if (name === "options") return { v: 1, ready: !l.code, code: l.code, modes: l.modes, left: l.left, maps: l.maps, wormsMax: 8, wormsTotal: 16 };
+    if (name === "options") return { v: 1, ready: !l.code, code: l.code, modes: l.modes, left: l.left, maps: l.maps, wormsMax: 8, wormsTotal: 16, ...(game.peopleMax ? { peopleMax: game.peopleMax } : {}) };
     if (name === "status") return localStatus();
     if (l.op?.pending) return bad("busy");
     if (name === "end") {
@@ -373,15 +383,21 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     if (l.code) return bad(l.code);
     if (p.mode && !l.modes.some((m) => m.id === p.mode)) return bad("bad_mode");
     if (p.map && !l.maps.some((m) => m.id === p.map)) return bad("bad_map");
+    const people = game.peopleMax ? p.people?.length ?? 1 : 1;
+    if (people > game.peopleMax && game.peopleMax || people + p.opponents > 4 || people + p.opponents < 2) return bad("bad_request");
+    if (people > TEAMS.length) throw new Error("the fake has two teams");
     if (inMatch && p.replace === undefined) return bad("in_match");
     if (inMatch && p.replace !== localMatch()) return bad("changed");
     l.starts.push(p);
     if (inMatch) game.endMatch();
-    return op("start", l.startMs, () => { l.ours = true; game.startMatch(); game.nextTurn(); });
+    return op("start", l.startMs, () => { l.ours = true; game.startMatch(people); game.nextTurn(); });
   };
 
-  game.startMatch = () => {
+  /** `people`: how many of the teams, from the first, are played from a phone. */
+  game.startMatch = (people = 1) => {
     clearTimers();
+    phones = TEAMS.slice(0, people).map((t) => t.slot);
+    results = {};
     inMatch = true;
     serial++;
     game.land = newLand();
@@ -390,14 +406,14 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     turnsStarted = 0;
     playStarted = 0;
   };
-  /** The next turn of the match: odd turns are the phone team's. */
+  /** The next turn of the match: the two teams take turns, the first phone's team first. */
   game.nextTurn = ({ length = 120_000, actMs = 2500 } = {}) => {
     clearTimers();
     turnMs = length;
     playStarted = 0;
     const index = ++turnsStarted;
-    const yours = index % 2 === 1;
-    cur = { key: `${serial}:${index}`, index, team: yours ? 0 : 1, worm: yours ? 0 : 4, yours, phase: yours ? "ordering" : "waiting" };
+    const team = index % 2 === 1 ? 0 : 1, yours = phones.includes(team);
+    cur = { key: `${serial}:${index}`, index, team, worm: team ? 4 : 0, yours, phase: yours ? "ordering" : "waiting" };
     if (yours) playPhoneTurn(cur, actMs);
     else {
       publishTurn();
