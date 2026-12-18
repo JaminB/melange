@@ -469,6 +469,12 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
         const r = game.landsraad.call(what, nils(m.p));
         return send(socket, r ? { t: "res", id: m.id, r: lua(r) } : { t: "err", id: m.id, code: -32601, msg: "unknown method" });
       }
+      if (game.landsraad && m.m.startsWith("mod.landsraad.presets.")) {
+        const what = m.m.slice(22);
+        if (what !== "state" && !socket.phone) return send(socket, { t: "err", id: m.id, code: -32000, msg: "only the phone companion may call this" });
+        const r = game.landsraad.presetsCall?.(what, nils(m.p));
+        return send(socket, r ? { t: "res", id: m.id, r: lua(r) } : { t: "err", id: m.id, code: -32601, msg: "unknown method" });
+      }
       const name = m.m.replace(/^mod\.mentat\./, "");
       if (!game.mentat || (name === "terrain" && !game.terrain) || !Object.hasOwn(methods, name) || !m.m.startsWith("mod.mentat.")) {
         return send(socket, { t: "err", id: m.id, code: -32601, msg: "unknown method" });

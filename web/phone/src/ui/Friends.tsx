@@ -4,10 +4,11 @@ import { useEffect, useState } from "preact/hooks";
 import { type Inbox, inviteKey, type InboxView } from "../app/inbox";
 import type { Invite } from "../app/invite";
 import { allow, notifyState } from "../app/push";
-import { isAi, type Session, type View } from "../app/session";
+import { isRules, type Session, type View } from "../app/session";
 import { INVITE_STATE } from "../app/text";
 import { Picture } from "../juice/Art";
 import { LobbyAi } from "./LobbyAi";
+import { LobbyPresets } from "./LobbyPresets";
 import { teamShape } from "./MapToken";
 import { TableTalk } from "./TableTalk";
 
@@ -72,7 +73,7 @@ export function Invites({ session, view, inbox }: { session: Session; view: View
 
 /** Why the last lobby or friend command was refused, if it was. */
 function refusal(view: View): string {
-  const last = view.asks.filter((c) => !isAi(c)).at(-1);
+  const last = view.asks.filter((c) => !isRules(c)).at(-1);
   return last?.ok === false ? last.text : "";
 }
 
@@ -142,6 +143,7 @@ export function Lobby({ session, view }: { session: Session; view: View }) {
         {lobby.host && !everyone && <p class="note-line center" data-why>{reason}</p>}
       </section>
       {lobby.host && state === "hosting" && <LobbyAi session={session} view={view} />}
+      {lobby.host && state === "hosting" && <LobbyPresets session={session} view={view} />}
       <TableTalk session={session} view={view} mood="lobby" />
       {lobby.host && social.on && (
         <section class="card" data-card="invite-friends">

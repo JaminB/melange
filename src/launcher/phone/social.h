@@ -18,7 +18,7 @@
 namespace melange::launcher::phone {
 
 struct SocialIo {
-    // lobby.*, local.*, friends.* and mod.landsraad.ai.*. NoMentat: the game has no such method.
+    // lobby.*, local.*, friends.*, mod.landsraad.ai.* and mod.landsraad.presets.*. NoMentat: the game has no such method.
     std::function<GameApi::Status(const char* method, const std::string& params, json::Value* out)> game;
     std::function<bool()> gameUp;   // connected to the game
     // The relay's mailbox: the HTTP status, 0 when it cannot be reached. `method` GET, PUT, POST or DELETE.
@@ -45,6 +45,8 @@ struct SocialTimes {
     int aiNoneMs = 5000;         // ... where the game has none
     int aiAskGapMs = 5000;       // one request to the AI in this long
     int aiAsksPerHour = 12;
+    int presetsMs = 2000;        // between reads of the host's saved matches (section 13, "Saved matches")
+    int presetGapMs = 1000;      // one saved match put in use in this long
     int localOptionsMs = 20000;  // between reads of what a local match can be made of, at the menus (section 14)
 };
 
@@ -150,6 +152,10 @@ private:
     void ReadAi();
     std::string AiCommand(const std::string& type, const json::Value& m);
     void PublishAi(bool force);
+    // The host's saved matches from Landsraad (social_ai.cpp)
+    void ReadPresets();
+    std::string PresetsCommand(const std::string& type, const json::Value& m);
+    void PublishPresets(bool force);
     // A local match (social_local.cpp)
     void LocalTick();
     void ForgetEnd();
@@ -221,6 +227,13 @@ private:
     bool aiSetup_ = false;                                        // it only says that Claude is not connected
     uint64_t aiAt_ = 0;
     std::deque<uint64_t> aiAsked_;
+    bool landsraad_ = false;                                      // the game answered ai.state: Landsraad is there
+    bool presetsOld_ = false;                                     // ... and not presets.state: an older Landsraad
+    // The saved matches as last read, ready for the phone ("" for nothing to show); the ids that were sent, true for one
+    // that can be played here; the one in use from the phone as "<id>\n<rev>".
+    std::string presets_, presetsMsg_, presetUsed_;
+    std::map<std::string, bool> presetIds_;
+    uint64_t presetsAt_ = 0, presetLast_ = 0;
 
     // A local match (section 14).
     struct Local {                             // local.status as last read; back to this when the game is gone

@@ -1448,6 +1448,9 @@ struct SocialPc {
     std::string ai, aiReply = R"({"ok":true,"code":"ok"})";   // Landsraad's AI tab; "": the game has no such methods
     std::vector<std::string> aiCalls;                  // ask, stop and decide, with what they said
     int aiReads = 0;
+    std::string presets, presetsReply = R"({"ok":true,"code":"ok"})";   // Landsraad's saved matches; "": no such methods
+    std::vector<std::string> presetCalls;              // use and undo, with what they said
+    int presetReads = 0;
     bool hasLocal = false, localPending = false, localPlayed = false;   // local.*; false: an older game
     std::string localState = "menu", localMatch, localError, localRefuse;
     int localStale = 0;                                // local.status answers as before the last call this many more times
@@ -1524,6 +1527,14 @@ struct SocialPc {
             if (ai.empty()) return ph::GameApi::Status::NoMentat;
             if (!read) aiCalls.push_back(method.substr(17) + " " + params);
             *o = P(read ? ai : aiReply);
+            return ph::GameApi::Status::Ok;
+        }
+        if (method.rfind("mod.landsraad.presets.", 0) == 0) {
+            const bool read = method == "mod.landsraad.presets.state";
+            if (read) ++presetReads;
+            if (presets.empty()) return ph::GameApi::Status::NoMentat;
+            if (!read) presetCalls.push_back(method.substr(22) + " " + params);
+            *o = P(read ? presets : presetsReply);
             return ph::GameApi::Status::Ok;
         }
         if (method.rfind("local.", 0) == 0) {
@@ -2081,6 +2092,139 @@ void TestAi(const std::wstring& dir) {
     Expect(anna.Send("ai.stop") == "no_game" && none(anna), "ai: the game has gone");
     for (const char* w : {"melee", "more of it", "title", "Row", "Looking", "again"}) Expect(!Has(anna.logged, w), std::string("ai: not in the log: ") + w);
     Expect(Has(anna.logged, "ai: ask from the phone: ok"), "ai: the log says that something was asked");
+}
+
+// Saved matches from the host's phone (section 13, "Saved matches"): no AI in it, only an id from the list sent.
+void TestPresets(const std::wstring& dir) {
+    uint64_t now = 1000000;
+    FakeSteam steam;
+    const std::string A = "76561190000000001", Bn = "76561190000000002";
+    steam.names = {{A, "Anna"}, {Bn, "Ben"}};
+    steam.friends = {{A, Bn}};
+    FakeMail mail;
+    mail.now = &now;
+    std::deque<std::pair<std::string, std::string>> wire;
+    SocialPc anna(A, steam, mail, now, &wire, dir + L"\\presets-anna"), ben(Bn, steam, mail, now, &wire, dir + L"\\presets-ben");
+    auto run = [&](int ms) {
+        for (int t = 0; t < ms; t += 500) {
+            now += 500;
+            for (SocialPc* p : {&anna, &ben}) p->social->Tick();
+        }
+    };
+    auto shown = [](SocialPc& p) {
+        p.out.clear();
+        p.social->OnPhone(R"({"type":"sync"})");
+        return p.Last("presets");
+    };
+    auto none = [&](SocialPc& p) { return S(shown(p), "type").empty(); };
+    const std::string list = R"({"v":1,"can":"ok","more":1,"list":[{"id":"short-turns","name":"Short\u202e turns","about":"Standard, 2 changes","ok":true,"doc":{"x":1}},)"
+                             R"({"id":"sandy","name":"Sandy","ok":false,"why":"mod","needs":"Sandtide","about":"x"},{"id":"Bad Id","name":"x","ok":true},)"
+                             R"({"id":"odd","name":"Odd","ok":false,"why":"<b>"},{"id":"noname","ok":true},{"id":"short-turns","name":"Again","ok":true}]})";
+    // Landsraad with the AI turned off: saved matches need no Claude.
+    anna.ai = ben.ai = R"({"v":1,"can":"off"})";
+    anna.presets = ben.presets = list;
+    run(2000);
+    Expect(none(anna) && anna.presetReads == 0, "presets: no lobby, nothing asked of the game and nothing shown");
+    Expect(anna.Send("presets.use", R"("preset":"short-turns")") == "not_host", "presets: no lobby, nothing used");
+    anna.Send("lobby.host", "\"max\":4");
+    run(3000);
+    json::Value p = shown(anna);
+    const json::Value* l = p.Get("list");
+    Expect(S(p, "can") == "ok" && S(anna.Last("ai"), "type").empty() && l && l->items.size() == 3 && N(p, "more") == 1,
+           "presets: the host gets the list, also with the AI off; what is not an entry is left out");
+    Expect(l && l->items.size() == 3 && S(l->items[0], "name") == "Short turns" && B(l->items[0], "ok") && S(l->items[0], "about") == "Standard, 2 changes" &&
+               !l->items[0].Get("doc"), "presets: an entry, cleaned");
+    Expect(l && l->items.size() == 3 && !B(l->items[1], "ok") && S(l->items[1], "why") == "mod" && S(l->items[1], "needs") == "Sandtide" && !l->items[1].Get("about"),
+           "presets: one that needs a mod, and which");
+    Expect(l && l->items.size() == 3 && S(l->items[2], "why") == "broken", "presets: a reason this helper does not know is 'broken'");
+    steam.lobbies.begin()->second.members[Bn] = false;
+    run(3000);
+    Expect(none(ben) && ben.presetReads == 0 && ben.Send("presets.use", R"("preset":"short-turns")") == "not_host" && ben.presetCalls.empty(), "presets: a guest gets nothing");
+
+    // Use: only an id of the list, one in a second.
+    Expect(anna.Send("presets.use", R"("preset":"short-turns")") == "ok" && anna.presetCalls.size() == 1 && anna.presetCalls.back() == R"(use {"id":"short-turns"})",
+           "presets: use names the id, and nothing else");
+    Expect(anna.Send("presets.use", R"("preset":"short-turns")") == "rate" && anna.presetCalls.size() == 1, "presets: not twice in a second");
+    now += 1000;
+    for (const auto& [bad, code] : std::vector<std::pair<std::string, std::string>>{{R"("preset":"sandy")", "invalid"}, {R"("preset":"odd")", "invalid"},
+             {R"("preset":"Bad Id")", "changed"}, {R"("preset":"nothere")", "changed"}, {R"("preset":5)", "changed"}, {"", "changed"}, {R"("preset":"noname")", "changed"}})
+        Expect(anna.Send("presets.use", bad) == code, "presets: " + (bad.empty() ? std::string("no id") : bad) + " -> " + code);
+    Expect(anna.presetCalls.size() == 1, "presets: and the game never sees those");
+
+    // In use: what changed, cut; Undo names what was shown.
+    std::string rows;
+    for (int i = 0; i < 45; ++i) rows += std::string(i ? "," : "") + R"({"label":"Row )" + std::to_string(i) + R"(","from":"1","to":"2"})";
+    anna.presets = R"({"v":1,"can":"ok","list":[{"id":"short-turns","name":"Short turns","ok":true}],"used":{"id":"short-turns","name":"Short\u0000 turns","rev":"p-short-turns-7","changes":[)" +
+                   rows + R"(],"more":0,"live":true,"undo":true,"doc":{"x":1}}})";
+    run(2000);
+    p = shown(anna);
+    const json::Value* u = p.Get("used");
+    Expect(u && S(*u, "id") == "short-turns" && S(*u, "name") == "Short turns" && S(*u, "rev") == "p-short-turns-7" && u->Get("changes")->items.size() == 40 &&
+               N(*u, "more") == 5 && B(*u, "live") && B(*u, "undo") && !u->Get("doc"), "presets: in use, what changed, at most 40 rows");
+    Expect(anna.Send("presets.undo", R"("preset":"short-turns","rev":"old")") == "changed" && anna.Send("presets.undo", R"("preset":"sandy","rev":"p-short-turns-7")") == "changed" &&
+               anna.presetCalls.size() == 1, "presets: an Undo of something else is not passed on");
+    Expect(anna.Send("presets.undo", R"("preset":"short-turns")") == "failed" && anna.Send("presets.undo", R"("preset":"short-turns","rev":"a b")") == "failed", "presets: not an Undo");
+    Expect(anna.Send("presets.undo", R"("preset":"short-turns","rev":"p-short-turns-7")") == "ok" && anna.presetCalls.back() == R"(undo {"id":"short-turns","rev":"p-short-turns-7"})",
+           "presets: Undo, at once after a use");
+
+    // The game's answers.
+    for (const char* no : {"changed", "conflict", "invalid", "not_host", "in_match"}) {
+        now += 1000;
+        anna.presetsReply = std::string(R"({"ok":false,"code":")") + no + "\"}";
+        Expect(anna.Send("presets.use", R"("preset":"short-turns")") == no, std::string("presets: the game says ") + no);
+    }
+    now += 1000;
+    anna.presetsReply = R"({"ok":false,"code":"refused"})";
+    Expect(anna.Send("presets.use", R"("preset":"short-turns")") == "off", "presets: refused by the game");
+    now += 1000;
+    anna.presetsReply = R"({"ok":false,"code":"<b>"})";
+    Expect(anna.Send("presets.use", R"("preset":"short-turns")") == "failed", "presets: an unknown code");
+    now += 1000;
+    anna.presetsReply = R"({"ok":false,"code":"changed"})";
+    anna.Send("presets.use", R"("preset":"short-turns")");
+    {   // what there is now, then the refusal
+        size_t state = 0, ack = 0;
+        for (size_t i = 0; i < anna.out.size(); ++i) {
+            const std::string type = S(P(anna.out[i]), "type");
+            if (type == "presets") state = i + 1;
+            if (type == "ack") ack = i + 1;
+        }
+        Expect(state && ack && state < ack, "presets: changed underneath: what there is now comes before the refusal");
+    }
+    anna.presetsReply = R"({"ok":true,"code":"ok"})";
+    anna.presets = R"({"v":1,"can":"ok","list":{},"more":0})";   // Lua's empty table
+    run(2000);
+    p = shown(anna);
+    Expect(p.Get("list") && p.Get("list")->IsArray() && p.Get("list")->items.empty() && !p.Get("used"), "presets: none saved yet");
+
+    // An older Landsraad has the AI methods and not these: the phone says the PC needs updating. No Landsraad: nothing.
+    anna.presets.clear();
+    run(6000);
+    Expect(S(shown(anna), "can") == "old" && !shown(anna).Get("list") && anna.Send("presets.use", R"("preset":"short-turns")") == "old", "presets: an older Landsraad");
+    anna.ai.clear();
+    run(6000);
+    Expect(none(anna) && anna.Send("presets.use", R"("preset":"short-turns")") == "off", "presets: no Landsraad, nothing shown");
+    anna.ai = R"({"v":1,"can":"off"})";
+    anna.presets = R"({"v":1,"can":"off"})";
+    run(6000);
+    Expect(none(anna), "presets: off on the PC, nothing shown");
+    anna.presets = list;
+    run(3000);
+    Expect(S(shown(anna), "can") == "ok", "presets: back");
+
+    // The match starts, or the game goes: it goes with it.
+    anna.out.clear();
+    steam.lobbies.begin()->second.started = true;
+    run(2000);
+    Expect(S(anna.Last("presets"), "can") == "off" && anna.Send("presets.use", R"("preset":"short-turns")") == "in_match", "presets: gone in a match");
+    steam.lobbies.begin()->second.started = false;
+    run(3000);
+    Expect(S(shown(anna), "can") == "ok", "presets: back in the lobby");
+    anna.up = false;
+    run(1000);
+    Expect(anna.Send("presets.use", R"("preset":"short-turns")") == "no_game" && none(anna), "presets: the game has gone");
+    for (const char* w : {"Short", "Sandy", "short-turns", "Row"}) Expect(!Has(anna.logged, w), std::string("presets: not in the log: ") + w);
+    Expect(Has(anna.logged, "presets: use from the phone: ok") && Has(anna.logged, "presets: undo from the phone: ok"), "presets: the log says what was done");
 }
 
 // A local match (section 14).
@@ -3346,6 +3490,7 @@ int main() {
     TestSocial(dir);
     TestChat(dir);
     TestAi(dir);
+    TestPresets(dir);
     TestLocal(dir);
     TestHelper(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);

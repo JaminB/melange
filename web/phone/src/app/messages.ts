@@ -303,14 +303,19 @@ export function words(v: unknown, max: number): string {
 }
 const count = (v: unknown) => Math.max(0, Math.floor(num(v)));
 
+/** Change rows, checked and cut at 40; `more` adds the ones left out. */
+function changeRows(i: Raw): { changes: AiChange[]; more: number } {
+  const rows = list(i.changes).map((c) => ({ label: words(c.label, 80), from: words(c.from, 40), to: words(c.to, 40), names: words(c.names, 160) })).filter((c) => c.label);
+  return { changes: rows.slice(0, 40), more: count(i.more) + Math.max(0, rows.length - 40) };
+}
+
 function aiItem(i: Raw): AiItem | null {
   const n = num(i.id), rev = str(i.rev);
   if (!(n >= 1) || !rev || rev.length > 128) return null;
   if ((i.status !== "waiting" && i.status !== "inuse") || (i.from !== "claude" && i.from !== "assistant")) return null;
-  const rows = list(i.changes).map((c) => ({ label: words(c.label, 80), from: words(c.from, 40), to: words(c.to, 40), names: words(c.names, 160) })).filter((c) => c.label);
   return {
-    id: n, rev, status: i.status, from: i.from, title: words(i.title, 80), summary: words(i.summary, 600), changes: rows.slice(0, 40),
-    more: count(i.more) + Math.max(0, rows.length - 40), stale: i.stale === true, live: i.live === true, undo: i.undo === true,
+    id: n, rev, status: i.status, from: i.from, title: words(i.title, 80), summary: words(i.summary, 600), ...changeRows(i),
+    stale: i.stale === true, live: i.live === true, undo: i.undo === true,
   };
 }
 
@@ -325,4 +330,33 @@ export function ai(m: Raw): Ai | null {
     said: words(m.said, 300),
     error: /^[a-z_-]{1,24}$/.test(str(m.error)) ? str(m.error) : "",
   };
+}
+
+// ---------------------------------------------------------------- the host's saved matches (section 13, "Saved matches")
+/** One saved match. `ok` false: it cannot be played on this PC, `why` says so ("mod": `needs` names the missing one). */
+export interface Preset { id: string; name: string; ok: boolean; about: string; why: "" | "mod" | "broken"; needs: string }
+/** The saved match put in use from the phone, while it is still the host's rules. */
+export interface PresetUsed { id: string; name: string; rev: string; changes: AiChange[]; more: number; live: boolean; undo: boolean }
+export interface Presets {
+  /** "old": Landsraad on the PC is too old for this; nothing but a line saying so. */
+  can: "ok" | "old";
+  list: Preset[];
+  more: number;
+  used: PresetUsed | null;
+}
+const SLUG = /^[a-z0-9_-]{1,64}$/;
+
+/** null: nothing to show. */
+export function presets(m: Raw): Presets | null {
+  if (m.can === "old") return { can: "old", list: [], more: 0, used: null };
+  if (m.can !== "ok") return null;
+  const seen = new Set<string>();
+  const all = list(m.list).map((p): Preset => ({
+    id: str(p.id), name: words(p.name, 60), ok: p.ok === true, about: p.ok === true ? words(p.about, 120) : "",
+    why: p.ok === true ? "" : p.why === "mod" ? "mod" : "broken", needs: p.ok === true ? "" : words(p.needs, 40),
+  })).filter((p) => SLUG.test(p.id) && p.name && !seen.has(p.id) && seen.add(p.id));
+  const u = obj(m.used), id = str(u.id), rev = str(u.rev);
+  const used = SLUG.test(id) && rev && rev.length <= 128
+    ? { id, name: words(u.name, 60), rev, ...changeRows(u), live: u.live === true, undo: u.undo === true } : null;
+  return { can: "ok", list: all.slice(0, 20), more: count(m.more) + Math.max(0, all.length - 20), used };
 }

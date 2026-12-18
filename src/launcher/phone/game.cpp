@@ -88,7 +88,8 @@ GameApi::Status OasisGame::Weapons(const std::string& params, json::Value* out) 
 
 GameApi::Status OasisGame::Social(const std::string& method, const std::string& params, json::Value* out) {
     for (const char* allowed : {"lobby.status", "lobby.host", "lobby.join", "lobby.leave", "lobby.ready", "lobby.start", "friends.list", "friends.send",
-                                "local.options", "local.status", "local.start", "local.end", "mod.landsraad.ai.state", "mod.landsraad.ai.ask", "mod.landsraad.ai.stop", "mod.landsraad.ai.decide"}) {
+                                "local.options", "local.status", "local.start", "local.end", "mod.landsraad.ai.state", "mod.landsraad.ai.ask", "mod.landsraad.ai.stop", "mod.landsraad.ai.decide",
+                                "mod.landsraad.presets.state", "mod.landsraad.presets.use", "mod.landsraad.presets.undo"}) {
         if (method != allowed) continue;
         const auto s = Current();
         if (!s) return Status::Unreachable;

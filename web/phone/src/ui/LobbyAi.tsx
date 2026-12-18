@@ -2,7 +2,7 @@
 // is a window on what the PC holds: a job, a proposal or a decision made there shows here as well. A proposal from an
 // assistant connected to the game gets the same card. Everything it says is drawn as plain text.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { AiItem } from "../app/messages";
+import type { AiChange, AiItem } from "../app/messages";
 import { isAi, type Session, type View } from "../app/session";
 import { aiError } from "../app/text";
 import { Picture } from "../juice/Art";
@@ -41,11 +41,12 @@ function Describe({ session, busy, follow, label, go, onDone }: {
   );
 }
 
-function Changes({ item }: { item: AiItem }) {
+/** The rows of what changes (also of a saved match put in use, with its own heading). */
+export function Changes({ item, title = "What changes" }: { item: { changes: AiChange[]; more: number }; title?: string }) {
   if (!item.changes.length) return null;
   return (
     <>
-      <h3>What changes</h3>
+      <h3>{title}</h3>
       <ul class="ai-changes" data-ai-changes>
         {item.changes.map((c, n) => (
           <li key={n}>

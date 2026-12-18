@@ -250,11 +250,41 @@ try {
   await anna.see('[data-ai-note="auth"]');
   check("ai: an old refusal does not hide what the PC says since", (await anna.page.locator('[data-ai-note="rate"]').count()) === 0);
 
+  // -------- the host's saved matches (protocol section 13, "Saved matches"): no Claude in it
+  const saved = (h) => h.page.locator('[data-card="presets"]');
+  await anna.see('[data-card="presets"] [data-presets="empty"]');
+  check("presets: none saved yet, and said so", /No saved matches yet/.test(await saved(anna).innerText()));
+  lr.saved = [
+    { id: "short-turns", name: "Short turns <b>now</b>", about: "Standard, 2 changes", ok: true },
+    { id: "sandy", name: "Sandy\u202e rules", ok: false, why: "mod", needs: "Sandtide" },
+  ];
+  await anna.see('[data-preset="short-turns"]');
+  check("presets: listed in plain text; one that needs a mod says which, and has no Play",
+    /Short turns <b>now<\/b>/.test(await saved(anna).innerText()) && /Needs Sandtide/.test(await saved(anna).innerText()) &&
+    (await saved(anna).locator('[data-preset="sandy"] button').count()) === 0 && (await saved(anna).locator("b b").count()) === 0);
+  await anna.shot("presets-01-list");
+  const rulesBefore = lr.rules;
+  await saved(anna).locator('[data-preset="short-turns"] [data-action="preset-use"]').tap();
+  await anna.see('[data-presets-used="short-turns"]');
+  check("presets: Play puts it in use, with what changed", lr.rules === "Short turns <b>now</b>" && (await saved(anna).locator("[data-ai-changes] li").count()) === 2);
+  await anna.shot("presets-02-in-use");
+  await anna.tap('[data-action="preset-undo"]');
+  await anna.gone("[data-presets-used]");
+  check("presets: Undo brings the earlier rules back", lr.rules === rulesBefore && lr.presetLog.join() === "use short-turns,undo short-turns");
+  lr.presetsOn = false;   // an older Landsraad: the AI methods, not these
+  await anna.see('[data-presets="old"]', 15_000);
+  check("presets: an older Landsraad: the phone says to update it", /update Landsraad/.test(await anna.page.locator('[data-presets="old"]').innerText()));
+  await anna.shot("presets-03-older-landsraad");
+  lr.presetsOn = true;
+  await anna.see('[data-card="presets"]', 15_000);
+  check("presets: the guest gets nothing", (await ben.page.locator('[data-card="presets"], [data-presets]').count()) === 0);
+  check("presets: the helper's log holds no names of them", !/Short turns|Sandy|short-turns/.test(anna.log()) && /presets: use from the phone: ok/.test(anna.log()));
+
   check("ai: the guest gets nothing at all", await nothing(ben));
   await ben.shot("ai-10-guest");
   check("ai: and the guest's game is never asked", !ben.game.calls.some((c) => c.startsWith("mod.landsraad.")));
-  const allowed = /^mod\.landsraad\.ai\.(state|ask|stop|decide) /;
-  check("ai: only the four methods", anna.game.calls.filter((c) => /landsraad|mcp|lua\./.test(c)).every((c) => allowed.test(c)));
+  const allowed = /^mod\.landsraad\.(ai\.(state|ask|stop|decide)|presets\.(state|use|undo)) /;
+  check("ai: only the seven methods", anna.game.calls.filter((c) => /landsraad|mcp|lua\./.test(c)).every((c) => allowed.test(c)));
   check("ai: the helper's log holds no words of it", !/health|Crate|punchy|at once/.test(anna.log()) && /ai: ask from the phone: ok/.test(anna.log()));
   lr.canNow = "off";
   await until(() => nothing(anna), "the card to go", 10_000);
