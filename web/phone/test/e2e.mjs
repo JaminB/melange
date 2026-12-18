@@ -564,6 +564,19 @@ try {
   check("report: with no share sheet the picture is saved as a PNG", !!saved && saved.suggestedFilename() === "match-report.png");
   await page.locator('[data-action="close-report"]').tap();
   await page.locator('[data-screen="report"]').waitFor({ state: "detached" });
+  // "Again?" from the clubhouse: the card closes and the friends list opens there and then.
+  helper.setGame("menu");
+  await see('[data-screen="status"][data-friends-open="no"]');
+  await page.locator('[data-action="open-report"]').tap();
+  await see('[data-screen="report"]');
+  await page.locator('[data-action="again"]').tap();
+  await page.locator('[data-screen="report"]').waitFor({ state: "detached" });
+  check("report: 'Again?' opens the friends list on a clubhouse already showing",
+    (await page.locator('[data-screen="status"][data-friends-open="yes"]').count()) === 1);
+  await page.evaluate(() => sessionStorage.removeItem("melange.friends-open"));
+  helper.setGame("match", true);
+  helper.sync();
+  await see('[data-screen="match"]');
 
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const manifest = await page.evaluate(() => fetch("./manifest.webmanifest").then((r) => r.json()));

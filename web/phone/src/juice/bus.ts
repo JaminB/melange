@@ -18,3 +18,6 @@ export function onAward(f: () => void) {
 export const openShelf = () => dispatchEvent(new Event("melange-shelf"));
 /** Opens the match report card (the latest one). */
 export const openReport = () => dispatchEvent(new Event("melange-report"));
+/** Opens the friends list in the clubhouse ("Again?" on a match report with friends). */
+export const FRIENDS_EVENT = "melange-friends";
+export const openFriends = () => dispatchEvent(new Event(FRIENDS_EVENT));

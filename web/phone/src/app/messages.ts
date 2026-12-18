@@ -94,6 +94,10 @@ export function world(m: Raw): World {
 const place = (v: unknown): [number, number] | null =>
   Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === "number" && Number.isFinite(c)) ? [v[0] as number, v[2] as number] : null;
 
+/** What the app holds before any `things` message (pairing, a resync, out of a match): the one array that means "not heard",
+ *  so "nothing there" (a `things` message with no items) can be told from it. */
+export const NO_THINGS: Thing[] = [];
+
 export function things(m: Raw): Thing[] {
   const out: Thing[] = [];
   for (const t of list(m.items).slice(0, 96)) {

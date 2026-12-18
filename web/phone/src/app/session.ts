@@ -167,7 +167,7 @@ interface Direct {
 const PENDING_MS = 6 * 60_000;
 
 const EMPTY: View = {
-  loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
+  loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: M.NO_THINGS, booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, reveal: null, warm: null, result: null, order: null, answer: null, game: null, power: null,
   social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, presets: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
 };
@@ -544,7 +544,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, presets: null, local: null, arsenal: [],
+      this.set({ link: "ready", paired: true, problem, status: null, things: M.NO_THINGS, booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, presets: null, local: null, arsenal: [],
         power: this.view.power?.ok === false ? null : this.view.power });
       this.book.reset();
       void this.channel?.send({ type: "sync", app: this.o.app });
@@ -602,7 +602,7 @@ export class Session {
         const game = m.game as M.Game;
         if (!["closed", "menu", "lobby", "match"].includes(game)) return;
         const patch: Partial<View> = { status: { game, controller: m.controller === true, message: typeof m.message === "string" ? m.message : "" } };
-        if (game !== "match") Object.assign(patch, { world: null, things: [], booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, reveal: null, result: null, order: null, answer: null, arsenal: [] });
+        if (game !== "match") Object.assign(patch, { world: null, things: M.NO_THINGS, booms: [], terrain: null, turn: null, options: null, puzzle: null, graded: null, reveal: null, result: null, order: null, answer: null, arsenal: [] });
         patch.videoPc = m.video === true;
         this.set(patch);
         this.offered = m.direct === true;

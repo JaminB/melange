@@ -3,6 +3,7 @@
 // drawn from the map and props only (the land, team tokens, bursts, crates), never from a still of the game's video.
 // No DOM, so node --test drives it.
 import { fitBox } from "../app/plan";
+import { NO_THINGS } from "../app/messages";
 import type { Terrain } from "../app/terrain";
 import { landBox } from "../app/terrain";
 import type { View } from "../app/session";
@@ -81,8 +82,8 @@ export class ReportBuilder {
       p.water = w.water;
       p.worms = w.worms.map((x) => ({ x: x.x, z: x.z, colour: w.teams.find((tm) => String(tm.id) === String(x.team))?.colour ?? (Number(x.team) || 0) & 3 }));
     }
-    const crates = view.things.filter((x) => x.kind === "crate");
-    if (view.things.length) p.crates = crates.slice(0, 8).map((x) => ({ x: x.x, z: x.z }));
+    // From every `things` message, empty ones too (the last crate picked up); not from the nothing a resync starts with.
+    if (view.things !== NO_THINGS) p.crates = view.things.filter((x) => x.kind === "crate").slice(0, 8).map((x) => ({ x: x.x, z: x.z }));
     for (const b of view.booms) {
       if (b.n <= this.s.boomSeen) continue;
       p.booms.push({ x: b.x, z: b.z, r: b.r });

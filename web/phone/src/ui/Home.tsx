@@ -1,9 +1,9 @@
 // The clubhouse: home whenever there is no match to play from this phone. Hi, the PC in plain words, one action that
 // fits the moment, then tiles. Every state here has something that can be done; no streaks, dailies or reminders.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { View } from "../app/session";
 import type { Session } from "../app/session";
-import { openReport, openShelf } from "../juice/bus";
+import { FRIENDS_EVENT, openReport, openShelf } from "../juice/bus";
 import { type Kind, Picture } from "../juice/Art";
 import { latestReport } from "../juice/report";
 import { loadShelf } from "../juice/trophies";
@@ -57,6 +57,12 @@ export function Home({ session, view }: { session: Session; view: View }) {
     setFriendsOpen(next);
     try { sessionStorage.setItem(OPEN, next ? "1" : "0"); } catch { /* this screen only */ }
   };
+  // "Again?" on a report card opened over the clubhouse: the list opens here and now (a clubhouse not yet shown reads OPEN).
+  useEffect(() => {
+    const open = () => setFriendsOpen(true);
+    addEventListener(FRIENDS_EVENT, open);
+    return () => removeEventListener(FRIENDS_EVENT, open);
+  }, []);
   const team = knownTeam();
   const pc = pcWords(view);
   const needsHero = !!game && game.state !== "running";
@@ -69,7 +75,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
   const last = loadShelf((() => { try { return localStorage; } catch { return undefined; } })()).last;
   return (
     <>
-      <section class="card clubhouse center" data-screen="status" data-game={game?.state}>
+      <section class="card clubhouse center" data-screen="status" data-game={game?.state} data-friends-open={friends ? "yes" : "no"}>
         <Picture size={state !== "none" ? 60 : 96} kind={pc.art} />
         <h1>{team ? `Hi, ${team}!` : "Hi there!"}</h1>
         <p class={`pc-line ${pc.tone}`} data-pc={pc.tone}><i class="light" aria-hidden="true" />{pc.title}</p>

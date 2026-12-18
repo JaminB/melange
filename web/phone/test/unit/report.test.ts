@@ -1,7 +1,7 @@
 // The match report card: what a match comes to, the average level (below zero counts as 0), and the picture that is shared.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { World } from "../../src/app/messages";
+import { NO_THINGS, type World } from "../../src/app/messages";
 import type { Happening } from "../../src/juice/events";
 import { averageLevel, latestReport, levelWords, onReport, pictureSize, ReportBuilder, reportLines, reportSvg, reportText, setReport } from "../../src/juice/report";
 
@@ -10,7 +10,7 @@ const world = (): World => ({
   worms: [{ id: 0, team: 0, name: "A", x: 1, y: 0, z: 2, hp: 100, active: false }, { id: 4, team: 1, name: "B", x: 8, y: 0, z: 5, hp: 40, active: false }],
   water: null, wind: null,
 });
-const view = (turn: string, extra: any = {}): any => ({ link: "ready", status: { game: "match" }, turn: { turn, phase: "ordering", yours: true, msLeft: 1, at: 0 }, world: world(), things: [], booms: [], local: null, terrain: null, ...extra });
+const view = (turn: string, extra: any = {}): any => ({ link: "ready", status: { game: "match" }, turn: { turn, phase: "ordering", yours: true, msLeft: 1, at: 0 }, world: world(), things: NO_THINGS, booms: [], local: null, terrain: null, ...extra });
 const summary = (turn: string, extra = {}): Happening => ({ type: "summary", turn, dealt: 0, kills: 0, victims: 0, selfHurt: 0, friendHurt: 0, fired: true, arrived: true, level: 3, hitStreak: 0, ...extra });
 
 /** A match of three own turns: 40 damage, a kill with 55, a miss. */
@@ -96,6 +96,23 @@ test("the props: the last positions, the booms (capped) and the crates, with the
   assert.deepEqual(r.props.booms.at(-1), { x: 60, z: 60, r: 1 });
   assert.deepEqual(r.props.crates, [{ x: 4, z: 4 }]);
   assert.deepEqual(r.props.worms.map((w) => w.colour), [0, 1]);
+});
+
+test("a crate picked up leaves the picture; a resync's nothing-heard-yet does not clear the crates", () => {
+  const b = new ReportBuilder();
+  const crate = { id: 1, kind: "crate", x: 4, y: 0, z: 4 };
+  b.observe(view("1:1", { things: [crate, { ...crate, id: 2, x: 8, z: 8 }] }));
+  b.event({ type: "turnStart", turn: "1:1" });
+  b.observe(view("1:1", { things: [crate] }));
+  b.observe(view("1:1", { things: [] }));   // the last one picked up: a things message with no items
+  b.observe(view("1:1", { things: [{ ...crate, id: 3, x: 2, z: 2 }] }));
+  b.observe(view("1:1"));                   // a resync: nothing heard yet
+  assert.deepEqual(b.event({ type: "wipe", won: true })!.props.crates, [{ x: 2, z: 2 }]);
+  const c = new ReportBuilder();
+  c.observe(view("1:1", { things: [crate] }));
+  c.event({ type: "turnStart", turn: "1:1" });
+  c.observe(view("1:1", { things: [] }));
+  assert.deepEqual(c.event({ type: "wipe", won: true })!.props.crates, []);
 });
 
 test("the shared picture is drawn from the map and props only: no video, no still, nothing foreign", () => {

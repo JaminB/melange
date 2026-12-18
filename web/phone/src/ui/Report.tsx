@@ -1,11 +1,12 @@
 // The match report card, opened by itself when a side is wiped out and from the clubhouse afterwards: what the match
 // came to, a picture drawn from the map and props only that can be shared, and the way to play again.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { fit, loadPicks } from "../app/localPicks";
 import type { Session, View } from "../app/session";
 import { levelName } from "../app/text";
 import { pictureSize, RESULT_WORDS, type Report, reportSvg, reportText } from "../juice/report";
 import { Burst } from "../juice/Art";
+import { openFriends } from "../juice/bus";
 import { useLandImage } from "./Orders";
 
 const OPEN = "melange.friends-open";
@@ -43,23 +44,37 @@ export function ReportCard({ session, view, report, close }: { session: Session;
     // With friends: back to the clubhouse with the friends list open, to ask them again.
     try { sessionStorage.setItem(OPEN, "1"); } catch { /* the clubhouse opens as usual */ }
     close();
+    openFriends();   // a clubhouse already on screen opens the list now; one shown later reads OPEN
   };
-  const share = async () => {
-    try {
-      const file = new File([await picturePng(svg, pictureSize(report))], "match-report.png", { type: "image/png" });
-      const text = reportText(report);
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text, title: "Match report" });
-      else {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(file);
-        a.download = file.name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-        setSaid("Picture saved.");
-      }
-    } catch (e) {
-      if ((e as Error)?.name !== "AbortError") setSaid("Could not make the picture.");
+  // The PNG is drawn as soon as the card opens (and again if the picture changes): a share sheet must be opened straight from
+  // the tap, with nothing awaited first, or iOS Safari refuses it.
+  const [file, setFile] = useState<File | null>(null);
+  useEffect(() => {
+    let live = true;
+    setFile(null);
+    picturePng(svg, pictureSize(report)).then(
+      (b) => { if (live) setFile(new File([b], "match-report.png", { type: "image/png" })); },
+      () => { if (live) setSaid("Could not make the picture."); },
+    );
+    return () => { live = false; };
+  }, [svg]);
+  const share = () => {
+    if (!file) return;
+    const text = reportText(report);
+    if (navigator.canShare?.({ files: [file] })) {
+      navigator.share({ files: [file], text, title: "Match report" }).then(() => setSaid(""), (e: unknown) => {
+        const name = (e as Error)?.name;
+        if (name === "NotAllowedError") setSaid("Your phone would not open the share sheet just then. Tap Share again.");
+        else if (name !== "AbortError") setSaid("Could not share the picture.");
+      });
+      return;
     }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    setSaid("Picture saved.");
   };
   return (
     <div class="shelf report" data-screen="report" role="dialog" aria-label="Match report">
@@ -72,7 +87,7 @@ export function ReportCard({ session, view, report, close }: { session: Session;
         {/* The numbers are in the picture only; its words are there too for a screen reader. */}
         <img class="report-pic" data-report-picture src={svgAddress(svg)} alt={`Your match, drawn from the map. ${reportText(report)}`} />
         {report.levels.length > 0 && <p class="note" data-report-levels>Levels: {report.levels.map((l) => (l === 0 ? "below zero" : levelName(l).toLowerCase())).join(", ")}.</p>}
-        <button class="primary" data-action="share-report" onClick={share}>Share the picture</button>
+        <button class="primary" data-action="share-report" disabled={!file} aria-busy={!file} onClick={share}>{file ? "Share the picture" : "Drawing the picture…"}</button>
         {said && <p class="note-line center" role="status">{said}</p>}
         {solo
           ? <button data-action="same-again" disabled={!ready} onClick={again}>Same again</button>
