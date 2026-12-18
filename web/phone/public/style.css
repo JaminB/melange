@@ -46,7 +46,8 @@ main:has([data-screen="match"]) { display: flex; flex-direction: column; min-hei
 [data-screen="orders"] .stage { flex-basis: 150px; }
 /* Between turns the page may scroll: the map keeps a good size under the postcard. */
 .stage.watch { flex-basis: 340px; }
-.stage-map { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+/* Never smaller than the map and all its names, which take a second line on a narrow phone: the page scrolls, then. */
+.stage-map { flex: 1 1 0; min-height: min-content; display: flex; flex-direction: column; }
 .live { margin: 0; position: relative; }
 /* Kept in the page but flat until frames arrive: a video that is not rendered at all may not be decoded (Safari). */
 .live video { display: block; width: 100%; height: 0; background: #000; }
@@ -73,7 +74,7 @@ main:has([data-screen="match"]) { display: flex; flex-direction: column; min-hei
 .auto-video input { width: 22px; height: 22px; flex: none; }
 .views { display: flex; align-items: center; gap: 0; }
 .views button { min-height: 36px; padding: 2px 12px; margin: 0; }
-.map { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+.map { flex: 1 1 0; min-height: min-content; display: flex; flex-direction: column; margin: 0; }
 .map-frame { position: relative; flex: 1 1 0; min-height: 140px; display: flex; }
 /* Out of the flow: the picture takes the frame's size and never sets it, so the map cannot grow itself. */
 .map-frame > svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }

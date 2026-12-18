@@ -1,5 +1,6 @@
 // Several phones at one PC (protocol section 15), with real browsers: the first player lets others in with a code, they play
-// a match together, and a visit leaves the visiting phone's own PC as it was. Run by e2e.mjs, or alone:
+// a match together, and a visit leaves the visiting phone's own PC as it was. The host's party screen has tests of its own in
+// party.mjs, the links and the door in links.mjs. Run by e2e.mjs, or alone:
 //   node web/phone/test/seats.mjs <built app folder> <relay port> [<screenshot folder>]
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +67,7 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
   /** A guest's link from the Camera: asked about once, and nothing is connected to before the yes. */
   const come = async (page, link) => {
     await page.goto(link);
-    await page.see('[data-screen="join-ask"]');
+    await page.see('[data-landing="party"]');
     await page.press('[data-action="join-yes"]');
   };
   const turnOf = async (page) => {   // the whole of one's own turn, as the plan stands
@@ -80,31 +81,12 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await page.gone('[data-juice="reveal"]');
   };
   let ann, sam;
-  try {
-    // -------- the first player: nothing but a small card until somebody is let in
-    ann = await open();
-    await ann.goto(table.owner.link);
-    await ann.see('[data-card="players"]');
-    await ann.press('[data-action="howto-skip"]');
-    check("seats: playing alone looks as before, with one way to add somebody", /Play on your own/.test(await ann.text('[data-card="local"]'))
-      && (await ann.has('[data-action="add-player"]')) && !(await ann.has("[data-seat]")));
-    await ann.shot("01-home-add-a-player");
-
-    // -------- a phone with a PC of its own
-    sam = await open(pushes ? { push: true, permissions: ["notifications"] } : {});
-    await sam.goto(own.link);
-    await sam.see('[data-screen="status"]');
-    await until(async () => (await sam.saved("melange-phone"))?.j !== undefined && own.received.length > 2, "the phone's own PC");
-    await sam.waitForTimeout(700);   // the PC's change to the phone's own join token
-    const ownRoom = (await sam.saved("melange-phone")).r;
-
-    // -------- the code
-    await ann.press('[data-action="add-player"]');
-    await ann.see('[data-screen="add-player"] .qr');
-    const link = await (async () => { await ann.press('[data-action="seat-share"]'); return ann.evaluate(() => window.shared.at(-1).url); })();
-    check("seats: the link is a guest's", /#p=2&.*&g=1$/.test(link) && link.startsWith(app.url));
-    const seen = await ann.evaluate(() => new Promise((ok, no) => {
-      const svg = document.querySelector(".qr").cloneNode(true), img = new Image();
+  /** What a camera reads in the code on the screen, "" while there is none. */
+  const scan = async (page, within = ".small-code") => {
+    const pixels = await page.evaluate((box) => new Promise((ok, no) => {
+      const code = document.querySelector(`${box} .qr`);
+      if (!code) return ok(null);
+      const svg = code.cloneNode(true), img = new Image();
       svg.setAttribute("xmlns", "http://www.w3.org/2000/svg"); svg.setAttribute("width", "480"); svg.setAttribute("height", "480");
       img.onerror = () => no(new Error("the code does not draw"));
       img.onload = () => {
@@ -115,41 +97,70 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
         ok([...x.getImageData(0, 0, 480, 480).data]);
       };
       img.src = `data:image/svg+xml,${encodeURIComponent(svg.outerHTML)}`;
-    }));
-    check("seats: a camera reads the same link from the code", jsQR(new Uint8ClampedArray(seen), 480, 480)?.data === link);
-    const box = await ann.locator(".qr").boundingBox();
-    check("seats: the code is big and the sheet fits the screen", box.width >= 300 && (await ann.narrow())
-      && (await ann.evaluate(() => { const s = document.querySelector('[data-screen="add-player"]'); return s.scrollHeight <= s.clientHeight; })), `${box.width}`);
-    await ann.shot("02-code");
+    }), within);
+    return pixels ? jsQR(new Uint8ClampedArray(pixels), 480, 480)?.data ?? "" : "";
+  };
+  /** The party screen's code for one phone, another one than `last`. */
+  const codeOf = async (page, last = "") => {
+    if (!(await page.has('[data-screen="party"]'))) await page.press('[data-action="open-party"]');
+    let link = "";
+    await until(async () => { link = await scan(page); return link && link !== last; }, "a code");
+    return link;
+  };
+  const says = (page, s, re) => until(async () => re.test(await page.locator(s).first().innerText().catch(() => "")), `${re} in ${s}`);
+  const seatOf = (n) => `.way-seat[data-place="${n}"]`;
+  const picks = (name) => ann.locator(`[data-pick^="${name}:"]`).allInnerTexts().then((all) => all.join());
+  try {
+    ann = await open();
+    await ann.goto(table.owner.link);
+    await ann.see('[data-door="party"]');
+    await ann.press('[data-action="howto-skip"]');
 
-    // -------- the guest: straight in, the name, the waiting room
+    // -------- a phone with a PC of its own
+    sam = await open(pushes ? { push: true, permissions: ["notifications"] } : {});
+    await sam.goto(own.link);
+    await sam.see('[data-screen="status"]');
+    await until(async () => (await sam.saved("melange-phone"))?.j !== undefined && own.received.length > 2, "the phone's own PC");
+    await sam.waitForTimeout(700);   // the PC's change to the phone's own join token
+    const ownRoom = (await sam.saved("melange-phone")).r;
+
+    // -------- the code
+    const link = await codeOf(ann);
+    check("seats: the code's link is a guest's", /#p=2&.*&g=1$/.test(link) && link.startsWith(app.url), link.slice(0, 40));
+    await ann.press('[data-action="big-code"]');
+    await ann.see('[data-screen="invite"] .qr');
+    const box = await ann.locator('[data-screen="invite"] .qr').boundingBox();
+    const whole = await ann.evaluate(() => [...document.querySelectorAll('[data-screen="invite"] .qr, [data-screen="invite"] button')].every((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+    check("seats: the big code is big, and the sheet fits the screen", box.width >= 300 && whole && (await ann.narrow()), `${box.width} ${whole}`);
+    await ann.shot("01-big-code");
+    await ann.press('[data-action="invite-done"]');
+
+    // -------- the guest: straight in, the name, the table
     const heard = logs.length;
     await sam.goto(link);
-    await sam.see('[data-screen="join-ask"]');
+    await sam.see('[data-landing="party"]');
     await sam.waitForTimeout(800);
     check("join: a link opened from outside asks first, and connects to nothing", !logs.slice(heard).some((l) => l.startsWith("guest")) && (await sam.saved("melange-visit")) === null && !sam.url().includes("#"));
-    await sam.shot("22-join-this-game");
     await sam.press('[data-action="join-no"]');
     await sam.see('[data-screen="status"]');
     check("join: No, and their own PC is there", (await sam.saved("melange-phone")).r === ownRoom && (await sam.saved("melange-visit")) === null);
     await come(sam, link);
     await sam.see('[data-screen="name"]');
-    await ann.gone('[data-screen="add-player"]');
-    await ann.see("[data-came-in]");
-    check("seats: the code closes by itself when somebody is in", /Player 2 is in!/.test(await ann.text("[data-came-in]")));
-    await ann.shot("03-somebody-is-in");
-    await sam.shot("04-guest-name");
+    await says(ann, seatOf(1), /Player 2/);
+    await sam.shot("02-guest-name");
     await sam.locator(".name-input").fill("Sam");
     await sam.press('[data-action="name-ok"]');
-    await sam.see('[data-screen="waiting-room"]');
-    await ann.see('[data-came-in="Sam"]');
-    check("seats: 'Sam is in!' on the first phone, 'You're in, Sam!' on the guest's", /Sam is in!/.test(await ann.text("[data-came-in]")) && /You're in, Sam!/.test(await sam.text('[data-screen="waiting-room"]')));
+    await sam.see('[data-screen="table"]');
+    await ann.locator(`[data-came-in="Sam"]`).waitFor({ state: "attached" });
+    check("seats: 'Sam is in!' on the first phone, 'You're in, Sam!' on the guest's", /Sam is in!/.test(await ann.locator("[data-came-in]").textContent()) && /You're in, Sam!/i.test(await sam.text('[data-screen="table"]')));
     check("guest: the address holds no secrets", !sam.url().includes("#"));
     check("guest: the screen stays on while waiting", await sam.evaluate(() => window.awake));
-    const ownersThings = '[data-card="local"], [data-card="players"], [data-action="game-power"], [data-action="host"], [data-action="open-friends"], [data-action="settings"], [data-action="local-end"], [data-card="table-talk"]';
-    check("guest: none of the first player's things", !(await sam.has(ownersThings)));
-    await sam.shot("05-guest-waiting-room");
-    await ann.shot("06-home-sam-is-in");
+    const ownersThings = ["local-start", "open-party", "open-net", "deal-more", "more-choices", "let-in", "not-them", "seat-remove", "remove-all", "close-party", "players", "again", "game-power", "open-friends", "settings", "local-end"]
+      .map((a) => `[data-action="${a}"]`).concat(".small-code").join();
+    check("guest: none of the first player's things", !(await sam.has(ownersThings)) && (await ann.has(ownersThings)));
+    await sam.see('[data-card="table-talk"]');
+    check("guest: Table talk is theirs as well as the first player's", await ann.has('[data-card="table-talk"]'));
+    await sam.shot("03-guest-at-the-table");
     await sam.press('[data-action="warm-up"]');
     await sam.see('[data-screen="warmup"] [data-screen="puzzle"]');
     check("guest: the warm-up works while waiting", true);
@@ -161,20 +172,19 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await sam.see('[data-screen="status"]');
     await sam.see('[data-card="visit"]');
     check("guest: their own PC is as it was", (await sam.saved("melange-phone")).r === ownRoom && own.hellos.filter((h) => h.pair).length === paired && own.hellos.length > 1);
-    await sam.shot("07-own-pc-with-a-visit");
+    await sam.shot("04-own-pc-with-a-visit");
     await sam.press('[data-action="to-visit"]');
-    await sam.see('[data-screen="waiting-room"]');
+    await sam.see('[data-screen="table"]');
     await sam.reload();
-    await sam.see('[data-screen="waiting-room"]');
-    check("guest: the app opens on the visit while there is one", /Sam/.test(await sam.text('[data-screen="waiting-room"] h1')));
+    await sam.see('[data-screen="table"]');
+    check("guest: the app opens on the visit while there is one", /You're in, Sam!/i.test(await sam.text('[data-screen="table"] h1')));
     await until(() => table.guests[0]?.online, "the guest to be back");
+    await says(ann, seatOf(1), /Sam\s+In/);
 
     // -------- just the two of them
-    await ann.press('[data-action="came-in-ok"]');
-    await ann.press('[data-action="local-change"]');
-    check("start: nobody else is a choice, and four teams the most", (await ann.locator('[data-pick^="opponents:"]').allInnerTexts()).join() === "Just us,1,2"
-      && !(await ann.has('[data-pick^="skill:"]')));
-    await ann.shot("08-play-together", true);
+    await ann.press('[data-action="more-choices"]');
+    await ann.press('[data-pick="opponents:0"]');
+    check("start: nobody else is a choice, and four teams the most", (await picks("opponents")) === "Just us,1,2" && !(await ann.has('[data-pick^="skill:"]')), await picks("opponents"));
     await ann.press('[data-action="local-start"]');
     await ann.see('.banner.yours[data-phase="ordering"]');
     check("start: with the guest, and no opponents", table.starts[0].opponents === 0 && table.starts[0].guests.join() === String(table.guests[0].seat), JSON.stringify(table.starts[0]));
@@ -186,15 +196,15 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     const samSees = await sam.locator("#app").innerText();
     check("turns: nothing of one player's order or level on the other phone", !/Bazooka|Plan saved|Legend|Level \d/.test(samSees) && !(await sam.has('[data-graded], [data-screen="result"], .stop, .aim'))
       && guest.orders.length === 0 && guest.answers.length === 0);
-    await sam.shot("09-guest-watches", true);
+    await sam.shot("05-guest-watches", true);
     table.next();
     await sam.see('.banner.yours[data-phase="ordering"]');
     await ann.see('[data-banner="other"]');
     await until(async () => /Sam's turn/.test(await ann.text(".banner")), "Sam's name on the first phone");
     check("turns: and by the guest's name on the first one", true);
     await ann.gone('[data-juice="line"]', 30000);
-    await ann.shot("10-owner-in-sams-turn", true);
-    await sam.shot("11-guest-turn");
+    await ann.shot("06-owner-in-sams-turn", true);
+    await sam.shot("07-guest-turn");
     check("turns: the guest's order screen fits", await sam.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
     await turnOf(sam);
     check("turns: the guest's move reached the PC over their own link", guest.answers[0]?.uci === "e2e4" && guest.orders.at(-1)?.weapon === "bazooka" && table.owner.answers.length === 1);
@@ -214,48 +224,45 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     check("guest: nothing in the match ends it or touches the game", !(await sam.has(ownersThings)) && (await sam.has('[data-action="leave-seat"]')));
     check("layout: no sideways scrolling", (await sam.narrow()) && (await ann.narrow()));
     table.end();
-    await sam.see('[data-screen="waiting-room"]');
-    await ann.see('[data-card="local"]');
+    await sam.see('[data-screen="table"]');
+    await ann.see('[data-card="again"]');
 
     // -------- an iPhone's browser tab: the owner's link explains how to install, a guest's just works
     const mia = await open({ userAgent: IPHONE });
     await mia.goto(app.url);
     await mia.see('[data-screen="install"]');
-    await mia.shot("12-iphone-install");
-    await ann.press('[data-action="add-player"]');
-    await ann.see('[data-screen="add-player"] .qr');
-    await ann.evaluate(() => { navigator.share = undefined; });
-    await ann.press('[data-action="seat-share"]');
-    await ann.see("[data-share-said]");
-    const second = await ann.evaluate(() => window.shared.at(-1).copied);
-    check("seats: with no share sheet the link is copied, and that is said", second !== link && /#p=2&.*&g=1$/.test(second) && /Copied/.test(await ann.text("[data-share-said]")));
+    await mia.shot("08-iphone-install");
+    const second = await codeOf(ann, link);
     await come(mia, second);
     await mia.see('[data-screen="name"]');
     check("iphone: a guest's link works in the browser tab", true);
     await mia.press('[data-action="name-skip"]');
-    await mia.see('[data-screen="waiting-room"]');
-    check("guest: one with no name is told what the others see", /You're Player 3/.test(await mia.text("[data-label]")));
+    await mia.see('[data-screen="table"]');
+    const called = `Player ${table.guests[1].seat + 1}`;   // as the fake PC numbers them; the real one's numbers are in seats-real.mjs
+    check("guest: one with no name is told what the others see", (await mia.text("[data-label]")) === `You're ${called} until you add a name.`, await mia.text("[data-label]"));
     check("iphone: with no PC of its own there is nothing to go back to, only Leave", !(await mia.has('[data-action="own-pc"]')) && (await mia.has('[data-action="leave-seat"]')));
     await mia.reload();
-    await mia.see('[data-screen="waiting-room"]');
+    await mia.see('[data-screen="table"]');
     check("iphone: and it opens on the visit again, with the name not asked twice", !(await mia.has('[data-screen="name"]')));
 
-    // -------- three people and more: names, opponents, who sits out
-    await ann.see('[data-seat="2"]');
-    await until(() => table.guests.every((g) => g.online), "both guests");
-    check("seats: somebody with no name is still told apart", /Player 3/.test(await ann.text('[data-seat="2"]')));
-    check("start: three people leave room for one opponent", (await ann.locator('[data-pick^="opponents:"]').allInnerTexts()).join() === "Just us,1" || (await ann.press('[data-action="local-change"]'), (await ann.locator('[data-pick^="opponents:"]').allInnerTexts()).join() === "Just us,1"));
-    await ann.press('[data-seat="2"] .seat-pick');
+    // -------- three people, and one of them sits out
+    await until(() => table.guests.length === 2 && table.guests.every((g) => g.online), "both guests");
+    await says(ann, seatOf(2), new RegExp(`${called}\\s+In`));
+    check("seats: somebody with no name is still told apart", (await ann.text(seatOf(2))).includes(called) && /Sam/.test(await ann.text(seatOf(1))));
+    await ann.press('[data-action="more-choices"]');
+    check("start: three people leave room for one opponent", (await picks("opponents")) === "Just us,1", await picks("opponents"));
+    await ann.press(`${seatOf(2)} .way-sit`);
+    await says(ann, seatOf(2), /Sits out/);
     await ann.press('[data-pick="opponents:2"]');
-    check("start: unticked, and two opponents fit again, with worms for four teams", (await ann.locator('[data-pick^="worms:"]').allInnerTexts()).join() === "1,2,3,4"
-      && /You and Sam · 2 opponents/.test(await ann.text("[data-local-picks]")), await ann.text("[data-local-picks]"));
-    await ann.shot("13-who-is-playing", true);
+    check("start: one sits out, and two opponents fit again, with worms for four teams", (await picks("worms")) === "1,2,3,4" && /^You and Sam, and 2 computer teams/.test(await ann.text("[data-who-plays]")), `${await picks("worms")} ${await ann.text("[data-who-plays]")}`);
+    await mia.see("[data-sits-out]");
+    await ann.shot("09-who-is-playing", true);
     await ann.press('[data-action="local-start"]');
     await ann.see('.banner.yours[data-phase="ordering"]');
-    check("start: two people against two", table.starts[1].opponents === 2 && table.starts[1].guests.join() === "1" && table.match.teams.length === 4, JSON.stringify(table.starts[1]));
+    check("start: two people against two", table.starts[1].opponents === 2 && table.starts[1].guests.join() === String(table.guests[0].seat) && table.match.teams.length === 4, JSON.stringify(table.starts[1]));
     await mia.see('[data-hint="watching"]');
     check("guest: one who sits out watches, and is told so", !(await mia.has('[data-offer], [data-action="plan-ahead"]')));
-    await mia.shot("14-guest-sits-out", true);
+    await mia.shot("10-guest-sits-out", true);
     await turnOf(ann);
     table.next();
     await turnOf(sam);
@@ -264,58 +271,57 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await until(async () => /Harkonnen's turn/.test(await sam.text(".banner")) && /Harkonnen's turn/.test(await ann.text(".banner")), "the computer's team by name");
     check("turns: then the computer's team, by its name, on both", true);
     table.end();
-    await ann.see('[data-card="players"]');
+    await ann.see('[data-card="again"]');
 
-    // -------- leaving, and being removed
-    await mia.see('[data-screen="waiting-room"]');
+    // -------- leaving
+    await ann.press('[data-action="open-party"]');
+    await ann.see(seatOf(2));
+    await mia.see('[data-screen="table"]');
     await mia.press('[data-action="leave-seat"]');
     await mia.see('[data-screen="confirm-leave"]');
-    await mia.shot("15-guest-leave");
+    await mia.shot("11-guest-leave");
     await mia.press('[data-action="confirm-leave"]');
     await mia.see('[data-screen="install"]');
-    await ann.gone('[data-seat="2"]');
+    await ann.gone(seatOf(2));
     check("leave: the seat is free, and nothing of the visit is kept", table.guests.length === 1 && (await mia.saved("melange-visit")) === null
       && (await mia.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("visit.")).length)) === 0);
-    // -------- the same again with somebody missing: asked, not quietly another match
-    table.next_ = table.starts.length;
-    await sam.close();
-    await ann.see('[data-seat="1"][data-online="no"]');
-    check("again: the line says who plays now", /Play on your own/.test(await ann.text('[data-card="local"]')));
-    await ann.press('[data-action="local-start"]');
-    await ann.see('[data-screen="confirm-without"]');
-    check("again: Sam is not there, and that is asked about", /Sam isn't connected\. Start without them\?/.test(await ann.text('[data-screen="confirm-without"]')) && table.starts.length === table.next_);
-    await ann.shot("23-without-sam");
-    await ann.press('[data-action="cancel-without"]');
-    check("again: No starts nothing", table.starts.length === table.next_ && (await ann.has('[data-action="local-start"]')));
-    sam = await reopen(sam);
-    await ann.see('[data-seat="1"][data-online="yes"]');
-    await sam.see('[data-screen="waiting-room"]');
 
-    await ann.press('[data-action="seat-remove"]');
+    // -------- the app closed on a guest's phone, and opened again
+    await sam.close();
+    await says(ann, seatOf(1), /Not connected/);
+    check("away: the seat says so, and they are not counted in", /^Just you/.test(await ann.text("[data-who-plays]")), await ann.text("[data-who-plays]"));
+    sam = await reopen(sam);
+    await sam.see('[data-screen="table"]');
+    await says(ann, seatOf(1), /Sam\s+In/);
+    check("away: the app opened again is back in, with nothing scanned and no name asked", /^You and Sam/.test(await ann.text("[data-who-plays]")) && table.guests.length === 1);
+
+    // -------- being removed
+    await ann.press(`${seatOf(1)} [data-action="seat-remove"]`);
     await ann.see('[data-screen="confirm-remove"]');
-    await ann.shot("16-remove");
     await ann.press('[data-action="cancel-remove"]');
-    check("remove: only after a yes", table.guests.length === 1);
-    await ann.press('[data-action="seat-remove"]');
+    await ann.gone('[data-screen="confirm-remove"]');
+    check("remove: only after a yes", table.guests.length === 1 && !table.owner.received.some((m) => m.type === "seat.remove"));
+    await ann.press(`${seatOf(1)} [data-action="seat-remove"]`);
     await ann.press('[data-action="confirm-remove"]');
     await sam.see('[data-screen="visit-over"]');
     check("remove: said plainly on the guest's phone", /not in this game any more/.test(await sam.text('[data-screen="visit-over"]')));
-    await sam.shot("17-guest-removed");
+    await sam.shot("12-guest-removed");
     await sam.press('[data-action="visit-end"]');
     await sam.see('[data-screen="status"]');
     check("remove: back to their own PC, still paired, with nothing of the visit left", (await sam.saved("melange-phone")).r === ownRoom && !(await sam.has('[data-card="visit"]'))
       && (await sam.saved("melange-visit")) === null && own.hellos.filter((h) => h.pair).length === paired);
-    check("remove: the first player is on their own again", !(await ann.has("[data-seat]")) && /Play on your own/.test(await ann.text('[data-card="local"]')));
+    await ann.gone(seatOf(1));
+    check("remove: the first player is on their own again", /^Just you/.test(await ann.text("[data-who-plays]")) && table.guests.length === 0);
 
-    // -------- codes that are no good, and a game that is too old
+    // -------- codes that are no good
     const late = await open();
     await come(late, link);
     await late.see('[data-screen="visit-over"]');
     check("codes: a used one says so, in words for a guest", /run out, or somebody else used it/.test(await late.text('[data-screen="visit-over"]')));
-    await late.shot("18-guest-used-code");
+    await late.shot("13-guest-used-code");
     await late.press('[data-action="visit-rescan"]');
     await late.see('[data-screen="connect"]');
-    await late.shot("19-guest-scan");
+    await late.shot("14-guest-scan");
 
     // -------- the app's own scanner goes straight in; leaving takes the push address back from a PC that keeps the room
     const pia = await open(pushes ? { push: true, permissions: ["notifications"] } : {});
@@ -323,17 +329,14 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     if (pushes) await pia.addInitScript(() => localStorage.setItem("test.permission", "granted"));
     await pia.goto(app.url);
     await pia.see('[data-screen="connect"]');
-    await ann.press('[data-action="add-player"]');
-    await ann.see('[data-screen="add-player"] .qr');
-    await ann.press('[data-action="seat-share"]');
-    const third = await ann.evaluate(() => window.shared.at(-1).copied);
+    const third = await codeOf(ann, second);
     await pia.press('[data-action="paste"]');
     await pia.locator("#link").fill(third);
     await pia.press('button[type="submit"]');
     await pia.see('[data-screen="name"]');
-    check("join: a code read in the app goes straight in", !(await pia.has('[data-screen="join-ask"]')));
+    check("join: a code read in the app goes straight in", !(await pia.has("[data-landing]")));
     await pia.press('[data-action="name-skip"]');
-    await pia.see('[data-screen="waiting-room"]');
+    await pia.see('[data-screen="table"]');
     let rang = 0;
     const room = table.guests.at(-1).helper;
     if (pushes) {
@@ -351,31 +354,28 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
       await pia.see('[data-screen="connect"]');
       table.clings = false;
     }
-    const invites = table.invites + 1;
 
-    // -------- Cancel while the code is still on its way: it opens nothing when it comes
-    table.slowMs = 1200;
-    await ann.press('[data-action="add-player"]');
-    await ann.see('[data-screen="add-player"] .spinner');
-    await ann.press('[data-action="seat-cancel"]');
-    await ann.waitForTimeout(2500);
-    check("codes: cancelled while it was coming, it stays away", !(await ann.has('[data-screen="add-player"]')));
-    table.slowMs = 0;
-    await ann.press('[data-action="add-player"]');
-    await ann.see('[data-screen="add-player"] .qr');
-    await ann.press('[data-action="seat-cancel"]');
-    await ann.gone('[data-screen="add-player"]');
+    // -------- away from the party while its code is still on its way: it opens nothing when it comes
+    const fourth = await codeOf(ann, third);
+    await ann.press('[data-action="party-back"]');
+    await ann.see('[data-door="party"]');
+    await until(() => table.owner.received.at(-1)?.type === "seat.cancel", "the code to be taken back");
+    const invites = table.invites, sent = () => table.owner.received.map((m) => m.type);
+    Object.assign(table, { slowMs: 1200, codeMs: 2500 });   // this PC makes the late code in spite of the Cancel before it: it must not last
+    await ann.press('[data-action="open-party"]');
+    await ann.see('[data-code="coming"]');
+    await until(() => sent().lastIndexOf("seat.invite") > sent().lastIndexOf("seat.cancel"), "the question for a code");
+    await ann.press('[data-action="party-back"]');
+    await until(() => table.invites > invites, "the late code");
     await ann.waitForTimeout(800);
-    check("codes: Cancel closes it and tells the PC", !(await ann.has('[data-screen="add-player"]')) && table.owner.received.some((m) => m.type === "seat.cancel") && table.invites >= invites);
-    table.codeMs = 1500;
-    await ann.press('[data-action="add-player"]');
-    await ann.see("[data-code-note]");
-    check("codes: one that ran out offers another", /has run out/.test(await ann.text("[data-code-note]")));
-    await ann.shot("20-code-ran-out");
+    check("codes: left while one was coming, it stays away, and the PC is told", !(await ann.has('[data-screen="party"], [data-screen="invite"], .qr')) && sent().lastIndexOf("seat.cancel") > sent().lastIndexOf("seat.invite"));
+    table.slowMs = 0;
+
+    // -------- one that runs out with nobody in: the next one is there by itself
+    const fifth = await codeOf(ann, fourth);
     table.codeMs = 300_000;
-    await ann.press('[data-action="seat-again"]');
-    await ann.see('[data-screen="add-player"] .qr');
-    await ann.press('[data-action="seat-cancel"]');
+    const sixth = await codeOf(ann, fifth);
+    check("codes: one that ran out is followed by another, with nothing tapped", sixth !== fifth && /#p=2&/.test(sixth) && !(await ann.has("[data-code-note]")));
     if (pushes) {
       const before = pushes.got.length;
       await ann.waitForTimeout(Math.max(0, rang + 20_500 - Date.now()));   // the relay rings a room once in 20 s at most
@@ -391,8 +391,8 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     table.can = false;
     table.tell();
     await ann.see('[data-seats="old"]');
-    check("old game: what to do is said, and nothing is offered", /Update Melange/.test(await ann.text('[data-card="players"]')) && !(await ann.has('[data-action="add-player"]')));
-    await ann.shot("21-old-game");
+    check("old game: what to do is said, and nothing is offered", /Update Melange/.test(await ann.text('[data-seats="old"]')) && !(await ann.has('[data-action="invite"], [data-action="send-link"], .qr')));
+    await ann.shot("15-old-game");
   } catch (e) {
     check("seats run", false, String(e.message ?? e).split("\n").slice(0, 3).join(" | "));
     await ann?.shot("fail-first-player").catch(() => {});

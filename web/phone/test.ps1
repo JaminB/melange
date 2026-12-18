@@ -1,8 +1,9 @@
 # Phone app tests.
 #   .\web\phone\test.ps1                 vectors check, relay room tests, app unit tests
 #   .\web\phone\test.ps1 -E2E            ...then a full turn in headless Edge at phone size against a local relay and the
-#                                        fake helper (needs `npm ci --ignore-scripts` in relay\); screenshots in test\out\shots
-#   .\web\phone\test.ps1 -Full           ...then the same with the real Melange.exe --phone against a fake game: a test-only
+#                                        fake helper (needs `npm ci --ignore-scripts` in relay\); screenshots in test\out\shots.
+#                                        Then party.mjs (the host's party screen) and links.mjs (links, the door, a guest's table)
+#   .\web\phone\test.ps1 -Full           ...those two, then the turn with the real Melange.exe --phone against a fake game: a test-only
 #                                        build in build\phone-e2e (needs the C++ build tools); screenshots in test\out\full.
 #                                        Then invites.mjs: two such PCs and two phones (protocol section 11), and
 #                                        seats-real.mjs: one PC and several phones (section 15).
@@ -34,6 +35,13 @@ if ($E2E -or $Full) {
 if ($E2E) {
     & $node (Join-Path $here "test\e2e.mjs") $dist $Port (Join-Path $out "shots")
     if ($LASTEXITCODE) { $fail++ }
+}
+if ($E2E -or $Full) {
+    # The party on the host's phone, then the links, the door and the guest's side of it: each against the fake helper.
+    foreach ($name in "party", "links") {
+        & $node (Join-Path $here "test\$name.mjs") $dist $Port (Join-Path $out "shots\$name")
+        if ($LASTEXITCODE) { $fail++ }
+    }
 }
 if ($Full) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

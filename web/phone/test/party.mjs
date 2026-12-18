@@ -1,6 +1,6 @@
 // The front page and the party screen (protocol section 15, "A link for the whole party" and "The table"), with real browsers,
 // the real relay and the fake helper of fake-helper.mjs. People who are only there to be seen are made up here (`ghost`).
-//   node web/phone/test/party.mjs <built app folder> <relay port> [<screenshot folder>]
+//   node web/phone/test/party.mjs <built app folder> <relay port> [<screenshot folder> [<the chat's>]]
 // Pictures of every state at 320, 390 and 430 px wide; nothing may be wider than the screen in any of them.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -21,8 +21,8 @@ const ghost = (name, patch = {}) => {
     helper: { team: null, waiting: false, worms: [], push: no, stop: no, sync: no, begin: no, hurt: no, sendTurn: no, setGame: no, revoke: async () => {} }, ...patch };
 };
 
-export async function partyTests({ browser, relay, dist, shots, check, watch, phone: PHONE }) {
-  mkdirSync(shots, { recursive: true });
+export async function partyTests({ browser, relay, dist, shots, chatShots = shots, check, watch, phone: PHONE }) {
+  for (const folder of [shots, chatShots]) mkdirSync(folder, { recursive: true });
   const app = await serve(dist), logs = [], contexts = [], tables = [], wide = [], taken = [];
   const until = async (what, label, ms = 15_000) => {
     for (const end = Date.now() + ms; Date.now() < end;) { if (await what()) return; await new Promise((r) => setTimeout(r, 50)); }
@@ -52,7 +52,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
           await page.setViewportSize({ width, height });
           await page.setViewportSize({ width, height: Math.max(height, await page.evaluate(() => document.documentElement.scrollHeight)) });
           if (!(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))) wide.push(`${name} at ${width}`);
-          await page.screenshot({ path: join(shots, `${name}-${width}.png`) });
+          await page.screenshot({ path: join(name.startsWith("chat-") ? chatShots : shots, `${name}-${width}.png`) });
         }
         await page.setViewportSize(PHONE.viewport);
       },
@@ -114,6 +114,21 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     t.knocks.push(g);
     t.tell();
     return g;
+  };
+  /** `g` is drawn as Zed and is `real` by the time Let in is tapped: nobody comes in, and the row says so. */
+  const changes = async (page, t, g, real, where) => {
+    g.name = "Zed"; t.tell();
+    const row = `[data-knock="${g.seat}"]`;
+    await page.says(row, /Zed is at the door!/);
+    g.name = real;
+    await page.press(`${row} [data-action="let-in"]:not([disabled])`);
+    await page.see(`${row} [data-knock-changed]`);
+    t.tell();
+    await page.says(row, new RegExp(`${real} is at the door!`));
+    const rests = await page.locator(`${row} [data-action="let-in"]`).isDisabled(), asked = t.got("seat.admit").at(-1);
+    check(`changed name, ${where}: the name that was tapped is sent, nobody is let in, and the row says the new one and rests`, asked.seat === g.seat && asked.label === "Zed" && !t.guests.includes(g) && rests
+      && (await page.text(`${row} [data-knock-changed]`)) === "Their name has just changed. Look again before you let them in." && !(await page.has("[data-seat-note]")), JSON.stringify([asked, rests]));
+    await page.see(`${row} [data-action="let-in"]:not([disabled])`);
   };
   const sit = (t, ...all) => { t.guests = all; t.tell(); };
   const seatText = (page, n) => page.locator(`.way-seat[data-place="${n}"]`).first().innerText();
@@ -273,10 +288,18 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     const alex = knock(t, "Alex");
     await ann.says('[data-action="players"]', /1 at the door/);
     await ann.shot("11-match-players-button");
+    const over = [];
+    for (const width of [320, 390, 430]) {
+      await ann.setViewportSize({ width, height: 640 });
+      over.push(await ann.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll(".legend")].map((e) => e.getBoundingClientRect().bottom)) - document.querySelector(".stage").nextElementSibling.getBoundingClientRect().top)));
+    }
+    await ann.setViewportSize(PHONE.viewport);
+    check("match: the names under the map are over nothing, at any width", (await ann.locator(".legend").count()) === 4 && over.every((px) => px <= 0), over.join());
     await ann.press('[data-action="players"]');
     await ann.see('[data-screen="players"]');
     check("match: who is in, connected or not", /Sam\s+Connected/.test(await ann.text('[data-screen="players"]')) && /Robin\s+Connected/.test(await ann.text('[data-screen="players"]')));
     await ann.shot("12-match-players");
+    await changes(ann, t, alex, "Alex", "behind Players");
     await ann.press('[data-action="let-in"]');
     await ann.see(`[data-screen="players"] [data-seat="${alex.seat}"]`);
     check("match: somebody at the door can be let in to watch", t.guests.length === 3);
@@ -374,14 +397,38 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ready();
     await ann.evaluate((b) => document.querySelector(b).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })), button);
     await new Promise((r) => setTimeout(r, 300));
-    check("door: nor when the card has rested by then", t.got("seat.admit").length === asked && t.guests.length === 1);
+    check("door: nor when the card has rested by then, and it says why", t.got("seat.admit").length === asked && t.guests.length === 1 && /Look again/.test(await ann.text(`[data-knock="${kim.seat}"]`)));
+    await ready();
     seen = await cards();
+    // Looked at from inside the page, at the moment the card is put there and again when it takes taps: a busy PC may need
+    // longer than the card rests to ask from here.
+    await ann.evaluate((known) => {
+      const look = () => Object.fromEntries([...document.querySelectorAll("[data-knock]")].map((c) => [c.dataset.knock, { top: Math.round(c.offsetTop), off: [...c.querySelectorAll("button")].every((b) => b.disabled) }]));
+      const gone = () => !!document.querySelector("[data-knock-gone]");
+      window.comes = new Promise((ok) => {
+        let first = null, at = 0;
+        const eye = new MutationObserver(() => {
+          const now = look(), who = Object.keys(now).find((n) => !known.includes(n));
+          if (!who) return;
+          if (!first) { first = { cards: now, gone: gone() }; at = performance.now(); }
+          if (now[who].off) return;
+          eye.disconnect();
+          ok({ first, last: { cards: now, gone: gone() }, rested: Math.round(performance.now() - at) });
+        });
+        eye.observe(document.body, { subtree: true, childList: true, attributes: true });
+      });
+    }, Object.keys(seen));
     const pip = knock(t, "Pip");
     await ann.see(`[data-knock="${pip.seat}"]`);
-    const after = await cards();
-    check("door: who comes takes the free place, and moves nobody", [kim, away].every((g) => after[g.seat].top === seen[g.seat].top) && after[pip.seat].top < after[kim.seat].top && after[pip.seat].off && !(await ann.has("[data-knock-gone]")), JSON.stringify([seen, after]));
+    const came = await Promise.race([ann.evaluate(() => window.comes), new Promise((r) => setTimeout(r, 15_000, null))]);
+    check("door: who comes takes the free place, and moves nobody", !!came && [came.first, came.last].every(({ cards: c, gone }) => [kim, away].every((g) => c[g.seat].top === seen[g.seat].top) && c[pip.seat].top < c[kim.seat].top && !gone), JSON.stringify([seen, came]));
+    check("door: and their card takes no tap at first", !!came && came.first.cards[pip.seat].off && came.rested > 450, JSON.stringify(came));
     await until(() => t.guests.length === 1, "the first one in");
-    t.knocks = t.knocks.filter((k) => k === kim);
+    await changes(ann, t, kim, "Kim", "on the party screen");
+    await ann.shot("48-name-has-changed");
+    t.knocks = []; t.tell();
+    await until(async () => !(await ann.has("[data-knock], [data-knock-gone]")), "nobody at the door");
+    t.knocks = [kim];
     t.guests.push(ghost("Alexandra-Louise", { ready: true }), ghost("Bo"));
     t.tell();
     await ann.see("[data-seats-full]");
@@ -395,6 +442,8 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.see('[data-seats-full="away"]');
     check("full: somebody who isn't here can make room", /All seats are taken\. Bo isn't here\./.test(await ann.text("[data-seats-full]")) && /Let in instead of Bo/.test(await ann.text('[data-action="let-in"]')));
     await ann.shot("19-full-somebody-away");
+    await changes(ann, t, kim, "Kim", "instead of somebody");
+    check("full: and Bo has kept the seat", t.guests.includes(bo) && t.got("seat.admit").at(-1).instead === bo.seat);
     await ann.press('[data-action="let-in"]');
     await until(() => t.guests.some((g) => g.name === "Kim"), "Kim to be in");
     check("full: in one step", !t.guests.includes(bo) && t.got("seat.admit").at(-1).instead === bo.seat && t.got("seat.remove").length === 0);
@@ -438,6 +487,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.shot("23-remove-everybody");
     await ann.press('[data-action="confirm-remove-all"]');
     await until(() => t.guests.length === 0, "everybody to be gone");
+    await ann.gone('[data-action="remove-all"]');
     check("remove everybody: all of them, and the party stays", (await ann.has('[data-screen="party"]')) && !(await ann.has('[data-action="remove-all"]')));
 
     // -------- going away, and closing it
@@ -449,6 +499,8 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     knock(t, "Pat");
     await ann.see("[data-knock]");
     await ann.shot("24-knock-on-home");
+    await changes(ann, t, t.knocks[0], "Pat", "on the front page");
+    check("back: the party screen has the row, with what it says", await ann.has('[data-screen="party"] [data-knock-changed]'));
     await ann.press('[data-action="let-in"]');
     await ann.see('[data-screen="party"]');
     check("back: a knock is heard on the front page too, and leads to the party", await until(() => t.guests.length === 1, "Pat to be in").then(() => true));
@@ -475,9 +527,41 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.see(".small-code .qr");
     const push = t.owner.push;
     const twist = (change) => { t.owner.push = (m) => push(m.type === "seats" ? change(m) : m); t.tell(); };
-    twist((m) => (m.code ? { ...m, code: { ...m.code, qr: [] } } : m));
+    // The PC's own picture of the code is not looked at: this one is of something else.
+    const drawn = await scan(ann, ".small-code");
+    twist((m) => (m.code ? { ...m, code: { ...m.code, qr: m.code.qr.map((row) => [...row].reverse().join("")) } } : m));
+    await new Promise((r) => setTimeout(r, 300));
+    check("code: it is drawn here from the link, not from the PC's picture", /#p=2&.*&g=1$/.test(drawn) && (await scan(ann, ".small-code")) === drawn);
+    t.owner.push = push; t.tell();
+    // Drawing fails on this phone, so the next code has no picture.
+    await ann.evaluate(() => { const real = Array.from; window.draws = () => { Array.from = real; }; Array.from = (a, ...rest) => { if (Object.getPrototypeOf(a) === Object.prototype && a.length >= 21) throw new Error("no"); return real.call(Array, a, ...rest); }; });
+    await ann.press('[data-action="party-back"]');
+    await ann.press('[data-action="open-party"]');
     await ann.says(".code-box", /Send them the link instead\./);
+    check("code: one that cannot be drawn says to send the link, which is there", await ann.locator('[data-action="send-link"]').isEnabled());
     await ann.shot("26-code-cannot-be-drawn");
+    await ann.evaluate(() => window.draws());
+    await ann.press('[data-action="party-back"]');
+    await ann.press('[data-action="open-party"]');
+    await ann.see(".small-code .qr");
+
+    // The door rests: said in a line, with the one-phone code beside it, until its time is up.
+    t.rest(60);
+    await ann.see("[data-door-rests]");
+    check("rest: it is said, and the code for one phone is still there", /the door is resting for a few minutes\. A one-phone code still works\./.test(await ann.text("[data-door-rests]")) && (await ann.has(".small-code .qr")));
+    await ann.shot("49-door-rests");
+    await ann.press('[data-action="big-code"]');
+    await ann.see('[data-screen="invite"] [data-door-rests]');
+    check("rest: said on the invite sheet too, beside the link", /the door is resting/.test(await ann.text('[data-screen="invite"] [data-door-rests]')) && await ann.locator('[data-screen="invite"] [data-action="send-link"]').isEnabled());
+    await ann.shot("chat-00-sheet-door-rests");
+    t.rest(2);
+    await ann.gone('[data-screen="invite"] [data-door-rests]', 6000);
+    await ann.press('[data-action="invite-done"]');
+    t.rest(2);
+    await new Promise((r) => setTimeout(r, 200));
+    t.owner.push = (m) => { if (m.type !== "seats") push(m); };
+    await ann.gone("[data-door-rests]", 6000);
+    check("rest: it goes by itself, with nothing new from the PC", true);
     t.owner.push = push; t.tell();
 
     await t.closeDoor("tries");
@@ -660,6 +744,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
       return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }));
     await ann.shot("42-knock-over-the-sheet");
+    await changes(ann, t, kim, "Kim", "over the invite sheet");
     await ann.press('[data-action="let-in"]');
     await until(() => t.guests.includes(kim), "Kim to be in");
 
@@ -723,6 +808,206 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     check("home: Join with invite is in the Friends card, and asks before it joins", t.joins.length === 0);
   });
 
+  // ---------------------------------------------------------------- the party's chat (protocol section 15, "The party's chat")
+  const CARD = '[data-card="table-talk"]', PEEK = '[data-action="talk-peek"]';
+  const enter = async (page, link, name) => {
+    await page.goto(link);
+    await page.press('[data-action="join-yes"], [data-action="landing-yes"]');
+    await page.see(".name-input");
+    await page.locator(".name-input").fill(name);
+    await page.press('[data-action="name-ok"]');
+  };
+  /** The middle of `s` is on the screen, with nothing over it. */
+  const free = (page, s) => page.evaluate((q) => {
+    const e = document.querySelector(q), r = e?.getBoundingClientRect();
+    return !!r && r.top >= -1 && r.bottom <= innerHeight + 1 && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }, s);
+  /** As small as a phone is with its keyboard up. */
+  const KEYS = { width: 320, height: 330 };
+  const talk = () => scene("chat", async (now) => {
+    const t = await table();
+    const ann = now(await party(t));
+    await ann.see(".small-code .qr");
+    check("chat: nothing of it while the host is alone", !(await ann.has(`${CARD}, ${PEEK}`)));
+    const sam = await open({ viewport: { width: 320, height: 640 } });
+    await enter(sam, await scan(ann), "Sam");
+    await sam.see(`[data-screen="table"] ${PEEK}`);
+    await ann.see(PEEK);
+    check("chat: with the first guest it is there for both, with a word to begin", /Say hello to the table\./.test(await ann.text(PEEK)) && /Say hello to the table\./.test(await sam.text(PEEK)) && (await ann.has(CARD)) && (await sam.has(CARD)));
+    const order = (page, s) => page.evaluate(([a, b]) => !!(document.querySelector(a).compareDocumentPosition(document.querySelector(b)) & Node.DOCUMENT_POSITION_FOLLOWING), [s, CARD]);
+    check("chat: the card is below Start and below Ready, and not in their card", (await order(ann, ".start-box")) && (await order(sam, '[data-action="im-ready"]')) && !(await ann.has(`.way-card ${CARD}`)) && !(await sam.has(`.way-card ${CARD}`)));
+    await ann.setViewportSize({ width: 320, height: 568 });
+    check("chat: Start is on the first screen at 320 px", await free(ann, '[data-action="local-start"]'));
+    await ann.setViewportSize(PHONE.viewport);
+    await ann.shot("chat-01-host-hello");
+    await sam.shot("chat-02-guest-hello");
+
+    // -------- a quick line, a few typed words
+    await sam.press(`${CARD} [data-line="tea"]`);
+    await ann.says(PEEK, /Sam:\s*One sec, tea\./);
+    await sam.says(PEEK, /You:\s*One sec, tea\./);
+    check("chat: a quick line, with the name of who said it, in the bubble and in the card", /Sam:\s*One sec, tea\./.test(await ann.text(`${CARD} [data-talk-item="Sam"]`)));
+    check("chat: no friend's phone, no lobby: it went over the party's own link", !t.owner.received.some((m) => m.type === "chat.send") && t.guests[0].helper.received.some((m) => m.type === "chat.send" && m.l === "tea" && m.table));
+    await ann.press(PEEK);
+    await until(() => free(ann, `${CARD} h2`), "the card to be on the screen");
+    check("chat: the bubble leads to the card", await ann.evaluate((s) => document.activeElement === document.querySelector(s), CARD));
+    await ann.press(`${CARD} [data-action="talk-write"]`);
+    await ann.locator(".talk-write input").fill("<b>kettle's on</b>");
+    await ann.shot("chat-03-host-writing");
+    await ann.press('[data-action="talk-send"]');
+    await sam.says(PEEK, /Host:\s*<b>kettle's on<\/b>/);
+    check("chat: the host is called Host, and words are only words", /Host:\s*<b>kettle's on<\/b>/.test(await sam.text(`${CARD} [data-talk-item="Host"]`)) && !(await sam.locator(`${CARD} b`, { hasText: /^kettle/ }).count()));
+
+    // -------- the keyboard is up, on the smallest screen
+    await sam.setViewportSize(KEYS);
+    await sam.press(`${CARD} [data-action="talk-write"]`);
+    await sam.locator(".talk-write input").fill("half a thou");
+    check("chat, keyboard up: the field and Send are in sight, with nothing over them", (await free(sam, ".talk-write input")) && (await free(sam, '[data-action="talk-send"]')));
+    await sam.locator('[data-action="im-ready"]').scrollIntoViewIfNeeded();
+    check("chat, keyboard up: Ready can be reached", await free(sam, '[data-action="im-ready"]'));
+    await sam.press('[data-action="im-ready"]');
+    await until(() => t.guests[0].ready, "Ready");
+    await ann.setViewportSize(KEYS);
+    await ann.press(`${CARD} [data-action="talk-write"]`);
+    await ann.locator(".talk-write input").fill("one mo");
+    check("chat, keyboard up: the host's field is in sight, not under Start", (await free(ann, ".talk-write input")) && (await free(ann, '[data-action="talk-send"]')));
+    const robin = knock(t, "Robin");
+    await ann.see(`[data-knock="${robin.seat}"] [data-action="let-in"]:not([disabled])`);
+    check("chat, keyboard up: a knock is in sight over the chat, and can be answered", await free(ann, '[data-action="let-in"]'));
+    check("chat: what was half typed is not touched by it", (await ann.locator(".talk-write input").inputValue()) === "one mo");
+    await ann.shot("chat-04-knock-while-writing");
+    await ann.setViewportSize(KEYS);
+    await ann.press('[data-action="let-in"]');
+    await until(() => t.guests.length === 2, "Robin to be in");
+    await ann.gone("[data-knock]");
+    check("chat, keyboard up: and Start can be reached", await (async () => { await ann.locator('[data-action="local-start"]').scrollIntoViewIfNeeded(); return free(ann, '[data-action="local-start"]'); })());
+    await ann.setViewportSize(PHONE.viewport);
+    await sam.setViewportSize({ width: 320, height: 640 });
+
+    // -------- four at the table, long names, long words
+    robin.name = LONG; t.tell();
+    const mia = ghost("Mia"); t.guests.push(mia); t.tell();
+    t.say(mia, { k: "line", l: "scone" });
+    t.say(robin, { k: "text", x: "W".repeat(60) + " and that is why nobody ever lends me their very best hat." });
+    await sam.says(PEEK, new RegExp(LONG));
+    await ann.says(PEEK, new RegExp(LONG));
+    const tall = await ann.evaluate((s) => document.querySelector(s).getBoundingClientRect().height, PEEK);
+    check("chat: the bubble is one line, whatever is said", tall < 50, `${tall}`);
+    await ann.shot("chat-05-four-long-names");
+    await sam.shot("chat-06-guest-long-names");
+
+    // -------- muting, on this phone only
+    await ann.press(`${CARD} [data-action="talk-menu"]`);
+    await ann.press('[data-action="talk-mute"][data-friend="Sam"]');
+    await ann.says(`${CARD} [data-talk-item="Sam"]`, /Sam said something/);
+    check("mute: for this table, in so many words", /^Unmute Sam$/.test(await ann.text('[data-action="talk-mute"][data-friend="Sam"]')) && (await ann.text(`[data-action="talk-mute"][data-friend="Mia"]`)) === "Mute Mia at this table");
+    await ann.shot("chat-07-muted");
+    await ann.press(`${CARD} [data-action="talk-menu"]`);
+    await sam.press(`${CARD} [data-line="ready"]`);
+    await ann.says(PEEK, /Sam said something/);
+    check("mute: their next words are folded, here and nowhere else, and the PC hears nothing of it", /Sam:\s*Ready when you are!/.test(await (async () => { await sam.says(PEEK, /Ready when/); return (await sam.text(PEEK)).replace("You:", "Sam:"); })())
+      && !t.owner.received.some((m) => m.type === "friend.set"));
+
+    // -------- one leaves: their words stay, with nobody's mark
+    t.guests = t.guests.filter((g) => g !== mia); t.tell();
+    await ann.see(`${CARD} li.gone`);
+    check("gone: their line stays, with their name and a mark that is nobody's", /Mia:\s*Saved you a scone\./.test(await ann.text(`${CARD} li.gone`)) && (await ann.has(`${CARD} li.gone .talk-token.gone`)) && !(await ann.has(`${CARD} li.gone svg`)));
+    await ann.shot("chat-08-one-has-gone");
+
+    // -------- the host goes to a lobby: the party's chat waits, the same table comes back
+    const before = (await ann.locator(`${CARD} li`).allInnerTexts()).join("|");
+    await sam.press(`${CARD} [data-action="talk-menu"]`);
+    await sam.press('[data-action="talk-mute"][data-friend="Host"]');
+    await sam.says(`${CARD} [data-talk-item="Host"]`, /Host said something/);
+    t.sayLobby({ state: "hosting", host: true, members: [{ name: "Jo", ready: true, you: true, host: true }, { name: "Ben", ready: true, you: false, host: false }] });
+    t.owner.chatFrom(7, "Ben", { k: "text", x: "hello from the lobby" });
+    await ann.says(CARD, /hello from the lobby/);
+    await sam.gone(`${CARD}, ${PEEK}`);
+    check("lobby: the host has its chat and nothing of the party's, the guests have none", (await ann.locator(`${CARD} li`).count()) === 1 && !(await sam.locator("#app").innerText()).includes("from the lobby"));
+    check("lobby: what was half typed for the party is not in the lobby's field", !(await ann.has(".talk-write")) || (await ann.locator(".talk-write input").inputValue()) === "");
+    await sam.shot("chat-09-guest-while-paused");
+    t.sayLobby({ state: "none", host: false, members: [] });
+    await ann.see('[data-screen="party"], [data-action="open-party"]');   // it comes back to where it was, or to the front page
+    if (!(await ann.has('[data-screen="party"]'))) await ann.press('[data-action="open-party"]');
+    await ann.see(CARD);
+    await sam.see(CARD);
+    check("lobby over: the same words again, and the mutes of this table, on both phones", (await ann.locator(`${CARD} li`).allInnerTexts()).join("|") === before && /Sam said something/.test(before) && /Host said something/.test(await sam.text(`${CARD} [data-talk-item="Host"]`)), before);
+
+    // -------- quick lines only, off, and on again
+    await sam.press(`${CARD} [data-action="talk-menu"]`);
+    await sam.press('[data-talk-mode="off"]');
+    await sam.see('[data-talk="off"]');
+    check("off: the bubble goes too", !(await sam.has(PEEK)));
+    await sam.shot("chat-10-off");
+    await sam.press('[data-action="talk-on"]');
+    await sam.see(PEEK);
+
+    // -------- in the match, between turns, for who plays and who watches
+    sit(t, t.guests[0]);
+    await ann.press('[data-action="local-start"]');
+    await Promise.all([ann.see('[data-screen="match"]'), sam.see('[data-screen="match"]')]);
+    t.say(null, { k: "line", l: "good-luck" });
+    const turn = async () => ((await ann.has('[data-screen="match"][data-busy]')) ? [ann, sam] : [sam, ann]);
+    await until(async () => (await ann.has('[data-screen="match"][data-busy]')) || (await sam.has('[data-screen="match"][data-busy]')), "somebody's turn");
+    const [busy, idle] = await turn();
+    await idle.see(CARD);
+    check("match: the card is there for who waits, and only a count for who has the turn", !(await busy.has(CARD)) && !(await busy.has(PEEK)));
+    await idle.press(`${CARD} [data-line]`);
+    if (busy === ann) t.say(t.guests[0], { k: "line", l: "nice" });
+    await idle.shot("chat-11-match-waiting");
+    if (busy === sam) { t.say(null, { k: "line", l: "nice" }); check("match: a muted one is not counted", !(await sam.has("[data-talk-count]"))); }
+    await busy.shot("chat-12-match-my-turn");
+    t.end();
+    await sam.see(`[data-screen="table"] ~ ${CARD}, ${CARD}`);
+    check("after the match: the same chat at the table", (await sam.locator(`${CARD} li`).count()) > 0);
+
+    // -------- nobody left
+    sit(t);
+    await until(async () => !(await ann.has(`${CARD}, ${PEEK}`)), "the chat to go");
+    check("chat: gone with the last guest", true);
+
+    const old = await table({ old: true });
+    const bea = now(await party(old));
+    await bea.see(".small-code .qr");
+    sit(old, ghost("Sam"));
+    await bea.says('.way-seat[data-place="1"]', /Sam/);
+    check("chat: none on a PC from before it", !(await bea.has(`${CARD}, ${PEEK}`)));
+  });
+
+  // ---------------------------------------------------------------- how chat is turned on in a network game's lobby
+  const hints = () => scene("chat hint", async (now) => {
+    const t = await table(), HINT = '[data-card="next-time"]';
+    const ann = now(await home(t));
+    const social = (on, friends = []) => t.owner.push({ type: "social", on, mail: null, friends: friends.map((name, n) => ({ id: n + 7, name, online: true, inGame: true, mute: false })), blocked: [] });
+    const who = (...names) => t.sayLobby({ state: "hosting", host: true, members: [{ name: "Jo", ready: true, you: true, host: true }, ...names.map((name) => ({ name, ready: true, you: false, host: false }))] });
+    who();
+    await ann.see('[data-lobby="hosting"]');
+    check("hint: none with nobody else at the table", !(await ann.has(HINT)));
+    who("Ben");
+    await ann.see(`${HINT}[data-chat-hint="off"]`);
+    check("hint: not switched on: what it turns on, and the button", /Want to chat here\? Let friends invite you\. Next time, invite each other with one tap\./.test(await ann.text(HINT)) && (await ann.text(`${HINT} button`)) === "Let friends invite me");
+    await ann.shot("chat-20-hint-off");
+    await ann.press(`${HINT} [data-action="friends-on"]`);
+    await until(() => t.got("invites.set").length, "the switch");
+    social(true);
+    await ann.see(`${HINT}[data-chat-hint="waiting"]`);
+    check("hint: switched on, and Ben has not", /Waiting for Ben to tap it too\./.test(await ann.text(HINT)) && !(await ann.has(`${HINT} button`)) && !(await ann.has(CARD)));
+    await ann.shot("chat-21-hint-waiting");
+    who(LONG, "Mia", "Ben");
+    await ann.says(HINT, new RegExp(`Waiting for ${LONG}, Mia and Ben to tap it too\\.`));
+    await ann.shot("chat-22-hint-waiting-for-three");
+    who("Ben");
+    social(true, ["Ben"]);
+    await ann.gone(HINT);
+    t.owner.chatFrom(7, "Ben", { k: "line", l: "kettle" });
+    await ann.see(CARD);
+    check("hint: linked: the chat is there, and the hint is not", /Ben:\s*Kettle's on!/.test(await ann.text(CARD)) && !(await ann.has(HINT)));
+    await ann.shot("chat-23-linked");
+    social(false);
+    await ann.waitForTimeout(300);
+    check("hint: none while somebody can chat with this phone", !(await ann.has(HINT)));
+  });
+
   // ---------------------------------------------------------------- motion, for those who want it
   const motion = () => scene("motion", async (now) => {
     const t = await table();
@@ -738,7 +1023,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
   });
 
   // Each has a PC and phones of its own, so they do not wait for each other.
-  await Promise.all([evening(), crowd(), (async () => { for (const s of [trouble, pcs, bare, older, motion]) await s(); })(), sheet()]);
+  await Promise.all([evening(), crowd(), (async () => { for (const s of [trouble, pcs, bare, older, motion]) await s(); })(), sheet(), (async () => { await talk(); await hints(); })()]);
   for (const c of contexts) await c.close().catch(() => {});
   for (const t of tables) t.stop();
 
@@ -749,14 +1034,14 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { startRelay } = await import("../../../relay/test/start.mjs");
-  const [dist, port, shots = "web/phone/test/out/shots-party"] = process.argv.slice(2);
+  const [dist, port, shots = "web/phone/test/out/shots-party", chatShots = shots] = process.argv.slice(2);
   let failed = 0;
   const errors = [];
   const relay = await startRelay({ port: Number(port) });
   const browser = await chromium.launch({ channel: "msedge", headless: true });
   try {
     await partyTests({
-      browser, relay: relay.url, dist, shots, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+      browser, relay: relay.url, dist, shots, chatShots, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
       check: (name, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${!ok && detail ? ` ${detail}` : ""}`); },
       watch: (page) => { page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); }); return page; },
     });

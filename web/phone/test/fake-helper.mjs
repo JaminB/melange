@@ -98,6 +98,9 @@ const TEAMS = ["Fremen", "Harkonnen", "Corrino", "Ordos"], SPOTS = [[-42, 8, -18
  * a guest is told of the table; `t.closeDoor("tries" | "time")`: it closes by itself. `t.loadMs`: how long a match takes to
  * load ("Here we go!"); `t.failLoad`: then it fails with this note. `old`: a helper from before all that. `lobby`: this PC
  * also has lobbies (section 11), with links; `t.joins`: the lobbies it was sent to.
+ *
+ * The party's chat ("The party's chat"): `t.say(g, item)`: somebody with no browser says something (no `g`: the owner); `t.chat(g)`:
+ * what they are told of it. The chat of the owner's lobby is `t.owner.chatFrom`, as everywhere.
  */
 export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, codeMs = 300_000, old = false, lobby = false }) {
   const t = { slowMs: 0, codeMs, clings: false /* a PC that keeps the room of a guest who left */, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0,
@@ -126,7 +129,62 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     t.owner.push(local());
     for (const g of t.guests) { g.helper.push(guestSays(g)); if (!old) g.helper.push(t.table(g)); }
     for (const g of t.knocks) g.helper.push(guestSays(g));
+    tellChat();
   };
+
+  // The party's chat. `talk`: the table, from the first guest who is let in until nobody is left in the list.
+  let talk = null, talkN = 0, tables = 0;
+  const OWNER = { key: "owner" }, key = (g) => g.device || `seat-${g.seat}`;
+  const inLobby = () => t.lobby.state !== "none";
+  /** Who is in, as the list is now: a number for each device, which it keeps at this table. */
+  function people() {
+    if (old) return;
+    if (!t.guests.length) return void (talk = null);
+    talk ??= { table: `party-${++tables}-${R.b64(R.random(6))}`, items: [], all: new Map([["owner", { from: 1_000_001, name: "", in: true, since: 0, said: [] }]]) };
+    for (const [k, p] of talk.all) if (k !== "owner" && !t.guests.some((g) => key(g) === k)) p.in = false;
+    for (const g of t.guests) {
+      let p = talk.all.get(key(g));
+      if (!p) talk.all.set(key(g), p = { from: 1_000_001 + talk.all.size, name: "", in: false, since: 0, said: [] });
+      if (!p.in) Object.assign(p, { in: true, since: talkN });   // nothing from before they came in
+      p.name = label(g);
+    }
+  }
+  t.chat = (g = OWNER) => {
+    people();
+    const me = g.key ?? key(g), p = talk?.all.get(me);
+    if (me === "owner" && inLobby()) return { type: "chat", table: "", peers: 0, items: [], ...t.owner.chat };
+    if (!p?.in || inLobby()) return { type: "chat", table: "", peers: 0, items: [] };
+    const seat = (k) => (k === "owner" ? 0 : t.guests.findIndex((x) => key(x) === k) + 1 || -1);
+    return { type: "chat", table: talk.table, peers: t.guests.length, items: talk.items.filter((i) => i.n > p.since)
+      .map(({ n, who, ...what }) => ({ n, from: who === me ? 0 : talk.all.get(who).from, seat: seat(who), name: talk.all.get(who).name, ...what })) };
+  };
+  /** To everybody who is in, when it is not what they were told last. */
+  const told = new WeakMap();
+  const tellChat = (only) => {
+    if (old) return;
+    for (const g of only ? [only] : [OWNER, ...t.guests]) {
+      const m = t.chat(g), h = g === OWNER ? t.owner : g.helper, text = JSON.stringify(m);
+      if (!only && told.get(h) === text) continue;
+      told.set(h, text);
+      h.push(m);
+    }
+  };
+  function chatSend(g, m, ack) {
+    people();
+    const me = g.key ?? key(g), p = talk?.all.get(me);
+    if (!p?.in || inLobby()) return ack(false, "nobody");
+    if (m.table !== talk.table) return ack(false, "moved");
+    const x = typeof m.x === "string" ? m.x.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim() : "";
+    if (m.k === "line" ? !/^[a-z0-9-]{1,24}$/.test(m.l) : m.k !== "text" || !x) return ack(false, "bad_request");
+    if (m.k === "text" && ([...x].length > 120 || Buffer.byteLength(x) > 400)) return ack(false, "too_long");
+    p.said = p.said.filter((at) => Date.now() - at < 10_000);
+    if (p.said.length >= 5) return ack(false, "rate");
+    p.said.push(Date.now());
+    talk.items = [...talk.items, { n: ++talkN, who: me, k: m.k, ...(m.k === "line" ? { l: m.l } : { x }) }].slice(-30);
+    ack(true);
+    tellChat();
+  }
+  t.say = (g, item) => { people(); talk.all.get(g ? key(g) : "owner").said = []; chatSend(g ?? OWNER, { table: talk.table, ...item }, (ok, why) => { if (!ok) throw new Error(`not said: ${why}`); }); };
   const all = () => [t.owner, ...t.guests.map((g) => g.helper)];
   const phase = (from) => (p) => { for (const h of all()) if (h !== from) { h.phase = p; h.sendTurn(); } };
   const menu = (h) => Object.assign(h, { game: "menu", controller: false, team: null, yours: false, plain: true, hadTurn: false });
@@ -145,12 +203,13 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     g.helper = await startFakeHelper({ relay, appUrl, log: (m) => log(`guest ${g.seat}: ${m}`), actMs, guest: true, identity: t.owner.identity, ...options,
       online: (on) => { if (g.online !== on) { g.online = on; if (t.guests.includes(g) || t.knocks.includes(g)) t.tell(); } } });
     menu(g.helper);
-    g.helper.first = () => { g.helper.push(guestSays(g)); if (!old && !g.helper.waiting) g.helper.push(t.table(g)); };
+    g.helper.first = () => { g.helper.push(guestSays(g)); if (!old && !g.helper.waiting) { g.helper.push(t.table(g)); tellChat(g); } };
     g.helper.onPhase = phase(g.helper);
     g.helper.handle = (m, ack) => {
       if (m.type === "seat.name") { g.name = m.name; ack(true); t.tell(); return true; }
       if (m.type === "seat.leave") { ack(true); if (t.clings) return true; setTimeout(() => void drop(g), 50); return true; }
-      if (old) return false;
+      if (old) { if (m.type === "chat.send") ack(false, "not_allowed"); return m.type === "chat.send"; }
+      if (m.type === "chat.send") { chatSend(g, m, ack); return true; }
       if (m.type === "seat.wish") {
         const ok = m.n === dealN;
         ack(ok, ok ? "ok" : "changed");
@@ -307,6 +366,8 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
   t.lobby = { state: "none", host: false, members: [], note: "" };
   t.sayLobby = (patch = {}) => {
     Object.assign(t.lobby, patch);
+    if (t.lobby.state === "none") t.owner.chat = null;   // its chat goes with it, and the party's is back
+    tellChat();
     const link = `${appUrl}/#p=4&l=${LOBBY}`;
     t.owner.push({ type: "lobby", available: true, max: 4, ready: false, invites: [], ...t.lobby, ...(old ? {} : { links: true, ...(t.lobby.state === "hosting" ? { link: { link, qr: QR_ROWS(link) } } : {}) }) });
   };
@@ -335,9 +396,13 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     t.owner.push(local());
     if (!t.noOptions) t.owner.push({ type: "local.options", ready: true, code: "", ...OPTIONS });
     if (lobby) { t.owner.push({ type: "social", on: false, mail: null, friends: [], blocked: [] }); t.sayLobby(); }
+    if (!old) tellChat(OWNER);
   };
   t.owner.handle = (m, ack) => {
-    if (m.type === "seat.invite") {
+    if (m.type === "chat.send" && !old && !(inLobby() && t.owner.chat)) {   // a lobby's goes on to its own (helper-core.mjs)
+      if (inLobby()) ack(false, "nobody"); else chatSend(OWNER, m, ack);
+    }
+    else if (m.type === "seat.invite") {
       if (m.id !== asked) { asked = m.id; setTimeout(() => void open(ack), t.slowMs); }   // sent again until it is acked: one code for each ask
     }
     else if (m.type === "seat.cancel") { cancel(); ack(true); t.owner.push(seats()); }

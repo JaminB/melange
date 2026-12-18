@@ -220,14 +220,14 @@ test("guest: the owner's things are not taken in, a name goes, and another's puz
   assert.equal(s.giveName("Sam"), false, "not before the PC says who this is");
   helper.push({ type: "guest", seat: 1, name: "", playing: false, match: true });
   for (const m of [{ type: "game", state: "running", rev: 1, canRestart: true }, { type: "local", available: true, state: "menu" }, { type: "social", on: true }, { type: "seats", can: true, list: [] },
-    { type: "lobby", state: "hosting" }, { type: "chat", table: "t", peers: 1, items: [] }, { type: "ai", can: "ok" }, { type: "presets", can: "ok" }]) helper.push(m);
+    { type: "lobby", state: "hosting" }, { type: "ai", can: "ok" }, { type: "presets", can: "ok" }]) helper.push(m);
   helper.push({ type: "turn", turn: "1:2", phase: "ordering", yours: false, msLeft: 90_000 });
   helper.push({ type: "puzzle", turn: "1:2", puzzle: "x", fen: "8/8/8/8/8/8/8/8 w - - 0 1", moves: ["e2e4"], msLeft: 1000 });
   helper.push({ type: "graded", turn: "1:2", level: 5 });
   helper.push({ type: "guest", seat: 1, name: "", playing: true, match: true });
   await until(() => s.view.guest?.playing, "the last of them");
   const v = s.view;
-  assert.deepEqual([v.game, v.local, v.social, v.seats, v.lobby, v.chat, v.ai, v.presets], Array(8).fill(null));
+  assert.deepEqual([v.game, v.local, v.social, v.seats, v.lobby, v.ai, v.presets], Array(7).fill(null));
   assert.equal(v.puzzle, null);
   assert.equal(v.graded, null);
   assert.equal(s.giveName("  "), false);

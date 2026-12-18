@@ -181,7 +181,7 @@ const SEAT: Record<string, string> = {
 export const seatText = (code: string) => SEAT[code] ?? "That didn't work. Try again.";
 export const SEATS_OLD = "Want to play with other people here? Update Melange on your PC, and its Mentat plugin, then restart the game.";
 /** What a guest's phone is told: there is no "Connect phone" for them to press. */
-export const GUEST_EXPIRED = "That code has run out, or somebody else used it. Ask the first player to tap Add a player again.";
+export const GUEST_EXPIRED = "That code has run out, or somebody else used it. Ask the first player for a new one.";
 export const GUEST_GONE = "You're not in this game any more. To play again, ask the first player for a new code.";
 export const GUEST_NO_ROOM = "Can't find the PC yet. If this stays, ask the first player for a new code.";
 export const GUEST_NOT_A_CODE = "That is not a Melange code. Use the one on the first player's phone.";
@@ -405,3 +405,18 @@ export const PARTY_MORE = {
 };
 /** With the link to let in one phone, on a PC that knows no link for the whole party. */
 export const ONE_PHONE = "Open this on your phone to play with me at my PC. It's for one phone, and it runs out in a few minutes:";
+
+// ---------------------------------------------------------------- Table talk in a phone party, and how it is turned on in a lobby
+export const PARTY_TALK = {
+  hello: "Say hello to the table.",
+  something: (name: string) => `${name} said something`,
+  mute: (name: string) => `Mute ${name} at this table`,
+  /** For those who hear the page: the one who said it is not in any more. */
+  left: "(not here any more)",
+};
+/** In a lobby where nobody can chat with this phone yet (section 11). */
+export const CHAT_HINT = {
+  off: "Want to chat here? Let friends invite you.",
+  waiting: (names: string[]) => `Waiting for ${listed(names)} to tap it too.`,
+  where: "It's in the lobby on their phone: \"Let friends invite me\". Then you can chat here.",
+};
