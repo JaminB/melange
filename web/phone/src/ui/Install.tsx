@@ -22,6 +22,7 @@ export function Install() {
           <li>Tap <b>Scan the code</b> and point your phone at your PC again.</li>
         </ol>
         <p>If the code on your PC has gone, press <b>Connect phone</b> again for a new one.</p>
+        <p>Playing at a friend's PC? Then you need none of this: point your Camera at the code on their phone.</p>
         <p>Cannot find <b>Add to Home Screen</b>? Open this page in Safari.</p>
       </section>
     </main>

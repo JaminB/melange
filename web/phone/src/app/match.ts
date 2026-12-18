@@ -53,6 +53,8 @@ export class MatchLog {
   private closedAt = 0;
   private booms = 0;
   private turnKey = "";
+  private turnAt = 0;
+  private before: string | null = null;   // the team of the turn before this one
   private played = false;
 
   update(view: View, now: number): MatchSnapshot {
@@ -66,10 +68,12 @@ export class MatchLog {
           this.recordOpen = false;
           this.closedAt = now;
         }
+        this.before = this.byTurn.get(this.turnKey) ?? null;
         this.turnKey = t.turn;
+        this.turnAt = now;
       }
     }
-    if (t && w) this.learnOrder(t.turn, t.yours, w);
+    if (t && w) this.learnOrder(t.turn, t.yours, w, now);
     if (t?.yours && t.phase === "ordering" && this.record?.turn !== t.turn) {
       const worm = view.options?.turn === t.turn ? view.options.worm : null;
       const at = w?.worms.find((x) => same(x.id, worm));
@@ -116,10 +120,11 @@ export class MatchLog {
     this.record = null;
     this.recordOpen = false;
     this.turnKey = "";
+    this.before = null;
     this.played = false;
   }
 
-  private learnOrder(turn: string, yours: boolean, w: World) {
+  private learnOrder(turn: string, yours: boolean, w: World, now: number) {
     if (this.byTurn.has(turn)) return;
     const mine = w.teams.find((x) => x.yours);
     const active = w.worms.find((x) => x.active);
@@ -127,6 +132,8 @@ export class MatchLog {
     // A stale "active" from the last turn says nothing: the player's turn is the player's team, anyone else's is not.
     if (yours && mine) team = String(mine.id);
     else if (!yours && mine && team === String(mine.id)) team = null;
+    // Nor does anybody else's, just after the turn moved on: the banner would give this turn the last player's name.
+    if (!yours && team === this.before && now - this.turnAt < SETTLE_MS) team = null;
     if (team === null) return;
     this.byTurn.set(turn, team);
     if (this.round) return;

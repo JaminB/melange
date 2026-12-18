@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { parseLink } from "../proto/link";
 import { NEWER, NOT_A_CODE } from "../app/text";
 
-export function Connect({ onCode, onCancel, note }: { onCode(text: string): void; onCancel?: () => void; note?: string }) {
+/** `guest`: on a visit, where the code is on the first player's phone (protocol section 15). */
+export function Connect({ onCode, onCancel, note, guest }: { onCode(text: string): void; onCancel?: () => void; note?: string; guest?: boolean }) {
   const [mode, setMode] = useState<"choose" | "scan" | "paste">("choose");
   const [error, setError] = useState("");
   const [text, setText] = useState("");
@@ -17,13 +18,13 @@ export function Connect({ onCode, onCancel, note }: { onCode(text: string): void
 
   return (
     <section class="card" data-screen="connect">
-      <h1>Connect to your PC</h1>
-      {mode === "choose" && <PcPicture />}
-      <p>{note ?? "On your PC, open Melange, choose Play with your phone and press Connect phone. Then scan the code it shows."}</p>
+      <h1>{guest ? "Scan the first player's code" : "Connect to your PC"}</h1>
+      {mode === "choose" && !guest && <PcPicture />}
+      <p>{note ?? (guest ? "Ask them to tap Add a player on their phone, then point yours at the code." : "On your PC, open Melange, choose Play with your phone and press Connect phone. Then scan the code it shows.")}</p>
       {mode === "scan" && <Camera onText={accept} onFail={(m) => { setError(m); setMode("paste"); }} />}
       {mode === "paste" && (
         <form onSubmit={(e) => { e.preventDefault(); accept(text); }}>
-          <label for="link">Paste the link from your PC</label>
+          <label for="link">{guest ? "Paste the link they sent you" : "Paste the link from your PC"}</label>
           <input id="link" type="text" autocomplete="off" autocapitalize="off" spellcheck={false} value={text}
             onInput={(e) => { setText(e.currentTarget.value); setError(""); }} />
           <button class="primary" type="submit" disabled={!text.trim()}>Connect</button>

@@ -1,7 +1,8 @@
-// Playing on your own (protocol section 14): one tap starts a match of the player's own team against the computer. A few
+// Playing on your own (protocol section 14), or with others here who have a phone each (section 15): one tap starts a
+// match of everybody's own team, with the computer's if wanted. A few
 // choices are behind "Change"; the PC makes the rest. A match that is on is only ended after a question.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { fit, loadPicks, picksWords, savePicks, sizes, SKILLS } from "../app/localPicks";
+import { choose, fit, loadPicks, opponentChoices, picksWords, playersOf, savePicks, seatWords, sizes, SKILLS } from "../app/localPicks";
 import type { LocalPicks } from "../app/messages";
 import type { Session, View } from "../app/session";
 import { localText } from "../app/text";
@@ -39,9 +40,10 @@ export function LocalMatch({ session, view }: { session: Session; view: View }) 
   const [ending, setEnding] = useState("");   // the match the question is about
   useEffect(() => { if (ending && local?.match !== ending) setEnding(""); }, [local?.match]);
   if (!local) return null;
-  const picks = fit(raw, o);
+  const guests = playersOf(view.seats), seats = guests.map((s) => s.seat);
+  const picks = fit(raw, o, guests.length);
   const set = (patch: Partial<LocalPicks>) => {
-    const next = fit({ ...picks, ...patch }, o);
+    const next = choose(raw, patch, o, guests.length);
     setRaw(next);
     savePicks(next);
   };
@@ -61,28 +63,28 @@ export function LocalMatch({ session, view }: { session: Session; view: View }) 
   if (local.state === "lobby") return <section class="card center" data-card="local" data-local="lobby"><p>{localText("in_lobby")}</p></section>;
   if (local.state === "match" && local.online) return null;   // with other players: nothing to do about it here
   if (local.state === "match" && ending) {
-    return <Ask title="End the match on your PC?" yes="Yes, start mine" onNo={() => setEnding("")} onYes={() => { setEnding(""); session.localStart(picks, ending); }} />;
+    return <Ask title="End the match on your PC?" yes="Yes, start mine" onNo={() => setEnding("")} onYes={() => { setEnding(""); session.localStart(picks, ending, seats); }} />;
   }
   // The PC said what is missing: one thing to do, and no button that cannot work.
   const missing = local.state === "menu" && o && !o.ready ? localText(o.code) : "";
   if (missing) return <section class="card" data-card="local" data-local="missing"><h2>Play a local match</h2><p class="big-note" data-local-note>{missing}</p></section>;
 
   const again = local.played && local.state === "menu";
-  const go = () => { if (local.state === "match") setEnding(local.match); else session.localStart(picks); };
+  const go = () => { if (local.state === "match") setEnding(local.match); else session.localStart(picks, "", seats); };
   const mode = o?.modes.find((m) => m.id === picks.mode) ?? o?.modes[0];
   return (
     <section class="card local" data-card="local" data-local={local.state}>
-      <div class="ai-head"><Picture kind="crate" size={56} /><div class="grow"><h2>Play on your own</h2><p class="note-line" data-local-picks>{picksWords(picks, o)}</p></div></div>
+      <div class="ai-head"><Picture kind="crate" size={56} /><div class="grow"><h2>{guests.length ? "Play together" : "Play on your own"}</h2><p class="note-line" data-local-picks>{picksWords(picks, o, guests.map((s) => seatWords(s, view.seats!.list)))}</p></div></div>
       {why}
       {local.state === "match" && <p class="note-line">A match is on at your PC. You'll be asked before it ends.</p>}
-      <button class="primary" data-action="local-start" disabled={waiting} onClick={go}>{waiting ? "Asking your PC…" : again ? "Same again" : "Play a local match"}</button>
+      <button class="primary" data-action="local-start" disabled={waiting} onClick={go}>{waiting ? "Asking your PC…" : again ? "Same again" : guests.length ? "Start the match" : "Play a local match"}</button>
       {local.state === "closed" && <p class="note-line center">This starts the game on your PC too.</p>}
       <button class="quiet" data-action="local-change" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Done" : "Change the match"}</button>
       {open && (
         <div class="local-choices">
-          <Choice name="opponents" label="Opponents" value={picks.opponents} all={[[1, "1"], [2, "2"], [3, "3"]]} pick={(opponents) => set({ opponents })} />
-          <Choice name="skill" label="How tough" value={picks.skill} all={SKILLS.map((s, i) => [i + 1, s] as [number, string])} pick={(skill) => set({ skill })} />
-          <Choice name="worms" label="Worms each" value={picks.worms} all={sizes(picks.opponents, o).map((n) => [n, String(n)] as [number, string])} pick={(worms) => set({ worms })} />
+          <Choice name="opponents" label="Opponents" value={picks.opponents} all={opponentChoices(guests.length).map((n) => [n, n ? String(n) : "Just us"] as [number, string])} pick={(opponents) => set({ opponents })} />
+          {picks.opponents > 0 && <Choice name="skill" label="How tough" value={picks.skill} all={SKILLS.map((s, i) => [i + 1, s] as [number, string])} pick={(skill) => set({ skill })} />}
+          <Choice name="worms" label="Worms each" value={picks.worms} all={sizes(picks.opponents, o, guests.length + 1).map((n) => [n, String(n)] as [number, string])} pick={(worms) => set({ worms })} />
           {o && o.maps.length > 0 && (
             <label class="local-choice"><b>Map</b>
               <select data-pick="map" value={picks.map} onChange={(e) => set({ map: (e.target as HTMLSelectElement).value })}>

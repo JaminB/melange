@@ -1,7 +1,7 @@
 // The match report card, opened by itself when a side is wiped out and from the clubhouse afterwards: what the match
 // came to, a picture drawn from the map and props only that can be shared, and the way to play again.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { fit, loadPicks } from "../app/localPicks";
+import { fit, loadPicks, playersOf } from "../app/localPicks";
 import type { Session, View } from "../app/session";
 import { levelName } from "../app/text";
 import { pictureSize, RESULT_WORDS, type Report, reportSvg, reportText } from "../juice/report";
@@ -38,7 +38,8 @@ export function ReportCard({ session, view, report, close }: { session: Session;
   const ready = solo && local?.state === "menu" && !local.online && !!view.localOptions?.ready && localAsk?.ok !== null;
   const again = () => {
     if (solo) {
-      if (session.localStart(fit(loadPicks(), view.localOptions))) close();
+      const guests = playersOf(view.seats).map((s) => s.seat);
+      if (session.localStart(fit(loadPicks(), view.localOptions, guests.length), "", guests)) close();
       return;
     }
     // With friends: back to the clubhouse with the friends list open, to ask them again.
@@ -89,10 +90,10 @@ export function ReportCard({ session, view, report, close }: { session: Session;
         {report.levels.length > 0 && <p class="note" data-report-levels>Levels: {report.levels.map((l) => (l === 0 ? "below zero" : levelName(l).toLowerCase())).join(", ")}.</p>}
         <button class="primary" data-action="share-report" disabled={!file} aria-busy={!file} onClick={share}>{file ? "Share the picture" : "Drawing the picture…"}</button>
         {said && <p class="note-line center" role="status">{said}</p>}
-        {solo
+        {session.asGuest ? <p class="note-line center">The next match starts from the first player's phone.</p> : solo
           ? <button data-action="same-again" disabled={!ready} onClick={again}>Same again</button>
           : <button data-action="again" onClick={again}>Again?</button>}
-        {solo && !ready && <p class="note-line center">{localAsk?.ok === null ? "Asking your PC…" : "Same again is ready when the game is back at its menu."}</p>}
+        {!session.asGuest && solo && !ready && <p class="note-line center">{localAsk?.ok === null ? "Asking your PC…" : "Same again is ready when the game is back at its menu."}</p>}
         <p class="note">Drawn on this phone from the map. Nothing is sent anywhere until you share it.</p>
       </div>
     </div>

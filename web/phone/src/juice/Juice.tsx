@@ -317,7 +317,7 @@ function Layer({ model }: { model: Model }) {
       {stage?.cue.payload.type === "win" && <WinCard key={stage.n} text={stage.cue.payload.text} />}
 
       {reportOpen && latestReport() && <ReportCard session={model.session} view={view} report={latestReport()!} close={() => setReportOpen(false)} />}
-      {shelfOpen && <TrophyShelf shelf={model.shelf()} fresh={fresh} close={() => setShelf(false)} />}
+      {shelfOpen && <TrophyShelf shelf={model.shelf()} fresh={fresh} visit={model.session.asGuest} close={() => setShelf(false)} />}
     </>
   );
 }
@@ -413,7 +413,7 @@ function WinCard({ text }: { text: string }) {
   );
 }
 
-function TrophyShelf({ shelf, fresh, close }: { shelf: Shelf; fresh: string[]; close(): void }) {
+function TrophyShelf({ shelf, fresh, visit, close }: { shelf: Shelf; fresh: string[]; visit: boolean; close(): void }) {
   const earned = TROPHIES.filter((t) => shelf.got[t.id]);
   const awards = Object.entries(AWARD_NAMES).filter(([id]) => shelf.got[id]);
   return (
@@ -441,7 +441,7 @@ function TrophyShelf({ shelf, fresh, close }: { shelf: Shelf; fresh: string[]; c
             </ul>
           </>
         )}
-        <p class="note">Kept on this phone only.</p>
+        <p class="note">{visit ? "Kept on this phone for as long as you're in this game." : "Kept on this phone only."}</p>
       </div>
     </div>
   );

@@ -25,6 +25,8 @@ import { isMuted, TableTalk, useMood } from "./TableTalk";
 import { unseen } from "../app/chat";
 import { PuzzleBoard } from "./Puzzle";
 import { rememberTeam } from "./Home";
+import { WaysOut } from "./Guest";
+import type { Visit } from "../app/visit";
 
 type Step = "walk" | "shoot" | "brain";
 /** The step of the turn, kept outside the screen: a lost connection takes the match off it, and must not lose the puzzle. */
@@ -34,7 +36,8 @@ const firstMatch = () => { try { return localStorage.getItem(FIRST) !== "done"; 
 /** How long "Play it!" waits for the plan to reach the PC before the move goes anyway. */
 const PLAN_WAIT_MS = 3000;
 
-export function Match({ session, view }: { session: Session; view: View }) {
+/** `visit`: on a guest's phone, what there is to go back to. */
+export function Match({ session, view, visit = null }: { session: Session; view: View; visit?: Visit | null }) {
   const { status, turn, puzzle, game } = view;
   const [step, showStep] = useState<Step>(() => stepOf(turn?.turn));
   const setStep = (next: Step) => {
@@ -98,7 +101,9 @@ export function Match({ session, view }: { session: Session; view: View }) {
     : now && !now.yours ? `${now.name}'s turn` : "Another team's turn";
   const orderTurn = session.orderTurn();
   const planning = ordering || (ahead && orderTurn === "next");
-  const offer = view.pushKey && !(turn?.yours && turn.phase !== "done") && <NotifyOffer changed={() => dispatchEvent(new Event("melange-notify"))} />;
+  // A guest who only watches has no turn to be told of, and none to be taught.
+  const watching = !!view.guest && !view.guest.playing;
+  const offer = view.pushKey && !watching && !(turn?.yours && turn.phase !== "done") && <NotifyOffer changed={() => dispatchEvent(new Event("melange-notify"))} />;
   const brain = puzzle && step === "brain" && ordering;
   // Table talk waits while the player is busy: only a count on the banner, no sound, no movement, nothing covered.
   const items = view.chat?.items ?? [];
@@ -140,9 +145,10 @@ export function Match({ session, view }: { session: Session; view: View }) {
       ) : (
         // With video wanted the picture leads the screen. By style, not by moving it: the video keeps playing.
         <div class="between" data-video={live.wanted || undefined}>
+          {watching && <p class="card note-line" data-hint="watching">You're watching this one. You can play in the next.</p>}
           {away.text && <AwayCard text={away.text} dismiss={away.dismiss} />}
           {view.result && <Postcard view={view} log={log} snapshot={snapshot} />}
-          {hints && other && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
+          {hints && other && !watching && !log.played && <FirstTurnHints close={() => { setHints(false); }} />}
           <TurnStrip log={log} />
           {other && <CallItCard />}
           <div class="watching">
@@ -164,6 +170,7 @@ export function Match({ session, view }: { session: Session; view: View }) {
         </div>
       )}
       {!brain && <EndMatch session={session} view={view} />}
+      {session.asGuest && !planning && <WaysOut session={session} visit={visit} />}
       {game && !brain && <GameControl session={session} view={view} quiet />}
     </div>
   );

@@ -15,19 +15,17 @@ import { idbStore } from "./app/store";
 import { App } from "./ui/App";
 import { joinInvite } from "./ui/Friends";
 import { Install, needsInstall } from "./ui/Install";
+import { forgetVisitNotes, setVisiting } from "./app/keep";
+import { holds, setStaying, sideFor, staying, type Visit } from "./app/visit";
+import type { Saved } from "./app/store";
 
-const session = new Session({
-  store: idbStore(),
-  icons: idbValue<Kept>("weapon-icons"),
-  localOptions: idbValue<unknown>("local-options"),
-  transport: (room, token) => new RelayTransport({ url: __RELAY_URL__, room, token }),
-  app: __BUILD__,
-  peer: () => rtcPeer(__STUN__),
-});
-const inbox = new Inbox({ store: idbValue<Stored>("social"), url: relayHttp(__RELAY_URL__) });
-
+/** Loads the app again, on whichever side fits; `hash`: a code or a tapped invite it is to open with. */
+function reopen(hash = "") {
+  history.replaceState(null, "", location.pathname + location.search + hash);
+  location.reload();
+}
 /** Join tapped on the notification: the invite is read first. */
-async function joinFrom(key: string) {
+async function joinFrom(inbox: Inbox, key: string) {
   await inbox.refresh();
   await joinInvite(session, inbox, key);
 }
@@ -49,20 +47,59 @@ function takeCode(): string | undefined {
  *  that is no code changes nothing here. */
 const isCode = (link: string | undefined): link is string => !!link && parseLink(link).ok;
 
+const guestCode = (link: string | undefined) => { const p = link ? parseLink(link) : null; return !!p?.ok && p.guest; };
+
+// A visit to another player's PC (protocol section 15) has a store of its own: the phone's own PC, its key, its friends and
+// their keys are not touched by it.
+const VISIT = "melange-visit";
+const ownStore = idbStore(), visitStore = idbStore(VISIT);
+/** A database that does not answer must not keep the app from opening. */
+const look = (s: typeof ownStore) => Promise.race<Saved>([s.load().catch(() => ({})), new Promise((ok) => setTimeout(() => ok({}), 2000))]);
+
+const code = takeCode(), join = takeJoin();
+const [own, away] = await Promise.all([look(ownStore), look(visitStore)]);
 // On an iPhone the browser and the installed app keep separate storage, and a code works once: the browser only explains
-// how to install, and leaves the code unused for the installed app.
-const install = needsInstall();
+// how to install, and leaves the code unused for the installed app. A guest needs nothing installed.
+const tab = needsInstall();
+const side = sideFor({ code: code ? (guestCode(code) ? "guest" : "own") : null, join: !!join, stay: staying(), visit: holds(away), tab });
+const install = side === "install", visiting = side === "visit";
+if (code || join) setStaying(!visiting && holds(away));
+setVisiting(visiting);
+// What a visit to another PC left is not this one's: turn names start over with every game.
+const to = code ? parseLink(code) : null;
+if (visiting && (!holds(away) || (to?.ok && to.link.h !== away.paired?.h))) forgetVisitNotes();
+
+const visitIcons = idbValue<Kept>("weapon-icons", VISIT);
+const session = new Session({
+  store: visiting ? visitStore : ownStore,
+  icons: visiting ? visitIcons : idbValue<Kept>("weapon-icons"),
+  ...(visiting ? { guest: true } : { localOptions: idbValue<unknown>("local-options") }),
+  reroute: (link) => reopen(`#${link.trim().split("#")[1]}`),
+  transport: (room, token) => new RelayTransport({ url: __RELAY_URL__, room, token }),
+  app: __BUILD__,
+  peer: () => rtcPeer(__STUN__),
+});
+const inbox = visiting ? null : new Inbox({ store: idbValue<Stored>("social"), url: relayHttp(__RELAY_URL__) });
+const visit: Visit | null = visiting ? {
+  own: holds(own),
+  back: () => { setStaying(true); reopen(); },
+  end: () => {
+    session.stop();
+    setStaying(false);
+    void Promise.allSettled([visitStore.save({}), visitIcons.save(undefined)]).then(() => { forgetVisitNotes(); reopen(); });
+  },
+} : null;
+const toVisit = !visiting && holds(away) ? () => { setStaying(false); reopen(); } : undefined;
+
 const root = document.getElementById("app")!;
-if (install) {
-  takeCode();
-  render(<Install />, root);
-} else {
-  render(<App session={session} inbox={inbox} />, root);
-  startJuice(session, inbox);
-  const code = takeCode(), join = takeJoin();
-  if (isCode(code)) void inbox.clear();
+if (install) render(<Install />, root);
+else {
+  render(<App session={session} inbox={inbox} visit={visit} toVisit={toVisit} />, root);
+  startJuice(session, inbox ?? undefined);
+  if (inbox && isCode(code)) void inbox.clear();
   void session.start(code).then(async () => {
-    if (join) return joinFrom(join);
+    if (!inbox) return;
+    if (join) return joinFrom(inbox, join);
     await inbox.refresh();
     const item = await inbox.pending();   // Join was tapped before the app was closed
     if (item) session.join(item);
@@ -71,11 +108,14 @@ if (install) {
 }
 
 addEventListener("hashchange", () => {
-  const code = takeCode();
-  if (code && !install) {
-    if (isCode(code)) void inbox.clear();
-    void session.pair(code);
+  const link = takeCode();
+  if (!link) return;
+  if (install) {
+    if (guestCode(link)) reopen(`#${link.split("#")[1]}`);
+    return;
   }
+  if (inbox && isCode(link) && !guestCode(link)) void inbox.clear();
+  void session.pair(link);
 });
 addEventListener("online", () => session.wake());
 addEventListener("pageshow", () => session.wake());
@@ -89,7 +129,7 @@ function subscribe() {
   subscribed = now;
   void endpoint(key).then((e) => {
     session.setPush(e);
-    void inbox.setPush(e);
+    void inbox?.setPush(e);
   });
 }
 session.subscribe(subscribe);
@@ -97,7 +137,7 @@ addEventListener("melange-notify", subscribe);
 
 // Invites: the links come from the PC, the mailbox is read while the app is on the screen.
 let links: Social | null = null, asked = "";
-session.subscribe(() => {
+if (inbox) session.subscribe(() => {
   const { social, join } = session.view;
   if (social && social !== links) {
     links = social;
@@ -111,10 +151,12 @@ session.subscribe(() => {
     else void inbox.released();
   }
 });
-setInterval(() => { if (document.visibilityState === "visible") void inbox.refresh(); }, 3000);
-addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void inbox.refresh(); });
+if (inbox) setInterval(() => { if (document.visibilityState === "visible") void inbox.refresh(); }, 3000);
+if (inbox) addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void inbox.refresh(); });
 navigator.serviceWorker?.addEventListener("message", (e) => {
-  if (e.data?.type === "invite-join" && typeof e.data.key === "string") void joinFrom(e.data.key);
+  if (e.data?.type !== "invite-join" || typeof e.data.key !== "string") return;
+  if (inbox) void joinFrom(inbox, e.data.key);
+  else reopen(`#join=${encodeURIComponent(e.data.key)}`);   // a friend's invite is for the phone's own PC
 });
 const seen = () => {
   const on = document.visibilityState === "visible";
@@ -123,11 +165,11 @@ const seen = () => {
 };
 seen();
 
-// The screen stays on while a match is being played.
+// The screen stays on while a match is being played, and while a code for another player is up.
 let lock: WakeLockSentinel | null = null;
 let asking = false;
 async function keepAwake() {
-  const want = session.view.link === "ready" && session.view.status?.game === "match" && document.visibilityState === "visible";
+  const want = session.view.link === "ready" && (session.view.status?.game === "match" || !!session.view.seats?.code) && document.visibilityState === "visible";
   if (asking) return;
   asking = true;
   try {

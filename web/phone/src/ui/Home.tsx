@@ -11,6 +11,8 @@ import { Friends, Lobby } from "./Friends";
 import { HowTo, seenHowTo } from "./Onboarding";
 import { Icon } from "./Icon";
 import { LocalMatch } from "./LocalMatch";
+import { keptAs } from "../app/keep";
+import { Players } from "./Players";
 import { GameControl } from "./Power";
 import { WarmUp } from "./WarmUp";
 
@@ -19,7 +21,7 @@ const TEAM = "melange.team";
 export function rememberTeam(view: View) {
   const t = view.world?.teams.find((x) => x.yours);
   if (!t) return;
-  try { if (localStorage.getItem(TEAM) !== t.name) localStorage.setItem(TEAM, t.name); } catch { /* not this time */ }
+  try { const key = keptAs(TEAM); if (localStorage.getItem(key) !== t.name) localStorage.setItem(key, t.name); } catch { /* not this time */ }
 }
 const knownTeam = () => { try { return localStorage.getItem(TEAM); } catch { return null; } };
 const OPEN = "melange.friends-open";
@@ -52,6 +54,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
   const [friends, setFriendsOpen] = useState(wasOpen);
   const [howto, setHowto] = useState(() => !seenHowTo());
   const [settings, setSettings] = useState(false);
+  const [, redraw] = useState(0);
   const toggleFriends = () => {
     const next = !friends;
     setFriendsOpen(next);
@@ -83,6 +86,7 @@ export function Home({ session, view }: { session: Session; view: View }) {
         {needsHero && <GameControl session={session} view={view} second={!!view.local && game.state !== "unresponsive"} />}
       </section>
       {(state !== "none" || lobby?.note) && <Lobby session={session} view={view} />}
+      {state === "none" && <Players session={session} view={view} changed={() => redraw((n) => n + 1)} />}
       {state === "none" && <LocalMatch session={session} view={view} />}
       {state === "none" && (
         <div class="tiles">

@@ -258,6 +258,9 @@ export class Session {
     void this.book.want([...first, ...list.map((a) => a.icon)].filter(Boolean));
   }
 
+  /** This phone is a guest's: by its link, or because the PC says so. */
+  get asGuest() { return !!this.o.guest || !!this.view.guest; }
+
   subscribe(f: () => void) {
     this.listeners.add(f);
     return () => void this.listeners.delete(f);
