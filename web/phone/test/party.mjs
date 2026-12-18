@@ -400,10 +400,29 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     check("door: nor when the card has rested by then, and it says why", t.got("seat.admit").length === asked && t.guests.length === 1 && /Look again/.test(await ann.text(`[data-knock="${kim.seat}"]`)));
     await ready();
     seen = await cards();
+    // Looked at from inside the page, at the moment the card is put there and again when it takes taps: a busy PC may need
+    // longer than the card rests to ask from here.
+    await ann.evaluate((known) => {
+      const look = () => Object.fromEntries([...document.querySelectorAll("[data-knock]")].map((c) => [c.dataset.knock, { top: Math.round(c.offsetTop), off: [...c.querySelectorAll("button")].every((b) => b.disabled) }]));
+      const gone = () => !!document.querySelector("[data-knock-gone]");
+      window.comes = new Promise((ok) => {
+        let first = null, at = 0;
+        const eye = new MutationObserver(() => {
+          const now = look(), who = Object.keys(now).find((n) => !known.includes(n));
+          if (!who) return;
+          if (!first) { first = { cards: now, gone: gone() }; at = performance.now(); }
+          if (now[who].off) return;
+          eye.disconnect();
+          ok({ first, last: { cards: now, gone: gone() }, rested: Math.round(performance.now() - at) });
+        });
+        eye.observe(document.body, { subtree: true, childList: true, attributes: true });
+      });
+    }, Object.keys(seen));
     const pip = knock(t, "Pip");
     await ann.see(`[data-knock="${pip.seat}"]`);
-    const after = await cards();
-    check("door: who comes takes the free place, and moves nobody", [kim, away].every((g) => after[g.seat].top === seen[g.seat].top) && after[pip.seat].top < after[kim.seat].top && after[pip.seat].off && !(await ann.has("[data-knock-gone]")), JSON.stringify([seen, after]));
+    const came = await Promise.race([ann.evaluate(() => window.comes), new Promise((r) => setTimeout(r, 15_000, null))]);
+    check("door: who comes takes the free place, and moves nobody", !!came && [came.first, came.last].every(({ cards: c, gone }) => [kim, away].every((g) => c[g.seat].top === seen[g.seat].top) && c[pip.seat].top < c[kim.seat].top && !gone), JSON.stringify([seen, came]));
+    check("door: and their card takes no tap at first", !!came && came.first.cards[pip.seat].off && came.rested > 450, JSON.stringify(came));
     await until(() => t.guests.length === 1, "the first one in");
     await changes(ann, t, kim, "Kim", "on the party screen");
     await ann.shot("48-name-has-changed");
