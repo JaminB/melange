@@ -387,6 +387,7 @@ export const PARTY_MORE = {
   somebody: "Somebody",
   bigCode: "Show the code big", newCode: "Get a new code",
   isIn: (name: string) => `${name} is in!`,
+  leftDoor: (name: string) => `${name || "Somebody"} isn't at the door any more.`,
   like: (names: string[], map: string) => `${listed(names)} would like ${map}.`,
   /** On the front page, before the question of who is missing is put. */
   away: (names: string[]) => `${listed(names)} ${names.length === 1 ? "isn't" : "aren't"} connected.`,

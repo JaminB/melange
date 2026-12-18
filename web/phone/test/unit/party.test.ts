@@ -47,13 +47,19 @@ test("wishes are dots by the place at the table", () => {
 });
 
 test("at the door: named ones at once, others after a while, and never one above another that was there", () => {
-  const door: DoorList = { first: new Map(), shown: [] };
+  const door: DoorList = { first: new Map(), rows: [] };
   const seats = (knocks: Knock[], now: number) => { const d = atDoor(door, knocks, now); return [d.show.map((k) => k.seat), d.wait]; };
   assert.deepEqual(seats([knock(1, "")], 0), [[], NAMELESS_MS]);
   assert.deepEqual(seats([knock(1, ""), knock(2)], 5000), [[2], NAMELESS_MS - 5000]);
   assert.deepEqual(seats([knock(1, "Ann"), knock(2)], 6000), [[2, 1], 0], "the first to come was shown second");
+  const places = () => door.rows.map((r) => (r.gone ? `${r.name} gone` : r.name));
   assert.deepEqual(seats([knock(1, "Ann"), knock(3, "")], 7000), [[1], NAMELESS_MS]);
-  assert.deepEqual(seats([knock(1, "Ann"), knock(3, "")], 7000 + NAMELESS_MS), [[1, 3], 0]);
+  assert.deepEqual(places(), ["K2 gone", "Ann"], "nobody moves up");
+  assert.deepEqual(seats([knock(1, "Anna"), knock(3, "")], 8000), [[1], NAMELESS_MS - 1000]);
+  assert.deepEqual(places(), ["K2 gone", "Anna"], "a new name, the same place");
+  assert.deepEqual(seats([knock(1, "Anna"), knock(3, "")], 7000 + NAMELESS_MS), [[3, 1], 0], "who comes takes the free place");
+  assert.deepEqual(seats([knock(3, "")], 40_000), [[3], 0]);
+  assert.deepEqual(places(), [""], "an empty place at the end is none");
   assert.deepEqual(seats([], 60_000), [[], 0]);
   assert.equal(door.first.size, 0);
 });

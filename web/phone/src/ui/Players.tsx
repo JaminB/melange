@@ -44,24 +44,33 @@ export const roomFrom = (s: Seats): Seat | undefined => (s.list.length < s.max ?
 
 /** How long somebody may type their name before they are shown without one. */
 export const NAMELESS_MS = 20_000;
-/** When each was first seen, and who is shown, in the order they were: a card that comes never moves another one down. */
-export interface DoorList { first: Map<number, number>; shown: number[] }
+/** A place in the list: somebody's, or (`gone`) that of one who was there, kept so that nobody below moves up. */
+export interface DoorRow { seat: number; name: string; gone: boolean }
+/** When each was first seen, and the places in the list. */
+export interface DoorList { first: Map<number, number>; rows: DoorRow[] }
+const called = (k: Knock) => k.label || k.name;
+/** Who is shown, and for how long yet somebody is not. Who comes takes a place that is free, else the last one. */
 export function atDoor(door: DoorList, knocks: Knock[], now: number): { show: Knock[]; wait: number } {
   for (const n of [...door.first.keys()]) if (!knocks.some((k) => k.seat === n)) door.first.delete(n);
+  door.rows = door.rows.map((r) => {
+    const k = knocks.find((x) => x.seat === r.seat);
+    return k ? { seat: r.seat, name: called(k), gone: false } : { ...r, gone: true };
+  });
   let wait = 0;
   for (const k of knocks) {
     if (!door.first.has(k.seat)) door.first.set(k.seat, now);
-    if (door.shown.includes(k.seat)) continue;
-    const left = k.label || k.name ? 0 : door.first.get(k.seat)! + NAMELESS_MS - now;
-    if (left <= 0) door.shown.push(k.seat);
-    else wait = wait ? Math.min(wait, left) : left;
+    if (door.rows.some((r) => r.seat === k.seat)) continue;
+    const left = called(k) ? 0 : door.first.get(k.seat)! + NAMELESS_MS - now;
+    if (left > 0) { wait = wait ? Math.min(wait, left) : left; continue; }
+    const row = { seat: k.seat, name: called(k), gone: false }, free = door.rows.findIndex((r) => r.gone);
+    if (free < 0) door.rows.push(row); else door.rows[free] = row;
   }
-  door.shown = door.shown.filter((n) => knocks.some((k) => k.seat === n));
-  return { show: door.shown.map((n) => knocks.find((k) => k.seat === n)!), wait };
+  while (door.rows.at(-1)?.gone) door.rows.pop();
+  return { show: door.rows.flatMap((r) => (r.gone ? [] : [knocks.find((k) => k.seat === r.seat)!])), wait };
 }
 
-const door: DoorList = { first: new Map(), shown: [] };
-/** Who has knocked and is to be shown, first come first. */
+const door: DoorList = { first: new Map(), rows: [] };
+/** Who has knocked and is to be shown, by their places. */
 export function useDoor(view: View): Knock[] {
   const [, redraw] = useState(0);
   const { show, wait } = atDoor(door, view.seats?.party?.knocks ?? [], Date.now());
@@ -73,41 +82,82 @@ export function useDoor(view: View): Knock[] {
   return show;
 }
 
-const SETTLE_MS = 450;
+/** A row that has just come, changed or moved takes no tap for this long: it was meant for what was there before. */
+const REST_MS = 600;
+interface Rest { says: string; until: number; top: number | null }
 
-/** A card for each of them. `onIn`: somebody was let in here. */
+/** A card for each of them (`knocks` is from `useDoor`). `onIn`: somebody was let in here. */
 export function KnockCards({ session, view, knocks, onIn }: { session: Session; view: View; knocks: Knock[]; onIn?(): void }) {
-  const ids = knocks.map((k) => k.seat).join();
-  const had = useRef("");
-  // A card that has just come, or moved up, does not take the tap that was meant for what was there before.
-  const [settled, setSettled] = useState("");
-  useLayoutEffect(() => {
-    const was = had.current ? had.current.split(",") : [];
-    if (knocks.some((k) => !was.includes(String(k.seat)))) play("ding");
-    had.current = ids;
-    const t = setTimeout(() => setSettled(ids), SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [ids]);
+  const [, redraw] = useState(0);
+  const rests = useRef(new Map<number, Rest>()), cards = useRef(new Map<number, HTMLElement>());
+  // How tall each place has been: one that gets shorter would move those below it.
+  const tall = useRef<{ width: number; places: number[] }>({ width: 0, places: [] });
+  /** What the finger went down on: that is who is meant, whatever the row says when it comes up. */
+  const down = useRef<{ seat: number; name: string; room?: number } | null>(null);
   const { seats, seatAsk: ask } = view;
-  const name = (k: Knock) => k.label || k.name;
   const free = seats ? roomFrom(seats) : undefined, full = !!seats && seats.list.length >= seats.max;
+  const rows = knocks.length ? door.rows : [], now = performance.now();
+  if (!rows.length || tall.current.width !== innerWidth) tall.current = { width: innerWidth, places: [] };
+  const fresh = knocks.some((k) => !rests.current.has(k.seat));
+  for (const n of [...rests.current.keys()]) if (!knocks.some((k) => k.seat === n)) rests.current.delete(n);
+  for (const k of knocks) {
+    const says = [called(k), k.online, full, free?.seat, free && seatWords(free, seats!.list)].join("\n"), was = rests.current.get(k.seat);
+    if (was?.says !== says) rests.current.set(k.seat, { says, until: now + REST_MS, top: was?.top ?? null });
+  }
+  const resting = (seat: number) => performance.now() < (rests.current.get(seat)?.until ?? Infinity);
+  useLayoutEffect(() => { if (fresh) play("ding"); });
+  useLayoutEffect(() => {
+    let moved = false;
+    for (const [seat, rest] of rests.current) {
+      const card = cards.current.get(seat);
+      if (!card) continue;
+      const place = door.rows.findIndex((r) => r.seat === seat);
+      if (place >= 0) tall.current.places[place] = card.offsetHeight;
+      // Where it lies on the page, or on the sheet over it, without its own motion.
+      const top = card.offsetTop + (card.offsetParent?.getBoundingClientRect().top ?? 0) + scrollY;
+      if (rest.top !== null && Math.abs(rest.top - top) > 2) { rest.until = performance.now() + REST_MS; moved = true; }
+      rest.top = top;
+    }
+    if (moved) redraw((n) => n + 1);
+    const left = [...rests.current.values()].map((r) => r.until - performance.now()).filter((ms) => ms > 0);
+    if (!left.length) return;
+    const t = setTimeout(() => redraw((n) => n + 1), Math.min(...left) + 5);
+    return () => clearTimeout(t);
+  });
+  const tap = (k: Knock, act: (room?: number) => void) => ({
+    onPointerDown: () => { down.current = { seat: k.seat, name: called(k), room: free?.seat }; },
+    onClick: (e: MouseEvent) => {
+      const meant = e.detail && down.current ? down.current : { seat: k.seat, name: called(k), room: free?.seat };   // a key has no finger
+      down.current = null;
+      const s = session.view.seats, is = s?.party?.knocks.find((x) => x.seat === meant.seat);
+      if (meant.seat !== k.seat || resting(k.seat) || !is || called(is) !== meant.name || (s && roomFrom(s)?.seat !== meant.room)) return;
+      act(meant.room);
+    },
+  });
+  const front = knocks[0]?.seat;
   return (
     <>
-      <p class="for-readers" role="status">{knocks.length > 0 ? PARTY.knock(name(knocks.at(-1)!)) : ""}</p>
-      {knocks.map((k) => {
-        const busy = settled !== ids || (ask?.ok === null && ask.message.seat === k.seat);
+      <p class="for-readers" role="status">{knocks.length > 0 ? PARTY.knock(called(knocks.at(-1)!)) : ""}</p>
+      {rows.map((r, place) => {
+        const style = { minHeight: tall.current.places[place] };
+        const k = knocks.find((x) => x.seat === r.seat);
+        if (!k) {
+          const isIn = seats?.list.find((x) => x.seat === r.seat);
+          return <section key={`gone${r.seat}`} class="card knock-gone center" data-knock-gone={r.seat} style={style}><p>{isIn ? PARTY_MORE.isIn(seatWords(isIn, seats!.list)) : PARTY_MORE.leftDoor(r.name)}</p></section>;
+        }
+        const busy = resting(k.seat) || (ask?.ok === null && ask.message.seat === k.seat);
         return (
-          <section key={k.seat} class="card center knock" data-knock={k.seat}>
-            <h2>{PARTY.knock(name(k))}</h2>
+          <section key={k.seat} ref={(e) => { if (e) cards.current.set(k.seat, e); else cards.current.delete(k.seat); }} class={`card center knock${k.seat === front ? " front" : ""}`} data-knock={k.seat} style={style}>
+            <h2>{PARTY.knock(called(k))}</h2>
             <p>{PARTY.usedLink}{k.online ? "" : ` ${PARTY.offline}.`}</p>
             {full && !free && <p class="knock-full">{PARTY.full}</p>}
             <div class={`pair${full ? " one" : ""}`}>
               {(!full || free) && (
-                <button class="primary" data-action="let-in" disabled={busy} onClick={() => { if (session.seatAdmit(k.seat, free?.seat)) onIn?.(); }}>
+                <button class="primary" data-action="let-in" disabled={busy} {...tap(k, (room) => { if (session.seatAdmit(k.seat, room)) onIn?.(); })}>
                   {free ? PARTY.instead(seatWords(free, seats!.list)) : PARTY.letIn}
                 </button>
               )}
-              <button data-action="not-them" disabled={busy} onClick={() => session.seatRemove(k.seat)}>{PARTY.notThem}</button>
+              <button data-action="not-them" disabled={busy} {...tap(k, () => { session.seatRemove(k.seat); })}>{PARTY.notThem}</button>
             </div>
           </section>
         );

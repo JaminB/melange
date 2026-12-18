@@ -338,17 +338,48 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await until(async () => (await ann.locator("[data-knock]").count()) === 3, "three at the door");
     check("door: several, in the order they came", (await ann.locator("[data-knock] h2").allInnerTexts()).join("|") === `${LONG} is at the door!|Kim is at the door!|Max is at the door!` && /Not connected/.test(await ann.text(`[data-knock="${away.seat}"]`)));
     await ann.shot("17-three-knocks");
-    // The next card moves up under the thumb: it takes no tap for a moment.
-    await ann.see('[data-action="let-in"]:not([disabled])');
-    const still = await ann.evaluate(() => new Promise((ok) => {
-      const watch = new MutationObserver(() => {
-        const cards = [...document.querySelectorAll("[data-knock]")];
-        if (cards.length === 2) { watch.disconnect(); ok(cards.every((c) => [...c.querySelectorAll("button")].every((b) => b.disabled))); }
-      });
-      watch.observe(document.body, { childList: true, subtree: true });
-      document.querySelector('[data-action="let-in"]').click();
-    }));
-    check("door: a card that moves up does not take the next tap", still);
+    // Somebody goes, renames, knocks: nobody else's card moves, and one that has changed takes no tap for a moment.
+    const cards = () => ann.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-knock]")].map((c) => [c.dataset.knock, { top: Math.round(c.offsetTop), off: [...c.querySelectorAll("button")].every((b) => b.disabled) }])));
+    const ready = () => until(async () => Object.values(await cards()).every((c) => !c.off), "the cards to take taps");
+    await ready();
+    const places = await cards();
+    await ann.press('[data-action="let-in"]');
+    await until(() => t.guests.length === 1, "the first one in");
+    await ann.see("[data-knock-gone]");
+    let seen = await cards();
+    check("door: one is let in, and the others keep their places", Object.keys(seen).length === 2 && [kim, away].every((g) => seen[g.seat].top === places[g.seat].top) && /is in!/.test(await ann.text("[data-knock-gone]")), JSON.stringify([places, seen]));
+    await ann.shot("17-three-knocks-one-let-in");
+    // The shot changes the width, and with it where they lie.
+    await ready();
+    const asked = t.got("seat.admit").length, button = `[data-knock="${kim.seat}"] [data-action="let-in"]`;
+    await ann.evaluate((b) => document.querySelector(b).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })), button);
+    const watched = ann.evaluate(([b, n]) => new Promise((ok) => {
+      const from = performance.now(), row = document.querySelector(`[data-knock="${n}"]`);
+      const look = () => {
+        if (!row.textContent.includes("Kit")) return void requestAnimationFrame(look);
+        const at = performance.now(), off = document.querySelector(b).disabled;
+        document.querySelector(b).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        const back = () => (document.querySelector(b).disabled && performance.now() - from < 5000 ? requestAnimationFrame(back) : ok({ off, rested: performance.now() - at }));
+        back();
+      };
+      look();
+    }), [button, kim.seat]);
+    kim.name = "Kit"; t.tell();
+    const held = await watched;
+    check("door: a new name under the finger: the tap lets nobody in, and the card rests", held.off && held.rested > 450 && held.rested < 1500 && t.got("seat.admit").length === asked, JSON.stringify(held));
+    // A finger that comes up long after the name changed still means the one it went down on.
+    await ann.evaluate((b) => document.querySelector(b).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })), button);
+    kim.name = "Kim"; t.tell();
+    await ann.says(`[data-knock="${kim.seat}"]`, /Kim is at the door!/);
+    await ready();
+    await ann.evaluate((b) => document.querySelector(b).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })), button);
+    await new Promise((r) => setTimeout(r, 300));
+    check("door: nor when the card has rested by then", t.got("seat.admit").length === asked && t.guests.length === 1);
+    seen = await cards();
+    const pip = knock(t, "Pip");
+    await ann.see(`[data-knock="${pip.seat}"]`);
+    const after = await cards();
+    check("door: who comes takes the free place, and moves nobody", [kim, away].every((g) => after[g.seat].top === seen[g.seat].top) && after[pip.seat].top < after[kim.seat].top && after[pip.seat].off && !(await ann.has("[data-knock-gone]")), JSON.stringify([seen, after]));
     await until(() => t.guests.length === 1, "the first one in");
     t.knocks = t.knocks.filter((k) => k === kim);
     t.guests.push(ghost("Alexandra-Louise", { ready: true }), ghost("Bo"));
@@ -649,7 +680,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.shot("44-sheet-with-somebody-away");
     await ann.press('[data-action="invite-done"]');
     await ann.gone(seen);
-    check("sheet: Done leads back to the party", (await ann.has('[data-screen="party"]')) && await ann.evaluate(() => document.activeElement !== document.body));
+    check("sheet: Done leads back to the party", (await ann.has('[data-screen="party"]')) && await until(() => ann.evaluate(() => document.activeElement !== document.body), "the focus to be back").then(() => true));
     await ann.press('.way-seat.empty [data-action="invite"]');
     await ann.see(seen);
     check("sheet: Invite in the empty seat opens it too", true);
