@@ -38,6 +38,7 @@ struct HelperConfig {
     int doorHelloMs = 2000;            // four hellos at once, then one in this time
     int doorClaimMs = 3000;            // the wait for a new room at the relay
     int doorAwayMs = 10 * 60 * 1000;   // who waits and is away this long is out
+    std::function<bool(Keys*)> newKeys;   // for tests: stands in for NewKeys where a guest's or a door's room is made
     int restartHintMs = 20000;   // how long a running game may be silent before "restart the game"
     DirectFactory direct;        // empty (no firewall rule, or built without it): the relay only
     int directSilenceMs = 8000;  // a direct channel this quiet is given up

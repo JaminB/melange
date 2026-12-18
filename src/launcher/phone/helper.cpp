@@ -36,14 +36,14 @@ namespace {
 uint64_t Now() { return GetTickCount64(); }
 // How long a helper with no phone stays to delete a forgotten mailbox at the relay.
 constexpr uint64_t kDropsMs = 10 * 60 * 1000;
-constexpr size_t kMaxGuests = 3, kNameChars = 16;
+constexpr size_t kMaxGuests = 3, kNameChars = 16, kMaxCards = 3;
 // What guests do costs the others so much at most: a new name, a full answer to `sync`, and what is told and written of them.
-constexpr uint64_t kNameGapMs = 2000, kSyncGapMs = 1000, kSeatsGapMs = 400, kGuestsLineMs = 1000, kSaveLaterMs = 2000;
+constexpr uint64_t kNameGapMs = 2000, kSyncGapMs = 1000, kSeatsGapMs = 400, kGuestsLineMs = 1000, kSaveLaterMs = 2000, kTableGapMs = 500;
 // A device the door has had may come back so often; then it counts as a new one, since each time costs a room at the relay.
 constexpr int kDoorReturns = 5;
 
 struct Event {
-    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done, Social, StartGame, Local, Players } kind;
+    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done, Social, StartGame, Local, Players, Table } kind;
     Relay::Event relay{};
     DirectPeer::Event direct{};
     VideoSource::Event video{};
@@ -54,6 +54,7 @@ struct Event {
     LocalNews local{};
     bool started = false;   // Players
     std::vector<int> seats{};
+    TableNews table{};
 };
 
 // Each phone's events are counted by themselves: one that floods the helper loses its own oldest, never another's.
@@ -175,6 +176,10 @@ class Helper {
         uint64_t namedAt = 0, syncedAt = 0;   // a guest's last new name and last full answer to `sync`
         bool syncDue = false;
         uint64_t awayAt = 0;     // waiting: not connected since
+        bool ready = false;      // what a guest said at the table (section 15): shown, and nothing else
+        int wish = -1;           // the card they would like, of the deal that is on the table
+        std::string tableTold;   // the last `table`
+        uint64_t tableAt = 0;
         std::shared_ptr<int> alive = std::make_shared<int>(0);   // the game thread's answers for a brain that has gone are dropped
     };
 
@@ -230,6 +235,11 @@ public:
             e.started = started;
             e.seats = seats;
             e.channel = over;
+            queue_.Push(std::move(e));
+        };
+        io.table = [this](const TableNews& n) {
+            Event e{Event::Kind::Table};
+            e.table = n;
             queue_.Push(std::move(e));
         };
         social_ = std::make_unique<SocialThread>(std::move(io), c.dataDir, c.social, c.tickMs);
@@ -479,9 +489,10 @@ private:
             if (!CanSeat()) return "old_game";
             EndInvite();
             auto p = NewPhone(Role::Guest);
-            if (!NewKeys(&p->link->keys)) return "failed";
+            if (!RoomKeys(&p->link->keys)) return "failed";
             p->link->keys.helper = Own().keys.helper;   // one PC, one key
             p->link->OpenCode(cfg_.inviteMs);
+            inviteUnix_ = UnixMs() + static_cast<uint64_t>(cfg_.inviteMs);
             p->link->Start();
             inviteQr_ = QrJson(p->link->Code());
             invite_ = std::move(p);
@@ -513,6 +524,7 @@ private:
         if (type == "seat.admit") return Admit(m);
         return "bad_request";
     }
+    bool RoomKeys(Keys* out) const { return cfg_.newKeys ? cfg_.newKeys(out) : NewKeys(out); }
     static int SeatOf(const json::Value* s) { return s && s->IsInteger() && s->number >= 1 && s->number <= kMaxSeat ? static_cast<int>(s->number) : 0; }
 
     std::string GuestCommand(Phone& p, const std::string& type, const json::Value& m) {
@@ -535,6 +547,21 @@ private:
             Log("a guest left");
             Remove(p);
             return "ok";   // sent before the link goes (Reap)
+        }
+        // At the table: kept to be shown. The owner starts what the owner picks.
+        if (type == "seat.wish") {
+            const json::Value *card = m.Get("card"), *n = m.Get("n");
+            if (!card || !card->IsInteger() || card->number < -1 || card->number >= static_cast<double>(kMaxCards) || !n || !n->IsInteger()) return "bad_request";
+            if (n->number != static_cast<double>(dealN_)) return "changed";
+            if (card->number >= static_cast<double>(deal_.cards.size())) return "bad_request";
+            p.wish = static_cast<int>(card->number);
+            return "ok";
+        }
+        if (type == "seat.ready") {
+            const json::Value* ready = m.Get("ready");
+            if (!ready || !ready->IsBool()) return "bad_request";
+            p.ready = ready->boolean;
+            return "ok";
         }
         return "not_allowed";
     }
@@ -583,7 +610,7 @@ private:
         if (!CanSeat()) return "old_game";
         Door d;
         d.secret = crypto::Random(16);
-        if (d.secret.empty() || !NewKeys(&d.keys)) return "failed";
+        if (d.secret.empty() || !RoomKeys(&d.keys)) return "failed";
         d.keys.helper = Own().keys.helper;   // one PC, one key
         d.until = UnixMs() + cfg_.doorMs;
         kept_.door = std::move(d);
@@ -639,7 +666,7 @@ private:
         if (waits >= kMaxAtDoor || (GuestCount() >= kMaxGuests && std::none_of(guests_.begin(), guests_.end(), [this](const auto& p) { return MakesRoom(*p); })))
             return refuse("full");
 
-        if (const auto had = doorHad_.find(hash); had == doorHad_.end() || had->second >= kDoorReturns) {
+        if (const auto had = doorHad_.find(hash); had == doorHad_.end() || had->second > kDoorReturns) {
             if (kept_.door.knocks >= cfg_.doorKnocks) {
                 CloseDoor("tries");
                 return;
@@ -648,7 +675,7 @@ private:
         }
         Keys keys;
         const std::string join = PairedJoin(Own().keys.helper, device);
-        if (join.empty() || !NewKeys(&keys)) return;   // no answer: it asks again
+        if (join.empty() || !RoomKeys(&keys)) return;   // no answer: it asks again
         ++doorHad_[hash];
         keys.helper = Own().keys.helper;
         keys.device = device;
@@ -723,6 +750,7 @@ private:
     void RemoveGuests() {
         EndInvite();
         CloseDoor("");
+        ClearTable();
         for (const auto& p : guests_) Remove(*p);
         Guests none;
         none.revoked = std::move(kept_.revoked);
@@ -860,9 +888,15 @@ private:
 
     void OnNews(const LocalNews& n) {
         news_ = n;
+        // Another match is on: what was said about the next one is done with.
+        if (NewsFresh() && !n.match.empty() && n.match != tableMatch_) {
+            tableMatch_ = n.match;
+            for (const auto& p : guests_) p->ready = false, p->wish = -1;
+        }
         // The match that was asked for is on.
         if (kept_.starting && NewsFresh() && n.ours && !n.match.empty() && n.match != kept_.over) {
             kept_.starting = false;
+            startUntil_ = 0;
             kept_.match = n.match;
             kept_.players = std::move(kept_.waiting);
             kept_.waiting.clear();
@@ -873,6 +907,8 @@ private:
     }
 
     void OnPlayers(bool started, const std::vector<int>& seats, const std::string& over) {
+        // The table says "starting" for as long as the start may take, and no longer if nothing is ever heard of its match.
+        startUntil_ = started ? Now() + static_cast<uint64_t>(cfg_.social.startMs) + static_cast<uint64_t>(cfg_.social.joinMs) : 0;
         if (!started && !kept_.starting) return;
         kept_.starting = started;
         kept_.waiting = seats;
@@ -908,7 +944,8 @@ private:
         jm::Arr list;
         for (const auto& p : guests_)
             if (!p->gone)
-                list.Raw(jm::Obj().Int("seat", p->seat).Str("name", p->name).Str("label", p->label).Bool("online", p->link->Here()).Bool("playing", PlaceOf(*p) > 0).End());
+                list.Raw(jm::Obj().Int("seat", p->seat).Str("name", p->name).Str("label", p->label).Bool("online", p->link->Here()).Bool("playing", PlaceOf(*p) > 0)
+                             .Bool("ready", p->ready).Int("wish", p->wish).End());
         std::string msg = jm::Obj().Str("type", "seats").Bool("doors", true).Bool("can", CanSeat()).Int("max", static_cast<long long>(kMaxGuests)).Raw("list", list.End()).End();
         jm::Arr knocks;
         for (const auto& p : waiting_)
@@ -948,6 +985,60 @@ private:
         p.link->Send(msg);
     }
 
+    // ---------------------------------------------------------------- the table (protocol section 15)
+
+    // What the owner's phone has dealt, or what a start is for: checked by the social thread, with the PC's titles.
+    void OnTable(const TableNews& n) {
+        if (n.kind == TableNews::Kind::Match) {
+            starting_ = n.cards.empty() ? TableCard{} : n.cards.front();
+            return;
+        }
+        const bool same = std::equal(n.cards.begin(), n.cards.end(), deal_.cards.begin(), deal_.cards.end(), [](const TableCard& a, const TableCard& b) {
+            return a.map == b.map && a.mode == b.mode && a.worms == b.worms && a.opponents == b.opponents;
+        });
+        deal_ = n;
+        if (same) return;
+        ++dealN_;
+        for (const auto& p : guests_) p->wish = -1;
+    }
+    void ClearTable() {
+        deal_ = {};
+        ++dealN_;
+        startUntil_ = 0;
+    }
+    bool Starting() const { return startUntil_ && Now() < startUntil_; }
+
+    // In the match that is being started or on, else in the next one if it were started now.
+    bool AtTable(const Phone& p) const {
+        if (Starting()) return std::find(kept_.waiting.begin(), kept_.waiting.end(), p.seat) != kept_.waiting.end();
+        if (owner_->brain->InMatch()) return Plays(p);
+        return p.link->Here() && std::find(deal_.out.begin(), deal_.out.end(), p.seat) == deal_.out.end();
+    }
+
+    // Built of these fields alone, for a guest who is in: nothing else of the owner's may ever be in it.
+    void SendTable(Phone& p, uint64_t now) {
+        if (p.gone || p.waiting || !p.link->Here() || (p.tableAt && now - p.tableAt < kTableGapMs)) return;
+        auto card = [](const TableCard& c) { return jm::Obj().Str("map", c.map).Str("mode", c.mode).Int("worms", c.worms).Int("opponents", c.opponents).End(); };
+        auto person = [](const std::string& label, bool host, bool you, bool online, bool ready, bool plays, int wish) {
+            return jm::Obj().Str("label", label).Bool("host", host).Bool("you", you).Bool("online", online).Bool("ready", ready).Bool("plays", plays).Int("wish", wish).End();
+        };
+        jm::Arr people, deal;
+        people.Raw(person("", true, false, Own().Here(), false, true, -1));
+        for (const auto& g : guests_)
+            if (!g->gone) people.Raw(person(g->label, false, g.get() == &p, g->link->Here(), g->ready, AtTable(*g), g->wish));
+        for (const TableCard& c : deal_.cards) deal.Raw(card(c));
+        jm::Obj o;
+        o.Str("type", "table").Raw("people", people.End()).Int("max", static_cast<long long>(kMaxGuests) + 1).Int("n", dealN_).Raw("deal", deal.End()).Int("pick", deal_.pick)
+            .Str("state", Starting() ? "starting" : "open");
+        if (Starting()) o.Raw("match", card(starting_));
+        if (door_) o.Raw("party", jm::Obj().Str("link", door_->link->Code()).Raw("qr", doorQr_).End());
+        std::string msg = o.End();
+        if (msg == p.tableTold) return;
+        p.tableAt = now;
+        p.link->Send(msg);
+        p.tableTold = std::move(msg);
+    }
+
     void TendSeats(uint64_t now) {
         if (std::exchange(seatsNow_, false) || now - seatsAt_ >= kSeatsGapMs) SendSeats(false);
         for (size_t i = 0; i < guests_.size(); ++i) {
@@ -955,6 +1046,7 @@ private:
             if (p.gone) continue;
             if (p.syncDue && now - p.syncedAt >= kSyncGapMs) SyncGuest(p, now);
             SendGuest(p, false);
+            SendTable(p, now);
             if (p.fed) continue;
             p.fed = true;
             p.brain->SetProblem(problem_);
@@ -1096,6 +1188,8 @@ private:
         p.syncDue = false;
         p.syncedAt = now;
         SendGuest(p, true);   // first: it says whose screens the app shows
+        p.tableTold.clear();
+        SendTable(p, now);    // or a moment later (TendSeats)
         if (!p.waiting) p.brain->OnPhone(R"({"type":"sync"})");
     }
 
@@ -1157,6 +1251,9 @@ private:
                 break;
             case Event::Kind::Players:
                 OnPlayers(e.started, e.seats, e.channel);
+                break;
+            case Event::Kind::Table:
+                OnTable(e.table);
                 break;
             case Event::Kind::StartGame:
                 Log("starting the game for a lobby");
@@ -1305,6 +1402,8 @@ private:
             guestsLine_ = line;
         }
         if (!guestsLine_.empty()) o.Raw("guests", guestsLine_);
+        // A code for one more guest has a name of its own: `link` and `qr` are the owner's. A party's link is never here.
+        if (running_ && invite_) o.Raw("guestCode", jm::Obj().Str("link", invite_->link->Code()).Raw("qr", inviteQr_).UInt("expiresAt", inviteUnix_).End());
         if (!Own().Code().empty()) o.Str("link", Own().Code()).Raw("qr", qr_).UInt("expiresAt", expiresUnix_);
         std::string s = o.End();
         if (!force && s == status_) return;
@@ -1330,6 +1429,12 @@ private:
     std::map<std::string, int> doorHad_;                     // the devices this door has had, and how often they came
     uint64_t doorUntil_ = 0;                                 // on Now()'s clock
     std::string doorQr_, doorClosed_;                        // doorClosed_: why it closed by itself
+    // The table. In memory only: the owner's phone deals again when it connects.
+    TableNews deal_;
+    long long dealN_ = static_cast<long long>(UnixMs() / 1000 % 1000000);   // not from 0: a wish for a deal from before a restart is for none of these
+    TableCard starting_;                                     // what is being started, until startUntil_ at the latest
+    uint64_t startUntil_ = 0;
+    std::string tableMatch_;                                 // the last match that has cleared what the guests said
     uint64_t lastPhone_ = 0;
     std::unique_ptr<Power> power_;
 
@@ -1340,6 +1445,7 @@ private:
     long long serial_ = -1;
     json::Value lastState_;              // for a guest who comes in between two changes
     std::string inviteQr_, seatsTold_, guestsLine_;
+    uint64_t inviteUnix_ = 0;            // when the one-phone code runs out
     uint64_t seatsAt_ = 0, guestsLineAt_ = 0, saveAt_ = 0;   // saveAt_: guests.bin is written then, 0: it is up to date
     bool seatsNow_ = false;
 
