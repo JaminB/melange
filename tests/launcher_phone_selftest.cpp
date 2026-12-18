@@ -5319,7 +5319,7 @@ void TestDoor(const std::wstring& dir) {
         Expect(std::none_of(oasis.calls.begin(), oasis.calls.end(), [](const std::string& c) { return c.rfind("lobby.join", 0) == 0; }), "lobby: nothing of that reached the game");
     }
     setLobby(noLobby);
-    Expect(!until(o, "lobby", [](const json::Value& v) { return S(v, "state") == "menu" && !v.Get("link"); }).IsNull(), "lobby: closed, the link is gone");
+    Expect(!until(o, "lobby", [](const json::Value& v) { return S(v, "state") == "none" && !v.Get("link"); }).IsNull(), "lobby: closed, the link is gone");
     Expect(ask(o, "seat.admit", R"("seat":3,"instead":1)") == "ok", "door: with a seat free");
     Expect(ask(o, "seat.invite") == "ok" && !until(o, "seats", [](const json::Value& v) { return v.Get("code") != nullptr; }).IsNull(), "door: a code beside it");
     auto hugo = visitor();
