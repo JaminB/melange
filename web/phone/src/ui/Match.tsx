@@ -20,7 +20,10 @@ import { planWords, PlanView, usePlanner } from "./Plan";
 import { Postcard, useSnapshot } from "./Postcard";
 import { AwayCard, ReplayCard, useAway } from "./Replay";
 import { GameControl } from "./Power";
-import { EndMatch } from "./LocalMatch";
+import { clearHand } from "./Deal";
+import { EndMatch, rememberPlayed } from "./LocalMatch";
+import { markParty } from "./Party";
+import { MatchPlayers } from "./Players";
 import { isMuted, TableTalk, useMood } from "./TableTalk";
 import { unseen } from "../app/chat";
 import { PuzzleBoard } from "./Puzzle";
@@ -64,6 +67,9 @@ export function Match({ session, view, visit = null }: { session: Session; view:
   const snapshot = useSnapshot(view);
   const mood = useMood(view);
   useEffect(() => rememberTeam(view), [view.world]);
+  // After this one the front page offers the same again, and the party screen other cards.
+  useEffect(() => { if (!session.asGuest) { markParty(null); clearHand(); } }, []);
+  useEffect(() => { if (view.local?.ours) rememberPlayed(); }, [view.local?.ours]);
 
   // A new turn starts at the first step; the plan for "next" closes when the player's own turn comes.
   useEffect(() => { showStep(stepOf(turn?.turn)); }, [turn?.turn]);
@@ -169,7 +175,7 @@ export function Match({ session, view, visit = null }: { session: Session; view:
           {live.setting}
         </div>
       )}
-      {!brain && <EndMatch session={session} view={view} />}
+      {!brain && <div class="match-foot"><MatchPlayers session={session} view={view} /><EndMatch session={session} view={view} /></div>}
       {session.asGuest && !planning && <WaysOut session={session} visit={visit} />}
       {game && !brain && <GameControl session={session} view={view} quiet />}
     </div>
