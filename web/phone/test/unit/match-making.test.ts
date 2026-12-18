@@ -371,6 +371,8 @@ test("sharing: the phone's sheet with the link apart from the words, or the clip
     assert.equal(await share("Come:", "https://x/#1"), "copied");
     as({ clipboard: { writeText: fails("NotAllowedError") } });
     assert.equal(await share("Come:", "https://x/#1"), "failed");
-    assert.deepEqual(given, [{ text: "Come:", url: "https://x/#1" }, "Come: https://x/#1"]);
+    as({ share: async (d: unknown) => void given.push(d) });
+    assert.equal(await share("Please?", ""), "sent");
+    assert.deepEqual(given, [{ text: "Come:", url: "https://x/#1" }, "Come: https://x/#1", { text: "Please?" }]);
   } finally { Object.defineProperty(globalThis, "navigator", was); }
 });

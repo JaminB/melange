@@ -290,6 +290,7 @@ export function chat(m: Raw): Chat {
 export interface LocalMode { id: string; title: string; blurb: string }
 /** What can be played on this PC, as it told last. */
 export interface LocalOptions {
+  /** `ready` and `code` are as the game said last, perhaps long ago: whether it is up, `Local.state` says. */
   ready: boolean;
   code: string;
   modes: LocalMode[];

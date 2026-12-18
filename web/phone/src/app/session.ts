@@ -1049,7 +1049,7 @@ export class Session {
   /** The owner's cards, which of them is picked (-1: none) and who sits out, for the guests to see. */
   deal(d: { cards: Card[]; pick: number; out: number[] }): boolean {
     if (!this.view.seats?.doors || !this.current()?.ready) return false;
-    this.dealt = { type: "table.deal", cards: d.cards.slice(0, 3).map(({ map, mode, worms, opponents }) => ({ map, mode, worms, opponents })), pick: d.pick, out: d.out };
+    this.dealt = { type: "table.deal", cards: d.cards.slice(0, 3).map(({ map, mode, worms, opponents }) => ({ map, mode, worms, opponents })), pick: d.pick, out: d.out.slice(0, 16) };
     this.dealAgain();
     return true;
   }

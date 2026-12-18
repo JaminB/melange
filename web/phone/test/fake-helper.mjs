@@ -101,7 +101,7 @@ const TEAMS = ["Fremen", "Harkonnen", "Corrino", "Ordos"], SPOTS = [[-42, 8, -18
  */
 export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, codeMs = 300_000, old = false, lobby = false }) {
   const t = { slowMs: 0, codeMs, clings: false /* a PC that keeps the room of a guest who left */, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0,
-    knocks: [], deals: [], joins: [], loadMs: 0, failLoad: "", starting: null, note: "" };
+    knocks: [], deals: [], joins: [], loadMs: 0, failLoad: "", noOptions: false /* it does not know its maps yet */, starting: null, note: "" };
   let invite = null, seat = 0, played = false, asked = "", door = null, closed = "", dealN = 0, dealt = { cards: [], pick: -1, out: [] };
   const code = (h) => ({ link: h.link, qr: QR_ROWS(h.link) });
   const label = (g) => g.name || `Player ${g.seat + 1}`;
@@ -218,12 +218,13 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     g.helper.sync();
   }
   function deal(m, ack) {
-    const good = Array.isArray(m.cards) && m.cards.length <= 3 && m.pick >= -1 && m.pick < m.cards.length;
+    const good = Array.isArray(m.cards) && m.cards.length <= 3 && Number.isInteger(m.pick) && m.pick >= -1 && m.pick < m.cards.length && Array.isArray(m.out) && m.out.length <= 16;
     if (!good) return ack(false, "bad_request");
+    if (t.noOptions && m.cards.length) return ack(false, "no_game");
     if (m.cards.some((c) => c.map && !OPTIONS.maps.some((x) => x.id === c.map))) return ack(false, "bad_map");
     if (m.cards.some((c) => c.mode && !OPTIONS.modes.some((x) => x.id === c.mode))) return ack(false, "bad_mode");
     if (JSON.stringify(m.cards) !== JSON.stringify(dealt.cards)) { dealN++; for (const g of t.guests) g.wish = -1; }
-    dealt = { cards: m.cards, pick: m.pick, out: m.out ?? [] };
+    dealt = { cards: m.cards, pick: m.pick, out: m.out };
     t.deals.push(dealt);
     ack(true);
     t.tell();
@@ -302,14 +303,16 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     const link = `${appUrl}/#p=4&l=${LOBBY}`;
     t.owner.push({ type: "lobby", available: true, max: 4, ready: false, invites: [], ...t.lobby, ...(old ? {} : { links: true, ...(t.lobby.state === "hosting" ? { link: { link, qr: QR_ROWS(link) } } : {}) }) });
   };
+  let joined = "";
   const me = { name: "Jo", ready: true, you: true };
   function lobbies(m, ack) {
     if (m.type === "lobby.host") { ack(true); t.sayLobby({ state: "hosting", host: true, members: [{ ...me, host: true }], note: "" }); }
     else if (m.type === "lobby.leave") { ack(true); t.sayLobby({ state: "none", host: false, members: [], note: "" }); }
     else if (m.type === "lobby.join" && !old) {
       if (t.match || t.starting) return ack(false, "in_match");
+      if (t.lobby.state !== "none" && m.lobby === joined) return ack(true, "duplicate");
       if (t.lobby.state !== "none") return ack(false, "busy");
-      t.joins.push(m.lobby);
+      t.joins.push(joined = m.lobby);
       ack(true);
       t.sayLobby({ state: "starting", host: false, note: "" });
       setTimeout(() => t.sayLobby({ state: "joined", members: [{ name: "Ben", ready: true, you: false, host: true }, { ...me, ready: false, host: false }] }), 300);
@@ -323,7 +326,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
   t.owner.first = () => {
     t.owner.push(seats());
     t.owner.push(local());
-    t.owner.push({ type: "local.options", ready: true, code: "", ...OPTIONS });
+    if (!t.noOptions) t.owner.push({ type: "local.options", ready: true, code: "", ...OPTIONS });
     if (lobby) { t.owner.push({ type: "social", on: false, mail: null, friends: [], blocked: [] }); t.sayLobby(); }
   };
   t.owner.handle = (m, ack) => {
