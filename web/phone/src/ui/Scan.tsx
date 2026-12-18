@@ -1,7 +1,7 @@
 // The in-app camera scanner and the paste-the-link fallback.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { parseLink } from "../proto/link";
-import { NEWER, NOT_A_CODE } from "../app/text";
+import { GUEST_NOT_A_CODE, NEWER, NOT_A_CODE } from "../app/text";
 
 /** `guest`: on a visit, where the code is on the first player's phone (protocol section 15). */
 export function Connect({ onCode, onCancel, note, guest }: { onCode(text: string): void; onCancel?: () => void; note?: string; guest?: boolean }) {
@@ -12,7 +12,7 @@ export function Connect({ onCode, onCancel, note, guest }: { onCode(text: string
   const accept = (value: string) => {
     const parsed = parseLink(value);
     if (parsed.ok) onCode(value);
-    else setError(parsed.why === "newer" ? NEWER : NOT_A_CODE);
+    else setError(parsed.why === "newer" ? NEWER : guest ? GUEST_NOT_A_CODE : NOT_A_CODE);
     return parsed.ok;
   };
 

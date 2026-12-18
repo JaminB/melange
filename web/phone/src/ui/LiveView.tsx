@@ -103,7 +103,7 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
     };
   }, [video, stream, wanted]);
 
-  const why = view.video?.why;
+  const why = view.video?.why, pc = session.asGuest ? "the PC" : "your PC";
   const shown = !!stream && wanted && playing && view.video!.on && why !== "minimised";
   useEffect(() => {
     setLate(false);
@@ -113,10 +113,10 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
   }, [wanted, shown, !!stream]);
 
   const reason = !wanted || shown ? ""
-    : !stream ? (late ? "No video without a direct link to your PC. The same Wi-Fi works best." : "Starting video…")
-    : why === "minimised" ? "The game is minimised on your PC."
+    : !stream ? (late ? `No video without a direct link to ${pc}. The same Wi-Fi works best.` : "Starting video…")
+    : why === "minimised" ? `The game is minimised on ${pc}.`
     : why === "no_window" ? "The game has no window to show. Is it minimised?"
-    : why === "failed" ? "Your PC couldn't make the video."
+    : why === "failed" ? `${pc === "your PC" ? "Your" : "The"} PC couldn't make the video.`
     : why === "slow" ? "The connection is too slow for video."
     : blocked ? "Tap Video to play it."
     : stalled ? "The picture stopped. Waiting for it to come back."
@@ -148,7 +148,7 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
     note: reason && <p class="video-note" role="status" data-video-note>{reason}</p>,
     screen: stream && (
       <figure class={`live${big && shown ? " theatre" : ""}`} data-live={!wanted ? "off" : shown ? "playing" : "waiting"}>
-        {wanted && <video ref={setVideo} autoplay muted playsinline aria-label="The game on your PC" onClick={() => setBig(!big)} />}
+        {wanted && <video ref={setVideo} autoplay muted playsinline aria-label={`The game on ${pc}`} onClick={() => setBig(!big)} />}
         {shown && <button class="live-size" data-action="video-size" aria-pressed={big} onClick={() => setBig(!big)}>{big ? "Back" : "Full screen"}</button>}
       </figure>
     ),

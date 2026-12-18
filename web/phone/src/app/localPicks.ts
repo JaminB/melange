@@ -50,8 +50,34 @@ export const keepPlays = (all: Seat[]) => { for (const n of out) if (!all.some((
 export const plays = (s: Seat) => s.online && !out.has(s.seat);
 /** Who plays along in the next match; nobody on a PC that cannot. */
 export const playersOf = (seats: Seats | null): Seat[] => (seats?.can ? seats.list.filter(plays).slice(0, 3) : []);
-/** A guest in words; one who gave no name is told apart by their place in the list. */
-export const seatWords = (s: Seat, all: Seat[]) => s.name || `Player ${all.findIndex((x) => x.seat === s.seat) + 2}`;
+/** A guest in words: as the PC calls them (the same as on their team), or by an older PC's list. */
+export const seatWords = (s: Seat, all: Seat[]) => s.label || s.name || `Player ${all.findIndex((x) => x.seat === s.seat) + 2}`;
+
+// Who played along in the last match started from here, so that the same again is not quietly another match.
+const PARTY = "melange.last-party";
+export interface Player { seat: number; name: string }
+export function keepParty(all: Player[]) {
+  try { if (all.length) localStorage.setItem(PARTY, JSON.stringify(all)); else localStorage.removeItem(PARTY); } catch { /* not asked about, then */ }
+}
+export function lastParty(): Player[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(PARTY) ?? "[]");
+    return Array.isArray(v) ? v.filter((p) => Number.isInteger(p?.seat) && typeof p.name === "string").slice(0, 3) : [];
+  } catch { return []; }
+}
+/** Somebody the first player sent away is not missed. */
+export const unmiss = (seat: number) => keepParty(lastParty().filter((p) => p.seat !== seat));
+/** Who of the last match is not connected now, by name. */
+export function missing(party: Player[], seats: Seats | null): string[] {
+  if (!seats) return [];
+  return party.flatMap((p) => {
+    const now = seats.list.find((s) => s.seat === p.seat);
+    return now?.online ? [] : [now ? seatWords(now, seats.list) : p.name];
+  });
+}
+/** "Sam isn't connected. Start without them?" */
+export const missingWords = (names: string[]) =>
+  `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} aren't` : `${names[0]} isn't`} connected. Start without them?`;
 
 export function loadPicks(): KeptPicks | null {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "null") as KeptPicks | null; } catch { return null; }

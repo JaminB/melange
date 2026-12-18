@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { keepMyName, keptAs, myName } from "../app/keep";
 import { seatName } from "../app/messages";
 import type { Session, View } from "../app/session";
+import { GUEST_PC_NEEDS } from "../app/text";
 import type { Visit } from "../app/visit";
 import { Picture } from "../juice/Art";
 import { openReport, openShelf } from "../juice/bus";
@@ -44,6 +45,22 @@ export function WaysOut({ session, visit }: { session: Session; visit: Visit | n
       {visit?.own && <button class="quiet" data-action="own-pc" onClick={visit.back}>Back to my own PC</button>}
       <button class="quiet" data-action="leave-seat" onClick={() => setAsking(true)}>Leave this game</button>
     </footer>
+  );
+}
+
+/** A guest's link was opened from outside the app. `replaces`: there is a visit to another PC, which this one would end. */
+export function JoinAsk({ own, replaces, yes, no }: { own: boolean; replaces: boolean; yes(): void; no(): void }) {
+  const [going, setGoing] = useState(false);
+  return (
+    <section class="card center" data-screen="join-ask">
+      <Picture kind="crate" size={110} />
+      <h1>Join this game?</h1>
+      <p class="big-note">You'll play from this phone, at the PC of whoever gave you the code.</p>
+      {replaces && <p class="note-line" data-replaces>You leave the game you're in now.</p>}
+      <button class="primary" data-action="join-yes" disabled={going} onClick={() => { setGoing(true); yes(); }}>Yes, join</button>
+      <button data-action="join-no" disabled={going} onClick={() => { setGoing(true); no(); }}>No, thanks</button>
+      {own && <p class="note-line">Your own PC stays just as it is.</p>}
+    </section>
   );
 }
 
@@ -89,14 +106,15 @@ function AskName({ session, view, first, done }: { session: Session; view: View;
 
 function WaitingRoom({ session, view, rename, visit }: { session: Session; view: View; rename(): void; visit: Visit | null }) {
   const [howto, setHowto] = useState(false);
-  const name = view.guest!.name;
+  const { name, label } = view.guest!;
   return (
     <>
       <section class="card clubhouse center" data-screen="waiting-room">
         <Picture kind="crate" size={96} />
-        <h1>{name ? `You're in, ${name}!` : "You're in!"}</h1>
+        <h1>{name ? `You're in, ${label || name}!` : "You're in!"}</h1>
+        {!name && label && <p class="note-line" data-label>You're {label} until you add a name.</p>}
         <p class="big-note">The match starts from the first player's phone. Keep this page open.</p>
-        {view.status?.message && <p class="note-line" role="alert">{view.status.message}</p>}
+        {view.status?.message && <p class="note-line" role="alert">{GUEST_PC_NEEDS}</p>}
         <button class="quiet" data-action="rename" onClick={rename}>{name ? "Change my name" : "Add my name"}</button>
       </section>
       <div class="tiles">

@@ -5,7 +5,7 @@ import { MatchLog } from "../app/match";
 import { ReplayBuffer } from "../app/replay";
 import { gradedFor } from "../app/plan";
 import type { Session, View } from "../app/session";
-import { answerClock, levelName } from "../app/text";
+import { answerClock, GUEST_PC_NEEDS, levelName } from "../app/text";
 import { note, noted } from "../app/turnNote";
 import { Feed, FirstTurnHints, PlanAheadCard, TurnStrip } from "./Between";
 import { CallItCard } from "./CallIt";
@@ -121,7 +121,7 @@ export function Match({ session, view, visit = null }: { session: Session; view:
         {waiting > 0 && <span class="talk-count" data-talk-count={waiting} aria-label={`${waiting} new in Table talk`}>{waiting}</span>}
         {ordering && turn && <Countdown {...answerClock(turn, puzzle)} nudge />}
       </div>
-      {status?.message && <p class="card big-note" role="alert">{status.message}</p>}
+      {status?.message && <p class="card big-note" role="alert">{session.asGuest ? GUEST_PC_NEEDS : status.message}</p>}
       {ordering && (
         <nav class="rail" aria-label="Your turn, step by step">
           <button data-step="walk" aria-current={!brain && step !== "shoot" ? "step" : undefined} onClick={() => setStep("walk")}>

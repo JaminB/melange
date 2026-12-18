@@ -1,12 +1,13 @@
 // The match report card, opened by itself when a side is wiped out and from the clubhouse afterwards: what the match
 // came to, a picture drawn from the map and props only that can be shared, and the way to play again.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { fit, loadPicks, playersOf } from "../app/localPicks";
+import { fit, lastParty, loadPicks, missing, picksWords, playersOf, seatWords } from "../app/localPicks";
 import type { Session, View } from "../app/session";
 import { levelName } from "../app/text";
 import { pictureSize, RESULT_WORDS, type Report, reportSvg, reportText } from "../juice/report";
 import { Burst } from "../juice/Art";
 import { openFriends } from "../juice/bus";
+import { Without } from "./LocalMatch";
 import { useLandImage } from "./Orders";
 
 const OPEN = "melange.friends-open";
@@ -36,12 +37,13 @@ export function ReportCard({ session, view, report, close }: { session: Session;
   const { local, localAsk } = view;
   const solo = report.mode === "local";
   const ready = solo && local?.state === "menu" && !local.online && !!view.localOptions?.ready && localAsk?.ok !== null;
+  // The same again is with whoever is connected now: said under the button, and asked when somebody is missing.
+  const players = playersOf(view.seats), picks = fit(loadPicks(), view.localOptions, players.length);
+  const gone = solo ? missing(lastParty(), view.seats) : [];
+  const [without, setWithout] = useState(false);
+  const start = () => { if (session.localStart(picks, "", players.map((s) => s.seat))) close(); };
   const again = () => {
-    if (solo) {
-      const guests = playersOf(view.seats).map((s) => s.seat);
-      if (session.localStart(fit(loadPicks(), view.localOptions, guests.length), "", guests)) close();
-      return;
-    }
+    if (solo) return gone.length ? setWithout(true) : start();
     // With friends: back to the clubhouse with the friends list open, to ask them again.
     try { sessionStorage.setItem(OPEN, "1"); } catch { /* the clubhouse opens as usual */ }
     close();
@@ -91,7 +93,9 @@ export function ReportCard({ session, view, report, close }: { session: Session;
         <button class="primary" data-action="share-report" disabled={!file} aria-busy={!file} onClick={share}>{file ? "Share the picture" : "Drawing the picture…"}</button>
         {said && <p class="note-line center" role="status">{said}</p>}
         {session.asGuest ? <p class="note-line center">The next match starts from the first player's phone.</p> : solo
-          ? <button data-action="same-again" disabled={!ready} onClick={again}>Same again</button>
+          ? without && ready && gone.length > 0 ? <Without names={gone} alone={!players.length} yes={start} no={() => setWithout(false)} />
+          : <><button data-action="same-again" disabled={!ready} onClick={again}>Same again</button>
+            {ready && view.seats && view.seats.list.length > 0 && <p class="note-line center" data-again-who>{picksWords(picks, view.localOptions, players.map((s) => seatWords(s, view.seats!.list)))}</p>}</>
           : <button data-action="again" onClick={again}>Again?</button>}
         {!session.asGuest && solo && !ready && <p class="note-line center">{localAsk?.ok === null ? "Asking your PC…" : "Same again is ready when the game is back at its menu."}</p>}
         <p class="note">Drawn on this phone from the map. Nothing is sent anywhere until you share it.</p>

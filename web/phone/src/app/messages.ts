@@ -314,16 +314,18 @@ export function local(m: Raw): Local | null {
 
 // ---------------------------------------------------------------- several phones at one PC (section 15)
 /** A guest's phone. `name`: "" until they have given one. `playing`: in the match that is on. */
-export interface Seat { seat: number; name: string; online: boolean; playing: boolean }
+/** `label`: what they are called on every screen, as the PC says ("" from one that does not). */
+export interface Seat { seat: number; name: string; label: string; online: boolean; playing: boolean }
 /** The open invite. `qr`: rows of 0 and 1 with no border, [] when it cannot be drawn (the link still works). */
 export interface SeatCode { link: string; qr: string[]; msLeft: number; at: number }
 export interface Seats { can: boolean; max: number; list: Seat[]; code: SeatCode | null }
 /** What this phone is to the PC when it is a guest's. */
-export interface Guest { seat: number; name: string; playing: boolean; match: boolean }
+export interface Guest { seat: number; name: string; label: string; playing: boolean; match: boolean }
 
 const seatNo = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? (v as number) : null);
 /** A guest's name as it is sent and shown: cleaned, at most 16 characters. */
 export const seatName = (v: unknown) => words(v, 16);
+const seatLabel = (v: unknown) => words(v, 24);
 
 /** Only a guest's link of this app's kind is ever shown or shared. */
 function seatCode(c: Raw, now: number): SeatCode | null {
@@ -343,14 +345,14 @@ export function seats(m: Raw, now: number): Seats | null {
     const seat = seatNo(g.seat);
     if (seat === null || seen.has(seat)) continue;
     seen.add(seat);
-    all.push({ seat, name: seatName(g.name), online: g.online === true, playing: g.playing === true });
+    all.push({ seat, name: seatName(g.name), label: seatLabel(g.label), online: g.online === true, playing: g.playing === true });
   }
   return { can: m.can, max: Math.min(3, Math.max(0, Math.floor(num(m.max, 3)))), list: all.slice(0, 3), code: m.code ? seatCode(obj(m.code), now) : null };
 }
 
 export function guest(m: Raw): Guest | null {
   const seat = seatNo(m.seat);
-  return seat === null ? null : { seat, name: seatName(m.name), playing: m.playing === true, match: m.match === true };
+  return seat === null ? null : { seat, name: seatName(m.name), label: seatLabel(m.label), playing: m.playing === true, match: m.match === true };
 }
 
 // ---------------------------------------------------------------- setting up the lobby with AI (section 13)
