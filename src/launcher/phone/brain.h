@@ -131,6 +131,7 @@ private:
     bool TurnPuzzleOpen() const;   // a puzzle of the phone's own turn is waiting for its answer
     bool Warmup(const std::string& id, std::string* code);
     bool WarmAnswer(const json::Value& m, const std::string& id, std::string* code);
+    void KeepWarmReply(const std::string& id, const std::string& msg);
     void Resync();
     void ResendRound();   // this turn's puzzle or grade, again
     void OnMentat(const json::Value& s);
@@ -199,6 +200,8 @@ private:
     std::map<std::string, Round> rounds_;
     std::map<std::string, Puzzle> warm_;   // warm-up puzzles given and not yet answered, by puzzle id
     std::deque<std::string> warmOrder_;
+    std::map<std::string, std::string> warmReplies_;   // command id -> the warmup / warmup.graded it got, the last few
+    std::deque<std::string> warmReplyOrder_;
     bool warmGiven_ = false;
     uint64_t warmAt_ = 0;
     std::map<std::string, std::string> acks_;

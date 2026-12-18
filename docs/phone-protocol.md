@@ -189,7 +189,7 @@ Helper to phone:
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
 | `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
-| `result` | `turn`, `level` 0..6, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why`, `hid` (below) |
+| `result` | `turn`, `level` 0..6 (1 when the game did not say), `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why`, `hid` (below) |
 | `ack` | `re`, `ok`, `code`, `message` |
 | `weapons` | `list` `[{"id","name","icon"?}]`: every weapon's panel name and picture hash (section 12) |
 | `icon` | `hash`, `png`: one picture (section 12) |
@@ -466,9 +466,12 @@ of travel and 1 s to hand it over). An older Mentat does not; a late answer is t
 `loss` holds every legal move: winning-chance points (0..100) given up against the best move, from the
 side to move. Sources are CC0; the engine is used offline only.
 
-**Warm-ups.** `warmup` asks for a puzzle from this pack for practice: no match, no turn, no clock. It does not use up a
-match puzzle (the helper keeps a separate list of the warm-ups it has given), and the answer to `warmup.answer` is graded
-like a match answer (`level`, `best`, `gave`) but reaches no game. The helper refuses a `warmup` or a `warmup.answer` with
+**Warm-ups.** `warmup` asks for a puzzle from this pack for practice: no match, no turn, no clock. A warm-up is never a
+puzzle a match can ask: the helper splits the pack for good by a stable hash of the puzzle `id`, about 1 in 5 for
+warm-ups and the rest for matches (a pack too small to have both shares lends the one it has to both), so the `best`
+a warm-up reveals is never the answer to a match puzzle. The answer to `warmup.answer` is graded like a match answer
+(`level`, `best`, `gave`) but reaches no game. A `warmup` or `warmup.answer` sent again with the same `id` gets its
+`ack` again and, for the last 8 that were answered `ok`, the `warmup` or `warmup.graded` it had. The helper refuses a `warmup` or a `warmup.answer` with
 `not_now` while the phone's own puzzle of a turn is open (given and not yet answered, and the turn ordering), `too_soon`
 when one was given less than 2 s ago (to anyone), and `no_puzzles` when the pack is empty; `warmup.answer` is refused with
 `not_now` for a puzzle that was not given, was answered already, or was dropped (the helper keeps the last 8), and with

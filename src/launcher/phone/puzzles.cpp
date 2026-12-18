@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include "launcher/phone/crypto.h"
@@ -59,8 +60,19 @@ bool Puzzles::Parse(std::string_view line, Puzzle* out) {
     return true;
 }
 
+bool Puzzles::WarmupId(std::string_view id) {
+    uint32_t h = 2166136261u;   // FNV-1a: the same share on every PC and every run
+    for (const char c : id) {
+        h ^= static_cast<unsigned char>(c);
+        h *= 16777619u;
+    }
+    return h % 5 == 0;
+}
+
 void Puzzles::Load(std::string text) {
     lines_.clear();
+    match_.clear();
+    warm_.clear();
     used_.clear();
     warmUsed_.clear();
     for (size_t at = 0; at < text.size();) {
@@ -69,22 +81,30 @@ void Puzzles::Load(std::string text) {
         std::string line = text.substr(at, end - at);
         at = end + 1;
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty() && line.front() == '{') lines_.push_back(std::move(line));
+        if (line.empty() || line.front() != '{') continue;
+        // A line whose id cannot be read goes with the matches' share, and is dropped when picked.
+        json::Value v;
+        json::Error e;
+        const json::Value* id = json::Parse(line, &v, &e) && v.IsObject() ? v.Get("id") : nullptr;
+        (id && id->IsString() && WarmupId(id->string) ? warm_ : match_).push_back(lines_.size());
+        lines_.push_back(std::move(line));
     }
 }
 
 bool Puzzles::Pick(Puzzle* out, bool warmup) {
     std::unordered_set<size_t>& used = warmup ? warmUsed_ : used_;
-    for (size_t tries = 0; tries < 64 && !lines_.empty(); ++tries) {
-        if (used.size() >= lines_.size()) used.clear();
+    const std::vector<size_t>& own = warmup ? warm_ : match_;
+    const std::vector<size_t>& share = own.empty() ? (warmup ? match_ : warm_) : own;
+    for (size_t tries = 0; tries < 64 && !share.empty(); ++tries) {
+        if (used.size() >= share.size()) used.clear();
         const std::string r = crypto::Random(4);
         if (r.size() != 4) return false;
         uint32_t n = 0;
         std::memcpy(&n, r.data(), 4);
-        size_t i = n % lines_.size();
-        while (used.count(i)) i = (i + 1) % lines_.size();
+        size_t i = n % share.size();
+        while (used.count(i)) i = (i + 1) % share.size();
         used.insert(i);
-        if (Parse(lines_[i], out)) return true;
+        if (Parse(lines_[share[i]], out)) return true;
     }
     return false;
 }

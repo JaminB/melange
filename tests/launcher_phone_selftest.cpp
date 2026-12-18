@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -824,6 +825,70 @@ void TestReconnectRound() {
     Expect(!Has(r.Last("graded"), "best") && !Has(r.Last("graded"), "gave"), "a level the game settled with no answer reveals no best move");
 }
 
+// `best` and `gave` go only with a level the phone's own answer earned: never with one the game settled after refusing it.
+void TestGradedRevealsOnlyTheAnswer() {
+    auto settled = [](int level) {
+        return jm::Obj().Int("v", 1).Str("turn", "3:7").Str("phase", "ordering").Bool("yours", true).Int("msLeft", 60000).Int("team", 1)
+            .Int("worm", 2).Raw("order", "null").Int("level", level).Raw("result", "null").End();
+    };
+    const std::string answer = R"({"type":"answer","id":"a","turn":"3:7","uci":"e2e3"})";
+    {
+        Rig r;   // the game refuses the answer, then settles a level of its own
+        r.Start();
+        r.game.next = {ph::GameApi::Status::Ok, false, "too_late"};
+        Expect(S(r.Send(answer), "code") == "too_late" && r.Last("graded").empty(), "refused");
+        r.game.state = settled(1);
+        r.out.clear();
+        r.now += 500;
+        r.brain.Poll();
+        const std::string g = r.Last("graded");
+        Expect(N(P(g), "level") == 1 && !Has(g, "best") && !Has(g, "gave"), "the game's own level reveals nothing: " + g);
+    }
+    {
+        Rig r;   // the game settles another level while the answer is on its way
+        r.Start();
+        r.game.next = {ph::GameApi::Status::Unreachable, false, ""};
+        r.Send(answer);
+        r.game.state = settled(2);
+        r.out.clear();
+        r.now += 500;
+        r.brain.Poll();
+        const std::string g = r.Last("graded");
+        Expect(S(P(r.Last("ack")), "code") == "too_late" && N(P(g), "level") == 2 && !Has(g, "best") && !Has(g, "gave"),
+               "another level, nothing revealed: " + g);
+    }
+    {
+        Rig r;   // given up on (the game stopped waiting), then the game's default
+        r.Start();
+        r.game.next = {ph::GameApi::Status::Unreachable, false, ""};
+        r.Send(answer);
+        r.now += 71000;
+        r.game.state = Mentat("3:7", "ordering", true, 19000);
+        r.brain.Poll();
+        Expect(S(P(r.Last("ack")), "code") == "too_late", "given up");
+        r.game.state = settled(1);
+        r.out.clear();
+        r.now += 500;
+        r.brain.Poll();
+        const std::string g = r.Last("graded");
+        Expect(N(P(g), "level") == 1 && !Has(g, "best") && !Has(g, "gave"), "the default reveals nothing: " + g);
+    }
+    {
+        Rig r;   // a Mentat from before level 0 takes level 1 for the answer: still the answer's, so it is revealed
+        r.Start();
+        r.game.oldMentat = true;
+        r.Send(R"({"type":"answer","id":"z","turn":"3:7","uci":"e1f2"})");
+        const std::string g = r.Last("graded");
+        Expect(N(P(g), "level") == 1 && S(P(g), "best") == "e2e4" && N(P(g), "gave") == 55, "bad_level -> 1 keeps the reveal: " + g);
+    }
+    {
+        Rig r;   // a result with no level is level 1, never below zero
+        r.Start();
+        r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","arrived":true,"fired":false,"weapon":"Bazooka","reason":"x"})"));
+        Expect(N(P(r.Last("result")), "level") == 1, "no level: 1: " + r.Last("result"));
+    }
+}
+
 // Warm-up puzzles (protocol section 7): practice from the same pack, outside any match.
 void TestWarmups() {
     const char* two =
@@ -838,6 +903,30 @@ void TestWarmups() {
         Expect(a.Best().first == "e2e4" && a.Best().second == 0, "the best move is the 0-loss one");
     }
     {
+        // A real-sized pack is split for good: a warm-up (whose best move is shown) is never a puzzle a match asks.
+        std::string text;
+        size_t warmIds = 0;
+        for (int i = 0; i < 100; ++i) {
+            const std::string id = "q" + std::to_string(i);
+            warmIds += ph::Puzzles::WarmupId(id);
+            text += "{\"id\":\"" + id + "\",\"fen\":\"8/8/8/8/8/8/4P3/4K2k w - - 0 1\",\"loss\":{\"e2e4\":0}}\n";
+        }
+        Expect(warmIds >= 10 && warmIds <= 35, "about 1 in 5 for warm-ups: " + std::to_string(warmIds));
+        ph::Puzzles pack;
+        pack.Load(text);
+        std::set<std::string> warm, match;
+        ph::Puzzle p;
+        for (int i = 0; i < 300; ++i) {
+            if (pack.Pick(&p, true)) warm.insert(p.id);
+            if (pack.Pick(&p)) match.insert(p.id);
+        }
+        bool apart = true;
+        for (const auto& id : warm) apart &= !match.count(id) && ph::Puzzles::WarmupId(id);
+        Expect(apart && warm.size() == warmIds && match.size() == 100 - warmIds,
+               "the shares never meet, and each is used whole: " + std::to_string(warm.size()) + "/" + std::to_string(match.size()));
+        Expect(ph::Puzzles::WarmupId("q1") == ph::Puzzles::WarmupId(std::string("q") + "1"), "the share is the id's, not the run's");
+    }
+    {
         Rig r;   // not in a match at all: no game, no turn
         r.pack.Load(two);
         json::Value a = r.Send(R"({"type":"warmup","id":"w-1"})");
@@ -845,6 +934,8 @@ void TestWarmups() {
         const std::string w = r.Last("warmup");
         Expect(S(P(w), "re") == "w-1" && !S(P(w), "fen").empty() && !Has(w, "loss") && !Has(w, "best") && Has(w, "\"e2e3\""), "the puzzle, and nothing graded: " + w);
         const std::string id = S(P(w), "puzzle");
+        a = r.Send(R"({"type":"warmup","id":"w-1"})");
+        Expect(B(a, "ok") && r.Last("warmup") == w, "sent again: the same ack and the same puzzle, for a reply that was lost: " + r.Last("warmup"));
         a = r.Send(R"({"type":"warmup","id":"w-2"})");
         Expect(!B(a, "ok") && S(a, "code") == "too_soon" && r.Last("warmup").empty(), "rate-limited: " + r.Last("ack"));
         r.now += 2100;
@@ -859,6 +950,8 @@ void TestWarmups() {
         const std::string g = r.Last("warmup.graded");
         Expect(B(a, "ok") && S(P(g), "puzzle") == id && N(P(g), "level") == 5 && S(P(g), "best") == "e2e4" && N(P(g), "gave") == 3,
                "graded with the best move: " + g);
+        a = r.Send(R"J({"type":"warmup.answer","id":"x3","puzzle":")J" + id + R"J(","uci":"e2e3"})J");
+        Expect(B(a, "ok") && r.Last("warmup.graded") == g, "an answer sent again gets its grade again: " + r.Last("warmup.graded"));
         a = r.Send(R"J({"type":"warmup.answer","id":"x4","puzzle":")J" + id + R"J(","uci":"e2e4"})J");
         Expect(S(a, "code") == "not_now", "answered once only");
         a = r.Send(R"J({"type":"warmup.answer","id":"x5","puzzle":")J" + id3 + R"J(","uci":"e1f2"})J");
@@ -3590,6 +3683,7 @@ int main() {
     TestLevels();
     TestTurns();
     TestWarmups();
+    TestGradedRevealsOnlyTheAnswer();
     TestDeadline();
     TestTerrain();
     TestThings();

@@ -395,6 +395,8 @@ void Brain::OnMentat(const json::Value& s) {
                 r.closed = true;
                 // The game settled on another level before ours reached it.
                 if (r.pending != kNoLevel && r.pending != r.level) Ack(r.ackId, "too_late");
+                // A level that is not the phone's answer reveals nothing: the answer did not count.
+                if (r.pending != r.level) r.gave = -1;
                 r.pending = kNoLevel;
                 SendGraded(turn_, r.level);
             }
@@ -412,7 +414,7 @@ void Brain::OnResult(const json::Value& r, const std::string& fallbackTurn) {
     if (turn.empty()) turn = fallbackTurn;
     if (!TurnKey(turn)) return;
     jm::Obj o;
-    o.Str("type", "result").Str("turn", turn).Raw("level", NumJson(Num(r, "level"))).Bool("arrived", Flag(r, "arrived")).Bool("fired", Flag(r, "fired"));
+    o.Str("type", "result").Str("turn", turn).Raw("level", NumJson(Num(r, "level", 1))).Bool("arrived", Flag(r, "arrived")).Bool("fired", Flag(r, "fired"));
     const std::string weapon = Scalar(r.Get("weapon"));
     o.Raw("weapon", weapon.empty() ? std::string("null") : weapon).Str("reason", Str(r, "reason", 200));
     // What the walk did and brought in, when the game says.
@@ -820,6 +822,7 @@ void Brain::Deliver(const std::string& turn) {
                 SendGraded(turn, level);
             } else {
                 r.closed = code == "duplicate";
+                r.gave = -1;   // whatever level the game settles on next is not this answer's: no best move with it
                 Ack(r.ackId, code);
             }
         };
@@ -833,6 +836,7 @@ void Brain::GiveUp() {
         if (turn == turn_ && phase_ == "ordering" && TurnMsLeft() + kForgiveMs + 1000 > Reserve()) continue;
         r.pending = kNoLevel;
         r.closed = false;
+        r.gave = -1;
         Ack(r.ackId, "too_late");
     }
 }
@@ -973,8 +977,8 @@ bool Brain::Answer(const json::Value& m, const std::string& id, std::string* cod
     return true;
 }
 
-// A warm-up: a puzzle from the pack for practice, with no match and no turn. It is not one of the match's puzzles (the pack
-// keeps a separate used list), is refused while the phone's own puzzle is open, and is handed out at most every 2 s.
+// A warm-up: a puzzle from the pack for practice, with no match and no turn. It is never one of the match's puzzles (the
+// pack keeps a share of its own for warm-ups), is refused while the phone's own puzzle is open, and is handed out at most every 2 s.
 bool Brain::Warmup(const std::string& id, std::string* code) {
     if (puzzles_.Empty()) return *code = "no_puzzles", false;
     if (TurnPuzzleOpen()) return *code = "not_now", false;
@@ -994,6 +998,7 @@ bool Brain::Warmup(const std::string& id, std::string* code) {
     if (warm_.insert_or_assign(key, std::move(p)).second) warmOrder_.push_back(key);
     *code = "ok";
     Ack(id, *code);
+    KeepWarmReply(id, msg);
     send_(msg);
     return true;
 }
@@ -1011,8 +1016,18 @@ bool Brain::WarmAnswer(const json::Value& m, const std::string& id, std::string*
     warmOrder_.erase(std::remove(warmOrder_.begin(), warmOrder_.end(), puzzle), warmOrder_.end());
     *code = "ok";
     Ack(id, *code);
+    KeepWarmReply(id, graded);
     send_(graded);
     return true;
+}
+
+// A warm-up command sent again (its reply was lost) gets the reply again with the ack: the puzzle, or the grade.
+void Brain::KeepWarmReply(const std::string& id, const std::string& msg) {
+    if (warmReplies_.insert_or_assign(id, msg).second) warmReplyOrder_.push_back(id);
+    while (warmReplyOrder_.size() > kWarmupKept) {
+        warmReplies_.erase(warmReplyOrder_.front());
+        warmReplyOrder_.pop_front();
+    }
 }
 
 void Brain::OnPhone(const std::string& text) {
@@ -1026,7 +1041,11 @@ void Brain::OnPhone(const std::string& text) {
     const json::Value* idv = m.Get("id");
     if (!idv || !idv->IsString() || idv->string.empty() || idv->string.size() > 64) return;
     const std::string id = idv->string;
-    if (const auto it = acks_.find(id); it != acks_.end()) return send_(it->second);
+    if (const auto it = acks_.find(id); it != acks_.end()) {
+        send_(it->second);
+        if (const auto w = warmReplies_.find(id); w != warmReplies_.end()) send_(w->second);
+        return;
+    }
     if (inFlight_.count(id)) return;
 
     std::string code = "bad_request";
