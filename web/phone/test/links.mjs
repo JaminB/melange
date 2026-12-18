@@ -258,8 +258,15 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     const gaveUp = await late.text('[data-screen="visit-over"]');
     check("place given to others: told kindly, not as a refusal", gaveUp.includes("Others were waiting too") && !gaveUp.includes("let you in"));
     check("place given to others: it fits", await late.fits("door-place-given-up"));
+    t.rest(600);
     await late.again(link);
     await late.press('[data-action="join-yes"]');
+    await late.see('[data-screen="door"][data-state="resting"]', 40000);
+    const rests = await late.text('[data-screen="door"]');
+    check("the door rests: told so, what else there is, and another try", rests.includes("the door is resting") && rests.includes("one-phone code") && (await late.has('[data-action="door-again"]')));
+    check("the door rests: it fits", await late.fits("door-resting"));
+    t.rest(0);
+    await late.press('[data-action="door-again"]');
     await late.see('[data-screen="name"]', 40000);
     check("place given to others: the link knocks again", t.knocks.length === 1);
     await t.closeDoor("time");

@@ -169,7 +169,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     if (!here) return;
     if (known()) return say({ ok: true, r: known().helper.room, wait: known().helper.waiting });
     if (here.no.has(device)) return say({ ok: false, code: "no" });
-    if (resting()) return;   // unheard
+    if (resting()) return say({ ok: false, code: "full", rest: resting() });
     if (here.making.has(device)) return;
     if (t.knocks.length + here.making.size >= 3 || (t.guests.length >= 3 && t.guests.every((g) => g.online || (t.match && g.helper.team !== null)))) return say({ ok: false, code: "full" });
     if (++here.count > 30) return t.closeDoor("tries");

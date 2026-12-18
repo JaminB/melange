@@ -106,6 +106,9 @@ test("door: to wait, or straight in; the room is left before that is told", asyn
     await until(() => d.end(), code);
     assert.deepEqual(d.end(), { ok: false, why: code });
   }
+  const d = await doorRig([{ ok: false, code: "full", rest: 540 }]);
+  await until(() => d.end(), "resting");
+  assert.deepEqual(d.end(), { ok: false, why: "resting" }, "a door that rests is not a full party");
 });
 
 test("door: replaced, it tries again after 1 to 3 s with a new client, and stops after six", async () => {

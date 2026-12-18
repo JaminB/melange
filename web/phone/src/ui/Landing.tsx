@@ -30,7 +30,7 @@ export type LandingPage =
   /** A party's link or code, before the yes. */
   | { kind: "party"; own: boolean; replaces: boolean }
   /** At the door, with no room of this phone's own yet. `old`: the relay takes no app as old as this one. */
-  | { kind: "door"; state: "knocking" | "pc-off" | "full" | "no" | "over" | "busy" | "old" }
+  | { kind: "door"; state: "knocking" | "pc-off" | "full" | "resting" | "no" | "over" | "busy" | "old" }
   /** A link to a lobby. `pc`: this phone has a PC that can join it; `online`: whether it answers, once that is known. `tab`:
    *  an iPhone's browser tab. */
   | { kind: "lobby"; pc: boolean; tab: boolean; lobby: string; online?: boolean };
