@@ -165,6 +165,22 @@ export function guestsText(names: string[]): string | null {
   return `Also connected: ${all.length === 1 ? all[0] : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`}.`;
 }
 
+/** The two ways to play together, named as in the phone app (web/phone/src/app/text.ts, WAY). */
+export const WAYS = {
+  party: { name: "Phone party", text: "Your PC runs the game, everyone plays from a phone. Start one on your phone." },
+  net: { name: "Network game", text: "Everyone on their own PC. Open a lobby from your phone or in the game." },
+};
+/** A phone party's code on the PC's screen, read from across the room. */
+export const PARTY_CODE = {
+  title: "Scan to join",
+  how: "Point your phone's camera at the code.",
+  free: "No game needed, nothing to install.",
+  next: "Each code lets one phone in. The next code comes by itself.",
+  alt: "Phone party: code to scan with a phone",
+};
+/** Three guests and the host: no seat is left. Null: there is room, as far as the PC knows. */
+export const partyFullText = (guests: string[]): string | null => guests.length >= 3 ? "The party is full. Four can play." : null;
+
 /** "Connect phone": the last time Windows was asked about the live picture, nothing came of it. `view`: how it is now. */
 export function viewSaidText(said: "refused" | "failed", view: "ask" | "asking" | "allowed"): string {
   const still = view === "allowed" ? "Your phone can still show the game." : "Your phone keeps showing the map.";

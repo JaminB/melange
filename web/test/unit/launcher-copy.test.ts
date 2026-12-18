@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DllInfo, GameCheck, MelangeState, SetupStatus, Verdict } from "../../src/launcher/api";
 import { LauncherErrorCode, phoneStatusOf } from "../../src/launcher/api";
-import { busyNotice, checkCopy, errorCopy, findCopy, guestsText, loaderChecklistLine, loaderCopy, melangeCopy, planLine, vanillaFoundText, vanillaOthers, vanillaVerifyText, viewSaidText } from "../../src/launcher/copy";
+import { busyNotice, checkCopy, errorCopy, findCopy, guestsText, loaderChecklistLine, loaderCopy, melangeCopy, PARTY_CODE, partyFullText, planLine, vanillaFoundText, vanillaOthers, vanillaVerifyText, viewSaidText, WAYS } from "../../src/launcher/copy";
 
 const VERDICTS: Verdict[] = ["ok", "wrongBuild", "noExe", "notFound", "unreadable"];
 const check = (verdict: Verdict, extra: Partial<GameCheck> = {}): GameCheck =>
@@ -140,6 +140,34 @@ test("guestsText: who else is connected, by name", () => {
   assert.equal(guestsText(["Anna", "Ben", "Cleo"]), "Also connected: Anna, Ben and Cleo.");
   assert.equal(guestsText([""]), "Also connected: one other player.");
   assert.equal(guestsText(["", "Anna", ""]), "Also connected: Anna and 2 more players.");
+});
+
+test("phoneStatusOf: a party's code is there only while it can be used, and only if it is a guest's", () => {
+  const link = "https://app.example/#p=2&r=AAAA&h=BBBB&s=CCCC&j=DDDD&g=1", qr = ["101", "010", "111"], now = 1797556000000;
+  const of = (guestCode: unknown, more = {}) => phoneStatusOf({ running: true, paired: true, phoneOnline: true, message: "", guests: ["Sam"], ...more, guestCode }, now).guestCode;
+  assert.deepEqual(of({ link, qr, expiresAt: now + 1 }), { link, qr });
+  assert.deepEqual(of({ link, qr }), { link, qr }, "no end given: the helper takes it away");
+  assert.equal(of({ link, qr, expiresAt: now }), undefined, "run out");
+  // A helper from before parties, one between two codes, and junk: no party, and nothing else is lost.
+  for (const none of [undefined, null, "", 1, [], {}, { link }, { qr }, { link, qr: [] }, { link, qr: "101" }]) assert.equal(of(none), undefined, JSON.stringify(none));
+  assert.deepEqual(phoneStatusOf({ paired: true, guests: ["Sam"], guestCode: 7 }).guests, ["Sam"]);
+  // The owner's own code, the party's link, a lobby's, and a link that only mentions p=2 elsewhere.
+  for (const p of ["p=1&r=A", "p=3&r=A", "p=4&r=A", "r=A", "p=1&x=p=2", "p=22"]) assert.equal(of({ link: `https://app.example/#${p}`, qr }), undefined, p);
+  assert.equal(of({ link: "https://app.example/?p=2", qr }), undefined);
+  // Not a whole code: nothing rather than one that no camera reads.
+  for (const bad of [["101", "010"], ["101", "01", "111"], ["101", "0x0", "111"], ["101", 5, "111"]]) assert.equal(of({ link, qr: bad }), undefined, JSON.stringify(bad));
+  // The two codes are never mixed up: the owner's stays at the top, the guest's in its own field.
+  const both = phoneStatusOf({ paired: true, link: "https://app.example/#p=1&r=A", qr: ["11", "11"], guestCode: { link, qr } }, now);
+  assert.equal(both.link, "https://app.example/#p=1&r=A");
+  assert.deepEqual([both.qr, both.guestCode], [["11", "11"], { link, qr }]);
+  assert.equal(phoneStatusOf({ paired: true, guestCode: { link, qr } }, now).link, undefined);
+});
+
+test("the two ways: both named, and a party is full with three guests", () => {
+  assert.deepEqual([WAYS.party.name, WAYS.net.name], ["Phone party", "Network game"]);
+  for (const s of [WAYS.party.text, WAYS.net.text, ...Object.values(PARTY_CODE)]) assert.ok(s && !/\b(local|online)\b/i.test(s), s);
+  assert.equal(partyFullText(["Sam", "Alex"]), null);
+  assert.match(partyFullText(["Sam", "Alex", ""]) ?? "", /full/);
 });
 
 test("viewSaidText: a No to Windows' prompt is said, with what the phone shows now", () => {
