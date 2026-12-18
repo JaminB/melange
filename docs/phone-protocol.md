@@ -399,7 +399,7 @@ sent before it is lost, and the app says so while there is none.
 The helper is an ordinary local Oasis client. It sends only: `hello`, `sub state` (`{"hz":5}`), `sub entities` (`{"hz":5,"kinds":["Projectile","Crate"]}`),
 `sub explosions`, `sub mod.mentat.remote`, `sub friends.msg`, `call mod.mentat.state | options | order | answer | terrain`, `call weapons.icons` (section 12), and
 `call lobby.status | host | join | leave | ready | start` and `friends.list | send` (section 11), and
-`call mod.landsraad.ai.state | ask | stop | decide` (section 13). It builds these from
+`call mod.landsraad.ai.state | ask | stop | decide` and `mod.landsraad.presets.state | use | undo` (section 13). It builds these from
 validated fields; nothing from the phone is forwarded verbatim.
 
 | Name | Request | Reply |
@@ -1000,7 +1000,8 @@ only. No log of the helper or of Melange holds them. They cross only the channel
 
 ### Helper to game
 
-Four methods of Landsraad (docs/oasis.md), and no other way in: the helper has no `mcp.call` and no `lua.eval`.
+Four methods of Landsraad (docs/oasis.md), and the three of saved matches below, and no other way in: the helper has no
+`mcp.call` and no `lua.eval`.
 
 | Name | Request | Reply |
 | --- | --- | --- |
@@ -1011,6 +1012,53 @@ Four methods of Landsraad (docs/oasis.md), and no other way in: the helper has n
 
 `state` is read once a second while this player hosts a lobby and a phone is here; every 5 s where the game has no such
 method. An `ask` or a `decide` is refused unless this PC hosts the lobby and no match is on, checked when it arrives.
+
+### Saved matches
+
+The host's phone also lists the host's saved matches (Landsraad's preset files) in the lobby: a tap puts one in use, and
+Undo takes it back. No AI is involved, so it needs no Claude, costs nothing, and does not depend on `can` above or on
+`[AI] Phone`. Additive: an older app ignores it, and an older helper or Landsraad simply lacks it.
+
+Helper to phone, while this player hosts a lobby, when it changes and on `sync`:
+
+`{"type":"presets","can","list"?,"more"?,"used"?}`
+
+| Field | Meaning |
+| --- | --- |
+| `can` | `"ok"`: the list follows. `"old"`: Landsraad is there but too old for this; the app says, in plain words, that Landsraad on the PC needs updating. `"off"`: nothing at all |
+| `list` | at most 20 `{"id","name","ok","about"?,"why"?,"needs"?}`, the newest first. `id` is the file's slug (`[a-z0-9_-]`, at most 64); `name` at most 60 characters; `about` (what kind of match and how many rules it changes) at most 120. `ok` false: it cannot be played on this PC: `why` `"mod"` (it needs a mod or mode that is not installed or not switched on; `needs` names it, at most 40 characters) or `"broken"` (its rules do not pass) |
+| `more` | how many saved matches the list leaves out |
+| `used` | `{"id","name","rev","changes","more","live","undo"}`: the one put in use from the phone, while it is still the host's rules (as for an `item` in use, Landsraad's own corrections do not count). `changes` are the rows of what it changed, as in `item`; `live` and `undo` as there |
+
+A phone that gets no `presets` message, or `can` `"off"`, shows nothing of it: a guest, no lobby, an older helper, no
+Landsraad, or a Melange without saved matches.
+
+Phone to helper, with `id` and acked:
+
+| Type | Fields |
+| --- | --- |
+| `presets.use` | `preset`: the `id` of one with `ok` true in the last `list` |
+| `presets.undo` | `preset` and `rev`: the `id` and `rev` of `used` |
+
+(`preset`, since `id` is the command's own.) Ack codes: `ok`; `changed` (not an id of the list, or not the `used` on the PC any more: nothing was done); `invalid`
+(it needs a mod that is missing, or its rules do not pass); `conflict`; `rate` (one `use` a second); `not_host`;
+`in_match`; `old`; `off`; `no_game`; `failed`. As for `ai`, the helper sends the `presets` of now before the ack.
+
+The phone sends no rules and no text here, only an id the PC listed: the helper passes on an id that was in the list it
+sent (and only an `ok` one for `use`), and Landsraad looks it up again in its own list. Names are cleaned as in **Words**
+above. The helper's log says what was done (`presets: use from the phone: ok`), never a name or an id.
+
+| Name (helper to game) | Request | Reply |
+| --- | --- | --- |
+| `mod.landsraad.presets.state` | `{}` | `{"v":1,"can":"ok"\|"off","list","more","used"?}`, the fields above |
+| `mod.landsraad.presets.use` | `{"id"}` | `{"ok":bool,"code"}` |
+| `mod.landsraad.presets.undo` | `{"id","rev"}` | the same |
+
+`state` is read every 2 s while this player hosts a lobby and a phone is here; every 5 s where the game has no such
+method. Where the game answers `ai.state` and not `presets.state`, the helper sends `can` `"old"`. `use` and `undo` are
+registered with `wum.web.phoneMethod` like the AI's, so only the phone's helper can call them; they are refused unless
+this PC hosts the lobby and no match is on. A saved match is put in use as Landsraad's own panel does it, and "Use these
+rules" is turned on with it (Undo turns it off again if it was off).
 
 ### Who may press the button
 

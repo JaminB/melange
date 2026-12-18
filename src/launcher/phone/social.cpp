@@ -44,7 +44,8 @@ Social::Social(SocialIo io, std::wstring dataDir, const SocialTimes& times) : io
 
 bool Social::Handles(const std::string& type) {
     return type.rfind("lobby.", 0) == 0 || type.rfind("invite.", 0) == 0 || type == "invites.set" || type == "friend.set" || type == "chat.send" ||
-           type == "local.start" || type == "local.end" || type == "ai.ask" || type == "ai.stop" || type == "ai.decide";
+           type == "local.start" || type == "local.end" || type == "ai.ask" || type == "ai.stop" || type == "ai.decide" ||
+           type == "presets.use" || type == "presets.undo";
 }
 
 // ---------------------------------------------------------------- what is kept
@@ -603,6 +604,7 @@ std::string Social::Accept(const std::string& item) {
 std::string Social::Command(const std::string& type, const json::Value& m) {
     if (type == "chat.send") return ChatSend(m);   // says nothing about the lobby
     if (type.rfind("ai.", 0) == 0) return AiCommand(type, m);
+    if (type.rfind("presets.", 0) == 0) return PresetsCommand(type, m);
     if (type.rfind("local.", 0) == 0) {
         localNote_.clear();
         return type == "local.start" ? LocalStart(m) : type == "local.end" ? LocalEnd(m) : "bad_request";
@@ -700,6 +702,7 @@ void Social::OnPhone(const std::string& message) {
     if (type == "sync") {
         Publish(true);
         PublishAi(true);
+        PublishPresets(true);
         PublishLocal(true);
         return PublishChat(true);
     }
@@ -720,6 +723,7 @@ void Social::OnPhone(const std::string& message) {
     io_.phone(ack);
     Publish(false);
     PublishAi(false);
+    PublishPresets(false);
     PublishLocal(false);
     PublishChat(false);
 }
@@ -794,6 +798,7 @@ void Social::Tick() {
     LocalTick();
     Publish(false);
     PublishAi(false);
+    PublishPresets(false);
     PublishLocal(false);
 }
 

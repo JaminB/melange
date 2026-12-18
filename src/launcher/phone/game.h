@@ -3,7 +3,7 @@
 // helper speaks to the game, and it can say exactly this: hello, `sub state | entities | explosions | mod.mentat.remote |
 // friends.msg`, the calls mod.mentat.state | options | order | answer | terrain and weapons.icons, built here from checked values, and
 // lobby.status | host | join | leave | ready | start and friends.list | send (section 11), and mod.landsraad.ai.state | ask |
-// stop | decide (section 13). Nothing else has a way through: Oasis also serves lua.eval and mcp.call.
+// stop | decide and mod.landsraad.presets.state | use | undo (section 13). Nothing else has a way through: Oasis also serves lua.eval and mcp.call.
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -39,7 +39,7 @@ public:
                   const std::string& stopsJson, bool fire, const std::string& hideJson) override;
     Command Answer(const std::string& turn, int level) override;
 
-    // Sections 11 and 13: one of the eight lobby and friend methods or Landsraad's four, and no other. NoMentat: the game has no such method.
+    // Sections 11 and 13: one of the eight lobby and friend methods or Landsraad's seven, and no other. NoMentat: the game has no such method.
     Status Social(const std::string& method, const std::string& params, json::Value* out);
 
 private:

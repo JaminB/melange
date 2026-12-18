@@ -42,6 +42,14 @@ const aiState = (a: M.Ai | null) => JSON.stringify(a && [a.can, a.job?.n, a.item
 
 /** A command of section 13: its card says how it went, not the lobby's. */
 export const isAi = (c: Command) => String(c.message.type).startsWith("ai.");
+/** What the PC shows of the saved matches. */
+const presetsState = (p: M.Presets | null) => JSON.stringify(p && [p.can, p.list.map((x) => [x.id, x.ok]), p.used?.id, p.used?.rev, p.used?.undo]);
+/** A command about the saved matches: its card says how it went. */
+export const isPresets = (c: Command) => String(c.message.type).startsWith("presets.");
+/** About the lobby's rules (section 13), not the lobby itself. */
+export const isRules = (c: Command) => isAi(c) || isPresets(c);
+/** What the PC showed when a command of these was answered. */
+const shownAt = (c: Command, v: { ai: M.Ai | null; presets: M.Presets | null }) => (isAi(c) ? { at: aiState(v.ai) } : isPresets(c) ? { at: presetsState(v.presets) } : {});
 
 export interface View {
   loaded: boolean;
@@ -93,6 +101,8 @@ export interface View {
   talk: Command | null;
   /** Setting up the lobby with AI (section 13), for the host; null for nothing to show. */
   ai: M.Ai | null;
+  /** The host's saved matches (section 13), for the host; null for nothing to show. */
+  presets: M.Presets | null;
   /** Playing a local match (section 14); null: nothing of it is shown. */
   local: M.Local | null;
   /** What this PC can play, as it told last. */
@@ -159,7 +169,7 @@ const PENDING_MS = 6 * 60_000;
 const EMPTY: View = {
   loaded: false, paired: false, link: "offline", path: "relay", video: null, videoPc: false, problem: null, status: null, world: null, things: [], booms: [], pushKey: null, terrain: null, turn: null,
   options: null, puzzle: null, graded: null, reveal: null, warm: null, result: null, order: null, answer: null, game: null, power: null,
-  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
+  social: null, lobby: null, asks: [], join: null, chat: null, talk: null, ai: null, presets: null, local: null, localOptions: null, localAsk: null, arsenal: [], icons: new Map(),
 };
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
@@ -534,7 +544,7 @@ export class Session {
       // Full resync: what belongs to the moment is asked for again. A new code that was just given up is still said, once.
       const problem = this.kept;
       this.kept = null;
-      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, local: null, arsenal: [],
+      this.set({ link: "ready", paired: true, problem, status: null, things: [], booms: [], terrain: null, options: null, puzzle: null, game: null, lobby: null, chat: null, ai: null, presets: null, local: null, arsenal: [],
         power: this.view.power?.ok === false ? null : this.view.power });
       this.book.reset();
       void this.channel?.send({ type: "sync", app: this.o.app });
@@ -705,6 +715,11 @@ export class Session {
         this.set({ ai, asks: v.asks.filter((c) => !(isAi(c) && c.ok === false && c.at !== at)) });
         return;
       }
+      case "presets": {
+        const presets = M.presets(m), at = presetsState(presets);
+        this.set({ presets, asks: v.asks.filter((c) => !(isPresets(c) && c.ok === false && c.at !== at)) });
+        return;
+      }
       case "local": {
         // A refusal is about how things were: once the PC has moved on, it would only hide what there is to say now.
         const local = M.local(m), moved = local?.state !== v.local?.state || local?.match !== v.local?.match;
@@ -725,10 +740,11 @@ export class Session {
           const friendly = c.message.type === "invite.accept" || /^(lobby\.|friend|invites\.)/.test(String(c.message.type));
           const why = c.message.type === "chat.send" ? TALK_TEXT[String(m.code)] ?? TALK_TEXT.bad_request!
             : isAi(c) ? T.aiText(String(m.code ?? ""))
+            : isPresets(c) ? T.presetsText(String(m.code ?? ""))
             : /^local\./.test(String(c.message.type)) ? T.localText(String(m.code ?? ""))
             : /^warmup/.test(String(c.message.type)) ? T.WARM_TEXT[String(m.code)] ?? T.ackText(String(m.code ?? ""), String(m.message ?? ""))
             : friendly ? T.friendsText(String(m.code ?? "")) : T.ackText(String(m.code ?? ""), String(m.message ?? ""));
-          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...(isAi(c) && { at: aiState(v.ai) }) };
+          return { ...c, ok, code: String(m.code ?? ""), text: ok ? String(m.message ?? "") : why, ...shownAt(c, v) };
         };
         const power = done(v.power);
         // An earlier line than the one on the screen can be refused too: that is said, not lost.
@@ -762,7 +778,7 @@ export class Session {
     for (const c of this.talks) void channel.send(c.message);
     const now = this.now(), stale = (c: Command) => c.ok === null && now - (c.sent ?? now) >= ASK_RESEND_MS;
     for (const c of this.view.asks) if (c.ok === null && !stale(c)) void channel.send(c.message);
-    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY, ...(isAi(c) && { at: aiState(this.view.ai) }) } : c)) });
+    if (this.view.asks.some(stale)) this.set({ asks: this.view.asks.map((c) => (stale(c) ? { ...c, ok: false, text: T.NO_REPLY, ...shownAt(c, this.view) } : c)) });
     const local = this.view.localAsk;
     if (local && stale(local)) this.set({ localAsk: { ...local, ok: false, text: T.NO_REPLY } });
     else if (local?.ok === null) void channel.send(local.message);
@@ -841,6 +857,15 @@ export class Session {
   aiStop() { if (this.aiReady()) this.ask({ type: "ai.stop" }); }
   /** `item`: the proposal as the player saw it when they tapped. */
   aiDecide(what: "use" | "no" | "undo", item: M.AiItem) { if (this.aiReady()) this.ask({ type: "ai.decide", do: what, item: item.id, rev: item.rev }); }
+
+  // The host's saved matches (section 13). Only an id the PC listed goes, one command at a time.
+  private presetsReady() { return this.view.presets?.can === "ok" && !!this.current()?.ready && !this.view.asks.some((c) => isPresets(c) && c.ok === null); }
+  /** Put a saved match of the list in use. */
+  presetUse(p: M.Preset) {
+    if (p.ok && this.presetsReady() && this.view.presets!.list.some((x) => x.id === p.id && x.ok)) this.ask({ type: "presets.use", preset: p.id });
+  }
+  /** Undo the one put in use, as the player saw it. */
+  presetUndo(u: M.PresetUsed) { if (this.presetsReady()) this.ask({ type: "presets.undo", preset: u.id, rev: u.rev }); }
 
   private talkNow(message: Record<string, unknown>) {
     const c = { ...this.command(message), sent: this.now() };

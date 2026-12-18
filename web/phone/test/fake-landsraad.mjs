@@ -95,6 +95,41 @@ export function fakeLandsraad({ hosting = () => true, jobMs = 2500 } = {}) {
     },
   };
   h.call = (name, p) => (Object.hasOwn(methods, name) ? methods[name](p) : null);
+
+  // The saved matches (mod.landsraad.presets.state | use | undo). No Claude in them: `canNow` does not matter.
+  // `presetsOn` false: an older Landsraad without these methods.
+  Object.assign(h, { saved: [], presetsOn: true, usedPreset: null, presetLog: [] });
+  const usedRev = (u) => `p-${u.id}-${u.at}`;
+  const presetMethods = {
+    state() {
+      if (!hosting()) return { v: 1, can: "off" };
+      const out = { v: 1, can: "ok", list: h.saved.map((p) => ({ ...p })), more: 0 };
+      const u = h.usedPreset;
+      if (u && u.at === h.rev) out.used = { id: u.id, name: u.name, rev: usedRev(u), changes: CHANGES.slice(0, 2), more: 0, live: true, undo: true };
+      return out;
+    },
+    use(p) {
+      if (!hosting()) return no("not_host");
+      const s = h.saved.find((x) => x.id === p.id);
+      if (!s) return no("changed");
+      if (!s.ok) return no("invalid");
+      h.usedPreset = { id: s.id, name: s.name, before: h.rules, at: ++h.rev };
+      h.rules = s.name;
+      h.presetLog.push(`use ${s.id}`);
+      return yes;
+    },
+    undo(p) {
+      if (!hosting()) return no("not_host");
+      const u = h.usedPreset;
+      if (!u || u.at !== h.rev || p.id !== u.id || p.rev !== usedRev(u)) return no("changed");
+      h.rules = u.before;
+      h.usedPreset = null;
+      h.rev++;
+      h.presetLog.push(`undo ${u.id}`);
+      return yes;
+    },
+  };
+  h.presetsCall = (name, p) => (h.presetsOn && Object.hasOwn(presetMethods, name) ? presetMethods[name](p) : null);
   h.stop = clear;
   return h;
 }

@@ -180,6 +180,20 @@ const AI: Record<string, string> = {
   no_game: "The game on your PC isn't answering right now.",
 };
 export const aiText = (code: string) => AI[code] ?? "That didn't work. Try again.";
+
+/** The host's saved matches: why the PC did not do what was tapped. */
+const PRESETS: Record<string, string> = {
+  changed: "That changed on your PC just now. Here is how it is.",
+  invalid: "That saved match doesn't work on your PC right now, maybe because a mod it needs is missing or turned off.",
+  conflict: "Your rules changed on your PC just then. Have another look, then try again.",
+  rate: "One moment! Try again in a second.",
+  not_host: "Only the host can change the rules.",
+  in_match: "The match has started. The rules can change again after it.",
+  old: "Update Landsraad on your PC to pick saved matches from here.",
+  off: "That's turned off on your PC.",
+  no_game: "The game on your PC isn't answering right now.",
+};
+export const presetsText = (code: string) => PRESETS[code] ?? "That didn't work. Try again.";
 /** Why a request ended with nothing. */
 const AI_ERROR: Record<string, string> = {
   budget: "Claude reached the spending limit set on your PC before it was done. Try something simpler.",
