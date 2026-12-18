@@ -179,7 +179,7 @@ Helper to phone:
 | `game` | `state` `"closed"\|"starting"\|"running"\|"unresponsive"\|"crashed"`, `rev`, `canStart`, `canRestart`, `match`, `online`, `note` (section 10) |
 | `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `water`, `wind` `{"speed","dir"}` (below) |
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
-| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below) |
+| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below); from a game that says, `reach` and per weapon `blast` (the map's rings, below) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
 | `graded` | `turn`, `level` 0..6 (0 is "below zero", section 6) |
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
@@ -213,6 +213,17 @@ Helper to phone:
   hit nobody is grey, says "can't reach" and cannot be chosen, as long as another can hit somebody and no stop is placed.
   The defaults prefer a pair in `here`, then one in `walk` (the last weapon used, else the Bazooka, else the first). The
   words under the target say what will happen. From a game without `finds` they still say that the turn would be skipped.
+
+**The map's rings.** Drawn from what the game says, and only then; an older game or helper leaves both out, and nothing is
+drawn.
+
+- `reach`: six numbers, the walk limit of levels 1 to 6 (section 6), in game units. The app draws faint rings round the
+  worm for levels 1, 3 and 6, labelled "at best": a walk is measured along the ground and round what is in the way, so a
+  straight line is the most it can come to. The helper passes all six or none.
+- `blast` (per weapon): the radius of the weapon's one blast, in whole game units, from the game's own numbers. Only for a
+  weapon whose shell goes off once (a grenade, a bazooka, dynamite, a homing missile): never for a gun, a blow, bomblets
+  or an airstrike, whose harm is not one ring. The app circles the chosen target with it and names the other worms inside
+  ("could also catch"), its own team's marked. Distances are from where the worms stand, without walls or ground in between.
 
 **What is fired.** An attack order is one weapon at one target, searched again where the worm ends up, at the answer's
 level. Without `finds` (an older Mentat), the turn is skipped when there is no such shot. With it, the first of these that

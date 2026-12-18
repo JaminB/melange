@@ -508,6 +508,27 @@ void TestTurns() {
                "result rebuilt: " + got);
     }
     {
+        // The map's rings: each level's walk limit and a weapon's one blast go on in whole units; what makes no sense is left out.
+        Rig r;
+        r.game.options = R"({"turn":"3:7","worm":2,"ready":true,"stops":3,"reach":[250,400.7,550,700,850,1000],"weapons":[)"
+                         R"({"id":"Gren","name":"Grenade","ammo":2,"targets":[5],"blast":60.4},{"id":"Uzi","name":"Uzi","ammo":1,"targets":[5],"blast":-3},)"
+                         R"({"id":"Nuke","name":"Nuke","ammo":1,"targets":[5],"blast":99999},{"id":"Odd","name":"Odd","ammo":1,"targets":[5],"blast":"60"}]})";
+        r.Start();
+        const std::string got = r.Last("options");
+        Expect(Has(got, R"("reach":[250,400,550,700,850,1000])") && Has(got, R"({"id":"Gren","name":"Grenade","ammo":2,"targets":[5],"blast":60})"), "rings: " + got);
+        Expect(Has(got, R"({"id":"Uzi","name":"Uzi","ammo":1,"targets":[5]})") && Has(got, R"({"id":"Nuke","name":"Nuke","ammo":1,"targets":[5]})") &&
+                   Has(got, R"({"id":"Odd","name":"Odd","ammo":1,"targets":[5]})"), "no blast that makes no sense: " + got);
+        for (const char* reach : {R"([250,400])", R"([250,400,550,700,850,"x"])", R"([250,400,550,700,850,-1])", R"([1,2,3,4,5,6,7])", R"("far")"}) {
+            Rig w;
+            w.game.options = std::string(R"({"turn":"3:7","worm":2,"ready":true,"reach":)") + reach + R"(,"weapons":[{"id":"Gren","name":"Grenade","ammo":2,"targets":[5]}]})";
+            w.Start();
+            Expect(!w.Last("options").empty() && !Has(w.Last("options"), "reach"), std::string("all six or none: ") + reach);
+        }
+        Rig old;
+        old.Start();
+        Expect(!Has(old.Last("options"), "reach") && !Has(old.Last("options"), "blast"), "an older game: no rings");
+    }
+    {
         // A short turn: the worm's share is half of it, as Mentat has it. The team colour shown is the alliance's.
         Rig r;
         r.game.state = Mentat("3:7", "ordering", true, 30000);

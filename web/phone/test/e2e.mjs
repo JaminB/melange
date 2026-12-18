@@ -144,6 +144,30 @@ try {
   check("orders: and the target is named", (await page.locator('[data-worm="5"] text').count()) === 1);
   check("layout: no sideways scrolling", await noSideScroll());
   check("layout: the whole order fits the screen", await fits(), await heights());
+  // A PC that says how far each level walks and how big a weapon's one blast is: faint rings round the worm, a circle round
+  // the target, and who else it could catch, ours marked. Without them (the plain options) nothing of it is drawn.
+  check("rings: none from a PC that does not say", (await page.locator(".map .reach, .map .blast").count()) === 0);
+  helper.options = { ...plain, reach: [15, 25, 35, 45, 55, 65], weapons: plain.weapons.map((w) => (w.id === "bazooka" ? { ...w, blast: 46 } : w)) };
+  helper.sendOptions();
+  await page.locator(".map .reach").waitFor();
+  await page.locator('[data-worm="4"] circle.body').tap();
+  await page.locator(".map .blast").waitFor();
+  check("rings: the walk at levels 1, 3 and 6 round the worm, said to be at best",
+    (await page.locator(".map .reach").getAttribute("data-rings")) === "1 3 6" && /at best/.test(await page.locator(".map-chips .rings").innerText()));
+  check("rings: the bazooka's blast round its target, and who else it could catch",
+    (await page.locator(".map .blast").getAttribute("data-blast")) === "46" && (await page.locator(".map .blast").getAttribute("data-caught")) === "5 2*"
+    && (await page.locator('[data-worm="2"] [data-caught-own]').count()) === 1, await page.locator(".map .blast").getAttribute("data-caught"));
+  check("rings: the target card names them, ours marked", /could also catch Feyd and Stilgar \(ours!\)/.test(await page.locator("[data-caught-line]").innerText()),
+    await page.locator("[data-caught-line]").innerText());
+  check("layout: the rings and the blast line fit", await fits(), await heights());
+  await shot("02a-rings");
+  await page.locator('[data-weapon="shotgun"]').tap();
+  check("rings: a weapon without one blast has no circle", (await page.locator(".map .blast, [data-caught-line]").count()) === 0 && (await page.locator(".map .reach").count()) === 1);
+  helper.options = plain;
+  helper.sendOptions();
+  await page.locator(".map .reach").waitFor({ state: "detached" });
+  await page.locator('[data-weapon="bazooka"]').tap();
+  await page.locator('[data-worm="5"] circle.body').tap();
   const land = await page.evaluate(() => {
     const f = document.querySelector(".map-frame").getBoundingClientRect(), i = document.querySelector(".map image.land").getBoundingClientRect();
     return Math.min(i.width, f.width) / f.width;

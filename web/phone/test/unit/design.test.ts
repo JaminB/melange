@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { moveWords } from "../../src/app/chess";
 import { MatchLog } from "../../src/app/match";
 import type { Options, World } from "../../src/app/messages";
-import { barred, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, offered, reachOf, shotWords, targetGroups, usable, walkLevel } from "../../src/app/plan";
+import { barred, blastWords, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, inBlast, offered, reachOf, shotWords, targetGroups, usable, walkLevel, walkRings } from "../../src/app/plan";
 import { options as parseOptions, result as parseResult } from "../../src/app/messages";
 import { answerClock, clampLevel, cpuName, levelMeaning, levelName, LEVELS, reasonText, switchedText } from "../../src/app/text";
 import { Director, LINE_MAX_MS } from "../../src/juice/director";
@@ -110,6 +110,32 @@ test("the options and the result carry it, and an older PC's still read", () => 
   assert.deepEqual([r.target, r.closer, r.asked, r.why], [5, true, { weapon: "a", target: 4 }, "reach"]);
   const old = parseResult({ turn: "1:1", fired: true, weapon: "b", reason: "ok" })!;
   assert.deepEqual([old.target, old.closer, old.asked], [null, false, null]);
+});
+
+test("the map's rings: each level's walk from a PC that says, and who else a single blast could catch, ours marked", () => {
+  const o = parseOptions({ turn: "1:1", worm: 0, ready: true, reach: [250, 400, 550, 700, 850, 1000],
+    weapons: [{ id: "g", name: "Grenade", ammo: 2, targets: [4, 5], blast: 60 }, { id: "u", name: "Uzi", ammo: 1, targets: [4], blast: -1 }, { id: "s", targets: [4] }] })!;
+  assert.deepEqual(o.reach, [250, 400, 550, 700, 850, 1000]);
+  assert.deepEqual(walkRings(o), [{ level: 1, r: 250 }, { level: 3, r: 550 }, { level: 6, r: 1000 }]);
+  assert.deepEqual(o.weapons.map((w) => w.blast), [60, undefined, undefined]);
+  // An older PC, or a list that is not all six levels: no rings at all.
+  assert.deepEqual(walkRings(parseOptions({ turn: "1:1", worm: 0, weapons: [] })!), []);
+  assert.equal(parseOptions({ turn: "1:1", worm: 0, reach: [250, 400], weapons: [] })!.reach, undefined);
+  assert.equal(parseOptions({ turn: "1:1", worm: 0, reach: [250, 400, 550, 700, 850, "far"], weapons: [] })!.reach, undefined);
+  assert.deepEqual(walkRings(null), []);
+  // Feyd at 20: Rabban (40) is 20 away, Chani (5) and Paul (0) are ours, Bashar (100) is far.
+  const w = world();
+  assert.deepEqual(inBlast(w, 5, 16), [{ id: 1, name: "Chani", ours: true }]);
+  assert.deepEqual(inBlast(w, 5, 21).map((c) => [c.name, c.ours]), [["Chani", true], ["Paul", true], ["Rabban", false]]);
+  assert.deepEqual(inBlast(w, 5, 10), []);
+  assert.deepEqual(inBlast(w, 5, undefined), []);
+  assert.deepEqual(inBlast(w, null, 60), []);
+  w.worms[1]!.hp = 0;
+  assert.deepEqual(inBlast(w, 5, 16), [], "a dead worm is caught by nothing");
+  assert.equal(blastWords([]), "");
+  assert.equal(blastWords([{ id: 1, name: "Chani", ours: true }]), "The blast could also catch Chani (ours!).");
+  assert.equal(blastWords([{ id: 1, name: "Chani", ours: true }, { id: 4, name: "Rabban", ours: false }, { id: 0, name: "Paul", ours: true }]),
+    "The blast could also catch Chani (ours!), Rabban and Paul (ours!).");
 });
 
 test("options: an older PC's ready list is all confirmed; a list still being searched marks nothing", () => {

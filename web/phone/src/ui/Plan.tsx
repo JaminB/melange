@@ -6,7 +6,7 @@ import { armName } from "../app/arsenal";
 import { WeaponIcon } from "./WeaponIcon";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Id, same, type Weapon, type Worm } from "../app/messages";
-import { barred, clearShot, defaultTarget, defaultWeapon, offered, reachOf, shotWords, targetGroups, usable, walkLevel } from "../app/plan";
+import { barred, blastWords, clearShot, defaultTarget, defaultWeapon, inBlast, offered, reachOf, shotWords, targetGroups, usable, walkLevel } from "../app/plan";
 import type { Session, View } from "../app/session";
 import { snap } from "../app/terrain";
 import { type Stop, WorldMap } from "./Orders";
@@ -230,6 +230,9 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
   const shot = shotWords(clear, stops.length, !!options?.weapons.some((w) => usable(w, view.world) && clearShot(w, view.world)),
     options?.finds ? { reach: how, level: weapon ? walkLevel(weapon, target) : 1, searched: options.searched } : null);
   const status = planner.refused ? "refused" : planner.saved ? "ok" : planner.sending ? "sending" : "";
+  // Who else the chosen weapon's blast could catch round the target, ours marked (a weapon with one blast, from a PC that says).
+  const blast = !moveOnly ? weapon?.blast : undefined;
+  const caught = blastWords(inBlast(view.world, target, blast));
 
   return (
     <section data-screen="orders" data-busy={sheet || undefined}>
@@ -238,7 +241,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
         {live?.shown && <div class="map-corner on-video">{live.toggle}</div>}
         <div class="stage-map" hidden={!!live?.shown}>
           {view.world && worms.length > 0
-            ? <WorldMap view={view} stops={stops} numbered={most > 0} onStop={addStop} onRemove={removeStop} target={moveOnly ? null : target ?? null} onWorm={tapWorm} corner={live?.toggle} />
+            ? <WorldMap view={view} stops={stops} numbered={most > 0} onStop={addStop} onRemove={removeStop} target={moveOnly ? null : target ?? null} onWorm={tapWorm} corner={live?.toggle} rings blast={blast} />
             : <p class="card">Waiting for the map…</p>}
         </div>
       </div>
@@ -274,6 +277,7 @@ export function PlanView({ view, planner, ahead, onBrain, onDone, live }: {
               <span class="grow">
                 <b>{t ? `${t.name} · ${t.hp} hp` : weapon ? "Choose a target" : "Weapon first"}</b>
                 <small>{t ? `${team?.name ?? "Team"}${nearest && same(nearest.id, t.id) ? " · nearest" : ""}${team?.yours ? " · our own!" : ""} · tap another on the map` : "Tap a worm on the map"}</small>
+                {t && caught && <small class="caught" data-caught-line>{caught}</small>}
                 {t && <small class={`shot${shot.walk ? " walk-needed" : ""}`} data-shot={stops.length ? "after-walk" : clear === null ? "checking" : clear ? "clear" : how === "none" ? "none" : "walk"}>{shot.text}</small>}
               </span>
             </button>

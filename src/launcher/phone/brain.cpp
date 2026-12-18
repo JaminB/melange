@@ -42,6 +42,9 @@ constexpr int kMaxSide = 168;   // cells of the terrain grid each way: a full on
 constexpr size_t kMaxThings = 96, kBlastsASecond = 8;
 constexpr double kDeep = 20;    // this far under the water, a thing is not on the screen
 constexpr int kMaxStops = 3;
+// The map's rings: one walk limit for each of the 6 levels, and a weapon's blast, in game units.
+constexpr size_t kLevels = 6;
+constexpr double kMaxReach = 5000, kMaxBlast = 1000;
 // Weapon pictures (section 12): a relay takes 30 messages a second from the helper and everything else has to fit too.
 constexpr double kIconsASecond = 8, kIconBurst = 24;
 constexpr size_t kMaxWeapons = 128, kMaxWant = 8, kMaxIconQueue = 128, kMaxIconsKept = 256;
@@ -492,6 +495,8 @@ void Brain::OnOptions(const json::Value& o) {
                 entry.Raw(k, some.End());
                 if (walk) entry.Raw("walkLevel", level.End());
             }
+            // The radius of its one blast, for the circle round the target on the map: only a sensible size.
+            if (const double b = std::floor(Num(w, "blast")); b >= 1 && b <= kMaxBlast) entry.Raw("blast", NumJson(b));
             list.Raw(entry.End());
             weapons.push_back(std::move(wp));
         }
@@ -510,6 +515,16 @@ void Brain::OnOptions(const json::Value& o) {
     if (stops_) out.Int("stops", stops_);
     if (finds) out.Bool("finds", true);
     if (finds && searched) out.Bool("searched", true);
+    // Each level's walk limit (1 to 6), for the rings round the worm: whole units, all six or none.
+    if (const json::Value* rs = o.Get("reach"); rs && rs->IsArray() && rs->items.size() == kLevels) {
+        jm::Arr reach;
+        bool good = true;
+        for (const json::Value& x : rs->items) {
+            good = good && x.IsNumber() && std::isfinite(x.number) && x.number >= 0 && x.number <= kMaxReach;
+            if (good) reach.Raw(NumJson(std::floor(x.number)));
+        }
+        if (good) out.Raw("reach", reach.End());
+    }
     std::string msg = out.End();
     if (msg == optionsMsg_) return;
     optionsMsg_ = std::move(msg);

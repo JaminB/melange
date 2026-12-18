@@ -226,7 +226,9 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       const turn = typeof p.turn === "string" ? p.turn : undefined;
       const code = !cur || turn !== cur.key ? "stale_turn" : !cur.yours ? "not_your_turn" : null;
       if (code) return { turn, ready: false, weapons: [], code };
-      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3, finds: true, searched: cur.searched };
+      // reach: the walk limit of each level (REMOTE.walkLimit), for the rings on the phone's map
+      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3, finds: true, searched: cur.searched,
+        reach: [250, 400, 550, 700, 850, 1000] };
     },
     order(p) {
       const turn = p.turn;
@@ -278,7 +280,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       if (cur?.key !== T.key) return;
       const all = [...enemies()];
       cur.options = [
-        { id: DEFAULT, name: title(DEFAULT), ammo: -1, targets: all, here: all },
+        { id: DEFAULT, name: title(DEFAULT), ammo: -1, targets: all, here: all, blast: 75 },
         { id: "kWeaponShotgun", name: title("kWeaponShotgun"), ammo: 2, targets: all, here: [4] },
         { id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), ammo: 1, targets: all, here: {} },
       ];

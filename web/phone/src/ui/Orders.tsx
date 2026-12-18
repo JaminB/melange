@@ -4,7 +4,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Boom, type Id, same, type Worm } from "../app/messages";
 import type { View } from "../app/session";
-import { declutter, fitBox, HINT_MS, type Label } from "../app/plan";
+import { declutter, fitBox, HINT_MS, inBlast, type Label, walkRings } from "../app/plan";
 import { landBox, picture, type Point as Dest, snap, type Terrain, underCover } from "../app/terrain";
 import { Bomb, burstPath } from "../juice/Art";
 import { MapToken, reach as tokenTop, teamShape } from "./MapToken";
@@ -28,8 +28,10 @@ function useSize<T extends Element>(): [RefObject<T>, number, number] {
   return [ref, size[0], size[1]];
 }
 
-export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove, target = null, onWorm, corner, interactive = true }: {
+export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove, target = null, onWorm, corner, interactive = true, rings = false, blast }: {
   view: View; stops?: Stop[]; numbered?: boolean; onStop?(s: Stop): void; onRemove?(i: number): void; target?: Id | null; onWorm?(w: Worm): boolean;
+  /** `rings`: how far the worm may walk, ringed round it (from a PC that says). `blast`: the chosen weapon's, round the target. */
+  rings?: boolean; blast?: number;
   /** Drawn in the frame's top right corner (the Map | Game switch). */
   corner?: ComponentChildren; interactive?: boolean;
 }) {
@@ -108,6 +110,9 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
   // Ringed only when it is certain which worm plays: on the turn these options are for.
   const me = view.turn?.yours && view.options?.turn === view.turn.turn ? world.worms.find((w) => same(w.id, view.options?.worm)) : undefined;
   const aimedAt = me && target !== null ? world.worms.find((w) => same(w.id, target)) : undefined;
+  // Faint and under everything: the walk each level allows, as the crow flies (so "at best"), and the blast round the target.
+  const ringed = me && rings ? walkRings(view.options) : [];
+  const caught = aimedAt && blast ? inBlast(world, aimedAt.id, blast) : [];
   const s = r * 1.05;
   const font = r * 1.4;
   // A name sits above its token (and the arrow of the one whose turn it is); at the top edge of the map, below it.
@@ -129,6 +134,21 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
       <div class="map-frame" ref={ref}>
         <svg viewBox={`${vx} ${vz} ${vw} ${vh}`} onClick={tap} role="img" aria-label="Map of the worms, seen from above">
           {land && image && <image class="land" href={image} x={land.x0} y={land.z0} width={land.cols * land.cell} height={land.rows * land.cell} preserveAspectRatio="none" />}
+          {me && ringed.length > 0 && (
+            <g class="reach" data-rings={ringed.map((x) => x.level).join(" ")} aria-hidden="true">
+              {ringed.map((x) => (
+                <g key={x.level} data-ring={x.level}>
+                  <circle cx={me.x} cy={me.z} r={x.r} stroke-width={r / 5} stroke-dasharray={`${r * .5} ${r * .5}`} />
+                  <text x={me.x} y={me.z - x.r - r * .3} font-size={r * 1.05}>Lv {x.level}</text>
+                </g>
+              ))}
+            </g>
+          )}
+          {aimedAt && blast && (
+            <g class="blast" data-blast={Math.round(blast)} data-caught={caught.map((c) => `${String(c.id)}${c.ours ? "*" : ""}`).join(" ")} aria-hidden="true">
+              <circle cx={aimedAt.x} cy={aimedAt.z} r={blast} stroke-width={r / 4} />
+            </g>
+          )}
           {me && stops.length > 0 && <polyline class="path" points={[[me.x, me.z], ...stops.map((s) => [s.at[0], s.at[2]])].join(" ")} stroke-width={r / 3} stroke-dasharray={`${r * .2} ${r * .6}`} />}
           {things.filter((t) => t.kind !== "shot").map((t) => <Thing key={`${t.kind}${t.id}`} t={t} r={r} />)}
           {/* The one whose turn it is last, so its marker is on top. */}
@@ -136,11 +156,14 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
             const team = colour(w.team), active = w.active || same(w.id, me?.id), top = -tokenTop(team, active) * s;
             // Your worm points at what it will shoot.
             const a = same(w.id, me?.id) && aimedAt ? Math.atan2(aimedAt.z - w.z, aimedAt.x - w.x) : heading(w);
+            const hit = caught.find((c) => same(c.id, w.id));
             return (
               <g key={String(w.id)} class={`worm team${team}${covered.includes(w) ? " covered" : ""}${active ? " active" : ""}`} data-worm={String(w.id)}
                 // A CSS transform, so a new position is glided to (style.css) and never overshot.
                 style={{ transform: `translate(${w.x}px, ${w.z}px)` }}>
                 {same(w.id, target) && <Crosshair r={r} />}
+                {/* One of ours the blast could catch: a warning ring round it. */}
+                {hit?.ours && <circle class="caught-own" data-caught-own r={r * 1.7} stroke-width={r / 4} stroke-dasharray={`${r * .4} ${r * .3}`} />}
                 <MapToken team={team} s={s} a={a} own={ours(w.team)} active={active} />
                 {named.has(String(w.id)) ? <text y={nameAt(w, top)} font-size={font}>{w.name} {w.hp}</text> : (
                   <g class="hp">
@@ -175,6 +198,7 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
               {world.wind.speed < 0.35 ? "gentle" : world.wind.speed < 0.7 ? "breezy" : "strong"}
             </span>
           )}
+          {ringed.length > 0 && <span class="chip rings" title="How far your worm may walk at levels 1, 3 and 6. Hills and detours take their share.">Rings: walk at best</span>}
           {covered.length > 0 && <span class="chip" title="Dashed: under cover. The map shows what is on top.">Dashed: under cover</span>}
         </div>
         {wet && <p class="map-hint" role="status">That is water. Tap on land.</p>}

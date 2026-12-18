@@ -18,12 +18,14 @@ export interface Turn { turn: string; phase: Phase; yours: boolean; msLeft: numb
  * `none`: those it cannot hit. A target in none of the lists is still being looked at;
  * once `searched`, it is not known whether it can be hit, and it is never shown as impossible.
  */
-export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null; walk?: { id: Id; level: number }[]; none?: Id[] }
+/** `blast`: the radius of its one blast (a grenade, not a gun, bomblets or a strike), from a PC that says; the map rings the target with it. */
+export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null; walk?: { id: Id; level: number }[]; none?: Id[]; blast?: number }
 /**
  * `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. `finds`: an attack order finds its
  * shot by itself: the worm walks for it, or something else is used.
  */
-export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean }
+/** `reach`: from a PC that says, how far the worm may walk at each level, 1 to 6 (index 0 is level 1); a straight line at best. */
+export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean; reach?: number[] }
 export interface Puzzle { turn: string; puzzle: string; fen: string; moves: string[]; msLeft: number; at: number }
 /** `move`: a move only. `stops`: which were reached, in order. The rest is what the walk brought in, as the player saw it. */
 export interface Result {
@@ -116,9 +118,14 @@ export function options(m: Raw): Options | null {
     const here = m.ready !== true ? null : w.here === undefined ? targets : ids(w.here);
     const levels = Array.isArray(w.walkLevel) ? w.walkLevel : [];
     const walk = w.walk === undefined ? {} : { walk: ids(w.walk).map((t, i) => ({ id: t, level: Math.min(6, Math.max(1, num(levels[i], 1))) })) };
-    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }) });
+    const blast = num(w.blast);
+    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }),
+      ...(blast > 0 ? { blast } : {}) });
   }
-  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true };
+  // All six levels or nothing: a ring for the wrong level would be worse than none.
+  const reach = Array.isArray(m.reach) && m.reach.length === 6 && m.reach.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)
+    ? { reach: m.reach as number[] } : {};
+  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true, ...reach };
 }
 
 export function puzzle(m: Raw, now: number): Puzzle | null {

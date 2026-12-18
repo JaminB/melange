@@ -636,6 +636,8 @@ try {
   const to = o.stops?.[0];
   check("turn 1: the game gets destination, weapon and target", o.turn === "8:1" && o.weapon === "kWeaponBazooka" && o.target === 5 && o.stops?.length === 1 && o.fire === undefined, JSON.stringify(o));
   check("turn 1: the destination is on the ground", Math.abs(game.land.heightAt(to[0], to[2]) - to[1]) < 0.01, JSON.stringify(to));
+  check("turn 1: the walk rings and the bazooka's blast come through the helper", (await page.locator(".map .reach").getAttribute("data-rings")) === "1 3 6"
+    && (await page.locator(".map .blast").getAttribute("data-blast")) === "75");
   await tap('[data-action="to-brain"]');
   await see('[data-screen="puzzle"]');
   const first1 = await solve();
