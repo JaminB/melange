@@ -105,7 +105,7 @@ const toVisit = !visiting && holds(away) ? () => { setStaying(false); reopen(); 
 const root = document.getElementById("app")!;
 if (asks) {
   const to = parseLink(asks), was = away.paired ?? away.pending;
-  render(<JoinAsk own={holds(own)} replaces={!!was && to.ok && was.h !== to.link.h} yes={() => follow(asks)} no={() => reopen()} />, root);
+  render(<main><JoinAsk own={holds(own)} replaces={!!was && to.ok && was.h !== to.link.h} yes={() => follow(asks)} no={() => reopen()} /></main>, root);
 } else if (install) render(<Install />, root);
 else {
   render(<App session={session} inbox={inbox} visit={visit} toVisit={toVisit} />, root);

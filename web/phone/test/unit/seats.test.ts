@@ -87,6 +87,7 @@ test("who plays: everybody connected, unless unticked; nobody on a PC that canno
   const party = [{ seat: 1, name: "Sam" }, { seat: 2, name: "Player 3" }, { seat: 9, name: "Zoe" }];
   assert.deepEqual(missing(party, seats), ["Player 3", "Zoe"]);
   assert.deepEqual(missing(party.slice(0, 1), seats), []);
+  assert.deepEqual(missing([{ seat: 9, name: "Sam" }], seats), [], "Sam left and came in again: another seat, and not missing");
   assert.deepEqual(missing(party, null), [], "a PC that knows no guests");
   assert.equal(missingWords(["Sam"]), "Sam isn't connected. Start without them?");
   assert.equal(missingWords(["Sam", "Zoe"]), "Sam and Zoe aren't connected. Start without them?");

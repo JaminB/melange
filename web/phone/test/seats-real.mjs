@@ -335,7 +335,8 @@ try {
   await zoe.see('[data-screen="match"]', 60_000);
   for (const p of [sam, mia]) { await p.see('[data-screen="visit-over"]', 60_000); p.gone = true; }
   check("another phone: the guests are out, and told", true);
-  await ann.see('[data-screen="connect"]', 60_000);
+  await ann.see("text=no longer knows this phone", 60_000);
+  check("another phone: the one before is told, and offered a new scan", await ann.has("text=Scan a new code"));
   ann.gone = true;
   await until(() => zoe.last("seats"), "the new owner's list");
   plays.get(String(game.serial())).set(zoe, 0);

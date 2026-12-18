@@ -67,12 +67,14 @@ export function lastParty(): Player[] {
 }
 /** Somebody the first player sent away is not missed. */
 export const unmiss = (seat: number) => keepParty(lastParty().filter((p) => p.seat !== seat));
-/** Who of the last match is not connected now, by name. */
+/** Who of the last match is not connected now, by name. Somebody who came in again has another seat, and is the same player. */
 export function missing(party: Player[], seats: Seats | null): string[] {
   if (!seats) return [];
+  const here = new Set(seats.list.filter((s) => s.online).map((s) => seatWords(s, seats.list)));
   return party.flatMap((p) => {
     const now = seats.list.find((s) => s.seat === p.seat);
-    return now?.online ? [] : [now ? seatWords(now, seats.list) : p.name];
+    const name = now ? seatWords(now, seats.list) : p.name;
+    return now?.online || here.has(name) ? [] : [name];
   });
 }
 /** "Sam isn't connected. Start without them?" */
