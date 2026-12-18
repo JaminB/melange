@@ -3,12 +3,15 @@
 #include <algorithm>
 
 #include "launcher/phone/social.h"
+#include "launcher/util.h"
 #include "tools/json_mini.h"
 
 namespace melange::launcher::phone {
 namespace jm = melange::jsonmini;
 namespace {
 constexpr size_t kMaxMaps = 400, kMaxModes = 40;
+constexpr size_t kMaxKept = 256u << 10;   // options.json
+constexpr size_t kMaxCards = 3, kMaxOut = 16;
 
 std::string Text(const json::Value& o, const char* k, size_t max) {
     const json::Value* v = o.Get(k);
@@ -80,7 +83,15 @@ void Social::ReadLocal() {
 void Social::ReadPeople() {
     json::Value v;
     peopleAt_ = Now() + static_cast<uint64_t>(t_.joinMs);
-    if (io_.game("local.options", "{}", &v) == GameApi::Status::Ok && v.Get("modes")) peopleMax_ = std::max(1, Whole(v, "peopleMax"));
+    if (io_.game("local.options", "{}", &v) == GameApi::Status::Ok && v.Get("modes")) {
+        peopleMax_ = std::max(1, Whole(v, "peopleMax"));
+        // In a match the game may have none to tell: what is known stays.
+        auto some = [&](const char* key) {
+            const json::Value* list = v.Get(key);
+            return list && list->IsArray() && !list->items.empty();
+        };
+        if (some("modes") && some("maps")) TakeOptions(v);
+    }
 }
 
 void Social::ReadLocalOptions() {
@@ -88,6 +99,11 @@ void Social::ReadLocalOptions() {
     localOptionsAt_ = Now() + static_cast<uint64_t>(t_.localOptionsMs);
     if (io_.game("local.options", "{}", &v) != GameApi::Status::Ok || !v.Get("modes")) return;
     peopleMax_ = std::max(1, Whole(v, "peopleMax"));   // left out: an older game, for one person
+    TakeOptions(v);
+}
+
+void Social::TakeOptions(const json::Value& v) {
+    Offer offer;
     jm::Arr modes, left, maps;
     auto each = [&](const char* key, size_t max, auto&& f) {
         const json::Value* list = v.Get(key);
@@ -96,18 +112,79 @@ void Social::ReadLocalOptions() {
     };
     each("modes", kMaxModes, [&](const json::Value& m) {
         const std::string id = Text(m, "id", 128), title = Words(m, "title", 48);
-        if (!id.empty() && !title.empty()) modes.Raw(jm::Obj().Str("id", id).Str("title", title).Str("blurb", Words(m, "blurb", 160)).End());
+        if (!id.empty() && !title.empty()) modes.Raw(jm::Obj().Str("id", id).Str("title", title).Str("blurb", Words(m, "blurb", 160)).End()), offer.modes[id] = title;
     });
     each("left", kMaxModes, [&](const json::Value& m) {
         if (const std::string title = Words(m, "title", 48); !title.empty()) left.Raw(jm::Obj().Str("title", title).Str("why", Words(m, "why", 200)).End());
     });
     each("maps", kMaxMaps, [&](const json::Value& m) {
         const std::string id = Text(m, "id", 128), title = Words(m, "title", 48);
-        if (!id.empty() && !title.empty()) maps.Raw(jm::Obj().Str("id", id).Str("title", title).Bool("mod", Flag(m, "mod")).End());
+        if (!id.empty() && !title.empty()) maps.Raw(jm::Obj().Str("id", id).Str("title", title).Bool("mod", Flag(m, "mod")).End()), offer.maps[id] = title;
     });
+    offer.wormsMax = std::max(1, Whole(v, "wormsMax"));
     localOptions_ = jm::Obj().Str("type", "local.options").Bool("ready", Flag(v, "ready")).Str("code", Text(v, "code", 24)).Raw("modes", modes.End())
-                        .Raw("left", left.End()).Raw("maps", maps.End()).Int("wormsMax", std::max(1, Whole(v, "wormsMax")))
+                        .Raw("left", left.End()).Raw("maps", maps.End()).Int("wormsMax", offer.wormsMax)
                         .Int("wormsTotal", std::max(2, Whole(v, "wormsTotal"))).End();
+    if (!offer.Known()) return;   // a game that is not ready has none to tell: those known before are kept
+    offer_ = std::move(offer);
+    KeepOptions();
+}
+
+void Social::KeepOptions() {
+    if (localOptions_ == optionsKept_ || localOptions_.size() >= kMaxKept) return;
+    MakeDirs(dir_);
+    if (WriteAtomic(dir_ + L"\\options.json", localOptions_) == 0) optionsKept_ = localOptions_;
+    else io_.log("could not save the maps and modes");
+}
+
+// The titles of a run before, for a game that is closed or in a match. Read as the game's own answer is: nothing in it is taken as it stands.
+void Social::LoadOptions() {
+    std::string text;
+    json::Value v;
+    json::Error e;
+    if (!ReadAll(dir_ + L"\\options.json", &text, kMaxKept) || !json::Parse(text, &v, &e, kMaxKept) || !v.IsObject() || !v.Get("modes")) return;
+    optionsKept_ = text;
+    TakeOptions(v);
+    if (!offer_.Known()) localOptions_.clear();
+}
+
+// What the owner's phone puts on the table (section 15): checked, and told on with the PC's own titles. It starts nothing.
+std::string Social::Deal(const json::Value& m) {
+    const json::Value *cards = m.Get("cards"), *pick = m.Get("pick"), *out = m.Get("out");
+    if (!cards || !cards->IsArray() || cards->items.size() > kMaxCards || !out || !out->IsArray() || out->items.size() > kMaxOut) return "bad_request";
+    if (!pick || !pick->IsInteger() || pick->number < -1 || pick->number >= static_cast<double>(cards->items.size())) return "bad_request";
+    TableNews news;
+    news.pick = static_cast<int>(pick->number);
+    for (const json::Value& s : out->items) {
+        if (!s.IsInteger() || s.number < 1 || s.number > 1000) return "bad_request";
+        news.out.push_back(static_cast<int>(s.number));
+    }
+    for (const json::Value& c : cards->items) {
+        const json::Value *map = c.Get("map"), *mode = c.Get("mode");
+        if (!c.IsObject() || !map || !map->IsString() || !mode || !mode->IsString()) return "bad_request";
+        TableCard card;
+        card.worms = Whole(c, "worms"), card.opponents = Whole(c, "opponents");
+        if (card.worms < 1 || card.opponents < 0 || card.opponents > 3) return "bad_request";
+        news.cards.push_back(card);
+    }
+    if (!news.cards.empty() && !offer_.Known()) return "no_game";
+    for (size_t i = 0; i < news.cards.size(); ++i) {
+        TableCard& card = news.cards[i];
+        const std::string &map = cards->items[i].Get("map")->string, &mode = cards->items[i].Get("mode")->string;
+        if (card.worms > offer_.wormsMax) return "bad_request";
+        if (!map.empty()) {
+            const auto it = offer_.maps.find(map);
+            if (it == offer_.maps.end()) return "bad_map";
+            card.map = it->second;
+        }
+        if (!mode.empty()) {
+            const auto it = offer_.modes.find(mode);
+            if (it == offer_.modes.end()) return "bad_mode";
+            card.mode = it->second;
+        }
+    }
+    if (io_.table) io_.table(news);
+    return "ok";
 }
 
 std::string Social::LocalCall(const char* method, const std::string& params, double* seq) {
@@ -149,6 +226,16 @@ std::string Social::LocalStart(const json::Value& m, const Party& party) {
     g.deadline = Now() + static_cast<uint64_t>(t_.startMs);
     auto accept = [&] {
         localGoal_ = g;
+        if (io_.table) {
+            auto title = [](const std::map<std::string, std::string>& of, const std::string& id) {
+                const auto it = of.find(id);
+                return it == of.end() ? std::string() : it->second;
+            };
+            TableNews news;
+            news.kind = TableNews::Kind::Match;
+            news.cards.push_back({title(offer_.maps, map), title(offer_.modes, mode), worms, opponents});
+            io_.table(news);
+        }
         if (io_.players) io_.players(true, party.seats, g.over);
     };
     if (!io_.gameUp()) {
