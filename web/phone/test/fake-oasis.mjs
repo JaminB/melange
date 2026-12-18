@@ -225,7 +225,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
         v: 1, phase: cur?.phase ?? "waiting", yours: cur?.yours ?? false, msLeft: msLeft(),
         team: phoneTeam(), result: last,
       };
-      if (game.peopleMax) Object.assign(out, { phones: inMatch ? phones : [], turnTeam: inMatch ? cur?.team : undefined, results: Object.values(results) });
+      if (game.peopleMax) Object.assign(out, { phones: inMatch ? phones : [], turnTeam: inMatch ? cur?.team : undefined, results: Object.keys(results).length ? Object.values(results) : undefined });
       if (cur) {
         out.turn = cur.key;
         if (cur.yours) Object.assign(out, { worm: cur.worm, order: cur.order, level: cur.level });

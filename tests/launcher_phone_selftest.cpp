@@ -3820,6 +3820,51 @@ void TestSeatTurns() {
     Expect(r.game.calls.empty() && r.Send(r.guest, R"({"type":"ping","t":1})").empty() && !r.Last(r.guestOut, "pong").empty() && r.Send(r.guest, R"({"type":"warmup","id":"w"})") == "ok",
            "seats: ping and practice are");
 
+    // Names: person k is on the k-th phone team, the game's own on the others.
+    const char* two = R"({"available":true,"matchSerial":3,"match":{"inMatch":true,"attract":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","active":true},{"slot":2,"name":"B","active":true}],"worms":[]})";
+    SeatRig named;
+    named.Start();
+    named.now += 1000;
+    named.owner.OnGameState(P(two));
+    const std::string plain = named.Last(named.ownerOut, "state");
+    named.Say(MentatFor("3:7", "ordering", 0, "[0,2]"));
+    named.now += 1000;
+    named.ownerOut.clear();
+    named.owner.OnPhone(R"({"type":"sync"})");
+    const json::Value before = P(plain);
+    auto name = [&](const std::vector<std::string>& out, size_t i) {
+        const json::Value v = P(SeatRig::Last(out, "state"));
+        return v.Get("teams") && i < v.Get("teams")->items.size() ? S(v.Get("teams")->items[i], "name") : std::string("(none)");
+    };
+    const std::string own0 = S(before.Get("teams")->items[0], "name"), own1 = S(before.Get("teams")->items[1], "name");
+    Expect(!own0.empty() && name(named.ownerOut, 0) == own0 && name(named.ownerOut, 1) == own1, "names: with no guest every team keeps the game's");
+    const std::string second = std::to_string(static_cast<int>(N(before.Get("teams")->items[1], "id")));
+    auto show = [&](const std::vector<std::string>& names, const std::string& phones) {
+        named.Say(MentatFor("3:7", "ordering", 0, phones));
+        for (ph::Brain* b : {&named.owner, &named.guest}) {
+            b->SetNames(names);
+            named.now += 1000;
+            b->OnGameState(P(two));
+            b->OnPhone(R"({"type":"sync"})");
+        }
+    };
+    show({"", "Ben"}, "[0," + second + "]");
+    Expect(name(named.ownerOut, 0) == own0 && name(named.ownerOut, 1) == "Ben" && name(named.guestOut, 1) == "Ben", "names: the person's on their team, to every phone: " + name(named.ownerOut, 1));
+    show({"", "Ben", "Cleo"}, "[0," + second + "]");
+    Expect(name(named.ownerOut, 1) == own1, "names: not while a team is missing from the list");
+    show({"", "Ben"}, "{}");
+    Expect(name(named.ownerOut, 1) == own1 && !named.owner.MentatTooOld() && !B(P(named.Last(named.ownerOut, "turn")), "yours") &&
+               !B(P(named.Last(named.ownerOut, "status")), "controller"), "seats: an empty list of phone teams is no team, not an old Mentat");
+    Expect(named.Send(named.owner, order("z", "next")) == "not_your_turn" && named.game.calls.empty(), "seats: and nobody's order ahead");
+    show({}, "[0," + second + "]");
+    Expect(name(named.ownerOut, 1) == own1, "names: the game's again when no guest plays");
+
+    // In a computer's turn `team` is the phone team that comes next.
+    named.guest.SetSeat(1, 2);
+    named.Say(R"({"v":1,"turn":"3:8","phase":"waiting","yours":false,"msLeft":1000,"team":2,"turnTeam":1,"phones":[0,2]})");
+    Expect(!B(P(named.Last(named.guestOut, "turn")), "yours") && !B(P(named.Last(named.ownerOut, "turn")), "yours"), "seats: a computer's turn is nobody's");
+    Expect(named.Send(named.guest, order("y", "next")) == "ok" && LastCall(named.game) == R"(order next null "Bazooka" 5 team 2)", "seats: where a guest plans ahead for their own team");
+
     // A Mentat that knows one phone.
     SeatRig old;
     old.Start();
@@ -4068,8 +4113,8 @@ void TestGuests(const std::wstring& dir) {
         if (id.empty()) id = "x" + std::to_string(++ids);
         p.Send(R"({"type":")" + type + R"(","id":")" + id + "\"" + (fields.empty() ? "" : "," + fields) + "}");
         for (;;) {
-            const json::Value a = P(p.Next("ack"));
-            if (a.type == json::Type::Null || S(a, "re") == id) return S(a, "code");
+            const std::string m = p.Next("ack");
+            if (m.empty() || S(P(m), "re") == id) return m.empty() ? std::string("(no ack)") : S(P(m), "code");
         }
     };
     // The next message of the type that is as wanted; null when none comes.
@@ -4199,10 +4244,11 @@ void TestGuests(const std::wstring& dir) {
     Expect(calls("local.start").empty() && calls("local.end").empty(), "guests: and nothing was done");
 
     auto ben = enter(invite(owner->ph).first);
+    Expect(again(*ben), "guests: Ben, with his own token");
     Expect(ask(ben->ph, "seat.name", R"("name":"Ben")") == "ok", "guests: the second");
     auto cleo = enter(invite(owner->ph).first);
     Expect(ask(owner->ph, "seat.invite") == "full", "guests: three at most");
-    for (Player* p : {ben.get(), cleo.get()}) Expect(again(*p), "guests: back with their own tokens");
+    Expect(again(*cleo), "guests: Cleo, with her own token");
     Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 2) && seat(v, 3) && B(*seat(v, 2), "online") && B(*seat(v, 3), "online"); }).IsNull(), "guests: all there");
 
     // ---- a match: the owner, Ben (seat 2), then Anna (seat 1); Cleo watches
@@ -4221,6 +4267,19 @@ void TestGuests(const std::wstring& dir) {
     Expect(!until(cleo->ph, "guest", [](const json::Value& v) { return B(v, "match"); }).IsNull() && !Has(drained(cleo->ph), R"("playing":true)"), "guests: Cleo watches");
     seats = until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 1) && B(*seat(v, 1), "playing"); });
     Expect(!seats.IsNull() && B(*seat(seats, 2), "playing") && !B(*seat(seats, 3), "playing"), "guests: the owner sees who does");
+    auto called = [&](Player& p, const std::vector<std::string>& names) {
+        return !until(p.ph, "state", [&](const json::Value& v) {
+            const json::Value* ts = v.Get("teams");
+            if (!ts || ts->items.size() != names.size()) return false;
+            for (size_t i = 0; i < names.size(); ++i)
+                if (S(ts->items[i], "name") != names[i]) return false;
+            return true;
+        }).IsNull();
+    };
+    for (Player* p : {owner.get(), ben.get(), anna.get(), cleo.get()}) {
+        sync(p->ph);
+        Expect(called(*p, {"A", "Ben", "Anna of the long"}), "guests: every phone is told who plays which team");
+    }
     auto yours = [&](Player& p, const std::string& key) {
         return !until(p.ph, "turn", [&](const json::Value& v) { return S(v, "turn") == key && B(v, "yours"); }).IsNull();
     };
@@ -4348,10 +4407,14 @@ void TestGuests(const std::wstring& dir) {
     Expect(!until(anna->ph, "turn", [](const json::Value& v) { return S(v, "turn") == "5:5"; }).IsNull() && shot(*anna, "5:5") == "not_your_turn", "guests: his team is nobody's now");
     turn(MentatFor("5:6", "ordering", 3, phones));
     Expect(yours(*anna, "5:6"), "guests: and Anna's is still hers");
+    sync(owner->ph);
+    Expect(called(*owner, {"A", "Player 2", "Anna of the long"}), "guests: a team without a name is the player's number");
 
     // Another match, which the phone did not start.
     match(6, R"({"v":1,"state":"match","match":"77-6","ours":false,"online":false,"played":true,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("6:1", "ordering", 3, phones));
     Expect(!until(anna->ph, "guest", [](const json::Value& v) { return !B(v, "playing") && B(v, "match"); }).IsNull(), "guests: in a match nobody was asked for, guests watch");
+    sync(anna->ph);
+    Expect(called(*anna, {"A", "B", "C"}), "guests: where the teams have the game's names");
     Expect(!until(anna->ph, "turn", [](const json::Value& v) { return S(v, "turn") == "6:1"; }).IsNull() && shot(*anna, "6:1") == "not_your_turn", "guests: and play nothing");
 
     Expect(ask(cleo->ph, "seat.leave") == "ok" && refused(*cleo->link, cleo->own), "guests: Cleo leaves");
@@ -4412,36 +4475,40 @@ void TestGuests(const std::wstring& dir) {
 }
 }  // namespace
 
-int main() {
+// With `seats`: only what section 15 added, which takes seconds.
+int main(int argc, char** argv) {
+    const bool all = argc < 2 || std::string(argv[1]) != "seats";
     setvbuf(stdout, nullptr, _IONBF, 0);
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
     const std::wstring dir = TempDir();
-    TestVectors();
-    TestLevels();
-    TestTurns();
-    TestWarmups();
-    TestGradedRevealsOnlyTheAnswer();
-    TestDeadline();
-    TestTerrain();
-    TestThings();
-    TestNotify();
-    TestReconnectRound();
-    TestWeapons();
-    TestPower();
-    TestWinGame(dir);
-    TestPlay(dir);
-    TestIni(dir);
-    TestSocial(dir);
-    TestChat(dir);
-    TestAi(dir);
-    TestPresets(dir);
-    TestLocal(dir);
+    if (all) {
+        TestVectors();
+        TestLevels();
+        TestTurns();
+        TestWarmups();
+        TestGradedRevealsOnlyTheAnswer();
+        TestDeadline();
+        TestTerrain();
+        TestThings();
+        TestNotify();
+        TestReconnectRound();
+        TestWeapons();
+        TestPower();
+        TestWinGame(dir);
+        TestPlay(dir);
+        TestIni(dir);
+        TestSocial(dir);
+        TestChat(dir);
+        TestAi(dir);
+        TestPresets(dir);
+        TestLocal(dir);
+    }
     TestSeatTurns();
     TestSharedGame();
     TestGuestStore(dir);
     TestLocalPeople(dir);
-    TestHelper(dir);
+    if (all) TestHelper(dir);
     TestGuests(dir);
     printf("launcher_phone_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

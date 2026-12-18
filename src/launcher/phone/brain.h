@@ -78,6 +78,9 @@ public:
     // The phone plays the team at this place among the match's phone teams, `people` of them played by people; -1: it only
     // watches. The owner's is 0, the first, and stays so.
     void SetSeat(int place, int people);
+    // The people of this match, cleaned, in the order of its phone teams: what the phone is told a team is called, in place of
+    // the game's name for it ("" keeps that). None: nobody but the owner plays from a phone, and every name is the game's.
+    void SetNames(std::vector<std::string> names) { names_ = std::move(names); }
     void SetExecutor(Executor run) { run_ = std::move(run); }   // left out: at once, on the caller
     // Once a turn of the phone's own. `turnBegan` returns false when the word did not leave this PC (the relay is
     // down): it is asked again at the next poll of the same turn.
@@ -190,6 +193,7 @@ private:
     int seat_ = 0, people_ = 1;
     int several_ = -1;       // the game's Mentat knows several phones: -1 while it has not been asked
     bool watch_ = false;     // the match has a phone team here, if not this phone's
+    std::vector<std::string> names_, slots_;   // slots_: the match's phone teams, as Mentat last said
     std::string seatMatch_;  // a guest's: the match of the first turn seen since it was given its seat
     bool yours_ = false, optionsReady_ = false, hasLevel_ = false;
     int stops_ = 0;   // how many stops an order may hold; 0: the game's Mentat knows neither stops nor a move only

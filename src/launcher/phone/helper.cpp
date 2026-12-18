@@ -514,6 +514,7 @@ private:
             if (name.empty()) return "bad_request";
             if (name != p.name) {
                 p.name = name;
+                ApplySeats();
                 if (!StoreGuests()) Log("could not save a guest's name");
             }
             return "ok";
@@ -532,6 +533,7 @@ private:
         p.link->DropDirect(true);
         p.gone = true;
         for (auto* seats : {&kept_.players, &kept_.waiting}) std::replace(seats->begin(), seats->end(), p.seat, 0);   // the others keep their places
+        ApplySeats();
         if (!StoreGuests()) Log("could not save that a guest has gone");
     }
 
@@ -610,7 +612,21 @@ private:
         const auto it = std::find(kept_.players.begin(), kept_.players.end(), p.seat);
         return it == kept_.players.end() ? -1 : 1 + static_cast<int>(it - kept_.players.begin());
     }
+    // What the phones are told the teams of the match are called. The owner's phone gives no name of its own.
+    std::vector<std::string> Names() const {
+        std::vector<std::string> out;
+        if (!PlanOn() || kept_.players.empty()) return out;
+        out.emplace_back();
+        for (const int seat : kept_.players) {
+            const Phone* p = seat ? FindSeat(seat) : nullptr;
+            out.push_back(p && !p->name.empty() ? p->name : "Player " + std::to_string(out.size() + 1));
+        }
+        return out;
+    }
     void ApplySeats() {
+        const std::vector<std::string> names = Names();
+        owner_->brain->SetNames(names);
+        for (const auto& p : guests_) p->brain->SetNames(names);
         for (const auto& p : guests_) {
             const int place = PlaceOf(*p);
             p->brain->SetSeat(place, place < 0 ? 1 : 1 + static_cast<int>(kept_.players.size()));

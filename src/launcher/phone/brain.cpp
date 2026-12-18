@@ -181,6 +181,7 @@ void Brain::SetConnected(bool connected) {
         several_ = -1;   // the next game may have another Mentat
         watch_ = false;
         seatMatch_.clear();
+        slots_.clear();
         turn_.clear();
         turnMsg_.clear();
         optionsMsg_.clear();
@@ -236,6 +237,7 @@ void Brain::ClearMatch() {
     pendingThings_.clear();
     optionsReady_ = hasLevel_ = yours_ = mentatMissing_ = watch_ = false;
     seatMatch_.clear();
+    slots_.clear();
     notified_.clear();   // the next match's turn keys can repeat this one's after a restart of the game
 }
 
@@ -259,13 +261,19 @@ void Brain::OnGameState(const json::Value& s) {
         SendStatus(false);
     }
     turnMs_ = static_cast<long long>(Num(*m, "turnMs"));
+    // Who plays a team from a phone, by name. A list with fewer teams than people says nothing about who has which.
+    auto called = [&](const json::Value& team) {
+        const auto at = std::find(slots_.begin(), slots_.end(), NumJson(Num(team, "slot")));
+        const size_t k = static_cast<size_t>(at - slots_.begin());
+        return slots_.size() >= names_.size() && k < names_.size() && !names_[k].empty() ? names_[k] : Str(team, "name");
+    };
     jm::Arr teams, worms;
     if (const json::Value* ts = s.Get("teams"); ts && ts->IsArray())
         for (const json::Value& t : ts->items)
             if (t.IsObject())
                 teams.Raw(jm::Obj()
                               .Raw("id", NumJson(Num(t, "slot")))
-                              .Str("name", Str(t, "name"))
+                              .Str("name", called(t))
                               // The colour the player sees on the PC follows the alliance: 0 red, 1 blue, 2 green, 3 yellow.
                               .Raw("colour", NumJson(static_cast<int>(Num(t, "alliance", Num(t, "slot"))) & 3))
                               .Bool("active", Flag(t, "active"))
@@ -397,6 +405,7 @@ void Brain::OnMentat(const json::Value& s) {
             for (const json::Value& p : phones->items)
                 if (std::string slot = Scalar(&p); !slot.empty() && slots.size() < 8) slots.push_back(std::move(slot));
         alone = slots.size() < 2;
+        slots_ = slots;
         watch_ = !slots.empty();
         // A list with fewer teams than people says nothing about who has which.
         const bool counted = !guest_ || slots.size() >= static_cast<size_t>(people_);
@@ -951,7 +960,8 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     if (!connected_) return *code = "no_game", false;
     if (turn != "next" && (turn_.empty() || turn != turn_)) return false;
     if (turn != "next" && !yours_) return *code = "not_your_turn", false;
-    if (team_.empty() && (guest_ || several_ == 1)) return *code = "not_your_turn", false;
+    // (with several people, an order ahead says whose it is: not before the team is known)
+    if (team_.empty() && (guest_ || several_ == 1 || !names_.empty())) return *code = "not_your_turn", false;
     if (guest_ && inFlight_.size() >= kGuestInFlight) return *code = "busy", false;
 
     const json::Value* d = m.Get("dest");
