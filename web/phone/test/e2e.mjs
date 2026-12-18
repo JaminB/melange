@@ -12,6 +12,7 @@ import { FINDS } from "./helper-core.mjs";
 import { startPushService, vapidValid } from "../../../relay/test/push-service.mjs";
 import { newKeys } from "../../../relay/scripts/vapid.mjs";
 import { pushStub, setVisible } from "./push-stub.mjs";
+import { seatsTests } from "./seats.mjs";
 
 const [dist, port, shots = "web/phone/test/out/shots"] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -663,6 +664,8 @@ try {
   await shot("fail").catch(() => {});
   console.log(logs.join("\n"));
 }
+
+await seatsTests({ browser, relay: relay.url, dist, shots: join(shots, "seats"), check, watch, phone: PHONE, pushes });
 
 check("no script or console errors", errors.length === 0, errors.join(" | "));
 await browser.close();
