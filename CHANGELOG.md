@@ -2,6 +2,13 @@
 
 ## 0.21.0 (in progress)
 
+### An untouched first turn takes pilot input (fix-first-turn)
+
+- `wum.pilot` answered `"paused"` for a whole first turn when nobody touched the game: the input service keeps a cached pause
+  flag (`[svc]+0xe9`) that the engine recomputes only when the service handles an input event, and it is left at 1 by the
+  loading. The pilot now asks the engine to recompute it (0x504920) when the sim itself is not paused, so a computer team's
+  first turn, a Mentat or a phone's, plays at once. docs/re/pilot-input.md "The stale pause flag".
+
 ### Seat takeover (core-takeover)
 
 - With `teams.takeover.on`, a player who leaves an online match no longer surrenders: the host's machine plays that player's teams on,

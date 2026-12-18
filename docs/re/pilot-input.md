@@ -118,3 +118,20 @@ sim clock ([0x96d030]+0x38). The test module was scratch code and never ships.
     window is open. The int sender works equally for a bare flag such as PilotAlive.
   - Release holds before the turn ends; none is needed after it. Future stamps only for a press and release sent
     together, with no other button post until the release's stamp has passed.
+
+
+## The stale pause flag (fix-first-turn, 2026-12-18)
+
+**Verified in game (harness build 0.20.0 + the same engine).** In a match's first turn, with nobody touching the game, `wum.pilot`
+answered `"paused"` for the whole turn (100 s; the turn timer then ended it with 0 inputs, and the stock fallback played that
+team's next turn). The test verb `cpu.alive` answered `paused` from `[svc]+0xe9` alone; the sim clock ran and TM+0x3c was 0.
+One injected key (or a physical mouse move) cleared it at once.
+
+**Static (WormsMayhem.exe).** `[svc]+0xe9` is a cache, written only by `0x504920(svc)`:
+`flag = [TM]+0x3c` (sim paused); if `0x7063f5()` (a net-session byte) then `flag = 0`; then `flag = 1` when `[0x95cad8]+0x28 != 0`
+or `[0x95a298]+0x15a & 1`. Its only callers are the service's event handlers `0x506fa0` (button/axis events, via 0x507017) and
+`0x507b40` (the per-event processor, via 0x507b4c). So the cache is refreshed only when an input event arrives. The loading leaves
+it at 1 (the sim was paused), and an untouched first turn never refreshes it.
+
+**Fix.** `pilot.cpp` `RefreshSvcPause()`: when `[svc]+0xe9` is 1 and TM+0x3c is 0, call `0x504920(svc)` (a pure recompute from
+the game's own state; a pause menu or popup keeps the flag at 1). Every machine runs it on its own state; it posts nothing.
