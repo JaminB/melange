@@ -573,6 +573,7 @@ void TestLocalMatch() {
         const json::Value* n = s ? s->Get(key) : nullptr;
         return n ? static_cast<int>(n->number) : -1;
     };
+    uint64_t one = 0xcbf29ce484222325ull;   // the documents of one person, all of them
     for (uint32_t seed = 0; seed < 200; ++seed) {
         a = {};
         a.seed = seed;
@@ -580,6 +581,7 @@ void TestLocalMatch() {
         a.skill = 1 + static_cast<int>(seed / 3 % 3);
         TeamsSpec t;
         const std::string code = lm::Compose(a, reg, &r, &why);
+        for (char ch1 : r.canonical) one = (one ^ static_cast<uint8_t>(ch1)) * 0x100000001b3ull;
         bool ok = code.empty() && teams(r.canonical, &t) && static_cast<int>(t.ai.size()) == a.opponents + 1;
         ok = ok && t.ai[0].seat && t.ai[0].owner.empty() && t.ai[0].persona == "companion" && ExtraAiTeams(t.ai) == static_cast<size_t>(a.opponents);
         for (size_t i = 1; ok && i < t.ai.size(); ++i) {
@@ -592,6 +594,7 @@ void TestLocalMatch() {
             break;
         }
     }
+    printf("one person: %016llx\n", static_cast<unsigned long long>(one));
     Check(number(r.canonical, "TurnTime") == 120000 && number(r.canonical, "RoundTime") == 1800000, "twice the turn, twice the match: " + r.canonical);
     a = {};
     a.mode = "kanly/kanly";
@@ -608,6 +611,56 @@ void TestLocalMatch() {
                                lm::Ask{1, 1, 9, "", 1}, lm::Ask{3, 1, 5, "", 1}, lm::Ask{2, 1, 6, "", 1}})
         Check(lm::Compose(bad, reg, &r, &why) == "bad_request" && r.canonical == before.canonical, "out of range");
     Check(lm::Compose(lm::Ask{1, 1, 8, "", 1}, reg, &r, &why).empty() && lm::Compose(lm::Ask{3, 1, 4, "", 1}, reg, &r, &why).empty(), "16 worms: " + why);
+
+    // Several people, each with a phone (section 15): their seats first, in their order, then the computer's teams.
+    for (int people = 1; people <= 5; ++people)
+        for (int opponents = 0; opponents <= 4; ++opponents)
+            for (int worms : {4, 5, 8}) {
+                a = {};
+                a.people.assign(static_cast<size_t>(people), "");
+                a.opponents = opponents, a.worms = worms, a.seed = static_cast<uint32_t>(people * 10 + opponents);
+                const int all = people + opponents;
+                const bool fits = people <= 4 && opponents <= 3 && all >= 2 && all <= 4 && all * worms <= 16;
+                const std::string at = std::to_string(people) + " people, " + std::to_string(opponents) + " opponents, " + std::to_string(worms) + " worms: ";
+                const std::string code = lm::Compose(a, reg, &r, &why);
+                Check(code == (fits ? "" : "bad_request"), at + code + " " + why);
+                if (!fits || !code.empty()) continue;
+                TeamsSpec t;
+                lm::Line l;
+                bool ok = teams(r.canonical, &t) && static_cast<int>(t.ai.size()) == all;
+                for (int i = 0; ok && i < all; ++i) {
+                    const AiEntry& e = t.ai[static_cast<size_t>(i)];
+                    ok = e.seat == (i < people) && (e.persona == "companion") == (i < people) && e.worms == worms && e.owner.empty();
+                    for (int k = 0; k < i; ++k) ok = ok && t.ai[static_cast<size_t>(k)].name != e.name;
+                }
+                Check(ok, at + r.canonical);
+                Check(lm::LineUp(r.canonical, people, &l, &why).empty() && l.humans == people && l.seats == people && l.ai == all, at + "its line " + why);
+            }
+    a = {};
+    a.people.clear();
+    Check(lm::Compose(a, reg, &r, &why) == "bad_request", "nobody plays");
+    auto named = [&](std::vector<std::string> people, int opponents, const char* m) {
+        a = {};
+        a.people = std::move(people), a.opponents = opponents, a.worms = 2, a.mode = m;
+        TeamsSpec t;
+        std::string out;
+        if (!lm::Compose(a, reg, &r, &why).empty() || !teams(r.canonical, &t)) return "refused " + why;
+        for (const AiEntry& e : t.ai) out += (e.seat ? "+" : "-") + e.name;
+        return out;
+    };
+    Check(named({"Ann", "", "ann", " "}, 0, "") == "+Ann+Phone+ann 2+Phone 2", "names, and no two alike: " + named({"Ann", "", "ann", " "}, 0, ""));
+    Check(named({"House alpha", "House beta", "House gamma"}, 1, "kanly/kanly").find("-House") == std::string::npos ||
+              named({"House alpha", "House beta", "House gamma"}, 1, "kanly/kanly").ends_with(" 2"),
+          "a computer team is not named as a person is");
+    for (const char* id : {"sandtide/sandworms", "quick/quick", "gone/gone"})
+        Check(named({"", ""}, 0, id).rfind("refused", 0) == 0, std::string("not for two either: ") + id);
+    Check(lm::CleanPerson("  Ann\t\n Lee ") == "Ann Lee" && lm::CleanPerson("").empty() && lm::CleanPerson("\x01\xE2\x80\xAE \x7F").empty(), "a name is cleaned");
+    Check(lm::CleanPerson("A\xFF\xC3") == "A" && lm::CleanPerson("J\xC3\xB6rg") == "J\xC3\xB6rg", "broken bytes go, letters stay");
+    Check(lm::CleanPerson("1234567890123456789") == "1234567890123456", "16 characters");
+    std::string wide, two = "\xF0\x9F\x98\x80";
+    for (int i = 0; i < 16; ++i) wide += two;
+    Check(lm::CleanPerson(wide).size() == 28, "and no more bytes than a team's name has");
+    Check(named({wide, wide}, 0, "").size() <= 2 + 2 * kMaxAiNameBytes && named({wide, wide}, 0, "").ends_with(" 2"), "two of the longest fit: " + why);
 }
 
 void TestQuit() {

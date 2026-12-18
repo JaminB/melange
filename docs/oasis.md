@@ -508,14 +508,14 @@ The five changing methods answer at once with `op.pending` true; poll `lobby.sta
 
 ### Local matches
 
-Game only. Starts an offline match of the player's own team, played from the phone, against Mentat teams, with nothing set
-up on the PC (docs/phone-protocol.md section 14 has the messages, the refusals and what is offered).
+Game only. Starts an offline match of one to four people's teams, each played from a phone, against Mentat teams, with nothing
+set up on the PC (docs/phone-protocol.md sections 14 and 15 have the messages, the refusals and what is offered).
 
 | Method | Params → result | Notes |
 |---|---|---|
-| `local.options` | `{}` → `{v, ready, code, modes, left, maps, wormsMax, wormsTotal}` | The modes and maps that can be played, and the modes left out with the reason. |
+| `local.options` | `{}` → `{v, ready, code, modes, left, maps, wormsMax, wormsTotal, peopleMax}` | The modes and maps that can be played, and the modes left out with the reason. |
 | `local.status` | `{}` → `LocalStatus` | |
-| `local.start` ! | `{opponents: 1-3, skill: 1-3, worms: 1-8, mode, map, replace?}` → `LocalStatus` | `mode` `""`: the standard match; `map` `""`: one of the maps at random. At most 16 worms. `replace`: the `match` that runs now, which is ended first. |
+| `local.start` ! | `{opponents: 0-3, skill: 1-3, worms: 1-8, mode, map, replace?, people?}` → `LocalStatus` | `people`: 1 to 4 names (`""`: none given), one for each team played from a phone, in the order of the team slots; left out: one person. `opponents` 0 only with two people or more; at most 4 teams together. The teams keep the names they have in the game: a person's name is in the match's rules only. `mode` `""`: the standard match; `map` `""`: one of the maps at random. At most 16 worms. `replace`: the `match` that runs now, which is ended first. |
 | `local.end` ! | `{match}` → `LocalStatus` | Ends that offline match. |
 
 `LocalStatus` is `{v: 1, state: "none"|"menu"|"lobby"|"match", match, ours, online, played, op: null | {name, seq, pending,

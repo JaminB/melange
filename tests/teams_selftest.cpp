@@ -1064,6 +1064,24 @@ void TestRoster() {
         Expect(r.ai[0] == (g.t[0].str[t::kIsPlayer] == "ST:dbba0" ? 0 : 1), "each by its owner");
         r = t::ComposeRoster(g, Doc({one, Ai("Two", "ST:dbba1")}), net);
         Expect(r.errors.empty() && r.img.n == 3 && r.ai[2] == 1 && r.img.t[0] == g.t[0], "a seat beside an added AI team");
+        // offline, no owners: the k-th seat is the k-th team, whoever else plays
+        t::RosterAi seats[4] = {Ai("A", "", 1), Ai("B", "", 1), Ai("C", "", 1), Ai("D", "", 1)};
+        for (t::RosterAi& s : seats) s.seat = true;
+        for (int people = 1; people <= 4; ++people)
+            for (int cpus = 0; cpus + people <= 4; ++cpus) {
+                std::vector<t::RosterAi> ai(seats, seats + people);
+                for (int i = 0; i < cpus; ++i) ai.push_back(Ai("Cpu", "", 3));
+                t::RosterOptions keep;
+                keep.keep = people;
+                const auto h = Start(people);
+                r = t::ComposeRoster(h, Doc(ai), keep);
+                bool ok = r.errors.empty() && r.humans == people && r.img.n == people + cpus;
+                for (int i = 0; i < 4; ++i) ok = ok && r.ai[i] == (i < people + cpus ? i : -1);
+                for (int i = 0; i < people; ++i) ok = ok && r.img.t[i] == h.t[i];
+                for (int i = 0; i < r.img.n; ++i)
+                    for (int k = 0; k < i; ++k) ok = ok && r.img.t[i].num[t::kInAlly] != r.img.t[k].num[t::kInAlly];
+                Expect(ok, "seats without owners, in slot order");
+            }
         t::RosterAi gone = Ai("Phone", "ST:ffff", 1);
         gone.seat = true;
         Expect(!t::ComposeRoster(g, Doc({gone}), net).errors.empty(), "a seat whose owner has no team is an error");
