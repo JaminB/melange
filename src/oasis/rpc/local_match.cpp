@@ -93,7 +93,8 @@ void Start(const Call& c, Result& r, void*) {
     json::Value p;
     rules::local::Ask a;
     std::string map, replace;
-    if (!rpc::ParseParams(c, &p, r) || !People(p, &a.people, r) || !Whole(p, "opponents", a.people.size() > 1 ? 0 : 1, rules::local::kMaxOpponents, &a.opponents, r) || !Whole(p, "skill", 1, 3, &a.skill, r) ||
+    if (!rpc::ParseParams(c, &p, r) || !People(p, &a.people, r) ||
+        !Whole(p, "opponents", a.people.size() > 1 ? 0 : 1, rules::local::kMaxOpponents, &a.opponents, r) || !Whole(p, "skill", 1, 3, &a.skill, r) ||
         !Whole(p, "worms", 1, rules::local::kMaxWorms, &a.worms, r) || !Text(p, "mode", &a.mode, r) || !Text(p, "map", &map, r) ||
         !Text(p, "replace", &replace, r))
         return;

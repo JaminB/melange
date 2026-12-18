@@ -1252,10 +1252,15 @@ A phone that gets no `seats` offers nothing of this section.
 - `local.options` also says `peopleMax` (4). A game that leaves it out takes one person.
 - `local.start` also takes `people`: a list of 1 to 4 names (`""`: none given), one for each team played from a phone. Left out: one. `opponents` is
   0 to 3, and 0 only with two people or more; people and opponents together at most 4 teams, and at most `wormsTotal` worms.
+  The names are cleaned and made distinct in the match's rules; on the PC's screen the teams keep the names they have in the game.
 - `mod.mentat.state` also says `phones` (the slots of the phone teams played on this machine, ascending), `turnTeam` (whose turn
   it is, phone or not) and `results` (the last result of each phone team). `team` is the phone team whose turn it is, else the one
   that comes next of the phone teams by slot, so a helper that knows one phone reads it as before. `result` and the channel's events say their `team`.
-- `mod.mentat.order` for `"next"` may name `team`, and is kept for that team's next turn. Left out: as before, the only phone team.
+  `phones` is always there (`{}` when there is none) and keeps a team that is dead, so the *k*-th stays the *k*-th. `results` is a list
+  by slot, left out while there is none. A `turn` event has `team` and `turnTeam` as the state has them.
+- `mod.mentat.order` for `"next"` may name `team`, and is kept for that team's next turn. Left out: as before, the only phone team
+  (with several, the one `team` names at that moment). A `team` that is no phone team here, or not the one whose turn the order is for,
+  is `not_your_turn`. An order never passes to another team.
 
 ### Live video
 
