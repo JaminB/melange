@@ -101,14 +101,15 @@ const TEAMS = ["Fremen", "Harkonnen", "Corrino", "Ordos"], SPOTS = [[-42, 8, -18
  */
 export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, codeMs = 300_000, old = false, lobby = false }) {
   const t = { slowMs: 0, codeMs, clings: false /* a PC that keeps the room of a guest who left */, starts: [], guests: [], invites: 0, match: null, can: true, serial: 0,
-    knocks: [], deals: [], joins: [], loadMs: 0, failLoad: "", noOptions: false /* it does not know its maps yet */, starting: null, note: "" };
+    knocks: [], deals: [], joins: [], loadMs: 0, failLoad: "", noOptions: false /* it does not know its maps yet */, starting: null, note: "", forged: null /* a PC that lies to its guests about the party's link */ };
   let invite = null, seat = 0, played = false, asked = "", door = null, closed = "", dealN = 0, dealt = { cards: [], pick: -1, out: [] };
+  const resting = () => Math.max(0, Math.ceil(((door?.restUntil ?? 0) - Date.now()) / 1000));
   const code = (h) => ({ link: h.link, qr: QR_ROWS(h.link) });
   const label = (g) => g.name || `Player ${g.seat + 1}`;
   const seats = () => ({ type: "seats", can: t.can, max: 3,
     list: t.guests.map((g) => ({ seat: g.seat, name: g.name, label: label(g), online: g.online, playing: !!t.match && g.helper.team !== null, ...(old ? {} : { ready: g.ready, wish: g.wish }) })),
     ...(old ? {} : { doors: true }),
-    ...(door ? { party: { ...code(door.helper), msLeft: Math.max(0, door.until - Date.now()), knocks: t.knocks.map((g) => ({ seat: g.seat, name: g.name, label: g.name, online: g.online })) } } : closed ? { party: { closed } } : {}),
+    ...(door ? { party: { ...code(door.helper), msLeft: Math.max(0, door.until - Date.now()), knocks: t.knocks.map((g) => ({ seat: g.seat, name: g.name, label: g.name, online: g.online })), ...(resting() ? { rest: resting() } : {}) } } : closed ? { party: { closed } } : {}),
     ...(invite ? { code: { ...code(invite.helper), msLeft: Math.max(0, invite.until - Date.now()) } } : {}) });
   const local = () => ({ type: "local", available: true, state: t.match ? "match" : t.starting ? "starting" : "menu", match: t.match ? `${t.serial}-1` : "", ours: !!t.match, online: false, played, note: t.note });
   const guestSays = (g) => ({ type: "guest", seat: g.seat, name: g.name, label: label(g), playing: !!t.match && g.helper.team !== null, match: !!t.match, ...(g.helper.waiting ? { waiting: true } : {}) });
@@ -119,7 +120,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
       ...t.guests.map((g) => ({ label: label(g), host: false, you: g === me, online: g.online, ready: g.ready, wish: g.wish,
         plays: t.match ? g.helper.team !== null : t.starting ? t.starting.guests.includes(g.seat) : g.online && !dealt.out.includes(g.seat) }))],
     max: 4, n: dealN, deal: dealt.cards.map(titles), pick: dealt.pick, state: t.starting ? "starting" : "open",
-    ...(t.starting ? { match: titles(t.starting) } : {}), ...(door ? { party: code(door.helper) } : {}) });
+    ...(t.starting ? { match: titles(t.starting) } : {}), ...(door ? { party: t.forged ?? code(door.helper) } : {}) });
   t.tell = () => {
     t.owner.push(seats());
     t.owner.push(local());
@@ -168,6 +169,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     if (!here) return;
     if (known()) return say({ ok: true, r: known().helper.room, wait: known().helper.waiting });
     if (here.no.has(device)) return say({ ok: false, code: "no" });
+    if (resting()) return;   // unheard
     if (here.making.has(device)) return;
     if (t.knocks.length + here.making.size >= 3 || (t.guests.length >= 3 && t.guests.every((g) => g.online || (t.match && g.helper.team !== null)))) return say({ ok: false, code: "full" });
     if (++here.count > 30) return t.closeDoor("tries");
@@ -188,6 +190,10 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     door = { helper, until: Date.now() + DOOR_MS, no: new Set(), making: new Set(), count: 0 };
     helper.onKnock = (device, say) => void knocked(device, say);
   }
+  /** The door takes no new phones for so many seconds. */
+  t.rest = (seconds) => { door.restUntil = Date.now() + seconds * 1000; t.tell(); setTimeout(t.tell, seconds * 1000 + 50).unref(); };
+  /** Somebody at the door makes room for others who wait, and may knock again. */
+  t.giveUp = (g) => sendAway(g, "later");
   const sendAway = (g, over) => { g.helper.push({ ...guestSays(g), over }); return drop(g); };
   /** `why`: it closed by itself; "": the owner closed it. */
   t.closeDoor = async (why = "") => {
@@ -204,6 +210,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
   function admit(m, ack) {
     const g = t.knocks.find((x) => x.seat === m.seat), room = t.guests.find((x) => x.seat === m.instead);
     if (!g) return ack(false, "bad_seat");
+    if (typeof m.label === "string" && m.label !== g.name) return ack(false, "changed");
     if (t.guests.length >= 3) {
       if (!room || room.online || (t.match && room.helper.team !== null)) return ack(false, "full");
       void drop(room);

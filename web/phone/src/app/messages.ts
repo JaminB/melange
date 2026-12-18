@@ -1,5 +1,7 @@
 // Section 4 messages. Everything from the PC is normalised here, so the screens never see a malformed value.
-import { parseLink } from "../proto/link";
+import { lobbyHref, parseLink, partyHref } from "../proto/link";
+import { qrRows } from "./qr";
+import { cut, visible } from "./visible";
 
 export type Game = "closed" | "menu" | "lobby" | "match";
 export type Phase = "waiting" | "ordering" | "acting" | "done";
@@ -62,6 +64,8 @@ const obj = (v: unknown): Raw => (v && typeof v === "object" ? (v as Raw) : {});
 const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.map(obj) : []);
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
 const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+/** A name or a sentence for the screen. */
+const shown = (v: unknown, d = ""): string => visible(str(v)).trim() || d;
 const id = (v: unknown): Id | null => (typeof v === "string" || typeof v === "number" ? v : null);
 
 export const same = (a: Id | null | undefined, b: Id | null | undefined) => a != null && b != null && String(a) === String(b);
@@ -71,7 +75,7 @@ export function world(m: Raw): World {
   const s = m.state && typeof m.state === "object" ? obj(m.state) : m;
   const teams = list(s.teams).map((t, i) => ({
     id: id(t.id) ?? id(t.slot) ?? i,
-    name: str(t.name, `Team ${i + 1}`),
+    name: shown(t.name, `Team ${i + 1}`),
     colour: num(t.colour, i) & 3,
     yours: t.yours === true,
   }));
@@ -85,7 +89,7 @@ export function world(m: Raw): World {
     const hp = num(w.hp, num(w.health));
     if (wid === null || w.alive === false || hp <= 0 || !p.every((c) => typeof c === "number" && Number.isFinite(c))) continue;
     const [x, y, z] = p as number[];
-    worms.push({ id: wid, team: id(w.team) ?? 0, name: str(w.name, "Worm"), x, y, z, hp, active: "up" in s ? same(wid, id(s.up)) : one && w.active === true });
+    worms.push({ id: wid, team: id(w.team) ?? 0, name: shown(w.name, "Worm"), x, y, z, hp, active: "up" in s ? same(wid, id(s.up)) : one && w.active === true });
   }
   const wind = obj(s.wind);
   return {
@@ -140,7 +144,7 @@ export function options(m: Raw): Options | null {
     const levels = Array.isArray(w.walkLevel) ? w.walkLevel : [];
     const walk = w.walk === undefined ? {} : { walk: ids(w.walk).map((t, i) => ({ id: t, level: Math.min(6, Math.max(1, num(levels[i], 1))) })) };
     const blast = num(w.blast);
-    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }),
+    weapons.push({ id: wid, name: shown(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }),
       ...(blast > 0 ? { blast } : {}) });
   }
   // All six levels or nothing: a ring for the wrong level would be worse than none.
@@ -179,7 +183,7 @@ export function warmGraded(m: Raw): { puzzle: string; level: number; best: strin
 export function power(m: Raw): Power | null {
   const state = str(m.state) as Power["state"];
   if (!["closed", "starting", "running", "unresponsive", "crashed"].includes(state) || typeof m.rev !== "number") return null;
-  return { state, rev: m.rev, canStart: m.canStart === true, canRestart: m.canRestart === true, match: m.match === true, online: m.online === true, note: str(m.note) };
+  return { state, rev: m.rev, canStart: m.canStart === true, canRestart: m.canRestart === true, match: m.match === true, online: m.online === true, note: shown(m.note) };
 }
 
 export function result(m: Raw): Result | null {
@@ -193,7 +197,7 @@ export function result(m: Raw): Result | null {
     stops: (Array.isArray(m.stops) ? m.stops : []).slice(0, 3).map((s) => s === true),
     crates: Math.max(0, num(m.crates)),
     health: Math.max(0, num(m.health)),
-    gained: list(m.gained).slice(0, 8).map((g) => ({ id: String(id(g.id) ?? ""), name: str(g.name, "Something"), count: num(g.count, 1) })),
+    gained: list(m.gained).slice(0, 8).map((g) => ({ id: String(id(g.id) ?? ""), name: shown(g.name, "Something"), count: num(g.count, 1) })),
   };
 }
 
@@ -218,11 +222,11 @@ export interface Lobby {
   link: { link: string; qr: string[] } | null;
 }
 
-/** A person's name as Steam has it, which they choose themselves: without the control characters and the bidi embeddings,
- *  overrides and isolates (U+202A-202E, U+2066-2069) that would turn the words around it, trimmed, at most 64 characters. */
+/** A person's name as Steam has it, which they choose themselves: without the control characters and what
+ *  cannot be seen or would turn the words around it (visible.ts), trimmed, at most 64 characters. */
 export function personName(v: unknown, fallback: string): string {
-  const text = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim() : "";
-  return [...text].slice(0, 64).join("").trim() || fallback;
+  const text = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim() : "";
+  return cut(visible(text).trim(), 64) || fallback;
 }
 
 const pal = (v: Raw): Pal | null =>
@@ -252,7 +256,7 @@ export function lobby(m: Raw): Lobby | null {
     ready: m.ready === true,
     members: list(m.members).slice(0, 16).map((x) => ({ name: personName(x.name, "Player"), ready: x.ready === true, you: x.you === true, host: x.host === true })),
     invites: list(m.invites).flatMap((i) => (typeof i.friend === "number" ? [{ friend: i.friend, state: str(i.state) }] : [])),
-    note: str(m.note),
+    note: shown(m.note),
     links: m.links === true,
     link: coded(m.link, "lobby"),
   };
@@ -268,8 +272,8 @@ export interface Chat { table: string; peers: number; items: ChatItem[] }
 /** Words from another person reach the screen only through here: cleaned and capped again, whatever the PC let by. */
 export function cleanText(v: unknown): string {
   if (typeof v !== "string") return "";
-  // C0 and C1 controls, and the bidi embeddings, overrides and isolates (U+202A-202E, U+2066-2069).
-  const text = v.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, "").replace(/^ +| +$/g, "");
+  // C0 and C1 controls, and what cannot be seen or turns the words around it.
+  const text = visible(v.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")).replace(/^ +| +$/g, "");
   return [...text].length > 120 || new TextEncoder().encode(text).length > 400 ? "" : text;
 }
 
@@ -330,17 +334,20 @@ export function local(m: Raw): Local | null {
 /** `label`: what they are called on every screen, as the PC says ("" from one that does not). */
 /** `ready` and `wish` (a card of the deal, -1 for none): what they say before a match. */
 export interface Seat { seat: number; name: string; label: string; online: boolean; playing: boolean; ready: boolean; wish: number }
-/** The open invite. `qr`: rows of 0 and 1 with no border, [] when it cannot be drawn (the link still works). */
+/** The open invite. `link` is on this app's own address, whatever the PC said; `qr` is drawn from it here: rows of 0 and 1 with
+ *  no border, [] when it cannot be drawn (the link still works). */
 export interface SeatCode { link: string; qr: string[]; msLeft: number; at: number }
-/** Somebody at the door, with no seat yet. `label`: "" until they have given a name. */
-export interface Knock { seat: number; name: string; label: string; online: boolean }
-/** The door. `closed`: it closed by itself, after too many knocks or its time; then there is no link. */
-export interface Party { link: string; qr: string[]; msLeft: number; at: number; knocks: Knock[]; closed: "" | "tries" | "time" }
+/** Somebody at the door, with no seat yet. `label`: "" until they have given a name. `said`: the same as the PC wrote it. */
+export interface Knock { seat: number; name: string; label: string; online: boolean; said: string }
+/** The door. `closed`: it closed by itself, after too many knocks or its time; then there is no link. `rest`: for so many seconds
+ *  from `at` it takes no new phones; 0 for a door that does. */
+export interface Party { link: string; qr: string[]; msLeft: number; at: number; knocks: Knock[]; closed: "" | "tries" | "time"; rest: number }
 /** `doors`: this PC knows doors and the table. Nothing of them is sent to one that does not. */
 export interface Seats { can: boolean; max: number; list: Seat[]; code: SeatCode | null; doors: boolean; party: Party | null }
 /** What this phone is to the PC when it is a guest's. */
-/** `waiting`: at the door, not let in yet. `over`: the last word to one who is not let in, or whose door has closed. */
-export interface Guest { seat: number; name: string; label: string; playing: boolean; match: boolean; waiting: boolean; over: "" | "no" | "closed" }
+/** `waiting`: at the door, not let in yet. `over`: the last word to one who is not let in, whose door has
+ *  closed, or ("later") whose place went to others who wait: that one may knock again. */
+export interface Guest { seat: number; name: string; label: string; playing: boolean; match: boolean; waiting: boolean; over: "" | "no" | "closed" | "later" }
 /** One at the table. The host's `label` is "". `plays`: in the next match, or in the one that is starting or on. */
 export interface Person { label: string; host: boolean; you: boolean; online: boolean; ready: boolean; plays: boolean; wish: number }
 /** A match on offer, in titles: "" is a surprise map and the standard kind. */
@@ -353,15 +360,14 @@ const seatNo = (v: unknown): number | null => (Number.isInteger(v) && (v as numb
 export const seatName = (v: unknown) => words(v, 16);
 const seatLabel = (v: unknown) => words(v, 24);
 
-/** A link with its code. Only a link of the kind that belongs there is ever shown or shared. */
+/** A link with its code. Only a link of the kind that belongs there is ever shown or shared, and of it only the fields: the
+ *  address and the picture are this app's own. (The PC's `qr` is not looked at.) */
 function coded(v: unknown, kind: "phone" | "door" | "lobby"): { link: string; qr: string[] } | null {
   const c = obj(v), link = str(c.link), parsed = parseLink(link);
   const is = parsed.ok ? (parsed.door ? "door" : parsed.guest ? "phone" : "") : parsed.why;
   if (link.length > 1000 || !/^https?:\/\/[^\s#]+#[^\s#]+$/.test(link) || is !== kind) return null;
-  const rows = Array.isArray(c.qr) ? c.qr : [], n = rows.length;
-  // The sizes a QR code comes in; anything else is not one.
-  const good = n >= 21 && n <= 177 && n % 4 === 1 && rows.every((r) => typeof r === "string" && r.length === n && /^[01]+$/.test(r));
-  return { link, qr: good ? (rows as string[]) : [] };
+  const own = parsed.ok ? partyHref(parsed.link, parsed.door) : parsed.why === "lobby" ? lobbyHref(parsed.lobby) : "";
+  return { link: own, qr: qrRows(own) };
 }
 
 function seatCode(c: Raw, now: number): SeatCode | null {
@@ -370,7 +376,7 @@ function seatCode(c: Raw, now: number): SeatCode | null {
 }
 
 function party(p: Raw, now: number): Party | null {
-  if (p.closed === "tries" || p.closed === "time") return { link: "", qr: [], msLeft: 0, at: now, knocks: [], closed: p.closed };
+  if (p.closed === "tries" || p.closed === "time") return { link: "", qr: [], msLeft: 0, at: now, knocks: [], closed: p.closed, rest: 0 };
   const code = coded(p, "door"), msLeft = num(p.msLeft);
   if (!code || msLeft <= 0) return null;
   const seen = new Set<number>(), knocks: Knock[] = [];
@@ -378,9 +384,9 @@ function party(p: Raw, now: number): Party | null {
     const seat = seatNo(k.seat);
     if (seat === null || seen.has(seat)) continue;
     seen.add(seat);
-    knocks.push({ seat, name: seatName(k.name), label: seatLabel(k.label), online: k.online === true });
+    knocks.push({ seat, name: seatName(k.name), label: seatLabel(k.label), online: k.online === true, said: str(k.label) });
   }
-  return { ...code, msLeft: Math.min(msLeft, 12 * 3_600_000), at: now, knocks: knocks.slice(0, 3), closed: "" };
+  return { ...code, msLeft: Math.min(msLeft, 12 * 3_600_000), at: now, knocks: knocks.slice(0, 3), closed: "", rest: Math.min(3600, Math.max(0, Math.ceil(num(p.rest)))) };
 }
 
 const cardNo = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 2 ? (v as number) : -1);
@@ -419,7 +425,7 @@ export function seats(m: Raw, now: number): Seats | null {
 export function guest(m: Raw): Guest | null {
   const seat = seatNo(m.seat);
   return seat === null ? null : { seat, name: seatName(m.name), label: seatLabel(m.label), playing: m.playing === true, match: m.match === true,
-    waiting: m.waiting === true, over: m.over === "no" || m.over === "closed" ? m.over : "" };
+    waiting: m.waiting === true, over: m.over === "no" || m.over === "closed" || m.over === "later" ? m.over : "" };
 }
 
 // ---------------------------------------------------------------- setting up the lobby with AI (section 13)
@@ -448,11 +454,11 @@ export interface Ai {
   error: string;
 }
 
-/** Words to or from the AI: control characters become spaces, the bidi controls go; trimmed and cut at `max` characters. */
+/** Words of any length: control characters become spaces, what cannot be seen goes (visible.ts); trimmed and cut at `max` characters. */
 export function words(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
-  const text = v.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\u0000-\u0020\u007f-\u009f]+/g, " ").trim();
-  return [...text].slice(0, max).join("").trim();
+  const text = visible(v).replace(/[\u0000-\u0020\u007f-\u009f]+/g, " ").trim();
+  return cut(text, max);
 }
 const count = (v: unknown) => Math.max(0, Math.floor(num(v)));
 

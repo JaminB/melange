@@ -7,6 +7,7 @@ import { choose, DEFAULTS, fit, keepPlays, missing, missingWords, opponentChoice
 import { MatchLog } from "../../src/app/match";
 import * as M from "../../src/app/messages";
 import { Session, type SessionOptions } from "../../src/app/session";
+import { qrRows } from "../../src/app/qr";
 import { memoryStore } from "../../src/app/store";
 import * as T from "../../src/app/text";
 import type { Transport, TransportEvents } from "../../src/app/transport";
@@ -18,6 +19,7 @@ import { createHelper } from "../helper-core.mjs";
 // @ts-ignore
 import * as R from "../../../../tests/fixtures/phone/reference.mjs";
 
+Object.defineProperty(globalThis, "location", { configurable: true, value: { origin: "https://app.example", pathname: "/" } });   // where the app is open
 const QR = Array.from({ length: 21 }, (_, i) => (i % 2 ? "01".repeat(11).slice(0, 21) : "1".repeat(21)));
 const linkOf = (helper: { identity: { pub: Buffer }; secret: Buffer }, guest = true) =>
   `https://app.example/#p=${guest ? 2 : 1}&r=${R.b64(R.random(16))}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(R.random(16))}${guest ? "&g=1" : ""}`;
@@ -39,10 +41,10 @@ test("seats: checked and cleaned; a code that is not a guest's link is never sho
   const s = M.seats({ can: true, max: 99, code, list: [{ seat: 1, name: " Sam\u202e\n ", label: "Sam\u202e 2", online: true, playing: 1 }, { seat: 1, name: "twice" }, { seat: "2" }, { seat: -1 }, null, { seat: 2, name: "A".repeat(40) }] }, 5)!;
   assert.deepEqual(s.list, [{ seat: 1, name: "Sam", label: "Sam 2", online: true, playing: false, ready: false, wish: -1 }, { seat: 2, name: "A".repeat(16), label: "", online: false, playing: false, ready: false, wish: -1 }]);
   assert.equal(s.max, 3);
-  assert.deepEqual(s.code, { link, qr: QR, msLeft: 300_000, at: 5 });
+  assert.deepEqual(s.code, { link, qr: qrRows(link), msLeft: 300_000, at: 5 });
   const only = (c: object) => M.seats({ can: true, list: [], code: { ...code, ...c } }, 0)!.code;
   for (const bad of [{ link: linkOf(other, false) }, { link: `javascript:alert(1)#${link.split("#")[1]}` }, { link: "https://x.example/" }, { link: 5 }, { msLeft: 0 }, { msLeft: "x" }]) assert.equal(only(bad), null, JSON.stringify(bad));
-  for (const qr of [null, QR.slice(1), [...QR.slice(1), "2".repeat(21)], Array(23).fill("1".repeat(23)), Array(500).fill("1".repeat(500))]) assert.deepEqual(only({ qr })!.qr, [], "no code to draw, but still a link");
+  for (const qr of [undefined, null, QR, "x"]) assert.deepEqual(only({ qr })!.qr, qrRows(link), "the picture is the phone's own");
   assert.equal(M.guest({}), null);
   assert.deepEqual(M.guest({ seat: 2, name: 7, playing: "x" }), { seat: 2, name: "", label: "", playing: false, match: false, waiting: false, over: "" });
 });
@@ -298,6 +300,13 @@ test("notifications: an address goes only to a PC that has proved itself, and is
     assert.deepEqual(pushes(), [], "a room anybody may have made is told nothing");
     ends.at(-1)!.up();
     await until(() => s.view.status, "a synced session");
+    if (guest) {
+      assert.deepEqual(pushes(), [], "nor before the PC has said that this guest is in");
+      helper.push({ type: "guest", seat: 1, name: "", label: "", playing: false, match: false });
+      await until(() => s.view.guest, "in");
+      helper.push({ type: "guest", seat: 1, name: "Sam", label: "Sam", playing: false, match: false });
+      await until(() => s.view.guest?.name, "named");
+    }
     assert.deepEqual(pushes(), [{ room, t: "push", sub: { endpoint: "https://push.example/me" } }], guest ? "a visit" : "the own PC");
     if (guest) {
       void s.leaveSeat(20);

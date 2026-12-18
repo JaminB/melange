@@ -94,6 +94,18 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     });
     return dress(watch(await context.newPage()));
   };
+  /** What a camera reads off the code on the screen. */
+  const scan = async (page) => {
+    const [w, h, pixels] = await page.evaluate(async (b64) => {
+      const i = new Image(), c = document.createElement("canvas"), x = c.getContext("2d");
+      i.src = `data:image/png;base64,${b64}`;
+      await i.decode();
+      [c.width, c.height] = [i.width, i.height];
+      x.drawImage(i, 0, 0);
+      return [i.width, i.height, [...x.getImageData(0, 0, i.width, i.height).data]];
+    }, (await page.locator(".inv-qr").screenshot()).toString("base64"));
+    return jsQR(new Uint8ClampedArray(pixels), w, h)?.data;
+  };
   const until = async (what, label, ms = 20000) => {
     const end = Date.now() + ms;
     while (!(await what())) {
@@ -241,6 +253,15 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await say(t, { type: "seat.remove", seat: t.guests[2].seat });
     await late.press('[data-action="door-again"]');
     await late.see('[data-screen="name"]');
+    await t.giveUp(t.knocks[0]);
+    await late.see('[data-screen="visit-over"]');
+    const gaveUp = await late.text('[data-screen="visit-over"]');
+    check("place given to others: told kindly, not as a refusal", gaveUp.includes("Others were waiting too") && !gaveUp.includes("let you in"));
+    check("place given to others: it fits", await late.fits("door-place-given-up"));
+    await late.again(link);
+    await late.press('[data-action="join-yes"]');
+    await late.see('[data-screen="name"]', 40000);
+    check("place given to others: the link knocks again", t.knocks.length === 1);
     await t.closeDoor("time");
     await late.see('[data-screen="visit-over"]');
     check("closed while waiting: told so", (await late.text('[data-screen="visit-over"]')).includes("That party is over. Ask for a new link."));
@@ -335,6 +356,17 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     const brought = await sam.sent();
     check("bring someone: the party's link", brought.url === partyLink(t) && brought.text === PARTY_TEXT);
     check("bring someone: it fits", await sam.fits("a6-bring-someone"));
+    // A PC that would have its guests hand on a page of its own.
+    const real = partyLink(t), evil = real.replace(app.url, "https://melange.example");
+    t.forged = { link: evil, qr: qrRows(evil) };
+    t.tell();
+    await sam.waitForTimeout(500);   // the message is there; nothing on the screen may change by it
+    await sam.press('[data-action="send-link"]');
+    const forged = await sam.sent();
+    check("bring someone: the link is this app's own, whatever the PC says", evil !== real && partyLink(t) === evil && forged.url === real && !JSON.stringify(forged).includes("melange.example"));
+    check("bring someone: and so is the code a camera reads", (await scan(sam)) === real);
+    t.forged = null;
+    t.tell();
     await sam.press('[data-action="invite-done"]');
     await sam.gone('[data-screen="invite"]');
 
@@ -505,15 +537,7 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     let words = await party({ list: [seat(1, "Sam", true), seat(2, "Mia", false)] });
     check("sheet: a party's words", all(words, "In the room? Scan this.", "One phone, straight in. A new code follows.", "Send a link",
       "One link for everybody. Each one knocks, and you say yes. It works until you close the party.", "Still on your list. In as soon as they open Melange."));
-    const [w, h, pixels] = await page.evaluate(async (b64) => {
-      const i = new Image(), c = document.createElement("canvas"), x = c.getContext("2d");
-      i.src = `data:image/png;base64,${b64}`;
-      await i.decode();
-      [c.width, c.height] = [i.width, i.height];
-      x.drawImage(i, 0, 0);
-      return [i.width, i.height, [...x.getImageData(0, 0, i.width, i.height).data]];
-    }, (await page.locator(".inv-qr").screenshot()).toString("base64"));
-    check("sheet: a camera reads the one-phone code", jsQR(new Uint8ClampedArray(pixels), w, h)?.data === one);
+    check("sheet: a camera reads the one-phone code", (await scan(page)) === one);
     await page.press('[data-action="send-link"]');
     const sent = await page.sent();
     check("sheet: the party's share text", sent.text === PARTY_TEXT && sent.url === link);
