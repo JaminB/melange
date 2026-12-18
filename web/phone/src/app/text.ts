@@ -376,3 +376,26 @@ export const INVITE_STATE: Record<string, string> = {
   expired: "No answer",
   cancelled: "Taken back",
 };
+
+// ---------------------------------------------------------------- package A2: the front page and the party screen
+export const PARTY_MORE = {
+  back: "Back",
+  /** On the front page's door, while people are in. */
+  openNow: (n: number, max: number) => `Open now: ${countWords(n, max)}`,
+  askingNet: "Opening a lobby\u2026",
+  /** At the door, with no name given yet. */
+  somebody: "Somebody",
+  bigCode: "Show the code big", newCode: "Get a new code",
+  isIn: (name: string) => `${name} is in!`,
+  leftDoor: (name: string) => `${name || "Somebody"} isn't at the door any more.`,
+  like: (names: string[], map: string) => `${listed(names)} would like ${map}.`,
+  /** On the front page, before the question of who is missing is put. */
+  away: (names: string[]) => `${listed(names)} ${names.length === 1 ? "isn't" : "aren't"} connected.`,
+  remove: "Remove", removeAsk: (name: string) => `Remove ${name}?`, backIn: "They'd need a new code or link to come back.", plays: "Their team then plays its turns by itself.",
+  removeYes: "Yes, remove", removeNo: "No, keep",
+  /** On the match screen's button. */
+  door: (n: number) => `${n} at the door`, done: "Done", online: "Connected",
+  inMatch: "A match is on at your PC. You'll be asked before it ends.",
+};
+/** With the link to let in one phone, on a PC that knows no link for the whole party. */
+export const ONE_PHONE = "Open this on your phone to play with me at my PC. It's for one phone, and it runs out in a few minutes:";

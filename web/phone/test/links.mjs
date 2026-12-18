@@ -456,8 +456,8 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await ann.press('[data-action="landing-no"]');
 
     // -------- the host's lobby
-    await ann.see('[data-action="host"]');
-    await ann.press('[data-action="host"]');
+    await ann.see('[data-action="open-net"]');
+    await ann.press('[data-action="open-net"]');
     await ann.see('[data-lobby="hosting"]');
     const card = await ann.text('[data-card="invite-friends"]');
     check("host: a code, a link, and what it takes", ["Show a code", "Send a link", "Everyone here needs the game on their own PC, and to be your Steam friend."].every((w) => card.includes(w))
@@ -478,8 +478,8 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     const opened = ann.waitForEvent("load");
     await ann.press('[data-action="confirm-party"]');
     await opened;
-    await ann.see(".clubhouse");
-    check("host: a phone party instead closes the lobby, and opens the app for the party", t.lobby.state === "none" && !(await ann.has("[data-lobby]")));
+    await ann.see('[data-screen="party"]');
+    check("host: a phone party instead closes the lobby, and opens the party screen", t.lobby.state === "none" && !(await ann.has("[data-lobby]")));
   });
 
   await part("sheet", async () => {

@@ -1,141 +1,224 @@
-// Several people at this PC, each with a phone (protocol section 15), on the first player's phone: the code that lets one
-// more in, and who plays the next match.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { plays, seatWords, setPlays } from "../app/localPicks";
-import type { Seat, SeatCode } from "../app/messages";
+// The people of a phone party, on the host's phone (protocol section 15): who is at the door, sending somebody away, and the
+// list behind "Players" on the match screen.
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { seatWords } from "../app/localPicks";
+import type { Knock, Seat, Seats } from "../app/messages";
 import type { Session, View } from "../app/session";
-import { SEATS_OLD } from "../app/text";
-import { Picture } from "../juice/Art";
+import { PARTY, PARTY_MORE } from "../app/text";
 import { play } from "../juice/sound";
-import { Countdown } from "./Countdown";
-import { Qr } from "./Qr";
 
-export { Qr } from "./Qr";
-
-const SHARE = { title: "Play with me", text: "Open this on your phone to play with me at my PC. It's for one phone, and it runs out in a few minutes." };
-
-/** The code, big, with everything else out of the way. */
-function CodeSheet({ session, view, code, close }: { session: Session; view: View; code: SeatCode | null; close(): void }) {
-  const [, tick] = useState(0);
-  const [said, setSaid] = useState("");
+/** A question in the page's flow. It takes the focus, and gives it back; Escape is No. */
+export function Question({ screen, label, children, yes, onYes, no, onNo }: { screen: string; label: string; children: ComponentChildren; yes: string; onYes(): void; no: string; onNo(): void }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
+    const from = document.activeElement as HTMLElement | null;
+    box.current?.focus({ preventScroll: true });
+    box.current?.scrollIntoView({ block: "center" });
+    return () => { if (from?.isConnected) from.focus({ preventScroll: true }); };
   }, []);
-  useEffect(() => setSaid(""), [code?.link]);
-  const ask = view.seatAsk?.message.type === "seat.invite" ? view.seatAsk : null;
-  const left = code ? code.msLeft - (Date.now() - code.at) : 0;
-  const copy = async (link: string) => {
-    try { await navigator.clipboard.writeText(link); setSaid("Copied. Paste it into a message to them."); } catch { setSaid("That didn't work. Let them scan the code instead."); }
-  };
-  const share = (link: string) => {
-    if (!navigator.share) return void copy(link);
-    navigator.share({ ...SHARE, url: link }).then(() => setSaid(""), (e: unknown) => { if ((e as Error)?.name !== "AbortError") void copy(link); });
-  };
-  // Asked, or answered and the code itself is a moment behind.
-  const coming = !code && !!ask && ask.ok !== false && (ask.ok === null || Date.now() - (ask.sent ?? 0) < 3000);
   return (
-    <div class="shelf" data-screen="add-player" role="dialog" aria-label="Add a player">
-      <div class="shelf-card add-player center">
-        {code && left > 0 ? (
-          <>
-            <h1>Ask them to point their camera at this</h1>
-            {code.qr.length ? <Qr rows={code.qr} /> : <p class="big-note">The code can't be drawn here. Send them the link instead.</p>}
-            <p class="code-left"><Countdown ms={code.msLeft} at={code.at} /><span>It works for one phone.</span></p>
-            <button data-action="seat-share" onClick={() => share(code.link)}>Send the link instead</button>
-            {said && <p class="note-line" role="status" data-share-said>{said}</p>}
-          </>
-        ) : coming ? (
-          <><h1>Add a player</h1><div class="spinner" aria-hidden="true" /><p>Getting a code…</p></>
-        ) : (
-          <>
-            <h1>Add a player</h1>
-            <p class="big-note" role="alert" data-code-note>{ask?.ok === false ? ask.text : "That code has run out."}</p>
-            <button class="primary" data-action="seat-again" onClick={() => session.seatInvite()}>Get a new code</button>
-          </>
-        )}
-        <button class="quiet" data-action="seat-cancel" onClick={close}>Cancel</button>
+    <div ref={box} class="seat-ask question" data-screen={screen} role="alertdialog" aria-label={label} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onNo(); } }}>
+      <p class="big-note">{children}</p>
+      <div class="pair">
+        <button class="primary" data-action={screen} onClick={onYes}>{yes}</button>
+        <button data-action={screen.replace("confirm", "cancel")} onClick={onNo}>{no}</button>
       </div>
     </div>
   );
 }
 
-/** Somebody came in: said for a moment, with their name as soon as they have given it. */
-function CameIn({ session, guest, words }: { session: Session; guest: Seat; words: string }) {
-  useEffect(() => play("boing"), []);
-  useEffect(() => {
-    const t = setTimeout(() => session.seatSeen(), guest.name ? 6000 : 45_000);
-    return () => clearTimeout(t);
-  }, [guest.seat, guest.name]);
+export function RemoveAsk({ session, seat, list, close }: { session: Session; seat: Seat; list: Seat[]; close(): void }) {
+  const name = seatWords(seat, list);
   return (
-    <div class="came-in row" role="status" data-came-in={guest.name}>
-      <Picture kind="party" word="YAY!" size={56} />
-      <b class="grow">{words} is in!</b>
-      <button class="quiet" data-action="came-in-ok" onClick={() => session.seatSeen()}>OK</button>
-    </div>
+    <Question screen="confirm-remove" label={PARTY_MORE.removeAsk(name)} yes={PARTY_MORE.removeYes} no={PARTY_MORE.removeNo} onNo={close} onYes={() => { close(); session.seatRemove(seat.seat); }}>
+      <b>{PARTY_MORE.removeAsk(name)}</b> {seat.playing ? `${PARTY_MORE.plays} ` : ""}{PARTY_MORE.backIn}
+    </Question>
   );
 }
 
-/** `changed`: who plays the next match is not the same any more. */
-export function Players({ session, view, changed }: { session: Session; view: View; changed(): void }) {
-  const { seats, seatAsk: ask, seatIn } = view;
-  const code = seats?.code ?? null;
-  const [open, setOpen] = useState(false);
-  const closed = useRef("");            // the code put away here: the PC may name it once more before it knows
-  const away = useRef(false);           // Cancel was the last thing tapped: a code still on its way opens nothing
-  const [removing, setRemoving] = useState<number | null>(null);
-  // An open code comes back with the screen: a share sheet or a short nap takes the app out of touch for a moment.
-  useEffect(() => {
-    if (!code || code.link === closed.current) return;
-    if (away.current) closed.current = code.link;
-    else setOpen(true);
-  }, [code?.link]);
-  useEffect(() => { if (seatIn !== null) setOpen(false); }, [seatIn]);
-  if (!seats) return null;
-  const { list, can } = seats;
-  if (!can && !list.length) return <p class="card note-line" data-card="players" data-seats="old">{SEATS_OLD}</p>;
+/** The guest who can make room when every seat is taken: not connected, and not in the match. */
+export const roomFrom = (s: Seats): Seat | undefined => (s.list.length < s.max ? undefined : s.list.find((x) => !x.online && !x.playing));
 
-  const add = () => { session.seatSeen(); closed.current = code?.link ?? ""; away.current = false; if (session.seatInvite()) setOpen(true); };
-  const close = () => { away.current = true; closed.current = code?.link ?? closed.current; setOpen(false); session.seatCancel(); };
-  const gone = removing === null ? undefined : list.find((s) => s.seat === removing);
-  const came = list.find((s) => s.seat === seatIn);
-  const refused = !open && ask?.ok === false ? ask.text : "";
+// ---------------------------------------------------------------- at the door
+
+/** How long somebody may type their name before they are shown without one. */
+export const NAMELESS_MS = 20_000;
+/** A place in the list: somebody's, or (`gone`) that of one who was there, kept so that nobody below moves up. */
+export interface DoorRow { seat: number; name: string; gone: boolean }
+/** When each was first seen, and the places in the list. */
+export interface DoorList { first: Map<number, number>; rows: DoorRow[] }
+const called = (k: Knock) => k.label || k.name;
+/** Who is shown, and for how long yet somebody is not. Who comes takes a place that is free, else the last one. */
+export function atDoor(door: DoorList, knocks: Knock[], now: number): { show: Knock[]; wait: number } {
+  for (const n of [...door.first.keys()]) if (!knocks.some((k) => k.seat === n)) door.first.delete(n);
+  door.rows = door.rows.map((r) => {
+    const k = knocks.find((x) => x.seat === r.seat);
+    return k ? { seat: r.seat, name: called(k), gone: false } : { ...r, gone: true };
+  });
+  let wait = 0;
+  for (const k of knocks) {
+    if (!door.first.has(k.seat)) door.first.set(k.seat, now);
+    if (door.rows.some((r) => r.seat === k.seat)) continue;
+    const left = called(k) ? 0 : door.first.get(k.seat)! + NAMELESS_MS - now;
+    if (left > 0) { wait = wait ? Math.min(wait, left) : left; continue; }
+    const row = { seat: k.seat, name: called(k), gone: false }, free = door.rows.findIndex((r) => r.gone);
+    if (free < 0) door.rows.push(row); else door.rows[free] = row;
+  }
+  while (door.rows.at(-1)?.gone) door.rows.pop();
+  return { show: door.rows.flatMap((r) => (r.gone ? [] : [knocks.find((k) => k.seat === r.seat)!])), wait };
+}
+
+const door: DoorList = { first: new Map(), rows: [] };
+/** Who has knocked and is to be shown, by their places. */
+export function useDoor(view: View): Knock[] {
+  const [, redraw] = useState(0);
+  const { show, wait } = atDoor(door, view.seats?.party?.knocks ?? [], Date.now());
+  useEffect(() => {
+    if (!wait) return;
+    const t = setTimeout(() => redraw((n) => n + 1), wait + 20);
+    return () => clearTimeout(t);
+  }, [wait]);
+  return show;
+}
+
+/** A row that has just come, changed or moved takes no tap for this long: it was meant for what was there before. */
+const REST_MS = 600;
+interface Rest { says: string; until: number; top: number | null }
+
+/** A card for each of them (`knocks` is from `useDoor`). `onIn`: somebody was let in here. */
+export function KnockCards({ session, view, knocks, onIn }: { session: Session; view: View; knocks: Knock[]; onIn?(): void }) {
+  const [, redraw] = useState(0);
+  const rests = useRef(new Map<number, Rest>()), cards = useRef(new Map<number, HTMLElement>());
+  // How tall each place has been: one that gets shorter would move those below it.
+  const tall = useRef<{ width: number; places: number[] }>({ width: 0, places: [] });
+  /** What the finger went down on: that is who is meant, whatever the row says when it comes up. */
+  const down = useRef<{ seat: number; name: string; room?: number } | null>(null);
+  const { seats, seatAsk: ask } = view;
+  const free = seats ? roomFrom(seats) : undefined, full = !!seats && seats.list.length >= seats.max;
+  const rows = knocks.length ? door.rows : [], now = performance.now();
+  if (!rows.length || tall.current.width !== innerWidth) tall.current = { width: innerWidth, places: [] };
+  const fresh = knocks.some((k) => !rests.current.has(k.seat));
+  for (const n of [...rests.current.keys()]) if (!knocks.some((k) => k.seat === n)) rests.current.delete(n);
+  for (const k of knocks) {
+    const says = [called(k), k.online, full, free?.seat, free && seatWords(free, seats!.list)].join("\n"), was = rests.current.get(k.seat);
+    if (was?.says !== says) rests.current.set(k.seat, { says, until: now + REST_MS, top: was?.top ?? null });
+  }
+  const resting = (seat: number) => performance.now() < (rests.current.get(seat)?.until ?? Infinity);
+  useLayoutEffect(() => { if (fresh) play("ding"); });
+  useLayoutEffect(() => {
+    let moved = false;
+    for (const [seat, rest] of rests.current) {
+      const card = cards.current.get(seat);
+      if (!card) continue;
+      const place = door.rows.findIndex((r) => r.seat === seat);
+      if (place >= 0) tall.current.places[place] = card.offsetHeight;
+      // Where it lies on the page, or on the sheet over it, without its own motion.
+      const top = card.offsetTop + (card.offsetParent?.getBoundingClientRect().top ?? 0) + scrollY;
+      if (rest.top !== null && Math.abs(rest.top - top) > 2) { rest.until = performance.now() + REST_MS; moved = true; }
+      rest.top = top;
+    }
+    if (moved) redraw((n) => n + 1);
+    const left = [...rests.current.values()].map((r) => r.until - performance.now()).filter((ms) => ms > 0);
+    if (!left.length) return;
+    const t = setTimeout(() => redraw((n) => n + 1), Math.min(...left) + 5);
+    return () => clearTimeout(t);
+  });
+  const tap = (k: Knock, act: (room?: number) => void) => ({
+    onPointerDown: () => { down.current = { seat: k.seat, name: called(k), room: free?.seat }; },
+    onClick: (e: MouseEvent) => {
+      const meant = e.detail && down.current ? down.current : { seat: k.seat, name: called(k), room: free?.seat };   // a key has no finger
+      down.current = null;
+      const s = session.view.seats, is = s?.party?.knocks.find((x) => x.seat === meant.seat);
+      if (meant.seat !== k.seat || resting(k.seat) || !is || called(is) !== meant.name || (s && roomFrom(s)?.seat !== meant.room)) return;
+      act(meant.room);
+    },
+  });
+  const front = knocks[0]?.seat;
   return (
-    <section class={`card players${list.length ? "" : " row"}`} data-card="players" data-seats={can ? "ok" : "old"} aria-label="Who's playing">
-      {came && <CameIn key={came.seat} session={session} guest={came} words={seatWords(came, list)} />}
-      {list.length > 0 ? (
-        <>
-          <h2>Who's playing</h2>
-          <ul class="people">
-            <li><span class="tick on" aria-hidden="true" /><b>You</b></li>
-            {list.map((s) => {
-              const name = seatWords(s, list), on = plays(s);
-              return (
-                <li key={s.seat} data-seat={s.seat} data-online={s.online ? "yes" : "no"}>
-                  <button class="seat-pick" role="checkbox" aria-checked={on} disabled={!s.online || !can} onClick={() => { setPlays(s.seat, !on); changed(); }}>
-                    <span class={`tick${on ? " on" : ""}`} aria-hidden="true" /><b>{name}</b><small><i class={`light${s.online ? " on" : ""}`} aria-hidden="true" />{s.online ? "Ready" : "Not connected"}</small>
-                  </button>
-                  <button class="quiet" data-action="seat-remove" aria-label={`Remove ${name}`} onClick={() => setRemoving(s.seat)}>Remove</button>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      ) : <span class="grow"><b>Is somebody with you?</b> <small>They can play from their own phone.</small></span>}
-      {gone && (
-        <div class="seat-ask" data-screen="confirm-remove" role="alertdialog" aria-label={`Remove ${seatWords(gone, list)}?`}>
-          <p class="big-note"><b>Remove {seatWords(gone, list)}?</b> They'd need a new code to come back.</p>
-          <div class="pair">
-            <button class="primary" data-action="confirm-remove" onClick={() => { setRemoving(null); session.seatRemove(gone.seat); }}>Yes, remove</button>
-            <button data-action="cancel-remove" onClick={() => setRemoving(null)}>No, keep</button>
+    <>
+      <p class="for-readers" role="status">{knocks.length > 0 ? PARTY.knock(called(knocks.at(-1)!)) : ""}</p>
+      {rows.map((r, place) => {
+        const style = { minHeight: tall.current.places[place] };
+        const k = knocks.find((x) => x.seat === r.seat);
+        if (!k) {
+          const isIn = seats?.list.find((x) => x.seat === r.seat);
+          return <section key={`gone${r.seat}`} class="card knock-gone center" data-knock-gone={r.seat} style={style}><p>{isIn ? PARTY_MORE.isIn(seatWords(isIn, seats!.list)) : PARTY_MORE.leftDoor(r.name)}</p></section>;
+        }
+        const busy = resting(k.seat) || (ask?.ok === null && ask.message.seat === k.seat);
+        return (
+          <section key={k.seat} ref={(e) => { if (e) cards.current.set(k.seat, e); else cards.current.delete(k.seat); }} class={`card center knock${k.seat === front ? " front" : ""}`} data-knock={k.seat} style={style}>
+            <h2>{PARTY.knock(called(k))}</h2>
+            <p>{PARTY.usedLink}{k.online ? "" : ` ${PARTY.offline}.`}</p>
+            {full && !free && <p class="knock-full">{PARTY.full}</p>}
+            <div class={`pair${full ? " one" : ""}`}>
+              {(!full || free) && (
+                <button class="primary" data-action="let-in" disabled={busy} {...tap(k, (room) => { if (session.seatAdmit(k.seat, room)) onIn?.(); })}>
+                  {free ? PARTY.instead(seatWords(free, seats!.list)) : PARTY.letIn}
+                </button>
+              )}
+              <button data-action="not-them" disabled={busy} {...tap(k, () => { session.seatRemove(k.seat); })}>{PARTY.notThem}</button>
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+/** Why the PC did not let somebody in or send them away; codes and the link say it where they are. */
+export function SeatNote({ view }: { view: View }) {
+  const ask = view.seatAsk;
+  if (ask?.ok !== false || !["seat.admit", "seat.remove"].includes(String(ask.message.type))) return null;
+  return <p class="card big-note" role="alert" data-seat-note>{ask.text}</p>;
+}
+
+// ---------------------------------------------------------------- in a match
+
+/** Under a match: a quiet button, and behind it who is in, who is at the door, and Remove. Nothing opens by itself. */
+export function MatchPlayers({ session, view }: { session: Session; view: View }) {
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState<number | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const knocks = useDoor(view);
+  const list = view.seats?.list ?? [];
+  const any = !session.asGuest && (list.length > 0 || knocks.length > 0);
+  useEffect(() => {
+    if (!open || !any) return;
+    const from = document.activeElement as HTMLElement | null;
+    card.current?.focus();
+    return () => { if (from?.isConnected) from.focus(); };
+  }, [open, any]);
+  if (!any) return null;
+  const close = () => { setOpen(false); setRemoving(null); };
+  const gone = list.find((s) => s.seat === removing);
+  return (
+    <>
+      <button class="quiet match-players" data-action="players" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {PARTY.players}{knocks.length > 0 && <span class="way-ticket door-count" role="status">{PARTY_MORE.door(knocks.length)}</span>}
+      </button>
+      {open && (
+        <div class="sheet" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+          <div ref={card} class="sheet-card players-sheet" data-screen="players" role="dialog" aria-modal="true" aria-label={PARTY.players} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+            <h2>{PARTY.players}</h2>
+            <SeatNote view={view} />
+            <KnockCards session={session} view={view} knocks={knocks} />
+            <ul class="people">
+              {list.map((s) => {
+                const name = seatWords(s, list);
+                return (
+                  <li key={s.seat} data-seat={s.seat} data-online={s.online ? "yes" : "no"}>
+                    <span class="who"><b>{name}</b><small><i class={`light${s.online ? " on" : ""}`} aria-hidden="true" />{s.online ? PARTY_MORE.online : PARTY.offline}</small></span>
+                    <button data-action="seat-remove" aria-label={PARTY.remove(name)} onClick={() => setRemoving(s.seat)}>{PARTY_MORE.remove}</button>
+                  </li>
+                );
+              })}
+            </ul>
+            {gone && <RemoveAsk key={gone.seat} session={session} seat={gone} list={list} close={() => setRemoving(null)} />}
+            <button class="wide" data-action="players-done" onClick={close}>{PARTY_MORE.done}</button>
           </div>
         </div>
       )}
-      {refused && <p class="note-line" role="alert" data-seat-note>{refused}</p>}
-      {!can ? <p class="note-line" data-seat-note>{SEATS_OLD}</p>
-        : list.length >= seats.max ? <p class="note-line" data-seats-full>That's everybody: {seats.max + 1} players is the most.</p>
-        : <button data-action="add-player" onClick={add}>Add a player</button>}
-      {open && <CodeSheet session={session} view={view} code={code?.link === closed.current ? null : code} close={close} />}
-    </section>
+    </>
   );
 }
