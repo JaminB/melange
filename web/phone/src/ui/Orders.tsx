@@ -4,7 +4,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Boom, type Id, same, type Worm } from "../app/messages";
 import type { View } from "../app/session";
-import { declutter, fitBox, HINT_MS, inBlast, type Label, walkRings } from "../app/plan";
+import { type Box, declutter, fitBox, HINT_MS, inBlast, type Label, ringLabels, walkRings } from "../app/plan";
 import { landBox, picture, type Point as Dest, snap, type Terrain, underCover } from "../app/terrain";
 import { Bomb, burstPath } from "../juice/Art";
 import { MapToken, reach as tokenTop, teamShape } from "./MapToken";
@@ -128,6 +128,17 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
     return [{ id: String(w.id), x: w.x - lw / 2, y: w.z + nameAt(w, top) - font, w: lw, h: font, priority }];
   });
   const named = declutter(wanted);
+  // A ring's "Lv N" keeps off the name tags and the worms (with their health bars), or is left out: on a small map the
+  // first ring can be close round the worm, right where its name is.
+  const ringFont = r * 1.05;
+  const keepOff: Box[] = [
+    ...wanted.filter((l) => named.has(l.id)),
+    ...world.worms.map((w) => {
+      const top = -tokenTop(colour(w.team), w.active || same(w.id, me?.id)) * s;
+      return { x: w.x - r * 1.2, y: w.z + top - r, w: r * 2.4, h: r * 2.2 - top };
+    }),
+  ];
+  const ringText = me ? ringLabels(me, ringed, ringFont, keepOff, [vx, vz, vw, vh]) : [];
   // Shells on top of each other (an airstrike) are one marker.
   const things = view.things.filter((t, i) => t.kind !== "shot"
     || !view.things.slice(0, i).some((u) => u.kind === "shot" && Math.hypot(u.x - t.x, u.z - t.z) <= r));
@@ -138,12 +149,15 @@ export function WorldMap({ view, stops = [], numbered = false, onStop, onRemove,
           {land && image && <image class="land" href={image} x={land.x0} y={land.z0} width={land.cols * land.cell} height={land.rows * land.cell} preserveAspectRatio="none" />}
           {me && ringed.length > 0 && (
             <g class="reach" data-rings={ringed.map((x) => x.level).join(" ")} aria-hidden="true">
-              {ringed.map((x) => (
-                <g key={x.level} data-ring={x.level}>
-                  <circle cx={me.x} cy={me.z} r={x.r} stroke-width={r / 5} stroke-dasharray={`${r * .5} ${r * .5}`} />
-                  <text x={me.x} y={me.z - x.r - r * .3} font-size={r * 1.05}>Lv {x.level}</text>
-                </g>
-              ))}
+              {ringed.map((x) => {
+                const label = ringText.find((l) => l.level === x.level);
+                return (
+                  <g key={x.level} data-ring={x.level}>
+                    <circle cx={me.x} cy={me.z} r={x.r} stroke-width={r / 5} stroke-dasharray={`${r * .5} ${r * .5}`} />
+                    {label && <text data-ring-label x={label.x} y={label.y} font-size={ringFont} dominant-baseline="central">Lv {x.level}</text>}
+                  </g>
+                );
+              })}
             </g>
           )}
           {aimedAt && blast && (

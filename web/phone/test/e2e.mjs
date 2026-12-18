@@ -160,6 +160,13 @@ try {
   check("rings: the target card names them, ours marked", /could also catch Feyd and Stilgar \(ours!\)/.test(await page.locator("[data-caught-line]").innerText()),
     await page.locator("[data-caught-line]").innerText());
   check("layout: the rings and the blast line fit", await fits(), await heights());
+  const ringTags = await page.evaluate(() => {
+    const boxes = (q) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect());
+    const labels = boxes(".map [data-ring-label]"), names = boxes(".map .worm text");
+    const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    return { labels: labels.length, names: names.length, clear: labels.every((a) => names.every((b) => apart(a, b))) };
+  });
+  check("rings: a ring's label never covers a worm's name", ringTags.clear && ringTags.labels >= 1 && ringTags.names >= 1, JSON.stringify(ringTags));
   await shot("02a-rings");
   await page.locator('[data-weapon="shotgun"]').tap();
   check("rings: a weapon without one blast has no circle", (await page.locator(".map .blast, [data-caught-line]").count()) === 0 && (await page.locator(".map .reach").count()) === 1);

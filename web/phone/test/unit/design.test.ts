@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { moveWords } from "../../src/app/chess";
 import { MatchLog } from "../../src/app/match";
 import type { Options, World } from "../../src/app/messages";
-import { barred, blastWords, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, inBlast, offered, reachOf, shotWords, targetGroups, usable, walkLevel, walkRings } from "../../src/app/plan";
+import { barred, blastWords, declutter, defaultTarget, clearShot, defaultWeapon, fitBox, gradedFor, inBlast, offered, reachOf, ringLabels, shotWords, targetGroups, usable, walkLevel, walkRings } from "../../src/app/plan";
 import { options as parseOptions, result as parseResult } from "../../src/app/messages";
 import { answerClock, clampLevel, cpuName, hideText, levelMeaning, levelName, LEVELS, reasonText, switchedText } from "../../src/app/text";
 import { Director, LINE_MAX_MS } from "../../src/juice/director";
@@ -117,6 +117,29 @@ test("the options and the result carry it, and an older PC's still read", () => 
   assert.equal(hideText(true, true), "Then it hid where you said.");
   assert.match(hideText(false, true), /as far as it could/);
   assert.equal(hideText(false, false), "It did not get to hide.");
+});
+
+test("a ring's label keeps off the worm's name tag and the other labels, and is left out where it cannot", () => {
+  const at = { x: 0, z: 0 }, font = 2, view: [number, number, number, number] = [-100, -100, 200, 200];
+  const rings = [{ level: 1, r: 4 }, { level: 3, r: 30 }, { level: 6, r: 60 }];
+  const hit = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const box = (l: { level: number; x: number; y: number }) => { const w = `Lv ${l.level}`.length * font * 0.56; return { x: l.x - w / 2, y: l.y - font / 2, w, h: font }; };
+  // Nothing in the way: each straight above its ring, as before.
+  const free = ringLabels(at, rings, font, [], view);
+  assert.deepEqual(free.map((l) => [l.level, Math.round(l.x)]), [[1, 0], [3, 0], [6, 0]]);
+  assert.ok(free.every((l) => l.y < 0));
+  // The worm's name sits just above it, where the small ring's label would go: that label moves, and touches neither.
+  const name = { x: -10, y: -9, w: 20, h: 3 };
+  const moved = ringLabels(at, rings, font, [name], view);
+  assert.equal(moved.length, 3);
+  for (const l of moved) assert.equal(hit(box(l), name), false, `Lv ${l.level}`);
+  assert.notEqual(Math.round(moved[0]!.x), 0, "Lv 1 is off to a side");
+  for (let i = 0; i < moved.length; i++) for (let j = i + 1; j < moved.length; j++) assert.equal(hit(box(moved[i]!), box(moved[j]!)), false);
+  // Boxed in all round: left out rather than drawn over a name.
+  assert.deepEqual(ringLabels(at, [{ level: 1, r: 4 }], font, [{ x: -20, y: -20, w: 40, h: 40 }], view), []);
+  // Never off the map: a ring wider than the map has no label.
+  assert.deepEqual(ringLabels(at, [{ level: 6, r: 150 }], font, [], view), []);
 });
 
 test("the map's rings: each level's walk from a PC that says, and who else a single blast could catch, ours marked", () => {

@@ -156,11 +156,45 @@ export function targetGroups(targets: Id[], world: World | null, me: Id | null):
 /** A text label on the map: its box, and how much it matters (higher wins). */
 export interface Label { id: string; x: number; y: number; w: number; h: number; priority: number }
 
+/** A box on the map: left, top, width, height. */
+export type Box = Pick<Label, "x" | "y" | "w" | "h">;
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Round a ring, where its label is tried: straight up first, then the upper slants, the sides, and last below. */
+const RING_LABEL_ANGLES = [-90, -60, -120, -30, -150, 0, 180, 30, 150, 60, 120, 90].map((d) => (d * Math.PI) / 180);
+/**
+ * Where each walk ring's "Lv N" goes, its middle: just outside its ring, at the first angle where it stays clear of `avoid`
+ * (the worms' name tags and tokens), of the labels placed before it and of the map's edges (`view`: x, y, width, height).
+ * A label with no such place is left out: a ring says enough without it.
+ */
+export function ringLabels(at: { x: number; z: number }, rings: { level: number; r: number }[], font: number, avoid: Box[],
+  view: [number, number, number, number]): { level: number; x: number; y: number }[] {
+  const placed: { level: number; x: number; y: number }[] = [];
+  const taken = [...avoid];
+  const [vx, vy, vw, vh] = view;
+  for (const ring of rings) {
+    const w = `Lv ${ring.level}`.length * font * 0.56, h = font, gap = font * 0.3;
+    for (const a of RING_LABEL_ANGLES) {
+      const c = Math.cos(a), s = Math.sin(a);
+      // Far enough out along that angle for the whole box to clear the ring.
+      const d = ring.r + gap + Math.abs(c) * w / 2 + Math.abs(s) * h / 2;
+      const x = at.x + c * d, y = at.z + s * d;
+      const box = { x: x - w / 2, y: y - h / 2, w, h };
+      if (box.x < vx || box.y < vy || box.x + w > vx + vw || box.y + h > vy + vh) continue;
+      if (taken.some((t) => overlaps(box, t))) continue;
+      placed.push({ level: ring.level, x, y });
+      taken.push(box);
+      break;
+    }
+  }
+  return placed;
+}
+
 /** The labels that can be drawn without any two overlapping: the more important one stays. */
 export function declutter(labels: Label[]): Set<string> {
   const kept: Label[] = [];
   for (const l of [...labels].sort((a, b) => b.priority - a.priority)) {
-    const hits = kept.some((k) => l.x < k.x + k.w && k.x < l.x + l.w && l.y < k.y + k.h && k.y < l.y + l.h);
+    const hits = kept.some((k) => overlaps(l, k));
     if (!hits) kept.push(l);
   }
   return new Set(kept.map((l) => l.id));
