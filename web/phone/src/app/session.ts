@@ -8,6 +8,7 @@ import { parseLink } from "../proto/link";
 import type { Peer, Signal } from "./direct";
 import { TALK_TEXT } from "./chat";
 import { memoryValue, type Value } from "./kv";
+import { keepPlays } from "./localPicks";
 import * as M from "./messages";
 import type { Saved, Store } from "./store";
 import { type Terrain, terrain } from "./terrain";
@@ -799,6 +800,7 @@ export class Session {
         if (!seats) return this.set({ seats });
         const came = this.known && seats.list.find((s) => !this.known!.has(s.seat));
         this.known = new Set(seats.list.map((s) => s.seat));
+        keepPlays(seats.list);
         // A refusal is about how things were.
         const moved = seats.list.length !== v.seats?.list.length || seats.code?.link !== v.seats?.code?.link || seats.can !== v.seats?.can;
         this.set({ seats, ...(came ? { seatIn: came.seat } : {}), ...(moved && v.seats && v.seatAsk?.ok === false ? { seatAsk: null } : {}) });

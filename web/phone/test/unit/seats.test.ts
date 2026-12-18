@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { forgetVisitNotes, keptAs, setVisiting } from "../../src/app/keep";
-import { choose, DEFAULTS, fit, opponentChoices, picksWords, playersOf, seatWords, setPlays, sizes } from "../../src/app/localPicks";
+import { choose, DEFAULTS, fit, keepPlays, opponentChoices, picksWords, playersOf, seatWords, setPlays, sizes } from "../../src/app/localPicks";
 import { MatchLog } from "../../src/app/match";
 import * as M from "../../src/app/messages";
 import { Session, type SessionOptions } from "../../src/app/session";
@@ -72,7 +72,10 @@ test("who plays: everybody connected, unless unticked; nobody on a PC that canno
   assert.deepEqual(playersOf(seats).map((s) => s.seat), [1, 4]);
   setPlays(1, false);
   assert.deepEqual(playersOf(seats).map((s) => s.seat), [4]);
-  setPlays(1, true);
+  keepPlays(list);
+  assert.deepEqual(playersOf(seats).map((s) => s.seat), [4], "still sits out");
+  keepPlays(list.slice(1));
+  assert.deepEqual(playersOf(seats).map((s) => s.seat), [1, 4], "a new player with an old one's number plays");
   assert.deepEqual(playersOf({ ...seats, can: false }), []);
   assert.deepEqual(playersOf(null), []);
   assert.equal(seatWords(list[1]!, list), "Player 3");

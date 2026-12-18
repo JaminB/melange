@@ -45,6 +45,8 @@ export function choose(kept: KeptPicks | null, patch: Partial<LocalPicks>, o: Lo
 // Guests who sit the next match out, until this page is closed. Everybody else who is connected plays.
 const out = new Set<number>();
 export const setPlays = (seat: number, on: boolean) => void (on ? out.delete(seat) : out.add(seat));
+/** Those who are gone are forgotten: whoever gets their number next plays, like everybody new. */
+export const keepPlays = (all: Seat[]) => { for (const n of out) if (!all.some((s) => s.seat === n)) out.delete(n); };
 export const plays = (s: Seat) => s.online && !out.has(s.seat);
 /** Who plays along in the next match; nobody on a PC that cannot. */
 export const playersOf = (seats: Seats | null): Seat[] => (seats?.can ? seats.list.filter(plays).slice(0, 3) : []);
