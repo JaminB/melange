@@ -60,8 +60,9 @@ public:
     bool OwnJoin();
     // A new join token: the relay then refuses the old one, so a phone that held it can no longer get into the room.
     void NewJoin(bool keep);
-    // A one-time code. Code() is its link; `extra` goes at the end.
-    void OpenCode(int ms, const char* extra);
+    // A one-time code. Code() is its link. A guest's says p=2 and g=1: an app that knows nothing of guests refuses it, and does
+    // not take this PC for its own.
+    void OpenCode(int ms);
     void CloseCode() { secret_.clear(), code_.clear(); }
     bool CodeOpen() const { return !secret_.empty(); }
     uint64_t CodeExpires() const { return expires_; }

@@ -26,11 +26,17 @@ void DeleteKeys(const std::wstring& dir);
 
 // The guests (section 15), beside the owner's keys and protected the same way, in <dir>\guests.bin: each one's own room,
 // tokens and device key, and who plays which team of the match that the owner's phone started.
+constexpr size_t kMaxRevoked = 8;
 constexpr int kMaxSeat = 99;   // a guest's number is 1 to this
 struct Guest {
     int seat = 0;        // its number for as long as it stays; given again only after all the others
+    int number = 0;      // "Player <number>", 2 to 4, while there is no name
     std::string name;    // "" until the player gives one
     Keys keys;           // keys.helper is the owner's: there is one PC
+};
+// The room of a guest who is out, while the relay has not been told: its old token would still open it.
+struct Revoked {
+    std::string room, host;
 };
 struct Guests {
     std::vector<Guest> list;
@@ -40,6 +46,7 @@ struct Guests {
     bool starting = false;       // a start was asked for and its match is not on yet
     std::string over;            // ... the match that was on then
     std::vector<int> waiting;    // ... and its players
+    std::vector<Revoked> revoked;
 };
 // Only the guests of this owner's phone at this PC: anybody else's are as good as none.
 bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out);

@@ -127,6 +127,9 @@ std::string CommandCode(const GameApi::Command& c) {
 }
 }  // namespace
 
+constexpr uint64_t kUnknownMs = 3000, kAskMentatMs = 2000;
+constexpr const char* kAskFirst = "Something needs doing on the PC. Ask the first player to look at their phone.";
+
 bool GuestMay(const std::string& type) {
     for (const char* t : {"sync", "order", "answer", "ping", "icons", "warmup", "warmup.answer", "seat.name", "seat.leave", "video"})
         if (type == t) return true;
@@ -136,16 +139,59 @@ bool GuestMay(const std::string& type) {
 Brain::Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock, bool guest)
     : game_(game), puzzles_(puzzles), send_(std::move(send)), clock_(std::move(clock)), guest_(guest), seat_(guest ? -1 : 0) {}
 
-void Brain::SetSeat(int place, int people) {
+void Brain::SetSeat(int place, int people, const std::string& match) {
+    if (place == kUnknown) {
+        if (!unknownUntil_) unknownUntil_ = clock_() + kUnknownMs;
+        place = -1;
+    } else {
+        unknownUntil_ = 0;
+    }
+    if (guest_ && place == -1 && !unknownUntil_ && inMatch_ && had_.place >= 0) {   // not its match any more, after the game was away
+        seat_ = -1;
+        people_ = people;
+        ClearMatch();
+        wantPoll_ = true;
+        return SendStatus(false);
+    }
     if (place == seat_ && people == people_) return;
     seat_ = place;
     people_ = people;
+    if (!guest_ || !inMatch_) return;
+    const bool back = place >= 0 && place == had_.place && people == had_.people && matchSerial_ == had_.serial && match == had_.match;
     // Nothing of the team it had stays with it: not its options, its puzzle or its result.
-    if (guest_ && inMatch_) {
-        ClearMatch();
-        wantPoll_ = true;
-        SendStatus(false);
+    if (!back) ClearMatch();
+    if (place >= 0) had_ = {place, people, matchSerial_, match};
+    wantPoll_ = true;
+    SendStatus(false);
+}
+
+// What a guest is told: they are not at the PC, and it is not theirs.
+const char* Brain::Say(const std::string& code) const {
+    if (guest_) {
+        if (code == "too_soon") return "Give it a moment, then try again.";
+        if (code == "no_game") return "The PC can't reach the game right now. Try again in a moment.";
+        if (code == "busy") return "The PC is already on it.";
+        if (code == "not_allowed") return "Only the first player's phone can do that.";
+        if (code == "no_mentat" || code == "old_game" || code == "no_puzzles") return kAskFirst;
     }
+    return Words(code);
+}
+
+// Whether this game's Mentat knows several phones: asked at the menu too, so that nobody is let in for nothing. One that does not
+// answer, or is not there, may still be loading.
+void Brain::AskMentat() {
+    if (guest_ || several_ >= 0 || asking_ || clock_() < askAt_) return;
+    asking_ = true;
+    askAt_ = clock_() + kAskMentatMs;
+    Submit([this, game = &game_, epoch = asks_]() -> std::function<void()> {
+        auto s = std::make_shared<json::Value>();
+        const GameApi::Status st = game->State(s.get());
+        return [this, epoch, st, s] {
+            if (epoch != asks_) return;
+            asking_ = false;
+            if (st == GameApi::Status::Ok && s->IsObject() && several_ < 0) several_ = s->Get("phones") ? 1 : 0;
+        };
+    }, false);
 }
 
 std::string Brain::Game() const { return !connected_ ? "closed" : inMatch_ ? "match" : "menu"; }
@@ -154,7 +200,7 @@ bool Brain::Controller() const { return InMatch() && !team_.empty() && !mentatMi
 void Brain::SendStatus(bool force) {
     jm::Obj o;
     o.Str("type", "status").Str("game", Game()).Bool("controller", Controller());
-    if (!problem_.empty()) o.Str("message", problem_);
+    if (!problem_.empty()) o.Str("message", guest_ ? kAskFirst : problem_);
     if (directOffered_) o.Bool("direct", true);
     if (videoOffered_) o.Bool("video", true);
     std::string msg = o.End();
@@ -181,6 +227,9 @@ void Brain::SetConnected(bool connected) {
         inMatch_ = mentatMissing_ = online_ = demo_ = false;
         team_.clear();
         several_ = -1;   // the next game may have another Mentat
+        asking_ = false;
+        askAt_ = 0;
+        ++asks_;
         watch_ = false;
         seatMatch_.clear();
         slots_.clear();
@@ -221,6 +270,7 @@ void Brain::ClearMatch() {
     iconHashes_.clear();
     iconQueue_.clear();
     rounds_.clear();
+    had_ = {};
     weapons_.clear();
     stops_ = 0;
     hides_ = false;
@@ -709,6 +759,7 @@ void Brain::OfferPuzzle() {
 void Brain::Poll() {
     if (!connected_ || !inMatch_) {
         wantPoll_ = false;
+        if (connected_) AskMentat();
         return;
     }
     if (pendingState_ != stateMsg_ && clock_() - stateSentAt_ >= kStateGapMs) {
@@ -737,6 +788,12 @@ void Brain::OnState(GameApi::Status st, const json::Value& s) {
     }
     if (st != GameApi::Status::Ok) return;
     mentatMissing_ = false;
+    // Whose team is whose is about to be known: until then this would only tell a player who was away for a moment that they
+    // do not play.
+    if (guest_ && unknownUntil_ && clock_() < unknownUntil_) {
+        wantPoll_ = true;
+        return;
+    }
     OnMentat(s);
     SendStatus(false);
     GiveUp();
@@ -852,7 +909,7 @@ void Brain::OnIcons(const json::Value& reply, const std::vector<std::string>& as
 }
 
 void Brain::Ack(const std::string& id, const std::string& code) {
-    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", guest_ && code == "too_soon" ? "Give it a moment, then try again." : Words(code)).End();
+    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", Say(code)).End();
     const auto [it, added] = acks_.insert_or_assign(id, ack);
     if (added) {
         ackOrder_.push_back(id);

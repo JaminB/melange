@@ -166,10 +166,12 @@ class Helper {
         bool gone = false;       // removed: nothing it says counts any more
         bool fed = false;        // a guest that came in knows how the game stands
         int seat = 0;            // a guest's number, 0 until it is in
+        int number = 0;          // "Player <number>" while it has no name: the same for as long as it is in
         std::string name, told;  // told: the last `guest` message
+        std::string label;       // what it is called everywhere, like nobody else (Label)
         std::unique_ptr<Brain> brain;
         std::unique_ptr<PhoneLink> link;
-        uint64_t until = 0;      // being revoked: given up then
+        uint64_t until = 0;      // being revoked: given up then, 0: never
         uint64_t namedAt = 0, syncedAt = 0;   // a guest's last new name and last full answer to `sync`
         bool syncDue = false;
         std::shared_ptr<int> alive = std::make_shared<int>(0);   // the game thread's answers for a brain that has gone are dropped
@@ -215,6 +217,7 @@ public:
         io.clock = &Now;
         io.log = [](const std::string& m) { Log(m); };
         io.matches = [this] { return matches_.load(); };
+        io.mentat = [this] { return mentat_.load(); };
         io.local = [this](const LocalNews& n) {
             Event e{Event::Kind::Local};
             e.local = n;
@@ -279,6 +282,10 @@ public:
                 p.brain->PumpIcons();
             });
             UpdateProblem(now);
+            if (const int knows = owner_->brain->Several(); knows != mentat_) {
+                mentat_ = knows;
+                ApplySeats();
+            }
             TendSeats(now);
             if (saveAt_ && now >= saveAt_ && !StoreGuests()) Log("could not save the guests");
             WriteStatus(false);
@@ -411,9 +418,18 @@ private:
         for (const Guest& g : kept_.list) {
             auto p = NewPhone(true);
             p->seat = g.seat;
+            p->number = g.number;
             p->name = CleanWords(g.name, kNameChars);
             p->link->keys = g.keys;
             guests_.push_back(std::move(p));
+        }
+        Label();
+        for (const Revoked& r : kept_.revoked) {   // the relay was out of reach when they went
+            auto p = NewPhone(true);
+            p->gone = true;
+            p->link->keys.room = r.room;
+            p->link->keys.host = r.host;
+            Revoke(std::move(p), true);
         }
         for (const auto& p : guests_) {
             p->link->OwnJoin();
@@ -425,7 +441,7 @@ private:
         saveAt_ = 0;
         kept_.list.clear();
         for (const auto& p : guests_)
-            if (!p->gone) kept_.list.push_back({p->seat, p->name, p->link->keys});
+            if (!p->gone) kept_.list.push_back({p->seat, p->number, p->name, p->link->keys});
         return SaveGuests(cfg_.dataDir, Own().keys, kept_);
     }
 
@@ -438,7 +454,7 @@ private:
             auto p = NewPhone(true);
             if (!NewKeys(&p->link->keys)) return "failed";
             p->link->keys.helper = Own().keys.helper;   // one PC, one key
-            p->link->OpenCode(cfg_.inviteMs, "&g=1");
+            p->link->OpenCode(cfg_.inviteMs);
             p->link->Start();
             inviteQr_ = QrJson(p->link->Code());
             invite_ = std::move(p);
@@ -470,6 +486,7 @@ private:
                 if (p.namedAt && now - p.namedAt < kNameGapMs) return "too_soon";
                 p.namedAt = now;
                 p.name = name;
+                Label();
                 ApplySeats();
                 if (!saveAt_) saveAt_ = now + kSaveLaterMs;
             }
@@ -489,6 +506,9 @@ private:
         p.link->DropDirect(true);
         p.gone = true;
         for (auto* seats : {&kept_.players, &kept_.waiting}) std::replace(seats->begin(), seats->end(), p.seat, 0);   // the others keep their places
+        if (kept_.revoked.size() >= kMaxRevoked) kept_.revoked.erase(kept_.revoked.begin());
+        kept_.revoked.push_back({p.link->keys.room, p.link->keys.host});   // until the relay has been told (Reap)
+        Label();
         ApplySeats();
         if (!StoreGuests()) Log("could not save that a guest has gone");
     }
@@ -499,20 +519,23 @@ private:
         if (!invite_) return;
         invite_->link->CloseCode();
         invite_->gone = true;
-        Revoke(std::move(invite_));
+        Revoke(std::move(invite_), false);
     }
 
     void RemoveGuests() {
         EndInvite();
         for (const auto& p : guests_) Remove(*p);
-        kept_ = Guests{};
-        DeleteGuests(cfg_.dataDir);
+        Guests none;
+        none.revoked = std::move(kept_.revoked);
+        kept_ = std::move(none);
+        if (!StoreGuests()) Log("could not save that the guests have gone");
     }
 
-    // The relay is told first, as for a forgotten phone: whoever held the token hears bad_token.
-    void Revoke(std::unique_ptr<Phone> p) {
+    // The relay is told first, as for a forgotten phone: whoever held the token hears bad_token. `wasIn`: a phone knows its way
+    // in, so this is tried until it is done, by the next helper too. An unused code has shown its token to nobody for long.
+    void Revoke(std::unique_ptr<Phone> p, bool wasIn) {
         p->link->DropDirect(false);
-        p->until = Now() + 10000;
+        p->until = wasIn ? 0 : Now() + 10000;
         p->link->NewJoin(false);
         leaving_.push_back(std::move(p));
     }
@@ -525,9 +548,16 @@ private:
             }
             std::unique_ptr<Phone> p = std::move(guests_[i]);
             guests_.erase(guests_.begin() + static_cast<std::ptrdiff_t>(i));
-            Revoke(std::move(p));
+            Revoke(std::move(p), true);
         }
-        std::erase_if(leaving_, [now](const auto& p) { return p->link->RelayUp() || now >= p->until; });
+        bool told = false;
+        std::erase_if(leaving_, [&](const auto& p) {
+            const std::string& error = p->link->RelayError();
+            const bool done = p->link->RelayUp() || error == "bad_token" || error == "no_room";   // (the room is not this PC's any more)
+            if (done) told |= std::erase_if(kept_.revoked, [&](const Revoked& r) { return r.room == p->link->keys.room; }) > 0;
+            return done || (p->until && now >= p->until);
+        });
+        if (told && !StoreGuests()) Log("could not save that a guest's room is closed");
     }
 
     // Waits for what is being revoked, for so long at most: an unreachable relay is not waited for.
@@ -551,6 +581,8 @@ private:
         p.seat = kept_.next;
         kept_.next = kept_.next % kMaxSeat + 1;
         guests_.push_back(std::move(invite_));
+        Label();
+        ApplySeats();
         inviteQr_.clear();
         if (!StoreGuests()) Log("could not save a guest");
         Log("a guest came in");
@@ -564,18 +596,46 @@ private:
     bool PlanOn() const { return NewsFresh() && !kept_.match.empty() && news_.match == kept_.match; }
     int PlaceOf(const Phone& p) const {   // among the phone teams; -1: not playing
         if (!p.guest) return 0;
-        if (!PlanOn() || !p.seat || p.gone) return -1;
+        if (!PlanOn() || !p.seat || p.gone || owner_->brain->MentatTooOld()) return -1;
         const auto it = std::find(kept_.players.begin(), kept_.players.end(), p.seat);
         return it == kept_.players.end() ? -1 : 1 + static_cast<int>(it - kept_.players.begin());
     }
-    // What the phones are told the teams of the match are called. The owner's phone gives no name of its own.
+    // Everybody's label: the name they gave, or "Player N", and no two alike.
+    void Label() {
+        auto small = [](std::string s) {
+            for (char& c : s)
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+            return s;
+        };
+        std::vector<std::string> taken;
+        auto take = [&](Phone& p, const std::string& wish) {
+            std::string label = wish;
+            for (int n = 2; std::find(taken.begin(), taken.end(), small(label)) != taken.end(); ++n) label = CleanWords(wish, kNameChars - 2) + " " + std::to_string(n);
+            taken.push_back(small(label));
+            p.label = std::move(label);
+        };
+        for (const bool named : {false, true})   // the numbers first: they stay as they are whatever the others call themselves
+            for (const auto& p : guests_) {
+                if (p->gone || p->name.empty() == named) continue;
+                take(*p, named ? p->name : "Player " + std::to_string(NumberOf(*p)));
+            }
+        for (const auto& p : guests_)
+            if (!p->gone) NumberOf(*p);
+    }
+    int NumberOf(Phone& p) {
+        for (int n = 2; !p.number; ++n)
+            if (std::none_of(guests_.begin(), guests_.end(), [n](const auto& x) { return !x->gone && x->number == n; })) p.number = n;
+        return p.number;
+    }
+    // What the phones are told the teams of the match are called. The owner's phone gives no name of its own, and a team nobody
+    // plays any more has the game's.
     std::vector<std::string> Names() const {
         std::vector<std::string> out;
         if (!PlanOn() || kept_.players.empty()) return out;
         out.emplace_back();
         for (const int seat : kept_.players) {
             const Phone* p = seat ? FindSeat(seat) : nullptr;
-            out.push_back(p && !p->name.empty() ? p->name : "Player " + std::to_string(out.size() + 1));
+            out.push_back(p ? p->label : std::string());
         }
         return out;
     }
@@ -584,8 +644,8 @@ private:
         owner_->brain->SetNames(names);
         for (const auto& p : guests_) p->brain->SetNames(names);
         for (const auto& p : guests_) {
-            const int place = PlaceOf(*p);
-            p->brain->SetSeat(place, place < 0 ? 1 : 1 + static_cast<int>(kept_.players.size()));
+            const int place = owner_->brain->InMatch() && !NewsFresh() ? Brain::kUnknown : PlaceOf(*p);
+            p->brain->SetSeat(place, place < 0 ? 1 : 1 + static_cast<int>(kept_.players.size()), kept_.match);
         }
     }
 
@@ -639,7 +699,7 @@ private:
         jm::Arr list;
         for (const auto& p : guests_)
             if (!p->gone)
-                list.Raw(jm::Obj().Int("seat", p->seat).Str("name", p->name).Bool("online", p->link->Here()).Bool("playing", PlaceOf(*p) > 0).End());
+                list.Raw(jm::Obj().Int("seat", p->seat).Str("name", p->name).Str("label", p->label).Bool("online", p->link->Here()).Bool("playing", PlaceOf(*p) > 0).End());
         std::string msg = jm::Obj().Str("type", "seats").Bool("can", CanSeat()).Int("max", static_cast<long long>(kMaxGuests)).Raw("list", list.End()).End();
         const std::string key = msg + (invite_ ? invite_->link->Code() : std::string());   // the time left is not news
         if (!force && key == seatsTold_) return;
@@ -654,7 +714,7 @@ private:
     }
 
     void SendGuest(Phone& p, bool force) {
-        const std::string msg = jm::Obj().Str("type", "guest").Int("seat", p.seat).Str("name", p.name).Bool("playing", PlaceOf(p) > 0)
+        const std::string msg = jm::Obj().Str("type", "guest").Int("seat", p.seat).Str("name", p.name).Str("label", p.label).Bool("playing", PlaceOf(p) > 0)
                                     .Bool("match", owner_->brain->InMatch()).End();
         if (!force && msg == p.told) return;
         p.told = msg;
@@ -749,7 +809,7 @@ private:
         } else if (!Own().Running()) {
             Own().Start();
         }
-        Own().OpenCode(cfg_.pairingMs, "");
+        Own().OpenCode(cfg_.pairingMs);
         expiresUnix_ = UnixMs() + static_cast<uint64_t>(cfg_.pairingMs);
         qr_ = QrJson(Own().Code());
         Log("a pairing code was made");
@@ -1005,13 +1065,13 @@ private:
             .Str("game", owner_->brain->Game())
             .Str("message", pcProblem_)
             .Str("gameDir", Narrow(cfg_.gameDir));
-        // Who else is here, by the names they gave ("": none yet). Nothing more about them.
+        // Who else is here, by their labels. Nothing more about them.
         if (const uint64_t now = Now(); force || now - guestsLineAt_ >= kGuestsLineMs) {
             jm::Arr guests;
             size_t here = 0;
             if (running_)
                 for (const auto& p : guests_)
-                    if (!p->gone && p->link->Here()) guests.Str(p->name), ++here;
+                    if (!p->gone && p->link->Here()) guests.Str(p->label), ++here;
             const std::string line = here ? guests.End() : std::string();
             if (line != guestsLine_) guestsLineAt_ = now;   // the first change at once, the next after a while
             guestsLine_ = line;
@@ -1039,6 +1099,7 @@ private:
     Guests kept_;                        // guests.bin
     LocalNews news_;
     std::atomic<uint64_t> matches_{1};   // counts the changes of the match that were seen (LocalNews)
+    std::atomic<int> mentat_{-1};        // Brain::Several, for the social thread
     long long serial_ = -1;
     json::Value lastState_;              // for a guest who comes in between two changes
     std::string inviteQr_, seatsTold_, guestsLine_;

@@ -75,8 +75,10 @@ public:
     // `guest`: this one is for a guest's phone, which has no team until SetSeat gives it one.
     Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock, bool guest = false);
     // The phone plays the team at this place among the match's phone teams, `people` of them played by people; -1: it only
-    // watches. The owner's is 0, the first, and stays so.
-    void SetSeat(int place, int people);
+    // watches, and kUnknown: which match is on is not known yet, so nothing is said of it for a moment. The owner's is 0, the
+    // first, and stays so. `match` names the match: the same place in the same one goes on where it was (the game was away).
+    static constexpr int kUnknown = -2;
+    void SetSeat(int place, int people, const std::string& match = {});
     // The people of this match, cleaned, in the order of its phone teams: what the phone is told a team is called, in place of
     // the game's name for it ("" keeps that). None: nobody but the owner plays from a phone, and every name is the game's.
     void SetNames(std::vector<std::string> names) { names_ = std::move(names); }
@@ -113,7 +115,9 @@ public:
     bool Controller() const;
     bool MentatMissing() const { return mentatMissing_; }
     long long MatchSerial() const { return InMatch() ? matchSerial_ : -1; }
-    bool MentatTooOld() const { return several_ == 0; }   // it was asked in a match, and knows one phone at most
+    // -1: this game's Mentat has not said yet (asked at the menu too, until it does), 0: it knows one phone, 1: several.
+    int Several() const { return several_; }
+    bool MentatTooOld() const { return several_ == 0; }
     std::string Game() const;                          // "closed" | "menu" | "match"
 
 private:
@@ -141,6 +145,8 @@ private:
     };
 
     void ClearMatch();
+    void AskMentat();
+    const char* Say(const std::string& code) const;
     bool Shown() const { return Controller() || (InMatch() && watch_ && !mentatMissing_); }   // the phone has a match to show
     void SendStatus(bool force);
     void FlushThings();
@@ -199,6 +205,14 @@ private:
     std::string turn_, phase_, team_;
     const bool guest_;
     int seat_ = 0, people_ = 1;
+    struct {
+        int place = kUnknown, people = 0;
+        long long serial = -1;
+        std::string match;
+    } had_;                    // the last place a guest had, for as long as its rounds are kept
+    uint64_t unknownUntil_ = 0, askAt_ = 0;
+    bool asking_ = false;
+    uint64_t asks_ = 0;        // counts the game connections
     int several_ = -1;       // the game's Mentat knows several phones: -1 while it has not been asked
     bool watch_ = false;     // the match has a phone team here, if not this phone's
     std::vector<std::string> names_, slots_;   // slots_: the match's phone teams, as Mentat last said
