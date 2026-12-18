@@ -44,20 +44,24 @@ const TRIES = 3;
 /** The code for one phone: there is always a good one while `on` and the page is on the screen. */
 function useCode(session: Session, view: View, on: boolean) {
   const [, tick] = useState(0);
-  const since = useRef(Date.now()), tries = useRef(0), served = useRef("");
+  const since = useRef(Date.now()), tries = useRef(0), served = useRef(""), yes = useRef({ id: "", at: 0 });
   const raw = view.seats?.code ?? null, now = Date.now();
   const code = on && raw && raw.msLeft > now - raw.at ? raw : null;
   const ask = view.seatAsk, invite = ask?.message.type === "seat.invite" ? ask : null;
+  if (invite?.ok && yes.current.id !== invite.id) yes.current = { id: invite.id, at: now };
   const tired = now - since.current > RENEW_MS;
-  const failed = !code && (invite?.ok === false ? invite.text : tries.current >= TRIES && invite?.ok === true && now - (invite.sent ?? 0) > BEHIND_MS ? seatText("failed") : "");
+  const failed = !code && (invite?.ok === false ? invite.text : tries.current >= TRIES && invite?.ok === true && now - yes.current.at > BEHIND_MS ? seatText("failed") : "");
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
     if (code) { tries.current = 0; served.current = invite?.id ?? served.current; return; }
+    // As it stands now, not as it was drawn: two lists right after each other must not ask twice.
+    const { seats, seatAsk } = session.view;
+    if (seatAsk !== ask || seats?.code !== view.seats?.code) return;
     if (!on || failed || tired || ask?.ok === null || document.visibilityState !== "visible") return;
-    if (invite?.ok && invite.id !== served.current && now - (invite.sent ?? 0) <= BEHIND_MS) return;
+    if (invite?.ok && invite.id !== served.current && now - yes.current.at <= BEHIND_MS) return;
     if (session.seatInvite()) tries.current++;
   });
   return { code, failed, tired: !code && tired, again: () => { since.current = Date.now(); tries.current = 1; session.seatInvite(); } };

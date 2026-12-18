@@ -106,6 +106,7 @@
 /* ---- "Players", in a match ---- */
 .match-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 12px; }
 /* The question before a match ends keeps to the bottom of the whole screen. */
+.match-foot:empty { display: none; }
 .match-foot:has([data-screen="confirm-end"]) { display: contents; }
 .match-players { display: inline-flex; align-items: center; gap: 6px; }
 .door-count { background: var(--zing); }

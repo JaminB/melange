@@ -420,7 +420,7 @@ export async function partyTests({ browser, relay, dist, shots, check, watch, ph
     await ann.shot("24-knock-on-home");
     await ann.press('[data-action="let-in"]');
     await ann.see('[data-screen="party"]');
-    check("back: a knock is heard on the front page too, and leads to the party", t.guests.length === 1);
+    check("back: a knock is heard on the front page too, and leads to the party", await until(() => t.guests.length === 1, "Pat to be in").then(() => true));
     knock(t, "Too late");
     await ann.see("[data-knock]");
     await ann.press('[data-action="close-party"]');
