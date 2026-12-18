@@ -206,6 +206,24 @@ void TestVectors() {
            "an unknown phone");
     ph::Identity kept{helper, phone.pub, {}, 0};
     Expect(ch.OnFrame(hello, kept, 1, &reply, &paired) == ph::Channel::Result::Hello && !paired, "a paired phone that repeats `pair` gets in");
+    // A party's door (protocol section 15): one secret takes any number of phones, as long as nobody keeps what the pairing wrote.
+    ph::Channel door;
+    std::string before;
+    for (int n = 1; n <= 3; ++n) {
+        cr::KeyPair device, eph;
+        cr::Generate(&device), cr::Generate(&eph);
+        const std::string nonce = cr::Random(16), mac = cr::Hmac(H(pr, "secret"), "melange-pair-v1" + device.pub + eph.pub + nonce);
+        const std::string knock = std::string(1, 1) + jm::Obj().Int("v", 1).Str("device", cr::B64(device.pub)).Str("eph", cr::B64(eph.pub))
+                                                          .Str("nonce", cr::B64(nonce)).Str("pair", cr::B64(mac)).End();
+        ph::Identity at{helper, {}, H(pr, "secret"), 1000};
+        Expect(door.OnFrame(knock, at, 500, &reply, &paired) == ph::Channel::Result::Hello && paired && at.device == device.pub,
+               "door: phone " + std::to_string(n) + " gets in with the same secret");
+        Expect(door.Up() && door.SendKey() != before, "door: and has keys of its own");
+        before = door.SendKey();
+        Expect(door.OnFrame(knock, at, 500, &reply, &paired) == ph::Channel::Result::Hello && !paired, "door: kept, the secret would be spent");
+        ph::Identity shut{helper, {}, H(pr, "secret"), 1000};
+        Expect(door.OnFrame(knock, shut, 1000, &reply, &paired) == ph::Channel::Result::Refused && Has(reply, "expired"), "door: not after its time");
+    }
     const std::string v2 = std::string(1, 1) + R"({"v":2})";
     Expect(ch.OnFrame(v2, kept, 1, &reply, &paired) == ph::Channel::Result::Refused && Has(reply, "version"), "another version is named");
     for (const std::string& bad : {std::string(), std::string(1, 1), std::string(1, 1) + "{", std::string(1, 2) + "short", std::string(70000, 'x')})

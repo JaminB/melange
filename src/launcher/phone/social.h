@@ -24,6 +24,18 @@ struct LocalNews {
     int peopleMax = -1;      // how many phones the game takes in one match; -1: not known yet
 };
 
+// The table of a party (section 15): what the owner's phone deals, checked and with the PC's own titles, and what was started.
+struct TableCard {
+    std::string map, mode;             // titles; "" for a surprise map and the standard kind
+    int worms = 4, opponents = 0;
+};
+struct TableNews {
+    enum class Kind { Deal, Match } kind = Kind::Deal;
+    std::vector<TableCard> cards;      // Deal: none to three. Match: the one that was started
+    int pick = -1;                     // Deal: the card the owner has picked, -1 for none
+    std::vector<int> out;              // Deal: the seats that sit the next match out
+};
+
 struct SocialIo {
     // lobby.*, local.*, friends.*, mod.landsraad.ai.* and mod.landsraad.presets.*. NoMentat: the game has no such method.
     std::function<GameApi::Status(const char* method, const std::string& params, json::Value* out)> game;
@@ -42,6 +54,8 @@ struct SocialIo {
     std::function<int()> mentat;
     // A start was accepted: its players beside the owner, and the match that was on. Or (started false) it came to nothing.
     std::function<void(bool started, const std::vector<int>& seats, const std::string& over)> players;
+    // A `table.deal` that was taken, and what a start is for (just before its `players`). On the social thread, as `players` is.
+    std::function<void(const TableNews&)> table;
 };
 
 // Who plays a match the owner's phone starts, as the helper found the guests it named. `code`: why it cannot be, or "".
