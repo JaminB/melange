@@ -34,6 +34,26 @@ bool HasTeamClock(const Mode& m) {
     return std::any_of(m.settings.begin(), m.settings.end(), [](const SettingDecl& d) { return d.key == kTeamClock; });
 }
 
+// Whether two names read the same (ASCII case aside).
+bool SameName(const std::string& a, const std::string& b) {
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return low(x) == low(y); });
+}
+bool Taken(const std::vector<std::string>& used, const std::string& name) {
+    return std::any_of(used.begin(), used.end(), [&](const std::string& u) { return SameName(u, name); });
+}
+// `name`, or with a number behind it when another team has it.
+std::string Distinct(const std::string& name, const std::vector<std::string>& used) {
+    std::string out = name;
+    for (int n = 2; Taken(used, out); ++n) {
+        const std::string tail = " " + std::to_string(n);
+        size_t keep = std::min(name.size(), kMaxAiNameBytes - tail.size());
+        while (keep < name.size() && keep > 0 && (static_cast<unsigned char>(name[keep]) & 0xC0) == 0x80) --keep;
+        out = name.substr(0, keep) + tail;
+    }
+    return out;
+}
+
 std::string Document(const Ask& ask, const Registry& reg, const Mode& mode, const AiCatalog& mentat, bool longerRound) {
     uint32_t rnd = ask.seed * 2654435761u + 0x9E3779B9u;
     if (!rnd) rnd = 1;
@@ -50,11 +70,17 @@ std::string Document(const Ask& ask, const Registry& reg, const Mode& mode, cons
         if (seat) o.Bool("seat", true);
         ai.Raw(o.End());
     };
-    entry(kPhonePersona, "Phone", 1, true);
+    // The people first: the k-th seat entry plays the k-th team of the game's own start (teams/roster.cpp ComposeRoster).
+    std::vector<std::string> people;
+    for (const std::string& given : ask.people) {
+        const std::string name = CleanPerson(given);
+        people.push_back(Distinct(name.empty() ? "Phone" : name, people));
+        entry(kPhonePersona, people.back(), 1, true);
+    }
     std::vector<std::string> used;
     for (int i = 0; i < ask.opponents; ++i) {
         if (pool.empty()) {
-            entry(mentat.decl.personas.front().id, "Team " + std::to_string(i + 2), level, false);
+            entry(mentat.decl.personas.front().id, Distinct("Team " + std::to_string(ask.people.size() + static_cast<size_t>(i) + 1), people), level, false);
             continue;
         }
         const size_t at = Next(&rnd) % pool.size();
@@ -64,6 +90,11 @@ std::string Document(const Ask& ask, const Registry& reg, const Mode& mode, cons
         std::string name = p->teamNames[from];
         for (size_t k = 0; k < p->teamNames.size() && std::find(used.begin(), used.end(), name) != used.end(); ++k)
             name = p->teamNames[(from + k) % p->teamNames.size()];
+        if (Taken(people, name)) {
+            std::vector<std::string> all = people;
+            all.insert(all.end(), used.begin(), used.end());
+            name = Distinct(name, all);
+        }
         used.push_back(name);
         entry(p->id, name, level, false);
     }
@@ -79,6 +110,45 @@ std::string Document(const Ask& ask, const Registry& reg, const Mode& mode, cons
 }
 }  // namespace
 
+std::string CleanPerson(std::string_view in) {
+    std::string out;
+    size_t chars = 0;
+    bool space = false;
+    for (size_t i = 0; i < in.size();) {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        const size_t len = c < 0x80 ? 1 : c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+        uint32_t cp = len < 2 ? c : c & (0xFFu >> (len + 1));
+        bool ok = len > 0 && i + len <= in.size();
+        for (size_t k = 1; ok && k < len; ++k) {
+            const unsigned char x = static_cast<unsigned char>(in[i + k]);
+            ok = (x & 0xC0) == 0x80;
+            cp = cp << 6 | (x & 0x3Fu);
+        }
+        ok = ok && !(len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) && !(len == 4 && (cp < 0x10000 || cp > 0x10FFFF));
+        if (!ok) {
+            ++i;
+            continue;
+        }
+        const std::string_view one = in.substr(i, len);
+        i += len;
+        if (cp <= 0x20 || cp == 0xA0 || cp == 0x3000) {
+            space = !out.empty();
+            continue;
+        }
+        // Controls, and what is not seen or turns the text round.
+        if ((cp >= 0x7F && cp < 0xA0) || cp == 0xAD || cp == 0x61C || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x2028 && cp <= 0x202E) ||
+            (cp >= 0x2060 && cp <= 0x206F) || cp == 0xFEFF || (cp >= 0xFFF9 && cp <= 0xFFFD) || (cp >= 0xE0000 && cp <= 0xE007F))
+            continue;
+        const size_t gap = space ? 1 : 0;
+        if (chars + gap + 1 > kMaxPersonChars || out.size() + gap + len > kMaxAiNameBytes) break;
+        if (gap) out += ' ';
+        out += one;
+        chars += gap + 1;
+        space = false;
+    }
+    return out;
+}
+
 std::string Missing(const Registry& reg) {
     const AiCatalog* mentat = reg.FindAi(kDefaultBrain);
     return mentat && mentat->FindPersona(kPhonePersona) ? "" : "no_mentat";
@@ -86,8 +156,9 @@ std::string Missing(const Registry& reg) {
 
 std::string Compose(const Ask& ask, const Registry& reg, Resolved* out, std::string* why) {
     if (why) why->clear();
-    if (ask.opponents < 1 || ask.opponents > kMaxOpponents || ask.skill < 1 || ask.skill > 3 || ask.worms < 1 || ask.worms > kMaxWorms ||
-        ask.worms * (ask.opponents + 1) > kMaxWormsTotal)
+    const int people = ask.people.size() <= static_cast<size_t>(kMaxHumans) ? static_cast<int>(ask.people.size()) : 0;
+    if (people < 1 || ask.opponents < (people > 1 ? 0 : 1) || ask.opponents > kMaxOpponents || people + ask.opponents > kMaxLocalTeams ||
+        ask.skill < 1 || ask.skill > 3 || ask.worms < 1 || ask.worms > kMaxWorms || ask.worms * (ask.opponents + people) > kMaxWormsTotal)
         return "bad_request";
     if (std::string m = Missing(reg); !m.empty()) return m;
     const Mode* mode = reg.FindMode(ask.mode.empty() ? kStandard : ask.mode);

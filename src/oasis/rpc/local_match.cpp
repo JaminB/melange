@@ -1,7 +1,8 @@
-// local.*: an offline match started and ended from the phone (local/control.h, docs/phone-protocol.md section 14).
+// local.*: an offline match started and ended from the phone (local/control.h, docs/phone-protocol.md sections 14 and 15).
 #include <windows.h>
 
 #include <string>
+#include <vector>
 
 #include "local/control.h"
 #include "oasis/providers.h"
@@ -46,7 +47,8 @@ void Options(const Call&, Result& r, void*) {
     for (const auto& m : o.modes.left) left.Raw(jm::Obj().Str("title", m.title).Str("why", m.why).End());
     for (const auto& m : o.maps) maps.Raw(jm::Obj().Str("id", m.id).Str("title", m.title).Bool("mod", m.mod).End());
     r.json = jm::Obj().Int("v", 1).Bool("ready", o.ready).Str("code", o.code).Raw("modes", modes.End()).Raw("left", left.End())
-                 .Raw("maps", maps.End()).Int("wormsMax", rules::local::kMaxWorms).Int("wormsTotal", rules::local::kMaxWormsTotal).End();
+                 .Raw("maps", maps.End()).Int("wormsMax", rules::local::kMaxWorms).Int("wormsTotal", rules::local::kMaxWormsTotal)
+                 .Int("peopleMax", rules::local::kMaxHumans).End();
 }
 
 void Status(const Call&, Result& r, void*) { r.json = StatusJson(); }
@@ -71,11 +73,27 @@ bool Text(const json::Value& p, const char* key, std::string* out, Result& r) { 
     return true;
 }
 
+// `people`: the names of those who play from a phone, "" for one without; left out: one person.
+bool People(const json::Value& p, std::vector<std::string>* out, Result& r) {
+    const json::Value* v = p.Get("people");
+    if (!v || v->IsNull()) return true;
+    bool ok = v->IsArray() && !v->items.empty() && v->items.size() <= static_cast<size_t>(rules::local::kMaxHumans);
+    std::vector<std::string> names;
+    if (ok)
+        for (const json::Value& n : v->items) {
+            ok = ok && n.IsString() && n.string.size() <= 128;
+            names.push_back(n.string);
+        }
+    if (!ok) return Fail(r, rpc::kBadParams, "people must be a list of 1 to " + std::to_string(rules::local::kMaxHumans) + " names of at most 128 bytes");
+    *out = std::move(names);
+    return true;
+}
+
 void Start(const Call& c, Result& r, void*) {
     json::Value p;
     rules::local::Ask a;
     std::string map, replace;
-    if (!rpc::ParseParams(c, &p, r) || !Whole(p, "opponents", 1, rules::local::kMaxOpponents, &a.opponents, r) || !Whole(p, "skill", 1, 3, &a.skill, r) ||
+    if (!rpc::ParseParams(c, &p, r) || !People(p, &a.people, r) || !Whole(p, "opponents", a.people.size() > 1 ? 0 : 1, rules::local::kMaxOpponents, &a.opponents, r) || !Whole(p, "skill", 1, 3, &a.skill, r) ||
         !Whole(p, "worms", 1, rules::local::kMaxWorms, &a.worms, r) || !Text(p, "mode", &a.mode, r) || !Text(p, "map", &map, r) ||
         !Text(p, "replace", &replace, r))
         return;

@@ -7,8 +7,8 @@
 
 // Local matches Melange starts itself, the way the game's Quick Game goes, with rules and a map for that one start: the
 // phone's (below) and a mod's (wum.rules.start, StartDraft).
-// A local match started and ended from the phone (docs/phone-protocol.md section 14): the player's own team, played from
-// the phone, against computer teams. It goes the way the game's Quick Game goes, with rules and a map for that one start;
+// A local match started and ended from the phone (docs/phone-protocol.md sections 14 and 15): one to four teams of people,
+// each played from a phone, against computer teams. It goes the way the game's Quick Game goes, with rules and a map for that one start;
 // the player's draft, the "use these rules" switch and the game's own set-up are never written. All functions: main thread.
 namespace melange::local {
 struct Map {

@@ -1,6 +1,6 @@
 #pragma once
-// The rules of a match the player starts from their phone (docs/phone-protocol.md section 14): their own team played from
-// the phone against computer teams. Pure: options and a registry in, a resolved document out. The player's draft is
+// The rules of a match the player starts from their phone (docs/phone-protocol.md sections 14 and 15): their own team, and those
+// of up to three more people with a phone each, against computer teams. Pure: options and a registry in, a resolved document out. The player's draft is
 // neither read nor written. And the check of a match started with the draft itself (wum.rules.start). The game side is
 // local/control.h.
 #include <cstdint>
@@ -13,14 +13,18 @@
 namespace melange::rules::local {
 constexpr const char* kStandard = "vanilla/FE.Scheme.Standard";
 constexpr int kMaxHumans = 4;   // the teams the game's own quick starts bring
+constexpr int kMaxLocalTeams = 4;   // people and opponents together
+constexpr size_t kMaxPersonChars = 16;   // of a person's name
 constexpr int kMaxOpponents = 3, kMaxWorms = 8, kMaxWormsTotal = 16;   // the game's own 16 worm slots
 
 struct Ask {
-    int opponents = 1;   // 1..3
+    int opponents = 1;   // 1..3; 0 with two people or more
     int skill = 2;       // 1 easy, 2 normal, 3 hard
     int worms = 4;       // 1..8 in each team; all teams together at most kMaxWormsTotal
     std::string mode;    // "": the standard match
     uint32_t seed = 0;   // the opponents' names, personas and play
+    // One for each team played from a phone, 1..4, in the order of the team slots: that person's name, "" for none given.
+    std::vector<std::string> people = std::vector<std::string>(1);
 };
 
 struct ModeChoice {
@@ -33,6 +37,10 @@ struct Choices {
     std::vector<ModeChoice> modes;   // the standard match first
     std::vector<ModeLeft> left;
 };
+
+// A person's name as a team entry takes it: no control, invisible or broken characters, single spaces, at most
+// kMaxPersonChars characters and kMaxAiNameBytes bytes. "" when nothing is left.
+std::string CleanPerson(std::string_view name);
 
 // "" when this machine can play such a match, else "no_mentat": no brain mod here that plays a team from a phone.
 std::string Missing(const Registry& reg);

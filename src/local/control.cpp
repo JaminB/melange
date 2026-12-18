@@ -202,7 +202,7 @@ void StepStart() {
         for (int i = 0; i < ro.n; ++i) ro.slots[i].ai ? phone += ro.slots[i].persona == "companion" : ++humans;
         const rules::local::Line& l = g_job.line;
         bool got = m && m->hash16 == g_job.rules.hash16 && m->source == g_job.source;
-        if (g_job.source == rules::kSourcePhone) got = got && ro.ok && phone == 1 && humans == 0;
+        if (g_job.source == rules::kSourcePhone) got = got && ro.ok && phone == l.seats && humans == 0;
         else if (l.ai > 0) got = got && ro.ok && humans == l.humans - l.seats && ro.n - humans == l.ai;   // without computer teams there is no roster
         if (!got)
             return Finish("not_started", "the match did not get its teams: " + (ro.error.empty() ? std::string("see the log") : ro.error));
@@ -323,13 +323,16 @@ std::string Start(const rules::local::Ask& ask, const std::string& map, const st
         if (why) *why = text.empty() ? e : text;
         return e;
     }
+    rules::local::Line line;
+    if (std::string e = rules::local::LineUp(r.canonical, static_cast<int>(ask.people.size()), &line, why); !e.empty()) return e;
     g_job = Job{};
     g_job.rules = std::move(r);
+    g_job.line = line;
     g_job.map = at.id;
     g_job.vanilla = !at.mod;
     g_job.quitVm = now.empty() ? 0 : lua50::ContextSerial();
     Begin(Job::Kind::Start, "start", kStartMs);
-    LOG_INFO("[local] %d opponent(s), skill %d, %d worms, %s on %s%s", ask.opponents, ask.skill, ask.worms, g_job.rules.mode.c_str(),
+    LOG_INFO("[local] %d phone team(s), %d opponent(s), skill %d, %d worms, %s on %s%s", line.seats, ask.opponents, ask.skill, ask.worms, g_job.rules.mode.c_str(),
              g_job.map.c_str(), g_job.quitVm ? ", ending the match that is on" : "");
     return "";
 }
