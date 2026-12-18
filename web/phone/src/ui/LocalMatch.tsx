@@ -2,7 +2,7 @@
 // match of everybody's own team, with the computer's if wanted. A few
 // choices are behind "Change"; the PC makes the rest. A match that is on is only ended after a question.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { choose, fit, loadPicks, opponentChoices, picksWords, playersOf, savePicks, seatWords, sizes, SKILLS } from "../app/localPicks";
+import { choose, fit, lastParty, loadPicks, missing, missingWords, opponentChoices, picksWords, playersOf, savePicks, seatWords, sizes, SKILLS } from "../app/localPicks";
 import type { LocalPicks } from "../app/messages";
 import type { Session, View } from "../app/session";
 import { localText } from "../app/text";
@@ -33,11 +33,27 @@ function Ask({ title, yes, onYes, onNo }: { title: string; yes: string; onYes():
   );
 }
 
+/** Before the same again without somebody who was in the last one. `alone`: nobody else is left to play with. */
+export function Without({ names, alone, yes, no }: { names: string[]; alone: boolean; yes(): void; no(): void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.scrollIntoView({ block: "nearest" }), []);
+  return (
+    <div ref={box} class="seat-ask" data-screen="confirm-without" role="alertdialog" aria-label={missingWords(names)}>
+      <p class="big-note"><b>{missingWords(names)}</b></p>
+      <div class="pair">
+        <button class="primary" data-action="confirm-without" onClick={yes}>{alone ? "Yes, on my own" : "Yes, start"}</button>
+        <button data-action="cancel-without" onClick={no}>No, wait</button>
+      </div>
+    </div>
+  );
+}
+
 export function LocalMatch({ session, view }: { session: Session; view: View }) {
   const { local, localOptions: o, localAsk: ask } = view;
   const [raw, setRaw] = useState(loadPicks);
   const [open, setOpen] = useState(false);
   const [ending, setEnding] = useState("");   // the match the question is about
+  const [without, setWithout] = useState(false);
   useEffect(() => { if (ending && local?.match !== ending) setEnding(""); }, [local?.match]);
   if (!local) return null;
   const guests = playersOf(view.seats), seats = guests.map((s) => s.seat);
@@ -66,18 +82,21 @@ export function LocalMatch({ session, view }: { session: Session; view: View }) 
     return <Ask title="End the match on your PC?" yes="Yes, start mine" onNo={() => setEnding("")} onYes={() => { setEnding(""); session.localStart(picks, ending, seats); }} />;
   }
   // The PC said what is missing: one thing to do, and no button that cannot work.
-  const missing = local.state === "menu" && o && !o.ready ? localText(o.code) : "";
-  if (missing) return <section class="card" data-card="local" data-local="missing"><h2>Play a local match</h2><p class="big-note" data-local-note>{missing}</p></section>;
+  const lacking = local.state === "menu" && o && !o.ready ? localText(o.code) : "";
+  if (lacking) return <section class="card" data-card="local" data-local="missing"><h2>Play a local match</h2><p class="big-note" data-local-note>{lacking}</p></section>;
 
   const again = local.played && local.state === "menu";
-  const go = () => { if (local.state === "match") setEnding(local.match); else session.localStart(picks, "", seats); };
+  const gone = again ? missing(lastParty(), view.seats) : [];
+  const start = () => { setWithout(false); session.localStart(picks, "", seats); };
+  const go = () => { if (local.state === "match") setEnding(local.match); else if (gone.length) setWithout(true); else start(); };
   const mode = o?.modes.find((m) => m.id === picks.mode) ?? o?.modes[0];
   return (
     <section class="card local" data-card="local" data-local={local.state}>
       <div class="ai-head"><Picture kind="crate" size={56} /><div class="grow"><h2>{guests.length ? "Play together" : "Play on your own"}</h2><p class="note-line" data-local-picks>{picksWords(picks, o, guests.map((s) => seatWords(s, view.seats!.list)))}</p></div></div>
       {why}
       {local.state === "match" && <p class="note-line">A match is on at your PC. You'll be asked before it ends.</p>}
-      <button class="primary" data-action="local-start" disabled={waiting} onClick={go}>{waiting ? "Asking your PC…" : again ? "Same again" : guests.length ? "Start the match" : "Play a local match"}</button>
+      {without && gone.length > 0 ? <Without names={gone} alone={!guests.length} yes={start} no={() => setWithout(false)} />
+        : <button class="primary" data-action="local-start" disabled={waiting} onClick={go}>{waiting ? "Asking your PC…" : again ? "Same again" : guests.length ? "Start the match" : "Play a local match"}</button>}
       {local.state === "closed" && <p class="note-line center">This starts the game on your PC too.</p>}
       <button class="quiet" data-action="local-change" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Done" : "Change the match"}</button>
       {open && (

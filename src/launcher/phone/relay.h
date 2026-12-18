@@ -28,6 +28,7 @@ public:
     ~Relay() override { Stop(); }
     // room, host token and join token as raw bytes.
     bool Start(const std::string& baseUrl, const std::string& room, const std::string& hostToken, const std::string& joinToken, Sink sink);
+    void Halt();   // asks it to end; Stop also waits, for as long as a connect attempt under way takes
     void Stop();
     bool Running() const { return thread_.joinable(); }
     bool SendFrame(const std::string& frame) override;

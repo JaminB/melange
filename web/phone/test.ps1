@@ -4,7 +4,8 @@
 #                                        fake helper (needs `npm ci --ignore-scripts` in relay\); screenshots in test\out\shots
 #   .\web\phone\test.ps1 -Full           ...then the same with the real Melange.exe --phone against a fake game: a test-only
 #                                        build in build\phone-e2e (needs the C++ build tools); screenshots in test\out\full.
-#                                        Then invites.mjs: two such PCs and two phones (protocol section 11).
+#                                        Then invites.mjs: two such PCs and two phones (protocol section 11), and
+#                                        seats-real.mjs: one PC and several phones (section 15).
 #                                        That build has the direct connection (MELANGE_PHONE_DIRECT), kept to 127.0.0.1.
 param([switch]$E2E, [switch]$Full, [string]$Tools = "", [int]$Port = 8799)
 $ErrorActionPreference = "Stop"
@@ -52,6 +53,9 @@ if ($Full) {
     if ($LASTEXITCODE) { $fail++ }
     # Two PCs and two phones: hosting a lobby and inviting a friend.
     & $node (Join-Path $here "test\invites.mjs") $dist $Port (Join-Path $bin "Melange.exe") (Join-Path $out "invites")
+    if ($LASTEXITCODE) { $fail++ }
+    # One PC and several phones.
+    & $node (Join-Path $here "test\seats-real.mjs") $dist $Port (Join-Path $bin "Melange.exe") (Join-Path $out "seats-real")
     if ($LASTEXITCODE) { $fail++ }
 }
 if ($fail) { Write-Host "phone tests: FAILED"; exit 1 }

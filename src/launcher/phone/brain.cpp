@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstdlib>
 #include <memory>
 
@@ -108,6 +109,7 @@ const char* Words(const std::string& code) {
     if (code == "busy") return "Your PC is already on it.";
     if (code == "not_now") return "That can't be done right now.";
     if (code == "too_soon") return "Give it a few minutes before trying again.";
+    if (code == "replaced") return "Your newer order counts.";
     if (code == "not_allowed") return "Only the phone that set up this PC can do that.";
     if (code == "full") return "Three guests are in already. Remove one first.";
     if (code == "bad_seat") return "That player isn't connected any more.";
@@ -125,6 +127,9 @@ std::string CommandCode(const GameApi::Command& c) {
 }
 }  // namespace
 
+constexpr uint64_t kUnknownMs = 3000, kAskMentatMs = 2000;
+constexpr const char* kAskFirst = "Something needs doing on the PC. Ask the first player to look at their phone.";
+
 bool GuestMay(const std::string& type) {
     for (const char* t : {"sync", "order", "answer", "ping", "icons", "warmup", "warmup.answer", "seat.name", "seat.leave", "video"})
         if (type == t) return true;
@@ -134,16 +139,62 @@ bool GuestMay(const std::string& type) {
 Brain::Brain(GameApi& game, Puzzles& puzzles, Send send, Clock clock, bool guest)
     : game_(game), puzzles_(puzzles), send_(std::move(send)), clock_(std::move(clock)), guest_(guest), seat_(guest ? -1 : 0) {}
 
-void Brain::SetSeat(int place, int people) {
+void Brain::SetSeat(int place, int people, const std::string& match) {
+    if (place == kUnknown) {
+        if (!unknownUntil_) unknownUntil_ = clock_() + kUnknownMs;
+        place = -1;
+    } else {
+        if (unknownUntil_) wantPoll_ = true;   // what was held back
+        unknownUntil_ = 0;
+        seatOf_ = match;
+    }
+    if (guest_ && place == -1 && !unknownUntil_ && inMatch_ && had_.place >= 0) {   // not its match any more, after the game was away
+        seat_ = -1;
+        people_ = people;
+        ClearMatch();
+        wantPoll_ = true;
+        return SendStatus(false);
+    }
     if (place == seat_ && people == people_) return;
     seat_ = place;
     people_ = people;
+    if (!guest_ || !inMatch_) return;
+    const bool back = place >= 0 && place == had_.place && people == had_.people && matchSerial_ == had_.serial && match == had_.match;
     // Nothing of the team it had stays with it: not its options, its puzzle or its result.
-    if (guest_ && inMatch_) {
-        ClearMatch();
-        wantPoll_ = true;
-        SendStatus(false);
+    if (!back) ClearMatch();
+    else reoffer_ = true;
+    if (place >= 0) had_ = {place, people, matchSerial_, match};
+    wantPoll_ = true;
+    SendStatus(false);
+}
+
+// What a guest is told: they are not at the PC, and it is not theirs.
+const char* Brain::Say(const std::string& code) const {
+    if (guest_) {
+        if (code == "too_soon") return "Give it a moment, then try again.";
+        if (code == "no_game") return "The PC can't reach the game right now. Try again in a moment.";
+        if (code == "busy") return "The PC is already on it.";
+        if (code == "not_allowed") return "Only the first player's phone can do that.";
+        if (code == "no_mentat" || code == "old_game" || code == "no_puzzles") return kAskFirst;
     }
+    return Words(code);
+}
+
+// Whether this game's Mentat knows several phones: asked at the menu too, so that nobody is let in for nothing. One that does not
+// answer, or is not there, may still be loading.
+void Brain::AskMentat() {
+    if (guest_ || several_ >= 0 || asking_ || clock_() < askAt_) return;
+    asking_ = true;
+    askAt_ = clock_() + kAskMentatMs;
+    Submit([this, game = &game_, epoch = asks_]() -> std::function<void()> {
+        auto s = std::make_shared<json::Value>();
+        const GameApi::Status st = game->State(s.get());
+        return [this, epoch, st, s] {
+            if (epoch != asks_) return;
+            asking_ = false;
+            if (st == GameApi::Status::Ok && s->IsObject() && several_ < 0) several_ = s->Get("phones") ? 1 : 0;
+        };
+    }, false);
 }
 
 std::string Brain::Game() const { return !connected_ ? "closed" : inMatch_ ? "match" : "menu"; }
@@ -152,7 +203,7 @@ bool Brain::Controller() const { return InMatch() && !team_.empty() && !mentatMi
 void Brain::SendStatus(bool force) {
     jm::Obj o;
     o.Str("type", "status").Str("game", Game()).Bool("controller", Controller());
-    if (!problem_.empty()) o.Str("message", problem_);
+    if (!problem_.empty()) o.Str("message", guest_ ? kAskFirst : problem_);
     if (directOffered_) o.Bool("direct", true);
     if (videoOffered_) o.Bool("video", true);
     std::string msg = o.End();
@@ -179,6 +230,9 @@ void Brain::SetConnected(bool connected) {
         inMatch_ = mentatMissing_ = online_ = demo_ = false;
         team_.clear();
         several_ = -1;   // the next game may have another Mentat
+        asking_ = false;
+        askAt_ = 0;
+        ++asks_;
         watch_ = false;
         seatMatch_.clear();
         slots_.clear();
@@ -219,6 +273,7 @@ void Brain::ClearMatch() {
     iconHashes_.clear();
     iconQueue_.clear();
     rounds_.clear();
+    had_ = {};
     weapons_.clear();
     stops_ = 0;
     hides_ = false;
@@ -248,6 +303,8 @@ void Brain::OnGameState(const json::Value& s) {
     const long long serial = static_cast<long long>(Num(s, "matchSerial", -1));
     demo_ = m && m->IsObject() && Flag(*m, "attract");
     online_ = inMatch && Flag(*m, "online");
+    const json::Value* online = inMatch ? m->Get("online") : nullptr;
+    local_ = online && online->IsBool() && !online->boolean;
     if (!inMatch) {
         if (inMatch_ || !rounds_.empty()) ClearMatch();
         inMatch_ = false;
@@ -256,6 +313,7 @@ void Brain::OnGameState(const json::Value& s) {
     if (!inMatch_ || serial != matchSerial_) {
         if (matchSerial_ != serial) ClearMatch();
         matchSerial_ = serial;
+        if (guest_ && seat_ >= 0) had_ = {seat_, people_, serial, seatOf_};   // placed before it heard of the match
         inMatch_ = true;
         wantPoll_ = true;
         SendStatus(false);
@@ -295,10 +353,12 @@ void Brain::OnGameState(const json::Value& s) {
                           .End());
         }
     water_ = Num(*m, "waterLevel", -1e30);
+    const double up = Num(*m, "activeWorm", -1);   // the worm whose turn it is: a worm's `active` says only that its slot is in use
     pendingState_ = jm::Obj()
                         .Str("type", "state")
                         .Raw("teams", teams.End())
                         .Raw("worms", worms.End())
+                        .Raw("up", up >= 0 ? NumJson(up) : "null")
                         .Raw("water", NumJson(Num(*m, "waterLevel")))
                         .Raw("wind", jm::Obj().Raw("speed", NumJson(Num(*m, "windSpeed"))).Raw("dir", NumJson(Num(*m, "windDir"))).End())
                         .End();
@@ -705,6 +765,7 @@ void Brain::OfferPuzzle() {
 void Brain::Poll() {
     if (!connected_ || !inMatch_) {
         wantPoll_ = false;
+        if (connected_) AskMentat();
         return;
     }
     if (pendingState_ != stateMsg_ && clock_() - stateSentAt_ >= kStateGapMs) {
@@ -733,6 +794,9 @@ void Brain::OnState(GameApi::Status st, const json::Value& s) {
     }
     if (st != GameApi::Status::Ok) return;
     mentatMissing_ = false;
+    // Whose team is whose is about to be known: until then this would only tell a player who was away for a moment that they
+    // do not play.
+    if (guest_ && unknownUntil_ && clock_() < unknownUntil_) return;
     OnMentat(s);
     SendStatus(false);
     GiveUp();
@@ -848,7 +912,7 @@ void Brain::OnIcons(const json::Value& reply, const std::vector<std::string>& as
 }
 
 void Brain::Ack(const std::string& id, const std::string& code) {
-    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", Words(code)).End();
+    const std::string ack = jm::Obj().Str("type", "ack").Str("re", id).Bool("ok", code == "ok").Str("code", code).Str("message", Say(code)).End();
     const auto [it, added] = acks_.insert_or_assign(id, ack);
     if (added) {
         ackOrder_.push_back(id);
@@ -962,7 +1026,17 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     if (turn != "next" && !yours_) return *code = "not_your_turn", false;
     // (with several people, an order ahead says whose it is: not before the team is known)
     if (team_.empty() && (guest_ || several_ == 1 || !names_.empty())) return *code = "not_your_turn", false;
-    if (guest_ && inFlight_.size() >= kGuestInFlight) return *code = "busy", false;
+    if (guest_ && ordering_) {
+        Waiting& w = waiting_[turn == "next"];
+        const std::string old = std::exchange(w.id, id);
+        w.order = m;
+        inFlight_.insert(id);
+        if (!old.empty()) {
+            inFlight_.erase(old);
+            Ack(old, "replaced");
+        }
+        return true;
+    }
 
     const json::Value* d = m.Get("dest");
     std::string dest = "null";
@@ -1014,6 +1088,7 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     }
     // The helper's own copies of the game's values go back, never the phone's text.
     inFlight_.insert(id);
+    ordering_ = true;
     Submit([this, game = &game_, id, to = turn == "next" ? std::string("next") : turn_, dest, weaponId, target, stops, fire, hide,
             team = turn == "next" && several_ == 1 ? team_ : std::string()]() -> std::function<void()> {
         const GameApi::Command c = game->Order(to, dest, weaponId, target, stops, fire, hide, team);
@@ -1021,6 +1096,14 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
             inFlight_.erase(id);
             wantPoll_ = true;
             Ack(id, CommandCode(c));
+            ordering_ = false;
+            while (!ordering_ && !waiting_.empty()) {   // looked at afresh: the turn may have gone on
+                const Waiting w = std::move(waiting_.begin()->second);
+                waiting_.erase(waiting_.begin());
+                inFlight_.erase(w.id);
+                std::string why = "bad_request";
+                if (!Order(w.order, w.id, &why)) Ack(w.id, why);
+            }
         };
     }, true);
     return true;

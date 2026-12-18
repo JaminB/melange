@@ -94,16 +94,21 @@ export function Players({ session, view, changed }: { session: Session; view: Vi
   const code = seats?.code ?? null;
   const [open, setOpen] = useState(false);
   const closed = useRef("");            // the code put away here: the PC may name it once more before it knows
+  const away = useRef(false);           // Cancel was the last thing tapped: a code still on its way opens nothing
   const [removing, setRemoving] = useState<number | null>(null);
   // An open code comes back with the screen: a share sheet or a short nap takes the app out of touch for a moment.
-  useEffect(() => { if (code && code.link !== closed.current) setOpen(true); }, [code?.link]);
+  useEffect(() => {
+    if (!code || code.link === closed.current) return;
+    if (away.current) closed.current = code.link;
+    else setOpen(true);
+  }, [code?.link]);
   useEffect(() => { if (seatIn !== null) setOpen(false); }, [seatIn]);
   if (!seats) return null;
   const { list, can } = seats;
   if (!can && !list.length) return <p class="card note-line" data-card="players" data-seats="old">{SEATS_OLD}</p>;
 
-  const add = () => { session.seatSeen(); closed.current = ""; if (session.seatInvite()) setOpen(true); };
-  const close = () => { closed.current = code?.link ?? ""; setOpen(false); session.seatCancel(); };
+  const add = () => { session.seatSeen(); closed.current = code?.link ?? ""; away.current = false; if (session.seatInvite()) setOpen(true); };
+  const close = () => { away.current = true; closed.current = code?.link ?? closed.current; setOpen(false); session.seatCancel(); };
   const gone = removing === null ? undefined : list.find((s) => s.seat === removing);
   const came = list.find((s) => s.seat === seatIn);
   const refused = !open && ask?.ok === false ? ask.text : "";

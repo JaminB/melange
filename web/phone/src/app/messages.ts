@@ -76,13 +76,16 @@ export function world(m: Raw): World {
     yours: t.yours === true,
   }));
   const worms: Worm[] = [];
-  for (const w of list(s.worms)) {
+  // A worm's `active` is the game's "this slot is in use", true for all of them: whose turn it is comes as `up`. Without it
+  // (an older PC) only a mark that one worm alone has can mean that.
+  const all = list(s.worms), one = all.filter((w) => w.active === true).length === 1;
+  for (const w of all) {
     const wid = id(w.id) ?? id(w.slot);
     const p = Array.isArray(w.pos) ? w.pos : [obj(w.pos).x, obj(w.pos).y, obj(w.pos).z];
     const hp = num(w.hp, num(w.health));
     if (wid === null || w.alive === false || hp <= 0 || !p.every((c) => typeof c === "number" && Number.isFinite(c))) continue;
     const [x, y, z] = p as number[];
-    worms.push({ id: wid, team: id(w.team) ?? 0, name: str(w.name, "Worm"), x, y, z, hp, active: w.active === true });
+    worms.push({ id: wid, team: id(w.team) ?? 0, name: str(w.name, "Worm"), x, y, z, hp, active: "up" in s ? same(wid, id(s.up)) : one && w.active === true });
   }
   const wind = obj(s.wind);
   return {
@@ -92,6 +95,9 @@ export function world(m: Raw): World {
     wind: "speed" in wind ? { speed: num(wind.speed), dir: num(wind.dir) } : null,
   };
 }
+
+/** A guest is answered `off` outside a local match: nothing is wrong and nothing is on its way, so the map is simply there. */
+export const noVideo = (guest: boolean, video: { on: boolean; why?: string } | null) => guest && !!video && !video.on && video.why === "off";
 
 const place = (v: unknown): [number, number] | null =>
   Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === "number" && Number.isFinite(c)) ? [v[0] as number, v[2] as number] : null;
@@ -314,16 +320,18 @@ export function local(m: Raw): Local | null {
 
 // ---------------------------------------------------------------- several phones at one PC (section 15)
 /** A guest's phone. `name`: "" until they have given one. `playing`: in the match that is on. */
-export interface Seat { seat: number; name: string; online: boolean; playing: boolean }
+/** `label`: what they are called on every screen, as the PC says ("" from one that does not). */
+export interface Seat { seat: number; name: string; label: string; online: boolean; playing: boolean }
 /** The open invite. `qr`: rows of 0 and 1 with no border, [] when it cannot be drawn (the link still works). */
 export interface SeatCode { link: string; qr: string[]; msLeft: number; at: number }
 export interface Seats { can: boolean; max: number; list: Seat[]; code: SeatCode | null }
 /** What this phone is to the PC when it is a guest's. */
-export interface Guest { seat: number; name: string; playing: boolean; match: boolean }
+export interface Guest { seat: number; name: string; label: string; playing: boolean; match: boolean }
 
 const seatNo = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? (v as number) : null);
 /** A guest's name as it is sent and shown: cleaned, at most 16 characters. */
 export const seatName = (v: unknown) => words(v, 16);
+const seatLabel = (v: unknown) => words(v, 24);
 
 /** Only a guest's link of this app's kind is ever shown or shared. */
 function seatCode(c: Raw, now: number): SeatCode | null {
@@ -343,14 +351,14 @@ export function seats(m: Raw, now: number): Seats | null {
     const seat = seatNo(g.seat);
     if (seat === null || seen.has(seat)) continue;
     seen.add(seat);
-    all.push({ seat, name: seatName(g.name), online: g.online === true, playing: g.playing === true });
+    all.push({ seat, name: seatName(g.name), label: seatLabel(g.label), online: g.online === true, playing: g.playing === true });
   }
   return { can: m.can, max: Math.min(3, Math.max(0, Math.floor(num(m.max, 3)))), list: all.slice(0, 3), code: m.code ? seatCode(obj(m.code), now) : null };
 }
 
 export function guest(m: Raw): Guest | null {
   const seat = seatNo(m.seat);
-  return seat === null ? null : { seat, name: seatName(m.name), playing: m.playing === true, match: m.match === true };
+  return seat === null ? null : { seat, name: seatName(m.name), label: seatLabel(m.label), playing: m.playing === true, match: m.match === true };
 }
 
 // ---------------------------------------------------------------- setting up the lobby with AI (section 13)

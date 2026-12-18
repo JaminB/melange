@@ -23,6 +23,18 @@ export function setStaying(on: boolean) {
   try { if (on) sessionStorage.setItem(STAY, "1"); else sessionStorage.removeItem(STAY); } catch { /* the visit opens, then */ }
 }
 
+// A guest's link from outside the app (the Camera, a message) joins only after a tap: it must not be enough to open one.
+// One read by the app's own scanner was the player's doing, and is let through once, by this tab's own note of it.
+const SCANNED = "melange.scanned";
+export function markScanned(hash: string) { try { sessionStorage.setItem(SCANNED, hash); } catch { /* asked, then */ } }
+export function wasScanned(hash: string): boolean {
+  try {
+    const is = !!hash && sessionStorage.getItem(SCANNED) === hash;
+    sessionStorage.removeItem(SCANNED);
+    return is;
+  } catch { return false; }
+}
+
 /** What the screens of a visit can do. */
 export interface Visit {
   /** The phone has a PC of its own to go back to. */

@@ -61,7 +61,7 @@ bool Relay::Start(const std::string& baseUrl, const std::string& room, const std
     return true;
 }
 
-void Relay::Stop() {
+void Relay::Halt() {
     std::shared_ptr<oasislink::WsClient> ws;
     {
         std::lock_guard lk(mx_);
@@ -70,7 +70,12 @@ void Relay::Stop() {
     }
     cv_.notify_all();
     if (ws) ws->Close();
-    if (thread_.joinable()) thread_.join();
+}
+
+void Relay::Stop() {
+    if (!thread_.joinable()) return;
+    Halt();
+    thread_.join();
 }
 
 bool Relay::Wait(int ms) {

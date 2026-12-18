@@ -58,11 +58,11 @@ void PhoneLink::NewJoin(bool keep) {
     Start();
 }
 
-void PhoneLink::OpenCode(int ms, const char* extra) {
+void PhoneLink::OpenCode(int ms) {
     secret_ = crypto::Random(16);
     expires_ = Now() + static_cast<uint64_t>(ms);
-    code_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + "#p=1&r=" + crypto::B64(keys.room) + "&h=" +
-            crypto::B64(keys.helper.pub) + "&s=" + crypto::B64(secret_) + "&j=" + crypto::B64(keys.join) + extra;
+    code_ = cfg_.appUrl + (!cfg_.appUrl.empty() && cfg_.appUrl.back() == '/' ? "" : "/") + (guest_ ? "#p=2&r=" : "#p=1&r=") + crypto::B64(keys.room) + "&h=" +
+            crypto::B64(keys.helper.pub) + "&s=" + crypto::B64(secret_) + "&j=" + crypto::B64(keys.join) + (guest_ ? "&g=1" : "");
 }
 
 void PhoneLink::Send(const std::string& message) {

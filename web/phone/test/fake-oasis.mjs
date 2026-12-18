@@ -61,14 +61,18 @@ const AIMABLE = new Set([DEFAULT, "kWeaponShotgun", "kWeaponHolyHandGrenade", "k
 const AMMO = { kWeaponBazooka: -1, kWeaponShotgun: 2, kWeaponHolyHandGrenade: 1, kWeaponGrenade: -1 };
 const title = (key) => key.replace(/^k[A-Z][a-z]+/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
 
-const WORMS = [
+const ALL_WORMS = [
   [0, 0, "Paul", -420, 80, -180, 100], [1, 0, "Chani", -250, 52.5, 300, 75], [2, 0, "Stilgar", -80, 120, -340, 60],
   [4, 1, "Rabban", 280, 60, -80, 100], [5, 1, "Feyd", 440, 90, 260, 45], [6, 1, "Piter", 0, 0, 0, 0],
+  [8, 2, "Shaddam", -260, 60, -60, 100], [9, 2, "Irulan", 90, 70, 330, 80],
+  [12, 3, "Bronso", 300, 60, 120, 100], [13, 3, "Vernius", 60, 80, -300, 90],
 ];
-const TEAMS = [
+const ALL_TEAMS = [
   // `colour` is a byte of the game's own that is not the colour shown: the alliance is.
   { slot: 0, name: "Fremen", colour: 3, alliance: 1 },
   { slot: 1, name: "Harkonnen", colour: 2, alliance: 0 },
+  { slot: 2, name: "Corrino", colour: 1, alliance: 2 },
+  { slot: 3, name: "Ordos", colour: 0, alliance: 3 },
 ];
 
 // weapons.icons (src/oasis/rpc/weapons.cpp): plain coloured tiles of ours stand for the game's pictures. With
@@ -106,7 +110,8 @@ function defaultArsenal() {
   return { weapons, icons };
 }
 
-export async function startFakeOasis({ log = () => {}, steam = null, me = "" } = {}) {
+/** `teams`: 4 gives a local match the teams it was asked for (protocol section 15); else there are always the same two. */
+export async function startFakeOasis({ log = () => {}, steam = null, me = "", teams: most = 2 } = {}) {
   const clients = new Set();
   const game = {
     landsraad: null,   // fakeLandsraad(): the plugin's AI tab; null: not installed (unknown methods)
@@ -123,7 +128,9 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     peopleMax: 4,      // phone teams in one local match (protocol section 15); 0: a game and a Mentat that know one
     answerDelayMs: 0,
     land: null,
+    turns: new Map(),  // whose each turn was: key -> team slot
   };
+  let TEAMS = ALL_TEAMS.slice(0, 2), WORMS = ALL_WORMS.filter((w) => w[1] < 2);
   let serial = 7, inMatch = false;
   let phones = [PHONE_TEAM], results = {};   // the teams played from phones, and the last result of each
   let cur = null, last = null, pending = {}, turnsStarted = 0, turnMs = 120_000, playStarted = 0, timers = [];
@@ -273,7 +280,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       if (cur.answer) return { ok: cur.answer === p.level, code: "duplicate" };
       if (cur.phase !== "ordering") return no("too_late");
       cur.answer = p.level;
-      game.answers.push({ turn: p.turn, level: p.level });
+      game.answers.push({ turn: p.turn, level: p.level, ...(phones.length > 1 ? { team: cur.team } : {}) });
       log(`answer ${p.level}`);
       return { ok: true, code: "ok" };
     },
@@ -385,17 +392,20 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     if (p.map && !l.maps.some((m) => m.id === p.map)) return bad("bad_map");
     const people = game.peopleMax ? p.people?.length ?? 1 : 1;
     if (people > game.peopleMax && game.peopleMax || people + p.opponents > 4 || people + p.opponents < 2) return bad("bad_request");
-    if (people > TEAMS.length) throw new Error("the fake has two teams");
+    if (people > most) throw new Error("the fake has two teams");
     if (inMatch && p.replace === undefined) return bad("in_match");
     if (inMatch && p.replace !== localMatch()) return bad("changed");
     l.starts.push(p);
     if (inMatch) game.endMatch();
-    return op("start", l.startMs, () => { l.ours = true; game.startMatch(people); game.nextTurn(); });
+    return op("start", l.startMs, () => { l.ours = true; game.startMatch(people, p.opponents); game.nextTurn(); });
   };
 
   /** `people`: how many of the teams, from the first, are played from a phone. */
-  game.startMatch = (people = 1) => {
+  game.startMatch = (people = 1, opponents = 1) => {
     clearTimers();
+    const n = most > 2 ? people + opponents : 2;
+    TEAMS = ALL_TEAMS.slice(0, n);
+    WORMS = ALL_WORMS.filter((w) => w[1] < n);
     phones = TEAMS.slice(0, people).map((t) => t.slot);
     results = {};
     inMatch = true;
@@ -406,20 +416,24 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     turnsStarted = 0;
     playStarted = 0;
   };
-  /** The next turn of the match: the two teams take turns, the first phone's team first. */
+  /** The next turn of the match: the teams take turns, the first phone's team first. */
   game.nextTurn = ({ length = 120_000, actMs = 2500 } = {}) => {
     clearTimers();
     turnMs = length;
     playStarted = 0;
     const index = ++turnsStarted;
-    const team = index % 2 === 1 ? 0 : 1, yours = phones.includes(team);
-    cur = { key: `${serial}:${index}`, index, team, worm: team ? 4 : 0, yours, phase: yours ? "ordering" : "waiting" };
+    const team = (index - 1) % TEAMS.length, yours = phones.includes(team);
+    cur = { key: `${serial}:${index}`, index, team, worm: team * 4, yours, phase: yours ? "ordering" : "waiting" };
+    game.turns.set(cur.key, team);
     if (yours) playPhoneTurn(cur, actMs);
     else {
       publishTurn();
       later(500, () => { playStarted = Date.now(); });
     }
   };
+  game.turn = () => cur;
+  game.serial = () => serial;
+  game.inMatch = () => inMatch;
   // ------------------------------------------------------------ the `entities` and `explosions` channels
   const vec = (x, y, z) => ({ x, y, z });
   const entity = (handle, kind, label, pos, at) => ({ handle, object: 1, vtable: 1, kind, type: `${kind}LogicEntity`, label, pos, vel: vec(0, 0, 0), ...(at ? { at } : {}) });

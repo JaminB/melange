@@ -49,6 +49,15 @@ export async function endpoint(key: string): Promise<string | null> {
   }
 }
 
+/** Nothing on this phone is to be rung any more: the browser's address ends, wherever it was kept. */
+export async function unsubscribe() {
+  try {
+    await (await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription())?.unsubscribe();
+  } catch {
+    /* there was none */
+  }
+}
+
 /** The app is on the screen: the nudge has done its job. */
 export async function clearNudges() {
   try {

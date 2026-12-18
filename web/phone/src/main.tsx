@@ -10,13 +10,14 @@ import { RelayTransport } from "./app/relay";
 import { parseLink } from "./proto/link";
 import { Session } from "./app/session";
 import { startJuice } from "./juice/Juice";
-import { clearNudges, endpoint, notifyState } from "./app/push";
+import { clearNudges, endpoint, notifyState, unsubscribe } from "./app/push";
 import { idbStore } from "./app/store";
 import { App } from "./ui/App";
+import { JoinAsk } from "./ui/Guest";
 import { joinInvite } from "./ui/Friends";
 import { Install, needsInstall } from "./ui/Install";
 import { forgetVisitNotes, setVisiting } from "./app/keep";
-import { holds, setStaying, sideFor, staying, type Visit } from "./app/visit";
+import { holds, markScanned, setStaying, sideFor, staying, type Visit, wasScanned } from "./app/visit";
 import type { Saved } from "./app/store";
 
 /** Loads the app again, on whichever side fits; `hash`: a code or a tapped invite it is to open with. */
@@ -56,7 +57,15 @@ const ownStore = idbStore(), visitStore = idbStore(VISIT);
 /** A database that does not answer must not keep the app from opening. */
 const look = (s: typeof ownStore) => Promise.race<Saved>([s.load().catch(() => ({})), new Promise((ok) => setTimeout(() => ok({}), 2000))]);
 
-const code = takeCode(), join = takeJoin();
+const hashOf = (link: string) => `#${link.trim().split("#")[1]}`;
+/** Loads the app again with a code the player scanned, or said yes to. */
+const follow = (link: string) => { markScanned(hashOf(link)); reopen(hashOf(link)); };
+
+const opened = takeCode(), join = takeJoin();
+const scanned = wasScanned(opened ? hashOf(opened) : "");
+/** A guest's link that waits for a yes: until then nothing is connected to, changed or put away. */
+const asks = opened && guestCode(opened) && !scanned ? opened : undefined;
+const code = asks ? undefined : opened;
 const [own, away] = await Promise.all([look(ownStore), look(visitStore)]);
 // On an iPhone the browser and the installed app keep separate storage, and a code works once: the browser only explains
 // how to install, and leaves the code unused for the installed app. A guest needs nothing installed.
@@ -74,7 +83,7 @@ const session = new Session({
   store: visiting ? visitStore : ownStore,
   icons: visiting ? visitIcons : idbValue<Kept>("weapon-icons"),
   ...(visiting ? { guest: true } : { localOptions: idbValue<unknown>("local-options") }),
-  reroute: (link) => reopen(`#${link.trim().split("#")[1]}`),
+  reroute: follow,
   transport: (room, token) => new RelayTransport({ url: __RELAY_URL__, room, token }),
   app: __BUILD__,
   peer: () => rtcPeer(__STUN__),
@@ -84,15 +93,20 @@ const visit: Visit | null = visiting ? {
   own: holds(own),
   back: () => { setStaying(true); reopen(); },
   end: () => {
+    session.quiet();
     session.stop();
     setStaying(false);
-    void Promise.allSettled([visitStore.save({}), visitIcons.save(undefined)]).then(() => { forgetVisitNotes(); reopen(); });
+    // The phone's own PC rings at the same address: it ends only when there is none.
+    void Promise.allSettled([visitStore.save({}), visitIcons.save(undefined), holds(own) ? null : unsubscribe()]).then(() => { forgetVisitNotes(); reopen(); });
   },
 } : null;
 const toVisit = !visiting && holds(away) ? () => { setStaying(false); reopen(); } : undefined;
 
 const root = document.getElementById("app")!;
-if (install) render(<Install />, root);
+if (asks) {
+  const to = parseLink(asks), was = away.paired ?? away.pending;
+  render(<main><JoinAsk own={holds(own)} replaces={!!was && to.ok && was.h !== to.link.h} yes={() => follow(asks)} no={() => reopen()} /></main>, root);
+} else if (install) render(<Install />, root);
 else {
   render(<App session={session} inbox={inbox} visit={visit} toVisit={toVisit} />, root);
   startJuice(session, inbox ?? undefined);
@@ -110,11 +124,9 @@ else {
 addEventListener("hashchange", () => {
   const link = takeCode();
   if (!link) return;
-  if (install) {
-    if (guestCode(link)) reopen(`#${link.split("#")[1]}`);
-    return;
-  }
-  if (inbox && isCode(link) && !guestCode(link)) void inbox.clear();
+  if (guestCode(link) || asks) return reopen(hashOf(link));   // (and asks first)
+  if (install) return;
+  if (inbox && isCode(link)) void inbox.clear();
   void session.pair(link);
 });
 addEventListener("online", () => session.wake());
@@ -165,11 +177,12 @@ const seen = () => {
 };
 seen();
 
-// The screen stays on while a match is being played, and while a code for another player is up.
+// The screen stays on while a match is being played, while a code for another player is up, and for a guest between matches
+// too: one whose phone went to sleep would not be in the next one.
 let lock: WakeLockSentinel | null = null;
 let asking = false;
 async function keepAwake() {
-  const want = session.view.link === "ready" && (session.view.status?.game === "match" || !!session.view.seats?.code) && document.visibilityState === "visible";
+  const want = session.view.link === "ready" && (session.view.status?.game === "match" || session.asGuest || !!session.view.seats?.code) && document.visibilityState === "visible";
   if (asking) return;
   asking = true;
   try {

@@ -103,9 +103,16 @@ bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
             continue;
         one.seat = static_cast<int>(seat->number);
         one.name = str(o, "name");
+        if (const json::Value* n = o.Get("number"); n && n->IsInteger() && n->number >= 2 && n->number <= 4) one.number = static_cast<int>(n->number);
         one.keys.helper = owner.helper;
         if (g.next <= one.seat) g.next = one.seat % kMaxSeat + 1;
         g.list.push_back(std::move(one));
+    }
+    const json::Value* out_ = v.Get("revoked");
+    for (size_t i = 0; out_ && out_->IsArray() && i < out_->items.size() && g.revoked.size() < kMaxRevoked; ++i) {
+        Revoked r;
+        const json::Value& o = out_->items[i];
+        if (crypto::UnB64(str(o, "room"), &r.room) && r.room.size() == 16 && crypto::UnB64(str(o, "host"), &r.host) && r.host.size() == 32) g.revoked.push_back(std::move(r));
     }
     g.match = str(v, "match");
     g.players = SeatsOf(v.Get("players"));
@@ -118,14 +125,16 @@ bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
 }
 
 bool SaveGuests(const std::wstring& dir, const Keys& owner, const Guests& g) {
-    if (g.list.empty()) return DeleteFileW(GuestsFile(dir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
+    if (g.list.empty() && g.revoked.empty()) return DeleteFileW(GuestsFile(dir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
     MakeDirs(dir);
     jsonmini::Arr list;
     for (const Guest& one : g.list)
-        list.Raw(jsonmini::Obj().Int("seat", one.seat).Str("name", one.name).Str("room", crypto::B64(one.keys.room)).Str("host", crypto::B64(one.keys.host))
+        list.Raw(jsonmini::Obj().Int("seat", one.seat).Int("number", one.number).Str("name", one.name).Str("room", crypto::B64(one.keys.room)).Str("host", crypto::B64(one.keys.host))
                      .Str("join", crypto::B64(one.keys.join)).Str("device", crypto::B64(one.keys.device)).End());
+    jsonmini::Arr revoked;
+    for (const Revoked& r : g.revoked) revoked.Raw(jsonmini::Obj().Str("room", crypto::B64(r.room)).Str("host", crypto::B64(r.host)).End());
     const std::string text = jsonmini::Obj().Str("owner", OwnerMark(owner)).Int("next", g.next).Raw("guests", list.End()).Str("match", g.match)
-                                 .Raw("players", Seats(g.players)).Bool("starting", g.starting).Str("over", g.over).Raw("waiting", Seats(g.waiting)).End();
+                                 .Raw("players", Seats(g.players)).Bool("starting", g.starting).Str("over", g.over).Raw("waiting", Seats(g.waiting)).Raw("revoked", revoked.End()).End();
     std::string blob;
     return crypto::Protect(text, &blob) && WriteAtomic(GuestsFile(dir), blob) == 0;
 }

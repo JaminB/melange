@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { forgetVisitNotes, keptAs, setVisiting } from "../../src/app/keep";
-import { choose, DEFAULTS, fit, keepPlays, opponentChoices, picksWords, playersOf, seatWords, setPlays, sizes } from "../../src/app/localPicks";
+import { choose, DEFAULTS, fit, keepPlays, missing, missingWords, opponentChoices, picksWords, playersOf, seatWords, setPlays, sizes } from "../../src/app/localPicks";
 import { MatchLog } from "../../src/app/match";
 import * as M from "../../src/app/messages";
 import { Session, type SessionOptions } from "../../src/app/session";
@@ -20,29 +20,31 @@ import * as R from "../../../../tests/fixtures/phone/reference.mjs";
 
 const QR = Array.from({ length: 21 }, (_, i) => (i % 2 ? "01".repeat(11).slice(0, 21) : "1".repeat(21)));
 const linkOf = (helper: { identity: { pub: Buffer }; secret: Buffer }, guest = true) =>
-  `https://app.example/#p=1&r=${R.b64(R.random(16))}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(R.random(16))}${guest ? "&g=1" : ""}`;
+  `https://app.example/#p=${guest ? 2 : 1}&r=${R.b64(R.random(16))}&h=${R.b64(helper.identity.pub)}&s=${R.b64(helper.secret)}&j=${R.b64(R.random(16))}${guest ? "&g=1" : ""}`;
 const other = { identity: R.keypair(), secret: R.random(16) };
 
-test("links: only g=1 is a guest's", () => {
+test("links: p=2 with g=1 is a guest's, p=1 without g the own PC's, and nothing else is a code", () => {
   const guest = parseLink(linkOf(other)), own = parseLink(linkOf(other, false));
   assert.ok(guest.ok && guest.guest);
   assert.ok(own.ok && !own.guest);
-  const odd = parseLink(`${linkOf(other, false)}&g=2`);
-  assert.ok(odd.ok && !odd.guest);
+  const both = linkOf(other, false), why = (l: string) => { const p = parseLink(l); return p.ok ? "ok" : p.why; };
+  for (const g of ["g=1", "g=2", "g="]) assert.equal(why(`${both}&${g}`), "not-a-code", g);
+  const two = both.replace("#p=1", "#p=2");
+  for (const l of [two, `${two}&g=2`, `${two}&g=`, linkOf(other).replace("#p=2", "#p=3")]) assert.equal(why(l), "newer", l);
 });
 
 test("seats: checked and cleaned; a code that is not a guest's link is never shown", () => {
   const link = linkOf(other), code = { link, qr: QR, msLeft: 300_000 };
   for (const bad of [{}, { can: true }, { can: "yes", list: [] }, { can: true, list: "x" }]) assert.equal(M.seats(bad, 0), null, JSON.stringify(bad));
-  const s = M.seats({ can: true, max: 99, code, list: [{ seat: 1, name: " Sam\u202e\n ", online: true, playing: 1 }, { seat: 1, name: "twice" }, { seat: "2" }, { seat: -1 }, null, { seat: 2, name: "A".repeat(40) }] }, 5)!;
-  assert.deepEqual(s.list, [{ seat: 1, name: "Sam", online: true, playing: false }, { seat: 2, name: "A".repeat(16), online: false, playing: false }]);
+  const s = M.seats({ can: true, max: 99, code, list: [{ seat: 1, name: " Sam\u202e\n ", label: "Sam\u202e 2", online: true, playing: 1 }, { seat: 1, name: "twice" }, { seat: "2" }, { seat: -1 }, null, { seat: 2, name: "A".repeat(40) }] }, 5)!;
+  assert.deepEqual(s.list, [{ seat: 1, name: "Sam", label: "Sam 2", online: true, playing: false }, { seat: 2, name: "A".repeat(16), label: "", online: false, playing: false }]);
   assert.equal(s.max, 3);
   assert.deepEqual(s.code, { link, qr: QR, msLeft: 300_000, at: 5 });
   const only = (c: object) => M.seats({ can: true, list: [], code: { ...code, ...c } }, 0)!.code;
   for (const bad of [{ link: linkOf(other, false) }, { link: `javascript:alert(1)#${link.split("#")[1]}` }, { link: "https://x.example/" }, { link: 5 }, { msLeft: 0 }, { msLeft: "x" }]) assert.equal(only(bad), null, JSON.stringify(bad));
   for (const qr of [null, QR.slice(1), [...QR.slice(1), "2".repeat(21)], Array(23).fill("1".repeat(23)), Array(500).fill("1".repeat(500))]) assert.deepEqual(only({ qr })!.qr, [], "no code to draw, but still a link");
   assert.equal(M.guest({}), null);
-  assert.deepEqual(M.guest({ seat: 2, name: 7, playing: "x" }), { seat: 2, name: "", playing: false, match: false });
+  assert.deepEqual(M.guest({ seat: 2, name: 7, playing: "x" }), { seat: 2, name: "", label: "", playing: false, match: false });
 });
 
 test("the match fits the people: two to four teams, and playing alone is as before", () => {
@@ -67,7 +69,7 @@ test("the match fits the people: two to four teams, and playing alone is as befo
 });
 
 test("who plays: everybody connected, unless unticked; nobody on a PC that cannot", () => {
-  const list = [{ seat: 1, name: "Sam", online: true, playing: false }, { seat: 2, name: "", online: false, playing: false }, { seat: 4, name: "Mia", online: true, playing: false }];
+  const list = [{ seat: 1, name: "Sam", label: "", online: true, playing: false }, { seat: 2, name: "", label: "", online: false, playing: false }, { seat: 4, name: "Mia", label: "Mia 2", online: true, playing: false }];
   const seats = { can: true, max: 3, list, code: null };
   assert.deepEqual(playersOf(seats).map((s) => s.seat), [1, 4]);
   setPlays(1, false);
@@ -78,7 +80,17 @@ test("who plays: everybody connected, unless unticked; nobody on a PC that canno
   assert.deepEqual(playersOf(seats).map((s) => s.seat), [1, 4], "a new player with an old one's number plays");
   assert.deepEqual(playersOf({ ...seats, can: false }), []);
   assert.deepEqual(playersOf(null), []);
-  assert.equal(seatWords(list[1]!, list), "Player 3");
+  assert.equal(seatWords(list[1]!, list), "Player 3", "a PC that sends no label");
+  assert.equal(seatWords(list[2]!, list), "Mia 2", "as the PC calls them");
+  assert.equal(seatWords({ ...list[1]!, label: "Player 7" }, list), "Player 7");
+  // The same again: who of the last match is not there.
+  const party = [{ seat: 1, name: "Sam" }, { seat: 2, name: "Player 3" }, { seat: 9, name: "Zoe" }];
+  assert.deepEqual(missing(party, seats), ["Player 3", "Zoe"]);
+  assert.deepEqual(missing(party.slice(0, 1), seats), []);
+  assert.deepEqual(missing([{ seat: 9, name: "Sam" }], seats), [], "Sam left and came in again: another seat, and not missing");
+  assert.deepEqual(missing(party, null), [], "a PC that knows no guests");
+  assert.equal(missingWords(["Sam"]), "Sam isn't connected. Start without them?");
+  assert.equal(missingWords(["Sam", "Zoe"]), "Sam and Zoe aren't connected. Start without them?");
 });
 
 test("which side opens", () => {
@@ -260,6 +272,73 @@ test("guest: scanning a second code at the PC they are at takes no second seat; 
   const p = parseLink(link);
   assert.equal(seen[1], p.ok && p.link.r);
   again.session.stop();
+});
+
+test("notifications: an address goes only to a PC that has proved itself, and is taken back when it is left", async () => {
+  type Said = { room: string; t: string; sub?: { endpoint: string } | null };
+  const said: Said[] = [], ends: TransportEvents[] = [];
+  const pc = () => createHelper({ actMs: 5, send: (f: Buffer) => queueMicrotask(() => ends.at(-1)?.frame(new Uint8Array(f) as Bytes)) });
+  let helper = pc();
+  const pushes = () => said.filter((m) => m.t === "push");
+  const make = (guest: boolean) => new Session({
+    store: memoryStore(), app: "test", resendMs: 20, helloRetryMs: 50, guest,
+    transport: (room): Transport => ({
+      start: (e) => { ends.push(e); queueMicrotask(() => e.joined?.("KEY")); },   // in the room, with nobody there yet
+      send: (f) => queueMicrotask(() => helper.receive(f)), control: (m) => void said.push({ room, ...(m as object) } as Said), wake: () => {}, stop: () => {},
+    }),
+  });
+  for (const guest of [false, true]) {
+    said.length = 0;
+    helper = pc();
+    const s = make(guest), link = linkOf(helper, guest), p = parseLink(link), room = p.ok && p.link.r;
+    await s.start(link);
+    await until(() => s.view.pushKey, "the relay's key");
+    s.setPush("https://push.example/me");
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(pushes(), [], "a room anybody may have made is told nothing");
+    ends.at(-1)!.up();
+    await until(() => s.view.status, "a synced session");
+    assert.deepEqual(pushes(), [{ room, t: "push", sub: { endpoint: "https://push.example/me" } }], guest ? "a visit" : "the own PC");
+    if (guest) {
+      void s.leaveSeat(20);
+      s.setPush("https://push.example/me");
+    } else await s.pair(linkOf(other, false));
+    assert.deepEqual(pushes().slice(1), [{ room, t: "push", sub: null }], "taken back, in the room that had it, and not given again");
+    s.stop();
+  }
+});
+
+test("guest: what goes wrong is the first player's to see to, never \"your PC\"", async () => {
+  const { helper, session: s, got } = rig({ guest: true, warmWaitMs: 40 });
+  await s.start(linkOf(helper));
+  await until(() => s.view.status, "in");
+  helper.push({ type: "guest", seat: 1, name: "", label: "Player 2", playing: false, match: false });
+  await until(() => s.view.guest, "the guest's own");
+  assert.equal(s.view.guest!.label, "Player 2");
+  assert.ok(s.giveName("Sam"));
+  await until(() => got("seat.name").length, "the name");
+  helper.push({ type: "ack", re: got("seat.name")[0].id, ok: false, code: "too_soon", message: "" });
+  await until(() => s.view.seatAsk?.ok === false, "the refusal");
+  assert.match(s.view.seatAsk!.text, /Wait a few seconds/);
+  const told = Object.entries(T).filter(([k, v]) => k.startsWith("GUEST_") && typeof v === "string");
+  assert.ok(told.length >= 8);
+  for (const [k, v] of told) assert.doesNotMatch(v as string, /your PC|Connect phone/i, k);
+  for (const code of ["old_game"]) for (const text of [T.seatText(code), T.localText(code)]) assert.match(text, /Melange and its Mentat plugin/);
+  s.stop();
+});
+
+test("guest: an order a newer one took the place of, and a picture refused outside a local match, are nothing to hear of", async () => {
+  const { helper, session: s } = rig();
+  await s.start(linkOf(helper, false));
+  await until(() => s.view.options && s.view.turn?.yours, "an own turn");
+  const o = s.view.options!.weapons.find((w) => w.targets.length)!;
+  assert.ok(s.sendOrder(null, o.id, o.targets[0]!));
+  helper.push({ type: "ack", re: s.view.order!.id, ok: false, code: "replaced", message: "Your newer order counts." });
+  await until(() => !s.view.order, "the order to be dropped without a word");
+  s.stop();
+  assert.equal(M.noVideo(true, { on: false, why: "off" }), true);
+  for (const v of [null, { on: true, why: "ok" }, { on: false, why: "failed" }, { on: false }]) assert.equal(M.noVideo(true, v), false);
+  assert.equal(M.noVideo(false, { on: false, why: "off" }), false, "the owner is told as before");
 });
 
 test("guest: leaving waits for the PC, but not for ever", async () => {

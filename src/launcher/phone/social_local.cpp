@@ -161,8 +161,8 @@ std::string Social::LocalStart(const json::Value& m, const Party& party) {
     if (InLobby()) return "in_lobby";
     // An older game would start the match for the owner alone.
     if (people > 1 && peopleMax_ < 0) ReadPeople();
-    if (people > 1 && peopleMax_ >= 0 && peopleMax_ < people) return "old_game";
-    if (people > 1 && peopleMax_ < 0) {   // still loading: asked again
+    if (people > 1 && Seats() >= 0 && Seats() < people) return "old_game";
+    if (people > 1 && Seats() < 0) {   // still loading: asked again
         accept();
         return "ok";
     }
@@ -229,11 +229,11 @@ void Social::LocalAdvance() {
     if (!localGoal_.tried) localGoal_.tried = now;
     if (localGoal_.people > 1) {
         if (peopleMax_ < 0) ReadPeople();
-        if (peopleMax_ < 0) {
+        if (Seats() < 0) {
             if (now - localGoal_.tried >= static_cast<uint64_t>(t_.joinMs)) LocalFailed(WordsFor("failed"));
             return;
         }
-        if (peopleMax_ < localGoal_.people) return LocalFailed(WordsFor("old_game"));
+        if (Seats() < localGoal_.people) return LocalFailed(WordsFor("old_game"));
     }
     const std::string code = LocalCall("local.start", localGoal_.params, &localGoal_.seq);
     localAt_ = 0;

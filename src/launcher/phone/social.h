@@ -38,6 +38,8 @@ struct SocialIo {
     // seen; `local` gets what was read with the count as it was before the read, so old news is known for what it is.
     std::function<uint64_t()> matches;
     std::function<void(const LocalNews&)> local;
+    // Whether the game's Mentat knows several phones: -1 not known yet, 0 no, 1 yes.
+    std::function<int()> mentat;
     // A start was accepted: its players beside the owner, and the match that was on. Or (started false) it came to nothing.
     std::function<void(bool started, const std::vector<int>& seats, const std::string& over)> players;
 };
@@ -279,6 +281,7 @@ private:
     uint64_t localAt_ = 0, localOptionsAt_ = 0, peopleAt_ = 0;
     bool guestsPlay_ = false;
     int peopleMax_ = -1;
+    int Seats() const { return peopleMax_ < 0 || !io_.mentat ? peopleMax_ : io_.mentat() < 0 ? -1 : io_.mentat() ? peopleMax_ : 1; }   // how many may play
 };
 
 // Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
