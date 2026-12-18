@@ -164,7 +164,7 @@ Phone to helper:
 | Type | Fields |
 | --- | --- |
 | `sync` | `app` (app version). Answered by `status`, `state`, `turn`, `options`, then `puzzle` or `graded`, then `result`, as they apply, and the whole `terrain` when there is one. |
-| `order` | `id`, `turn`, `dest` `[x,y,z]` or null, `weapon`, `target` (worm id); with `stops` in `options` also `stops` `[[x,y,z], …]` (at most 3) and `fire` (below) |
+| `order` | `id`, `turn`, `dest` `[x,y,z]` or null, `weapon`, `target` (worm id); with `stops` in `options` also `stops` `[[x,y,z], …]` (at most 3) and `fire` (below); with `hide` in `options` also `hide` `[x,y,z]` (below) |
 | `answer` | `id`, `turn`, `uci`, `at` (when the player tapped, in the PC's clock; left out while the phone does not know it) |
 | `game` | `id`, `action` `"start"\|"restart"`, `rev` (from the last `game`); `restart` also `"confirm": true` (section 10) |
 | `ping` | `t` (the phone's clock, ms). Answered by `pong`. No `id`, no `ack`. |
@@ -181,7 +181,7 @@ Helper to phone:
 | `game` | `state` `"closed"\|"starting"\|"running"\|"unresponsive"\|"crashed"`, `rev`, `canStart`, `canRestart`, `match`, `online`, `note` (section 10) |
 | `state` | `teams` `[{"id","name","colour","active","yours"}]`, `worms` `[{"id","team","name","pos":[x,y,z],"hp","active"}]`, `water`, `wind` `{"speed","dir"}` (below) |
 | `turn` | `turn`, `phase` `"waiting"\|"ordering"\|"acting"\|"done"`, `yours` bool, `msLeft` |
-| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below) |
+| `options` | `turn`, `worm`, `ready` bool, `weapons`: `[{"id","name","ammo","targets":[wormId],"here":[wormId]}]`, `stops` (both `here` and `stops` may be left out), and from a game that finds shots `finds`, `searched` and per weapon `walk`, `walkLevel`, `none` (all below); from a game that says, `reach` and per weapon `blast` (the map's rings, below), and `hide` true (an attack order may say where to hide after the shot) |
 | `puzzle` | `turn`, `puzzle` id, `fen`, `moves` (legal moves, UCI), `msLeft` |
 | `graded` | `turn`, `level` 0..6 (0 is "below zero", section 6), and when the player's own answer earned it `best` (the best move of the puzzle, UCI) and `gave` (the points that answer gave up, rounded, 0..100): both or neither, never before the answer (below) |
 | `warmup` | `re` (the request's `id`), `puzzle`, `fen`, `moves`: a practice puzzle, with no `turn` and no time limit (section 7) |
@@ -189,7 +189,7 @@ Helper to phone:
 | `terrain` | `map`, `rev`, `cols`, `rows`, `cell`, `x0`, `z0`, `base`, `step`, `from`, `data` (below) |
 | `things` | `items`: `[{"id","kind":"shot"\|"mine"\|"crate","pos":[x,y,z]}]`, every one there is now (below) |
 | `boom` | `pos` `[x,y,z]`, `radius`: an explosion, once, as it happens |
-| `result` | `turn`, `level` 0..6, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why` (below) |
+| `result` | `turn`, `level` 0..6, `arrived` bool, `fired` bool, `weapon`, `reason`, and when they apply `move`, `stops`, `crates`, `health`, `gained`, `target`, `closer`, `asked`, `why`, `hid` (below) |
 | `ack` | `re`, `ok`, `code`, `message` |
 | `weapons` | `list` `[{"id","name","icon"?}]`: every weapon's panel name and picture hash (section 12) |
 | `icon` | `hash`, `png`: one picture (section 12) |
@@ -217,6 +217,17 @@ Helper to phone:
   hit nobody is grey, says "can't reach" and cannot be chosen, as long as another can hit somebody and no stop is placed.
   The defaults prefer a pair in `here`, then one in `walk` (the last weapon used, else the Bazooka, else the first). The
   words under the target say what will happen. From a game without `finds` they still say that the turn would be skipped.
+
+**The map's rings.** Drawn from what the game says, and only then; an older game or helper leaves both out, and nothing is
+drawn.
+
+- `reach`: six numbers, the walk limit of levels 1 to 6 (section 6), in game units. The app draws faint rings round the
+  worm for levels 1, 3 and 6, labelled "at best": a walk is measured along the ground and round what is in the way, so a
+  straight line is the most it can come to. The helper passes all six or none.
+- `blast` (per weapon): the radius of the weapon's one blast, in whole game units, from the game's own numbers. Only for a
+  weapon whose shell goes off once (a grenade, a bazooka, dynamite, a homing missile): never for a gun, a blow, bomblets
+  or an airstrike, whose harm is not one ring. The app circles the chosen target with it and names the other worms inside
+  ("could also catch"), its own team's marked. Distances are from where the worms stand, without walls or ground in between.
 
 **What is fired.** An attack order is one weapon at one target, searched again where the worm ends up, at the answer's
 level. Without `finds` (an older Mentat), the turn is skipped when there is no such shot. With it, the first of these that
@@ -265,6 +276,21 @@ player chooses; leaving out a weapon does not mean it.
   weapon or the target is not the one ordered, `reason` is `fallback_shot`, `asked` is what was ordered
   (`{"weapon","target"}`) and `why` one of `"reach"` (no shot at it), `"own"` (only shots that hurt the worm's own side) and
   `"gone"` (the enemy had died, or the weapon was used up). A `fallback_shot` without `asked` is an older Mentat's.
+
+### Then hide here
+
+An attack order may name one more point, `hide`: where the worm runs to **after its shot**, instead of a retreat of its
+own choosing. It is offered only when `options.hide` is true (Mentat says so and the helper passes it on); an older game
+or helper never gets one, and an older Mentat would ignore it.
+
+- The walk there follows the rules of every phone walk (no water, no drop that hurts, nowhere near a landmine). It is
+  planned as the shot is fired and walked in the game's retreat time: the worm goes **as far as is safe and the clock
+  allows**. The level's walk limit applies afresh, but the retreat clock ends it long before that.
+- A move only has no shot: its `hide` is left out by the helper and by Mentat. A turn below zero (level 0) never walks and
+  never hides.
+- `result.hid`: true when the worm got to the point, false when it did not (stopped short, or never fired). Left out when
+  no point was asked for, below zero, and by an older game: the app then says nothing about hiding. For false it says
+  the worm got "as far as it could".
 
 ### Deadline and delivery
 
@@ -380,7 +406,7 @@ validated fields; nothing from the phone is forwarded verbatim.
 | --- | --- | --- |
 | `mod.mentat.state` | `{}` | `{"v":1,"turn":T,"phase","yours","msLeft","team","worm","order":{…},"level":n,"result":{…}}` (`level` 0..6); what there is none of is left out |
 | `mod.mentat.options` | `{"turn"}` | the `options` message body |
-| `mod.mentat.order` | `{"turn","dest","weapon","target"}`, and when used `"stops"`, `"fire":false` | `{"ok":bool,"code"}` |
+| `mod.mentat.order` | `{"turn","dest","weapon","target"}`, and when used `"stops"`, `"fire":false`, `"hide"` | `{"ok":bool,"code"}` |
 | `mod.mentat.answer` | `{"turn","level"}` (`level` 0..6; an older Mentat refuses 0 with `bad_level`) | `{"ok":bool,"code"}` |
 | `weapons.icons` | `{}` or `{"want":[hash,…]}` (at most 16) | `{"ready","weapons":[{"id","name","icon"?}]}` or `{"ready","icons":[{"hash","png"}]}` (docs/oasis.md "Weapon icons") |
 | `mod.mentat.terrain` | `{"map","have"}` | `{"ready":false}`, else `{"ready":true,"map","rev","cols","rows","cell","x0","z0","base","step"}`, with `from` and `data` when there is something newer |

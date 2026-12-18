@@ -36,7 +36,7 @@ public:
     Status Terrain(const std::string& map, long long have, json::Value* out) override;
     Status Weapons(const std::string& params, json::Value* out) override;
     Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
-                  const std::string& stopsJson, bool fire) override;
+                  const std::string& stopsJson, bool fire, const std::string& hideJson) override;
     Command Answer(const std::string& turn, int level) override;
 
     // Sections 11 and 13: one of the eight lobby and friend methods or Landsraad's four, and no other. NoMentat: the game has no such method.

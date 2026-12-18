@@ -37,9 +37,10 @@ public:
         return Status::NoMentat;
     }
     // destJson: "null" or "[x,y,z]"; weaponJson and targetJson: the values the game itself offered, "null" for a move only.
-    // stopsJson: "" or "[[x,y,z],...]". fire false: a move only, which the game never ends with a shot.
+    // stopsJson: "" or "[[x,y,z],...]". fire false: a move only, which the game never ends with a shot. hideJson: "" or
+    // "[x,y,z]", where the worm runs to after its shot.
     virtual Command Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
-                          const std::string& stopsJson, bool fire) = 0;
+                          const std::string& stopsJson, bool fire, const std::string& hideJson) = 0;
     virtual Command Answer(const std::string& turn, int level) = 0;
 };
 
@@ -171,6 +172,7 @@ private:
     std::string turn_, phase_, team_;
     bool yours_ = false, optionsReady_ = false, hasLevel_ = false;
     int stops_ = 0;   // how many stops an order may hold; 0: the game's Mentat knows neither stops nor a move only
+    bool hides_ = false;   // the game's Mentat takes where to hide after the shot
     long long msLeft_ = 0, turnMs_ = 0;   // turnMs_: the match's turn length, from the `state` channel
     uint64_t msLeftAt_ = 0, stateSentAt_ = 0, optionsAt_ = 0;
     std::string pendingState_, optionsTurn_, resultTurn_;

@@ -42,6 +42,9 @@ constexpr int kMaxSide = 168;   // cells of the terrain grid each way: a full on
 constexpr size_t kMaxThings = 96, kBlastsASecond = 8;
 constexpr double kDeep = 20;    // this far under the water, a thing is not on the screen
 constexpr int kMaxStops = 3;
+// The map's rings: one walk limit for each of the 6 levels, and a weapon's blast, in game units.
+constexpr size_t kLevels = 6;
+constexpr double kMaxReach = 5000, kMaxBlast = 1000;
 // Weapon pictures (section 12): a relay takes 30 messages a second from the helper and everything else has to fit too.
 constexpr double kIconsASecond = 8, kIconBurst = 24;
 constexpr size_t kMaxWeapons = 128, kMaxWant = 8, kMaxIconQueue = 128, kMaxIconsKept = 256;
@@ -160,6 +163,7 @@ void Brain::SetConnected(bool connected) {
         pendingState_.clear();
         weapons_.clear();
         stops_ = 0;
+        hides_ = false;
         terrain_ = {};
         thingsMsg_.clear();
         pendingThings_.clear();
@@ -190,6 +194,7 @@ void Brain::ClearMatch() {
     rounds_.clear();
     weapons_.clear();
     stops_ = 0;
+    hides_ = false;
     turn_.clear();
     phase_.clear();
     team_.clear();
@@ -420,6 +425,8 @@ void Brain::OnResult(const json::Value& r, const std::string& fallbackTurn) {
     // What was shot at, whether it walked to get the shot, and what was asked for when something else was used.
     if (const std::string target = Scalar(r.Get("target")); !target.empty()) o.Raw("target", target);
     if (Flag(r, "closer")) o.Bool("closer", true);
+    // Whether the worm got to where it was told to hide after the shot: only from a game that took such an order.
+    if (const json::Value* h = r.Get("hid"); h && h->IsBool()) o.Bool("hid", h->boolean);
     if (const json::Value* a = r.Get("asked"); a && a->IsObject()) {
         jm::Obj asked;
         for (const char* k : {"weapon", "target"})
@@ -505,6 +512,8 @@ void Brain::OnOptions(const json::Value& o) {
                 entry.Raw(k, some.End());
                 if (walk) entry.Raw("walkLevel", level.End());
             }
+            // The radius of its one blast, for the circle round the target on the map: only a sensible size.
+            if (const double b = std::floor(Num(w, "blast")); b >= 1 && b <= kMaxBlast) entry.Raw("blast", NumJson(b));
             list.Raw(entry.End());
             weapons.push_back(std::move(wp));
         }
@@ -513,6 +522,7 @@ void Brain::OnOptions(const json::Value& o) {
     // Such a game goes on looking for shots a walk away while the phone's player thinks: it is read until that is done, or the turn is played.
     optionsReady_ = ready && (!finds || searched);
     stops_ = static_cast<int>(std::clamp(Num(o, "stops"), 0.0, static_cast<double>(kMaxStops)));
+    hides_ = Flag(o, "hide");
     const std::string worm = Scalar(o.Get("worm"));
     jm::Obj out;
     out.Str("type", "options")
@@ -523,6 +533,17 @@ void Brain::OnOptions(const json::Value& o) {
     if (stops_) out.Int("stops", stops_);
     if (finds) out.Bool("finds", true);
     if (finds && searched) out.Bool("searched", true);
+    if (hides_) out.Bool("hide", true);
+    // Each level's walk limit (1 to 6), for the rings round the worm: whole units, all six or none.
+    if (const json::Value* rs = o.Get("reach"); rs && rs->IsArray() && rs->items.size() == kLevels) {
+        jm::Arr reach;
+        bool good = true;
+        for (const json::Value& x : rs->items) {
+            good = good && x.IsNumber() && std::isfinite(x.number) && x.number >= 0 && x.number <= kMaxReach;
+            if (good) reach.Raw(NumJson(std::floor(x.number)));
+        }
+        if (good) out.Raw("reach", reach.End());
+    }
     std::string msg = out.End();
     if (msg == optionsMsg_) return;
     optionsMsg_ = std::move(msg);
@@ -882,6 +903,13 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     }
     const json::Value* f = m.Get("fire");
     const bool fire = !(f && f->IsBool() && !f->boolean);
+    // Where to hide after the shot: a point, for a game that said it takes one; a move only has no shot, and it stays behind.
+    std::string hide;
+    if (const json::Value* h = m.Get("hide"); h && !h->IsNull()) {
+        hide = Point(*h);
+        if (hide.empty()) return *code = "bad_request", false;
+        if (!fire || !hides_) hide.clear();
+    }
     std::string weaponId = "null", target = "null";
     if (!fire) {   // nothing to fire: whatever weapon or target came with it stays behind
         if (!stops_ || (stops.empty() && dest == "null")) return *code = "bad_request", false;
@@ -905,8 +933,8 @@ bool Brain::Order(const json::Value& m, const std::string& id, std::string* code
     }
     // The helper's own copies of the game's values go back, never the phone's text.
     inFlight_.insert(id);
-    Submit([this, game = &game_, id, to = turn == "next" ? std::string("next") : turn_, dest, weaponId, target, stops, fire]() -> std::function<void()> {
-        const GameApi::Command c = game->Order(to, dest, weaponId, target, stops, fire);
+    Submit([this, game = &game_, id, to = turn == "next" ? std::string("next") : turn_, dest, weaponId, target, stops, fire, hide]() -> std::function<void()> {
+        const GameApi::Command c = game->Order(to, dest, weaponId, target, stops, fire, hide);
         return [this, id, c] {
             inFlight_.erase(id);
             wantPoll_ = true;

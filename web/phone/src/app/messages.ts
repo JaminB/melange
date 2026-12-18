@@ -18,12 +18,15 @@ export interface Turn { turn: string; phase: Phase; yours: boolean; msLeft: numb
  * `none`: those it cannot hit. A target in none of the lists is still being looked at;
  * once `searched`, it is not known whether it can be hit, and it is never shown as impossible.
  */
-export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null; walk?: { id: Id; level: number }[]; none?: Id[] }
+/** `blast`: the radius of its one blast (a grenade, not a gun, bomblets or a strike), from a PC that says; the map rings the target with it. */
+export interface Weapon { id: Id; name: string; ammo: number; targets: Id[]; here: Id[] | null; walk?: { id: Id; level: number }[]; none?: Id[]; blast?: number }
 /**
  * `stops`: how many an order may hold; 0 when the PC knows neither stops nor a move only. `finds`: an attack order finds its
  * shot by itself: the worm walks for it, or something else is used.
  */
-export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean }
+/** `reach`: from a PC that says, how far the worm may walk at each level, 1 to 6 (index 0 is level 1); a straight line at best.
+ * `hide`: an attack order may say where the worm hides after its shot. */
+export interface Options { turn: string; worm: Id; ready: boolean; weapons: Weapon[]; stops: number; finds?: boolean; searched?: boolean; reach?: number[]; hide?: boolean }
 /**
  * `best` and `gave` come with a grade the player's own answer earned (protocol section 4): the best move (UCI) and the points
  * the answer gave up. A PC from before them sends neither, and nothing about the best move is shown. `words`: the best move said
@@ -37,6 +40,8 @@ export interface Result {
   move: boolean; stops: boolean[]; crates: number; health: number; gained: { id?: string; name: string; count: number }[];
   /** Who was shot at; whether it walked to get the shot; and what was asked for when something else was used, and why. */
   target: Id | null; closer: boolean; asked: { weapon: string; target: Id | null } | null; why: string;
+  /** Whether the worm got to where it was told to hide after the shot; null when no such place was asked for (or the PC does not say). */
+  hid: boolean | null;
 }
 
 /** The game on the PC (section 10). `rev` goes back with a command: it is good only for what was on the screen. */
@@ -122,9 +127,15 @@ export function options(m: Raw): Options | null {
     const here = m.ready !== true ? null : w.here === undefined ? targets : ids(w.here);
     const levels = Array.isArray(w.walkLevel) ? w.walkLevel : [];
     const walk = w.walk === undefined ? {} : { walk: ids(w.walk).map((t, i) => ({ id: t, level: Math.min(6, Math.max(1, num(levels[i], 1))) })) };
-    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }) });
+    const blast = num(w.blast);
+    weapons.push({ id: wid, name: str(w.name, String(wid)), ammo: num(w.ammo, -1), targets, here, ...walk, ...(w.none === undefined ? {} : { none: ids(w.none) }),
+      ...(blast > 0 ? { blast } : {}) });
   }
-  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true };
+  // All six levels or nothing: a ring for the wrong level would be worse than none.
+  const reach = Array.isArray(m.reach) && m.reach.length === 6 && m.reach.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)
+    ? { reach: m.reach as number[] } : {};
+  return { turn: m.turn, worm, ready: m.ready === true, weapons, stops: Math.min(3, Math.max(0, Math.floor(num(m.stops)))), finds: m.finds === true, searched: m.searched === true, ...reach,
+    ...(m.hide === true ? { hide: true } : {}) };
 }
 
 export function puzzle(m: Raw, now: number): Puzzle | null {
@@ -163,7 +174,7 @@ export function result(m: Raw): Result | null {
   if (typeof m.turn !== "string") return null;
   const asked = m.asked && typeof m.asked === "object" ? m.asked as Raw : null;
   return {
-    target: id(m.target), closer: m.closer === true, why: str(m.why),
+    target: id(m.target), closer: m.closer === true, why: str(m.why), hid: typeof m.hid === "boolean" ? m.hid : null,
     asked: asked && { weapon: String(id(asked.weapon) ?? ""), target: id(asked.target) },
     turn: m.turn, level: num(m.level, 1), arrived: m.arrived === true, fired: m.fired === true, weapon: String(id(m.weapon) ?? ""), reason: str(m.reason),
     move: m.move === true,

@@ -121,6 +121,15 @@ figcaption { font-weight: 600; }
 .stop .dest { fill: var(--zing); stroke: var(--ink); }
 .stop text { font-family: var(--display); fill: var(--ink); }
 .path { stroke: #fff; }
+/* The walk rings and the blast: faint, under the worms, never a team colour. */
+.reach circle { fill: none; stroke: #fff; opacity: .55; }
+.reach text { fill: #fff; stroke: var(--ink); stroke-width: .2em; paint-order: stroke; font-family: var(--display); text-anchor: middle; opacity: .8; }
+.blast circle { fill: var(--boom); fill-opacity: .14; stroke: var(--boom); stroke-opacity: .7; }
+.worm .caught-own { fill: none; stroke: var(--danger); }
+.reach, .blast, .hide-mark { pointer-events: none; }
+.hide-mark .pole { stroke: var(--ink); stroke-linecap: round; }
+.hide-mark .flag { fill: #fff; stroke: var(--ink); stroke-linejoin: round; }
+.hide-mark .foot { fill: var(--zing); stroke: var(--ink); }
 
 /* ---- plan: where, what, at whom ---- */
 .row.walk { margin: 6px 0 4px; font-size: .92rem; line-height: 1.2; }

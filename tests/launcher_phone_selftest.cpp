@@ -278,8 +278,9 @@ struct FakeGame : ph::GameApi {
         return Status::Ok;
     }
     Command Order(const std::string& t, const std::string& d, const std::string& w, const std::string& g, const std::string& stops,
-                  bool fire) override {
-        calls.push_back("order " + t + " " + d + " " + w + " " + g + (stops.empty() ? "" : " stops " + stops) + (fire ? "" : " move"));
+                  bool fire, const std::string& hide) override {
+        calls.push_back("order " + t + " " + d + " " + w + " " + g + (stops.empty() ? "" : " stops " + stops) + (fire ? "" : " move") +
+                        (hide.empty() ? "" : " hide " + hide));
         return next;
     }
     bool oldMentat = false;   // answers level 0 with bad_level
@@ -290,6 +291,8 @@ struct FakeGame : ph::GameApi {
     }
 };
 
+// The last call the game had, or "(none)".
+std::string LastCall(const FakeGame& g) { return g.calls.empty() ? std::string("(none)") : g.calls.back(); }
 std::string Grid(const char* map, int rev, int from, const std::string& data, int cols = 6);
 std::string Mentat(const std::string& turn, const char* phase, bool yours, int ms) {
     return jm::Obj().Int("v", 1).Str("turn", turn).Str("phase", phase).Bool("yours", yours).Int("msLeft", ms).Int("team", 1).Int("worm", 2)
@@ -508,6 +511,53 @@ void TestTurns() {
         Expect(Has(got, R"("move":true)") && Has(got, R"("stops":[true,false])") && Has(got, R"("crates":1)") && Has(got, R"("health":25)") &&
                    Has(got, R"("gained":[{"id":"kWeaponDynamite","name":"Dynamite","count":1}])") && !Has(got, "secret") && !Has(got, "contents"),
                "result rebuilt: " + got);
+    }
+    {
+        // The map's rings: each level's walk limit and a weapon's one blast go on in whole units; what makes no sense is left out.
+        Rig r;
+        r.game.options = R"({"turn":"3:7","worm":2,"ready":true,"stops":3,"reach":[250,400.7,550,700,850,1000],"weapons":[)"
+                         R"({"id":"Gren","name":"Grenade","ammo":2,"targets":[5],"blast":60.4},{"id":"Uzi","name":"Uzi","ammo":1,"targets":[5],"blast":-3},)"
+                         R"({"id":"Nuke","name":"Nuke","ammo":1,"targets":[5],"blast":99999},{"id":"Odd","name":"Odd","ammo":1,"targets":[5],"blast":"60"}]})";
+        r.Start();
+        const std::string got = r.Last("options");
+        Expect(Has(got, R"("reach":[250,400,550,700,850,1000])") && Has(got, R"({"id":"Gren","name":"Grenade","ammo":2,"targets":[5],"blast":60})"), "rings: " + got);
+        Expect(Has(got, R"({"id":"Uzi","name":"Uzi","ammo":1,"targets":[5]})") && Has(got, R"({"id":"Nuke","name":"Nuke","ammo":1,"targets":[5]})") &&
+                   Has(got, R"({"id":"Odd","name":"Odd","ammo":1,"targets":[5]})"), "no blast that makes no sense: " + got);
+        for (const char* reach : {R"([250,400])", R"([250,400,550,700,850,"x"])", R"([250,400,550,700,850,-1])", R"([1,2,3,4,5,6,7])", R"("far")"}) {
+            Rig w;
+            w.game.options = std::string(R"({"turn":"3:7","worm":2,"ready":true,"reach":)") + reach + R"(,"weapons":[{"id":"Gren","name":"Grenade","ammo":2,"targets":[5]}]})";
+            w.Start();
+            Expect(!w.Last("options").empty() && !Has(w.Last("options"), "reach"), std::string("all six or none: ") + reach);
+        }
+        Rig old;
+        old.Start();
+        Expect(!Has(old.Last("options"), "reach") && !Has(old.Last("options"), "blast"), "an older game: no rings");
+    }
+    {
+        // "Then hide here": a point after the shot, for a game that says it takes one; and whether the worm got there.
+        const std::string hide = R"({"type":"order","id":"h1","turn":"3:7","dest":null,"weapon":"Bazooka","target":5,"stops":[[1,2,3]],"hide":[7,8.5,9]})";
+        Rig old;   // an older game says nothing of it: the point stays behind, and the order is played as before
+        old.game.options.insert(1, R"("stops":3,)");
+        old.Start();
+        Expect(!Has(old.Last("options"), "hide"), "an older game offers no hiding place");
+        Expect(B(old.Send(hide), "ok") && LastCall(old.game) == R"(order 3:7 null "Bazooka" 5 stops [[1,2,3]])", "and never gets one: " + LastCall(old.game));
+
+        Rig r;
+        r.game.options.insert(1, R"("stops":3,"hide":true,)");
+        r.Start();
+        Expect(B(P(r.Last("options")), "hide"), "the options say it: " + r.Last("options"));
+        Expect(B(r.Send(hide), "ok") && LastCall(r.game) == R"(order 3:7 null "Bazooka" 5 stops [[1,2,3]] hide [7,8.5,9])", "hide: " + LastCall(r.game));
+        const std::string move = R"({"type":"order","id":"h2","turn":"3:7","dest":null,"weapon":null,"target":null,"fire":false,"stops":[[7,8,9]],"hide":[1,2,3]})";
+        Expect(B(r.Send(move), "ok") && LastCall(r.game) == "order 3:7 null null null stops [[7,8,9]] move", "a move only has no shot to hide after: " + LastCall(r.game));
+        const size_t calls = r.game.calls.size();
+        for (const char* bad : {R"({"type":"order","id":"h3","turn":"3:7","dest":null,"weapon":"Bazooka","target":5,"hide":[1,2]})",
+                                R"({"type":"order","id":"h4","turn":"3:7","dest":null,"weapon":"Bazooka","target":5,"hide":"there"})"})
+            Expect(S(r.Send(bad), "code") == "bad_request", std::string("refused: ") + bad);
+        Expect(r.game.calls.size() == calls, "a bad hiding place never reaches the game");
+        r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","level":5,"arrived":true,"fired":true,"weapon":"Bazooka","reason":"ok","hid":false})"));
+        Expect(Has(r.Last("result"), R"("hid":false)"), "the result says whether it got there: " + r.Last("result"));
+        r.brain.OnRemoteEvent(P(R"({"kind":"result","turn":"3:7","level":5,"arrived":true,"fired":true,"weapon":"Bazooka","reason":"ok","hid":"yes"})"));
+        Expect(!Has(r.Last("result"), "hid"), "only as true or false: " + r.Last("result"));
     }
     {
         // A short turn: the worm's share is half of it, as Mentat has it. The team colour shown is the alliance's.

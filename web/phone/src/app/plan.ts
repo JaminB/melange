@@ -71,6 +71,41 @@ export function defaultTarget(weapon: Weapon, world: World | null, me: Id | null
   return sorted[0]!.id;
 }
 
+/** The levels whose walk is ringed round the worm: the least, the middle and the most. */
+export const RING_LEVELS = [1, 3, 6];
+/**
+ * The walk rings round the worm, from the PC's walk limit for each level: [] from a PC that does not say. A walk is measured
+ * along the ground, round what is in the way, so a straight line is the most it can come to: each ring is "at best".
+ */
+export function walkRings(options: Options | null): { level: number; r: number }[] {
+  const reach = options?.reach;
+  if (!reach || reach.length !== 6) return [];
+  return RING_LEVELS.map((level) => ({ level, r: reach[level - 1]! })).filter((x) => x.r > 0);
+}
+
+export interface Caught { id: Id; name: string; ours: boolean }
+/**
+ * The worms that a blast of `radius` on the target could reach as well, nearest first; the target itself is not one of them.
+ * Measured from where they stand now, without walls or the ground in between: at best (or at worst).
+ */
+export function inBlast(world: World | null, target: Id | null | undefined, radius: number | undefined): Caught[] {
+  if (!world || target === null || target === undefined || !radius || radius <= 0) return [];
+  const at = world.worms.find((w) => same(w.id, target));
+  if (!at) return [];
+  const d = (w: Worm) => Math.hypot(w.x - at.x, w.y - at.y, w.z - at.z);
+  return world.worms.filter((w) => !same(w.id, at.id) && w.hp > 0 && d(w) <= radius)
+    .sort((a, b) => d(a) - d(b) || String(a.id).localeCompare(String(b.id)))
+    .map((w) => ({ id: w.id, name: w.name, ours: isOurs(world, w) }));
+}
+
+/** One line about who else the blast could catch: "" when nobody. Our own are marked. */
+export function blastWords(caught: Caught[]): string {
+  if (!caught.length) return "";
+  const names = caught.map((c) => (c.ours ? `${c.name} (ours!)` : c.name));
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `The blast could also catch ${list}.`;
+}
+
 export interface TargetRow { id: Id; name: string; hp: number; colour: number; dist: number; near: boolean }
 /**
  * What becomes of the plan's shot, in plain words; "" when there is nothing to say. `clear`: from clearShot. `finds`: from a

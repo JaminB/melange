@@ -9,7 +9,7 @@ import { type Id, same } from "../app/messages";
 import { fitBox } from "../app/plan";
 import type { View } from "../app/session";
 import { landBox } from "../app/terrain";
-import { bestLine, cpuName, levelName, pickupText, reasonText, stopsText, switchedText, weaponWords } from "../app/text";
+import { bestLine, cpuName, hideText, levelName, pickupText, reasonText, stopsText, switchedText, weaponWords } from "../app/text";
 import { awardOf, onAward } from "../juice/bus";
 import { useLandImage } from "./Orders";
 import { WeaponIcon } from "./WeaponIcon";
@@ -33,6 +33,7 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
   if (result.closer && result.fired) lines.push(["closer", "It walked closer to get the shot."]);
   lines.push(["shot", result.move ? "Move only, so it did not shoot." : result.fired ? `It fired${weapon ? `: ${weapon}` : ""}.` : "It did not fire."]);
   if (rec && rec.dealt > 0) lines.push(["dealt", `${rec.dealt} damage to the other side.`]);
+  if (hideText(result.hid, result.fired)) lines.push(["hide", hideText(result.hid, result.fired)]);
   const { asked } = result;
   const other = asked && { weapon: !!asked.weapon && asked.weapon !== result.weapon, target: asked.target !== null && result.target !== null && !same(asked.target, result.target) };
   const why = asked && other && (other.weapon || other.target) && result.fired
@@ -56,7 +57,7 @@ export function Postcard({ view, log, snapshot }: { view: View; log: MatchSnapsh
         {snapshot && <img class="snap" src={snapshot} alt="Your game at the end of the turn" />}
       </div>
       <ul class="ticks">{lines.map(([k, t]) => (   // a tick is for what was done: what was not gets a bullet
-        <li key={k} data-result={k} data-missed={(k === "stops" && result.stops.length > 0 && !result.stops.every(Boolean)) || (k === "shot" && !result.fired && !result.move) || undefined}>
+        <li key={k} data-result={k} data-missed={(k === "stops" && result.stops.length > 0 && !result.stops.every(Boolean)) || (k === "shot" && !result.fired && !result.move) || (k === "hide" && result.hid === false) || undefined}>
           {k === "shot" && result.fired && result.weapon && <WeaponIcon view={view} id={result.weapon} />}
           {k === "pickup" && result.gained.map((g, i) => <WeaponIcon key={i} view={view} id={g.id || g.name} />)}
           {t}

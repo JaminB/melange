@@ -190,6 +190,10 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       o.fire = false;
       return [o];
     }
+    if (p.hide !== undefined) {   // "then hide here": after the shot (a move only has none, and keeps none: above)
+      if (!Array.isArray(p.hide) || p.hide.length !== 3 || !p.hide.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6)) return [null, "bad_target"];
+      o.hide = [...p.hide];
+    }
     if (p.weapon !== undefined) {
       if (typeof p.weapon !== "string" || p.weapon.length > 64) return [null, "bad_weapon"];
       o.weapon = p.weapon;
@@ -201,7 +205,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
     return [o];
   };
   const same = (a, b) => a.weapon === b.weapon && a.target === b.target && String(a.dest) === String(b.dest)
-    && String(a.stops) === String(b.stops) && a.fire === b.fire;
+    && String(a.stops) === String(b.stops) && a.fire === b.fire && String(a.hide) === String(b.hide);
 
   const newLand = () => fakeLand({ half: 600, relief: 90, covered: ["Stilgar"], worms: WORMS.filter((w) => w[6] > 0).map(([, , name, x, y, z]) => ({ name, x, y, z })) });
 
@@ -226,7 +230,9 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       const turn = typeof p.turn === "string" ? p.turn : undefined;
       const code = !cur || turn !== cur.key ? "stale_turn" : !cur.yours ? "not_your_turn" : null;
       if (code) return { turn, ready: false, weapons: [], code };
-      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3, finds: true, searched: cur.searched };
+      // reach: the walk limit of each level (REMOTE.walkLimit), for the rings on the phone's map
+      return { turn: cur.key, worm: cur.worm, ready: cur.ready ?? false, weapons: cur.options ?? [], stops: 3, finds: true, searched: cur.searched,
+        reach: [250, 400, 550, 700, 850, 1000], hide: true };
     },
     order(p) {
       const turn = p.turn;
@@ -278,7 +284,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
       if (cur?.key !== T.key) return;
       const all = [...enemies()];
       cur.options = [
-        { id: DEFAULT, name: title(DEFAULT), ammo: -1, targets: all, here: all },
+        { id: DEFAULT, name: title(DEFAULT), ammo: -1, targets: all, here: all, blast: 75 },
         { id: "kWeaponShotgun", name: title("kWeaponShotgun"), ammo: 2, targets: all, here: [4] },
         { id: "kWeaponHolyHandGrenade", name: title("kWeaponHolyHandGrenade"), ammo: 1, targets: all, here: {} },
       ];
@@ -316,6 +322,7 @@ export async function startFakeOasis({ log = () => {}, steam = null, me = "" } =
           if (!move && order && last.fired) last.target = other ?? order.target;
           if (other !== undefined) Object.assign(last, { asked: { weapon: order.weapon, target: order.target }, why: "gone" });
           if (move) last.move = true;
+          if (order?.hide && !move) last.hid = last.fired;   // it runs for the flag after a shot, and gets there
           if (order?.stops) {
             last.stops = order.stops.map(() => true);
             // The crate of lying(): walked onto, it is taken, and only now is it said what was in it.

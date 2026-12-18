@@ -120,11 +120,12 @@ GameApi::Command OasisGame::Run(const char* method, const std::string& params) {
 }
 
 GameApi::Command OasisGame::Order(const std::string& turn, const std::string& destJson, const std::string& weaponJson, const std::string& targetJson,
-                                  const std::string& stopsJson, bool fire) {
+                                  const std::string& stopsJson, bool fire, const std::string& hideJson) {
     jm::Obj o;
     o.Str("turn", turn).Raw("dest", destJson).Raw("weapon", weaponJson).Raw("target", targetJson);
     if (!stopsJson.empty()) o.Raw("stops", stopsJson);
     if (!fire) o.Bool("fire", false);
+    if (!hideJson.empty()) o.Raw("hide", hideJson);
     return Run("mod.mentat.order", o.End());
 }
 

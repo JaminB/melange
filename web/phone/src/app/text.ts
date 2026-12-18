@@ -65,6 +65,12 @@ export function switchedText(why: string, asked: { weapon: string; target: strin
   if (why === "own") return `${arm} would have hit your own team, so your worm ${did}.`;
   return `${arm} couldn't reach${what.target ? ` ${whom}` : ""}, so your worm ${did}.`;
 }
+/** What became of "then hide here"; "" when no hiding place was asked for (or the PC does not say). */
+export function hideText(hid: boolean | null, fired: boolean): string {
+  if (hid === null) return "";
+  if (hid) return "Then it hid where you said.";
+  return fired ? "Then it ran for your hiding place and got as far as it could." : "It did not get to hide.";
+}
 /** An unknown code is not shown to the player. */
 export function reasonText(reason: string, move = false, stops = 0): string {
   if (move && reason === "turn_ended") return "The turn ended before your worm finished walking.";
