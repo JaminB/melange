@@ -47,8 +47,6 @@
   its "Use these rules" switch and the game's own set-up are neither needed nor changed. Modes with one clock per team for
   the whole match are left out, with the reason. `local.options`, `local.status`, `local.start` and `local.end` over Oasis
   (docs/phone-protocol.md section 14, docs/oasis.md "Local matches").
-- A computer team or a phone's team now plays the first turn of a match that started without anyone touching the PC; it used
-  to stand still until the turn ran out.
 - Starting the game from the phone, and **Launch** in Melange, now also press **Play** in the game's own launcher, which
   used to wait for a click on the PC. Its settings are kept, and a launcher you opened yourself is left alone. If Play can't
   be pressed, the phone says "Press Play on your PC".
@@ -67,6 +65,13 @@
 - Weapon icons: every weapon on the phone shows its panel picture and in-game name, mods' clones and replacements
   included, read from the player's own game at run time and kept on the phone (`weapons.icons` over Oasis,
   docs/phone-protocol.md section 12). No game or mod art ships with Melange.
+
+### An untouched first turn takes pilot input (fix-first-turn)
+
+- `wum.pilot` answered `"paused"` for a whole first turn when nobody touched the game: the input service keeps a cached pause
+  flag (`[svc]+0xe9`) that the engine recomputes only when the service handles an input event, and it is left at 1 by the
+  loading. The pilot now asks the engine to recompute it (0x504920) when the sim itself is not paused, so a computer team's
+  first turn, a Mentat or a phone's, plays at once. docs/re/pilot-input.md "The stale pause flag".
 
 ### Seat takeover (core-takeover)
 

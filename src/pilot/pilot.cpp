@@ -49,7 +49,7 @@ namespace eng = melange::weapons::engine;
 using teams::cpu::Facts;
 
 constexpr uintptr_t kSvcPtr = 0x95b2a4;        // InputTranslationService*
-constexpr uintptr_t kPauseRefresh = 0x504920; // thiscall(svc): works [svc]+0xe9, "paused", out again
+constexpr uintptr_t kSvcRefresh = 0x504920;    // thiscall(svc): recomputes the cached pause flag [svc]+0xe9 (docs/re/pilot-input.md "The stale pause flag")
 constexpr uintptr_t kStorePtr = 0x95cc20;      // ReplayMessageStore*; +0x33d the send window, +0x330/+0x334 the ids it never replicates
 constexpr uintptr_t kGateDrop = 0x505270;      // thiscall(svc, id) ret 4: every poster asks it first; 1 = post nothing
 constexpr uintptr_t kPanelPick = 0x600c30;     // thiscall(panel): the weapon panel's pick
@@ -189,16 +189,21 @@ Phase PhaseNow() {
     return Phase::None;
 }
 
-// `inTick`: from the sim tick, where the net throttle's pause only means that the next tick waits.
-// [svc]+0xe9 is a cache: the engine works it out when the window gets a key or the mouse moves, not when the game goes on.
-// Set while a match loads, it stays set through the first turn of one that nobody at the PC touched (started from the
-// phone), and the posters send nothing while it is.
-void FreshPause() {
-    const uint32_t svc = Svc(), tasks = Rd<uint32_t>(wum::addr::TaskManagerPtr);
-    if (!svc || !Rd<uint8_t>(svc + 0xe9) || Rd<uint8_t>(tasks + 0x3c, 1)) return;
-    Guard([&] { reinterpret_cast<void(__thiscall*)(uint32_t)>(kPauseRefresh)(svc); });
+// [svc]+0xe9 is a cache: the engine recomputes it (0x504920) only when the service handles an input event (0x506fa0, 0x507b40),
+// from the sim's pause flag (TM+0x3c) and two more switches. At a match's start it is left at 1 from the loading, and an
+// untouched first turn keeps it until the first input. When the sim itself is not paused, ask the engine to recompute it.
+// What the engine decides stays the answer (a pause menu or popup keeps the flag at 1).
+void RefreshSvcPause() {
+    const uint32_t svc = Svc();
+    if (!svc || Rd<uint8_t>(svc + 0xe9, 0) == 0 || Rd<uint8_t>(Rd<uint32_t>(wum::addr::TaskManagerPtr) + 0x3c, 1) != 0) return;
+    static const bool ok = mem::Expect(kSvcRefresh, {0x56, 0x8b, 0xf1, 0xe8}) && mem::Expect(kSvcRefresh + 8, {0x88, 0x86, 0xe9, 0x00, 0x00, 0x00});
+    if (!ok) return;
+    static uint32_t logged = 0;
+    const bool done = Guard([&] { reinterpret_cast<void(__thiscall*)(uint32_t)>(kSvcRefresh)(svc); });
+    if (logged++ < 4) LOG_INFO("[pilot] the input service's pause flag was stale (the sim runs): recomputed by the engine%s, now %u", done ? "" : " (FAILED)", Rd<uint8_t>(svc + 0xe9, 1));
 }
 
+// `inTick`: from the sim tick, where the net throttle's pause only means that the next tick waits.
 GateIn Look(bool inTick) {
     GateIn g;
     g.roster = g_on;
@@ -206,7 +211,7 @@ GateIn Look(bool inTick) {
     const int team = Facts().Current();
     g.replay = g_replay;
     g.clock = Clock() > 0;
-    FreshPause();
+    RefreshSvcPause();
     g.paused = Rd<uint8_t>(Svc() + 0xe9, 1) != 0 || Rd<uint8_t>(Rd<uint32_t>(wum::addr::TaskManagerPtr) + 0x3c, 1) != 0;
     if (!inTick && !g.paused)
         if (const uint32_t ns = Rd<uint32_t>(wum::addr::NetServicePtr))
@@ -536,7 +541,7 @@ void __fastcall HkOpen(uint32_t panel, void*) {
 bool EngineOk() {
     return mem::Expect(kGateDrop, {0xa1, 0x30, 0xd0, 0x96, 0x00, 0x83, 0x78, 0x38, 0x00, 0x75, 0x05}) &&
            mem::Expect(kPosters[kButton], {0x64, 0xa1, 0, 0, 0, 0, 0x6a, 0xff, 0x68, 0x8b, 0xf3, 0x7c, 0x00}) &&
-           mem::Expect(kPauseRefresh, {0x56, 0x8b, 0xf1, 0xe8}) && mem::Expect(kPauseRefresh + 8, {0x88, 0x86, 0xe9, 0, 0, 0}) &&
+           mem::Expect(kSvcRefresh, {0x56, 0x8b, 0xf1, 0xe8}) && mem::Expect(kSvcRefresh + 8, {0x88, 0x86, 0xe9, 0, 0, 0}) &&
            mem::Expect(kPosters[kString], {0x6a, 0xff, 0x68, 0xf3, 0xfa, 0x7c, 0x00}) &&
            // the mouse poster's call of the gate: its head is under the Controls module's hook
            mem::Expect(0x5059ad, {0x8b, 0xf9, 0xe8, 0xbc, 0xf8, 0xff, 0xff, 0x84, 0xc0}) &&
