@@ -11,9 +11,11 @@ export function Connect({ onCode, onCancel, note, guest }: { onCode(text: string
 
   const accept = (value: string) => {
     const parsed = parseLink(value);
-    if (parsed.ok) onCode(value);
+    // (A lobby's link is asked about on a page of its own.)
+    const good = parsed.ok || parsed.why === "lobby";
+    if (good) onCode(value);
     else setError(parsed.why === "newer" ? NEWER : guest ? GUEST_NOT_A_CODE : NOT_A_CODE);
-    return parsed.ok;
+    return good;
   };
 
   return (

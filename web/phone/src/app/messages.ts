@@ -212,6 +212,10 @@ export interface Lobby {
   members: { name: string; ready: boolean; you: boolean; host: boolean }[];
   invites: { friend: number; state: string }[];
   note: string;
+  /** This PC can join a lobby by a link, and make one. */
+  links: boolean;
+  /** The link to this lobby, for its host. */
+  link: { link: string; qr: string[] } | null;
 }
 
 /** A person's name as Steam has it, which they choose themselves: without the control characters and the bidi embeddings,
@@ -249,6 +253,8 @@ export function lobby(m: Raw): Lobby | null {
     members: list(m.members).slice(0, 16).map((x) => ({ name: personName(x.name, "Player"), ready: x.ready === true, you: x.you === true, host: x.host === true })),
     invites: list(m.invites).flatMap((i) => (typeof i.friend === "number" ? [{ friend: i.friend, state: str(i.state) }] : [])),
     note: str(m.note),
+    links: m.links === true,
+    link: coded(m.link, "lobby"),
   };
 }
 
@@ -321,26 +327,78 @@ export function local(m: Raw): Local | null {
 // ---------------------------------------------------------------- several phones at one PC (section 15)
 /** A guest's phone. `name`: "" until they have given one. `playing`: in the match that is on. */
 /** `label`: what they are called on every screen, as the PC says ("" from one that does not). */
-export interface Seat { seat: number; name: string; label: string; online: boolean; playing: boolean }
+/** `ready` and `wish` (a card of the deal, -1 for none): what they say before a match. */
+export interface Seat { seat: number; name: string; label: string; online: boolean; playing: boolean; ready: boolean; wish: number }
 /** The open invite. `qr`: rows of 0 and 1 with no border, [] when it cannot be drawn (the link still works). */
 export interface SeatCode { link: string; qr: string[]; msLeft: number; at: number }
-export interface Seats { can: boolean; max: number; list: Seat[]; code: SeatCode | null }
+/** Somebody at the door, with no seat yet. `label`: "" until they have given a name. */
+export interface Knock { seat: number; name: string; label: string; online: boolean }
+/** The door. `closed`: it closed by itself, after too many knocks or its time; then there is no link. */
+export interface Party { link: string; qr: string[]; msLeft: number; at: number; knocks: Knock[]; closed: "" | "tries" | "time" }
+/** `doors`: this PC knows doors and the table. Nothing of them is sent to one that does not. */
+export interface Seats { can: boolean; max: number; list: Seat[]; code: SeatCode | null; doors: boolean; party: Party | null }
 /** What this phone is to the PC when it is a guest's. */
-export interface Guest { seat: number; name: string; label: string; playing: boolean; match: boolean }
+/** `waiting`: at the door, not let in yet. `over`: the last word to one who is not let in, or whose door has closed. */
+export interface Guest { seat: number; name: string; label: string; playing: boolean; match: boolean; waiting: boolean; over: "" | "no" | "closed" }
+/** One at the table. The host's `label` is "". `plays`: in the next match, or in the one that is starting or on. */
+export interface Person { label: string; host: boolean; you: boolean; online: boolean; ready: boolean; plays: boolean; wish: number }
+/** A match on offer, in titles: "" is a surprise map and the standard kind. */
+export interface TableCard { map: string; mode: string; worms: number; opponents: number }
+/** What a guest sees of the table. `n` counts the deals. `match`: the one that is starting. `party`: the open door, to bring somebody. */
+export interface Table { people: Person[]; max: number; n: number; deal: TableCard[]; pick: number; starting: boolean; match: TableCard | null; party: { link: string; qr: string[] } | null }
 
 const seatNo = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? (v as number) : null);
 /** A guest's name as it is sent and shown: cleaned, at most 16 characters. */
 export const seatName = (v: unknown) => words(v, 16);
 const seatLabel = (v: unknown) => words(v, 24);
 
-/** Only a guest's link of this app's kind is ever shown or shared. */
-function seatCode(c: Raw, now: number): SeatCode | null {
-  const link = str(c.link), msLeft = num(c.msLeft), parsed = parseLink(link);
-  if (link.length > 1000 || !/^https?:\/\/[^\s#]+#[^\s#]+$/.test(link) || !parsed.ok || !parsed.guest || msLeft <= 0) return null;
+/** A link with its code. Only a link of the kind that belongs there is ever shown or shared. */
+function coded(v: unknown, kind: "phone" | "door" | "lobby"): { link: string; qr: string[] } | null {
+  const c = obj(v), link = str(c.link), parsed = parseLink(link);
+  const is = parsed.ok ? (parsed.door ? "door" : parsed.guest ? "phone" : "") : parsed.why;
+  if (link.length > 1000 || !/^https?:\/\/[^\s#]+#[^\s#]+$/.test(link) || is !== kind) return null;
   const rows = Array.isArray(c.qr) ? c.qr : [], n = rows.length;
   // The sizes a QR code comes in; anything else is not one.
   const good = n >= 21 && n <= 177 && n % 4 === 1 && rows.every((r) => typeof r === "string" && r.length === n && /^[01]+$/.test(r));
-  return { link, qr: good ? (rows as string[]) : [], msLeft: Math.min(msLeft, 600_000), at: now };
+  return { link, qr: good ? (rows as string[]) : [] };
+}
+
+function seatCode(c: Raw, now: number): SeatCode | null {
+  const code = coded(c, "phone"), msLeft = num(c.msLeft);
+  return code && msLeft > 0 ? { ...code, msLeft: Math.min(msLeft, 600_000), at: now } : null;
+}
+
+function party(p: Raw, now: number): Party | null {
+  if (p.closed === "tries" || p.closed === "time") return { link: "", qr: [], msLeft: 0, at: now, knocks: [], closed: p.closed };
+  const code = coded(p, "door"), msLeft = num(p.msLeft);
+  if (!code || msLeft <= 0) return null;
+  const seen = new Set<number>(), knocks: Knock[] = [];
+  for (const k of list(p.knocks)) {
+    const seat = seatNo(k.seat);
+    if (seat === null || seen.has(seat)) continue;
+    seen.add(seat);
+    knocks.push({ seat, name: seatName(k.name), label: seatLabel(k.label), online: k.online === true });
+  }
+  return { ...code, msLeft: Math.min(msLeft, 12 * 3_600_000), at: now, knocks: knocks.slice(0, 3), closed: "" };
+}
+
+const cardNo = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 2 ? (v as number) : -1);
+const tableCard = (v: unknown): TableCard => {
+  const c = obj(v), n = (x: unknown, from: number, to: number) => Math.max(from, Math.min(to, Math.floor(num(x, from))));
+  return { map: words(c.map, 48), mode: words(c.mode, 48), worms: n(c.worms, 1, 8), opponents: n(c.opponents, 0, 3) };
+};
+
+/** null: not a table. */
+export function table(m: Raw): Table | null {
+  const people = list(m.people).slice(0, 4).map((p) => ({
+    label: seatLabel(p.label), host: p.host === true, you: p.you === true, online: p.online === true, ready: p.ready === true, plays: p.plays === true, wish: cardNo(p.wish),
+  }));
+  if (!people.length) return null;
+  const deal = list(m.deal).slice(0, 3).map(tableCard), pick = cardNo(m.pick), starting = m.state === "starting";
+  return {
+    people, max: Math.min(4, Math.max(people.length, Math.floor(num(m.max, 4)))), n: num(m.n), deal, pick: pick < deal.length ? pick : -1,
+    starting, match: starting && m.match && typeof m.match === "object" ? tableCard(m.match) : null, party: m.party ? coded(m.party, "door") : null,
+  };
 }
 
 /** null: nothing of section 15 is shown. */
@@ -351,14 +409,16 @@ export function seats(m: Raw, now: number): Seats | null {
     const seat = seatNo(g.seat);
     if (seat === null || seen.has(seat)) continue;
     seen.add(seat);
-    all.push({ seat, name: seatName(g.name), label: seatLabel(g.label), online: g.online === true, playing: g.playing === true });
+    all.push({ seat, name: seatName(g.name), label: seatLabel(g.label), online: g.online === true, playing: g.playing === true, ready: g.ready === true, wish: cardNo(g.wish) });
   }
-  return { can: m.can, max: Math.min(3, Math.max(0, Math.floor(num(m.max, 3)))), list: all.slice(0, 3), code: m.code ? seatCode(obj(m.code), now) : null };
+  return { can: m.can, max: Math.min(3, Math.max(0, Math.floor(num(m.max, 3)))), list: all.slice(0, 3), code: m.code ? seatCode(obj(m.code), now) : null,
+    doors: m.doors === true, party: m.doors === true && m.party ? party(obj(m.party), now) : null };
 }
 
 export function guest(m: Raw): Guest | null {
   const seat = seatNo(m.seat);
-  return seat === null ? null : { seat, name: seatName(m.name), label: seatLabel(m.label), playing: m.playing === true, match: m.match === true };
+  return seat === null ? null : { seat, name: seatName(m.name), label: seatLabel(m.label), playing: m.playing === true, match: m.match === true,
+    waiting: m.waiting === true, over: m.over === "no" || m.over === "closed" ? m.over : "" };
 }
 
 // ---------------------------------------------------------------- setting up the lobby with AI (section 13)

@@ -8,11 +8,12 @@ export const holds = (s: Saved) => !!(s.paired || s.pending);
 
 /**
  * `code`: the kind of link the app was opened with. `join`: Join was tapped on a friend's invite, which is the own PC's
- * business. `stay`: the player went back to their own PC in this tab. `visit`: there is one. `tab`: an iPhone's browser tab,
+ * business, and so is a link to a lobby (asked about first, also in a tab). `stay`: the player went back to their own PC in this tab. `visit`: there is one. `tab`: an iPhone's browser tab,
  * which cannot hold the phone's own PC (it only explains how to install) but is fine for a visit.
  */
-export function sideFor({ code, join, stay, visit, tab }: { code: "guest" | "own" | null; join: boolean; stay: boolean; visit: boolean; tab: boolean }): Side {
+export function sideFor({ code, join, stay, visit, tab }: { code: "guest" | "own" | "lobby" | null; join: boolean; stay: boolean; visit: boolean; tab: boolean }): Side {
   if (code === "guest") return "visit";
+  if (code === "lobby") return "own";
   if (tab) return code === null && visit ? "visit" : "install";
   return code === "own" || join || stay || !visit ? "own" : "visit";
 }
@@ -31,6 +32,18 @@ export function wasScanned(hash: string): boolean {
   try {
     const is = !!hash && sessionStorage.getItem(SCANNED) === hash;
     sessionStorage.removeItem(SCANNED);
+    return is;
+  } catch { return false; }
+}
+
+// The link of this phone's own party was opened on it: it opens the party screen, and makes nobody a guest of their own PC.
+const PARTY = "melange.open-party";
+export function wantParty() { try { sessionStorage.setItem(PARTY, "1"); } catch { /* it is a tap away */ } }
+/** Once true, for the screen that opens it. */
+export function partyWanted(): boolean {
+  try {
+    const is = sessionStorage.getItem(PARTY) === "1";
+    sessionStorage.removeItem(PARTY);
     return is;
   } catch { return false; }
 }

@@ -10,6 +10,8 @@ export interface Saved {
   pending?: PairingLink;
   /** When `pending` was scanned (ms since 1970). */
   pendingAt?: number;
+  /** A visit: this phone is at the PC's door, and has not heard yet that it was let in (protocol section 15). */
+  waiting?: boolean;
 }
 
 export interface Store {
