@@ -11,7 +11,7 @@ import { dropLobby, keptLobby } from "../app/lobbyLink";
 import { JOIN_OLD, LOBBY } from "../app/text";
 import { Match } from "./Match";
 import { Connect } from "./Scan";
-import { atTable } from "./TableTalk";
+import { atTable, leaveTable } from "./TableTalk";
 
 function useView(session: Session): View {
   const [view, setView] = useState(session.view);
@@ -158,6 +158,8 @@ function Connected({ session, view, visit }: { session: Session; view: View; vis
   // after a reconnect it is not known for a moment (that is not leaving), and a table changed meanwhile is told apart.
   const table = view.chat?.table;
   useEffect(() => { if (table !== undefined) atTable(table); }, [table]);
+  const out = !!view.guest && (view.guest.waiting || !!view.guest.over);   // not at the party's table any more
+  useEffect(() => { if (out) leaveTable(); }, [out]);
   // A match that ended takes its notes along: the next one's turn keys can be the same.
   const over = status?.game === "menu" || status?.game === "lobby";
   useEffect(() => {

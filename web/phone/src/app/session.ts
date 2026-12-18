@@ -198,7 +198,7 @@ const EMPTY: View = {
 };
 
 /** Never for a guest's phone, whatever a PC sends: sections 10, 11, 13, 14 and the owner's part of 15. */
-const OWNERS = new Set(["game", "social", "lobby", "chat", "ai", "presets", "local", "local.options", "seats"]);
+const OWNERS = new Set(["game", "social", "lobby", "ai", "presets", "local", "local.options", "seats"]);
 
 /** A start or restart is re-sent this long and no longer: after that the player looks and decides again. */
 const POWER_RESEND_MS = 20_000;
@@ -835,7 +835,7 @@ export class Session {
         return;
       }
       case "chat":
-        this.set({ chat: M.chat(m) });
+        this.heard(M.chat(m));
         return;
       case "ai": {
         // A refusal is about how things were: once the PC has moved on, it would only hide what there is to say now.
@@ -879,6 +879,7 @@ export class Session {
         const guest = M.guest(m);
         if (!guest) return;
         this.set({ guest, ...(guest.waiting ? { table: null } : {}) });
+        if (guest.waiting || guest.over) this.hush();
         this.ring();
         if (this.saved.waiting && !guest.waiting) {
           const { waiting: _in, ...saved } = this.saved;
@@ -1147,6 +1148,21 @@ export class Session {
     const c = { ...this.command(message), sent: this.now() };
     this.talks = [...this.talks.slice(-7), c];
     this.set({ talk: c });
+  }
+
+  /** On a guest's phone only the party's own chat is taken, and only while they are in (section 15). */
+  private heard(chat: M.Chat) {
+    const guest = this.view.guest;
+    if (this.asGuest) {
+      if (!guest || guest.waiting || guest.over) return;
+      chat = { ...chat, items: chat.items.filter((i) => i.from === 0 || i.from > M.PARTY_FROM) };
+    }
+    this.set({ chat });
+  }
+  /** Not in any more, or not yet: nothing of the chat stays, and nothing is said later. */
+  private hush() {
+    this.talks = [];
+    if (this.view.chat || this.view.talk) this.set({ chat: null, talk: null });
   }
 
   /** Table talk: a quick line by its id, or typed text. Checked here as the PC and the friend's phone check it again. */

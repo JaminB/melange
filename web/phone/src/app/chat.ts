@@ -2,7 +2,8 @@
 // busy, and how a received item is shown. Lines travel as ids; the words are this app's own. No DOM, so node --test
 // drives it.
 import type { Happening } from "../juice/events";
-import { cleanText, type ChatItem } from "./messages";
+import { cleanText, type ChatItem, PARTY_FROM } from "./messages";
+import { PARTY } from "./text";
 
 export type Mood = "lobby" | "idle" | "hurt" | "selfhit" | "hit" | "whiff" | "over";
 
@@ -94,7 +95,12 @@ export interface Shown {
   /** Muted sender: folded behind "<name> said something". */
   folded: boolean;
   mine: boolean;
+  /** Said in a phone party by somebody who is not in any more. */
+  gone: boolean;
 }
+
+/** Who said it, as it is written: in a phone party the host has no name of their own there. */
+export const sayer = (i: Pick<ChatItem, "from" | "name">) => (i.from === 0 ? "You" : i.name || PARTY.host);
 
 /**
  * The items as the card shows them, oldest first: unknown lines left out (a newer friend's new line), text cleaned
@@ -106,7 +112,7 @@ export function shown(items: ChatItem[], mode: Mode, muted: (from: number) => bo
     const mine = i.from === 0;
     const words = i.k === "line" ? lineWords(i.l) : mode === "quick" && !mine ? "…" : cleanText(i.x);
     if (!words) continue;
-    out.push({ n: i.n, who: mine ? "You" : i.name, seat: i.seat, words, folded: !mine && muted(i.from), mine });
+    out.push({ n: i.n, who: sayer(i), seat: i.seat, words, folded: !mine && muted(i.from), mine, gone: i.from > PARTY_FROM && i.seat < 0 });
   }
   return out;
 }

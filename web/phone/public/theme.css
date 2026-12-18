@@ -425,6 +425,19 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .talk-settings button[aria-checked="true"] { background: var(--grass); }
 .talk-folded { min-height: 44px; padding: 0; text-decoration: underline dotted; color: var(--dim); text-align: left; }
 .talk.off { color: var(--dim); }
+.talk:focus { outline: none; }
+/* Said by somebody who is not at the party any more: still easy to read, with a mark that is nobody's. */
+.talk-token.gone { box-sizing: border-box; border: 2.5px dashed var(--dim); border-radius: 50%; }
+.talk li.gone .talk-words b { color: var(--dim); }
+/* The last thing said, as a bubble under the seats of a party. One line whatever it says, so nothing below it moves. */
+.talk-peek, .talk-peek:active:not(:disabled) { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 4px 0 10px; padding: 4px 14px; border-radius: 22px; background: #fff; box-shadow: none; font: 400 1rem/1.25 system-ui, sans-serif; text-align: left; }
+.talk-peek::before { content: ""; position: absolute; left: 26px; top: -9px; width: 12px; height: 12px; background: #fff; border: solid var(--ink); border-width: 3px 0 0 3px; transform: rotate(45deg); }
+.talk-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; animation: pop-in .3s var(--pop) both; }
+.talk-dots { flex: none; display: flex; gap: 3px; }
+.talk-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); animation: talk-dot 1.2s 3 both; }
+.talk-dots i:nth-child(2) { animation-delay: .15s; }
+.talk-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes talk-dot { 0%, 50%, 100% { transform: none; } 25% { transform: translateY(-4px); } }
 .talk-count { flex: none; min-width: 28px; height: 28px; display: grid; place-items: center; border-radius: 99px; border: 3px solid var(--ink); background: var(--zing); font-size: 1rem; margin-right: 6px; }
 
 /* Setting up the lobby with AI (protocol section 13): a form and a proposal, so the card never tilts. */
