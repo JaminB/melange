@@ -1209,6 +1209,10 @@ Their own turns, and nothing else. The helper decides by the link a message came
 slots. The helper keeps that list for the match it started (and across a restart of its own, by the match's id). In a match it
 did not start this way, the owner plays the first phone team and guests watch.
 
+In a match started with guests, the helper puts each person's name on their team in `state` (`world`), so the phones show people and not the
+game's team names: "Player 2", "Player 3" for a guest with no name, the game's own team name for an owner with none. The PC's screen
+keeps the game's team names. With no guest in the match, names are sent as the game has them.
+
 ### App messages
 
 Owner to helper, with `id` and acked:
