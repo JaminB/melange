@@ -241,7 +241,7 @@ try {
   // What a guest may not do, said over the guest's own link while the turns below are played.
   const ends = game.local.ends.length, starts = game.local.starts.length, codesWere = ann.frames.filter((m) => m.type === "seats" && m.code).length;
   const asked = [{ type: "local.end", match: ann.last("local").match, confirm: true }, { type: "seat.invite" }, { type: "seat.remove", seat: 2 }, { type: "local.start", opponents: 3, skill: 1, worms: 1, mode: "", map: "" }, { type: "game", action: "restart", rev: 1, confirm: true },
-    { type: "lobby.host" }, { type: "chat.send", text: "hello" }].map((m) => ({ ...m, id: `no-${m.type}` }));
+    { type: "lobby.host" }].map((m) => ({ ...m, id: `no-${m.type}` }));
   await sam.page.evaluate((all) => window.__say.push(...all), asked.map((m) => JSON.stringify(m)));
   await banner(sam, "Fremen");
   await banner(mia, "Fremen");
@@ -284,6 +284,13 @@ try {
     && ann.last("seats").list.length === 2 && game.inMatch()
     && ann.frames.filter((m) => m.type === "seats" && m.code).length === codesWere, codes.join());
 
+  // The party's chat goes on through the match. What is said is read from what each phone was sent: the card is away while they plan.
+  const talkWas = sam.last("chat")?.table;
+  const told1 = await sam.say({ type: "chat.send", table: talkWas, k: "text", x: "said in the match" });
+  await until(() => [ann, mia].every((p) => p.last("chat")?.items.some((i) => i.x === "said in the match" && i.name === "Sam")), "Sam's words on the others' phones").catch(() => {});
+  check("chat: a guest can talk to the others in a match", !!talkWas && told1 === "ok" && [ann, mia].every((p) => p.last("chat")?.items.some((i) => i.x === "said in the match" && i.from > 1_000_000 && i.name === "Sam" && i.seat === 1))
+    && !!sam.last("chat")?.items.some((i) => i.x === "said in the match" && i.from === 0), `${told1} ${JSON.stringify([ann, sam, mia].map((p) => p.last("chat")))}`);
+
   // -------- the helper is ended in the middle of Sam's turn
   if (!(await sam.has('.banner.yours[data-phase="ordering"]'))) { for (let i = 0; i < 3; i++) game.nextTurn(); await sam.see('.banner.yours[data-phase="ordering"]'); }
   await stopHelper();
@@ -294,6 +301,8 @@ try {
   check("restart: names and teams are as they were", here().every((p, i) => p.last("state").teams[i].yours));
   const firsts = [sam, mia].map((p) => p.frames.slice(marks[here().indexOf(p)]).filter((m) => m.type !== "pong").slice(0, 6).map((m) => m.type));
   check("restart: each phone is told it is a guest before anything else", firsts.every((f) => f[0] === "guest"), JSON.stringify(firsts));
+  const newTalk = await until(() => { const all = here().map((p, i) => p.frames.slice(marks[i]).findLast((m) => m.type === "chat")); return all.every((m) => m?.table) && all; }, "the chat after the restart").catch(() => []);
+  check("restart: the chat is a new one with nothing in it, the same for all", newTalk.length === 3 && newTalk.every((c) => c.table && c.table !== talkWas && c.table === newTalk[0].table && c.items.length === 0 && c.peers === 2), JSON.stringify(newTalk));
   game.nextTurn();
   await mia.see('.banner.yours[data-phase="ordering"]');
   t = await play(mia, 4);
@@ -467,6 +476,78 @@ try {
   await leo.tap('[data-action="join-yes"]');
   await leo.see('[data-screen="door"][data-state="no"]', 60_000);
   check("restart: who was sent away stays away", zoe.last("seats").party.knocks.length === 0 && zoe.last("seats").list.length === 1);
+
+  // -------- they talk: the host and two guests, with somebody at the door
+  const TALK = '[data-card="table-talk"]';
+  const write = async (p, words) => {
+    if (!(await p.has(".talk-write input"))) await p.tap(`${TALK} [data-action="talk-write"]`);
+    await p.page.locator(".talk-write input").fill(words);
+    await p.tap('[data-action="talk-send"]:not([disabled])');
+  };
+  const reads = async (p, who, words) => (await p.page.locator(`${TALK} li[data-talk-item="${who}"]`).allInnerTexts()).some((l) => l.includes(words));
+  const heard = (p, who, words) => until(() => reads(p, who, words), `"${words}" by ${who} on ${p.who}'s phone`);
+  const item = (p, words) => p.last("chat").items.find((i) => i.x === words);
+  await zoe.see(TALK);
+  await write(zoe, "only Kim is here");
+  await heard(kim, "Host", "only Kim is here");
+  const nia = await add("Nia", await invite(zoe));
+  await nia.see('[data-screen="name"]');
+  await nia.page.locator(".name-input").fill("Nia");
+  await nia.tap('[data-action="name-ok"]');
+  await nia.see(`[data-screen="table"]`);
+  await nia.see(TALK);
+  const olaf = await add("Olaf", door);
+  await olaf.see('[data-screen="name"]', 60_000);
+  await olaf.page.locator(".name-input").fill("Olaf");
+  await olaf.tap('[data-action="name-ok"]');
+  await olaf.see('[data-screen="door"][data-state="waiting"]');
+  await until(() => [zoe, kim, nia].every((p) => p.last("chat")?.peers === 2) && zoe.last("seats").list.some((s) => s.label === "Nia"), "three in the chat");
+  check("chat: who comes in later is told nothing from before", !nia.frames.some((m) => m.type === "chat" && m.items.length) && !(await nia.has(`${TALK} li`)));
+  await write(zoe, "welcome both");
+  for (const p of [kim, nia]) await heard(p, "Host", "welcome both");
+  const quick = await kim.text(`${TALK} [data-line]`);
+  await kim.tap(`${TALK} [data-line]`);
+  for (const p of [zoe, nia]) await heard(p, "Kim", quick);
+  await write(nia, "hi from me");
+  for (const p of [zoe, kim]) await heard(p, "Nia", "hi from me");
+  check("chat: the host and two guests hear each other, each by name", true);
+  const niaIs = item(zoe, "hi from me").from, hostIs = item(kim, "welcome both").from, kimIs = zoe.last("chat").items.find((i) => i.name === "Kim").from;
+  check("chat: everybody has one number on the others' phones, and is 0 on their own", new Set([niaIs, hostIs, kimIs]).size === 3 && [niaIs, hostIs, kimIs].every((n) => n > 1_000_000)
+    && item(kim, "hi from me").from === niaIs && item(nia, "welcome both").from === hostIs && nia.last("chat").items.find((i) => i.name === "Kim" && i.k === "line")?.from === kimIs
+    && item(zoe, "welcome both").from === 0 && item(nia, "hi from me").from === 0, JSON.stringify([niaIs, hostIs, kimIs]));
+  const talkAt = zoe.last("chat").table;
+  const posed = await kim.say({ type: "chat.send", table: talkAt, k: "text", x: "who said this", from: niaIs, name: "Nia", seat: 2 });
+  await heard(zoe, "Kim", "who said this");
+  check("chat: nobody can speak as somebody else", posed === "ok" && item(zoe, "who said this").from === kimIs && !(await reads(zoe, "Nia", "who said this")), posed);
+
+  await kim.tap(`${TALK} [data-action="talk-menu"]`);
+  await kim.tap('[data-action="talk-mute"][data-friend="Nia"]');
+  await kim.tap(`${TALK} [data-action="talk-menu"]`);
+  await write(nia, "can Kim read this");
+  await heard(zoe, "Nia", "can Kim read this");
+  await until(() => item(kim, "can Kim read this"), "Nia's words at Kim's phone");
+  await heard(kim, "Nia", "Nia said something");
+  check("chat: muted on one phone, read on the other", !/can Kim read this|hi from me/.test(await kim.text("body")) && (await reads(zoe, "Nia", "can Kim read this")));
+  await zoe.shot("08-host-chat");
+  await kim.shot("09-kim-nia-muted");
+
+  const atTheDoor = await olaf.say({ type: "chat.send", table: talkAt, k: "text", x: "let me in" });
+  const spoken = /only Kim is here|welcome both|hi from me|who said this|can Kim read this/;
+  check("chat: at the door nothing is heard, nothing is shown and nothing can be said", atTheDoor === "not_allowed" && !olaf.frames.some((m) => m.type === "chat") && !spoken.test(JSON.stringify(olaf.frames))
+    && !(await olaf.has(`${TALK}, [data-action="talk-peek"]`)) && ![zoe, kim, nia].some((p) => item(p, "let me in")), atTheDoor);
+
+  const out = await zoe.say({ type: "seat.remove", seat: zoe.last("seats").list.find((s) => s.label === "Nia").seat });
+  await nia.see('[data-screen="visit-over"]');
+  nia.gone = true;
+  await until(() => zoe.last("seats").list.length === 1 && zoe.last("chat").peers === 1, "Nia to be out");
+  await write(zoe, "Nia has gone");
+  await heard(kim, "Host", "Nia has gone");
+  await sleep(1000);   // for what would be on its way to her
+  check("chat: who was removed gets nothing more, and nothing of it is left on the screen", out === "ok" && !JSON.stringify(nia.frames).includes("Nia has gone") && !(await nia.has(TALK)) && !spoken.test(await nia.text("body")), out);
+  check("chat: what they said stays for the others", (await zoe.page.locator(`${TALK} li.gone`).allInnerTexts()).some((l) => l.includes("can Kim read this")) && item(zoe, "can Kim read this").seat === -1 && item(zoe, "can Kim read this").from === niaIs);
+  await zoe.tap('[data-knock] [data-action="not-them"]:not([disabled])');
+  await olaf.see('[data-screen="visit-over"]');
+  olaf.gone = true;
   check("restart: the table takes wishes again", await likes());
 
   // -------- and they play
@@ -487,8 +568,18 @@ try {
   const told = leaks();
   check("frames: no phone was ever sent another player's options, puzzle, level or result", told.length === 0, told.slice(0, 6).join(" | "));
   const kinds = new Set(all.filter((p) => p !== ann && p !== zoe).flatMap((p) => p.frames.map((m) => m.type)));
-  check("frames: nothing of the owner's was sent to a guest", !["local", "local.options", "seats", "game", "social", "lobby", "chat", "ai", "presets"].some((k) => kinds.has(k)), [...kinds].join());
-  check("the PC's log names nobody and holds no link", !/Sam|Kim|Leo|Player 3|&s=|&j=/.test(pcLog()));
+  check("frames: nothing of the owner's was sent to a guest", !["local", "local.options", "seats", "game", "social", "lobby", "ai", "presets"].some((k) => kinds.has(k)), [...kinds].join());
+  // Table talk is theirs too, but only the party's, and only once they are in.
+  const strays = [];
+  for (const p of all.filter((x) => x !== ann && x !== zoe)) {
+    let isIn = false;
+    for (const m of p.frames) {
+      if (m.type === "guest") isIn = !m.waiting;
+      if (m.type === "chat" && (!isIn || m.items.some((i) => i.from !== 0 && i.from <= 1_000_000))) strays.push(`${p.who}: ${JSON.stringify(m)}`);
+    }
+  }
+  check("frames: a guest has only the party's chat, and none at the door", kinds.has("chat") && strays.length === 0, strays.slice(0, 3).join(" | "));
+  check("the PC's log names nobody, holds no link and nothing that was said", !/Sam|Kim|Leo|Nia|Olaf|Player 3|&s=|&j=/.test(pcLog()) && !spoken.test(pcLog()) && !/said in the match|let me in/.test(pcLog()));
   check("no script or console errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("run", false, String(e.stack ?? e).split("\n").slice(0, 6).join(" | "));

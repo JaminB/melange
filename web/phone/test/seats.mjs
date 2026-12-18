@@ -156,8 +156,10 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     check("guest: the address holds no secrets", !sam.url().includes("#"));
     check("guest: the screen stays on while waiting", await sam.evaluate(() => window.awake));
     const ownersThings = ["local-start", "open-party", "open-net", "deal-more", "more-choices", "let-in", "not-them", "seat-remove", "remove-all", "close-party", "players", "again", "game-power", "open-friends", "settings", "local-end"]
-      .map((a) => `[data-action="${a}"]`).concat('[data-card="table-talk"]', ".small-code").join();
+      .map((a) => `[data-action="${a}"]`).concat(".small-code").join();
     check("guest: none of the first player's things", !(await sam.has(ownersThings)) && (await ann.has(ownersThings)));
+    await sam.see('[data-card="table-talk"]');
+    check("guest: Table talk is theirs as well as the first player's", await ann.has('[data-card="table-talk"]'));
     await sam.shot("03-guest-at-the-table");
     await sam.press('[data-action="warm-up"]');
     await sam.see('[data-screen="warmup"] [data-screen="puzzle"]');
