@@ -46,6 +46,7 @@ public:
 
     // ---- the relay
     void Start();
+    void Halt() { relay_.Halt(); }
     void Stop() { relay_.Stop(); }
     bool Running() const { return relay_.Running(); }
     void Tick(uint64_t now);   // the keep-alive, and a direct connection that went quiet

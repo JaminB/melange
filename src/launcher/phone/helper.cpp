@@ -403,8 +403,9 @@ private:
     void StopLinks() {
         for (Phone* p : All()) {
             p->link->DropDirect(false);
-            p->link->Stop();
+            p->link->Halt();   // all of them first: with no internet each may take its while
         }
+        for (Phone* p : All()) p->link->Stop();
     }
 
     // ---------------------------------------------------------------- guests (protocol section 15)
