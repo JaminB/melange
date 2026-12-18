@@ -110,7 +110,7 @@ export async function seatsTests({ browser, relay, dist, shots, check, watch, ph
     await sam.see('[data-screen="name"]');
     await ann.gone('[data-screen="add-player"]');
     await ann.see("[data-came-in]");
-    check("seats: the code closes by itself when somebody is in", /picking a name/.test(await ann.text("[data-came-in]")));
+    check("seats: the code closes by itself when somebody is in", /Player 2 is in!/.test(await ann.text("[data-came-in]")));
     await ann.shot("03-somebody-is-in");
     await sam.shot("04-guest-name");
     await sam.locator(".name-input").fill("Sam");

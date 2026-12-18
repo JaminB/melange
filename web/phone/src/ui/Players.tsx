@@ -82,7 +82,7 @@ function CameIn({ session, guest, words }: { session: Session; guest: Seat; word
   return (
     <div class="came-in row" role="status" data-came-in={guest.name}>
       <Picture kind="party" word="YAY!" size={56} />
-      <b class="grow">{guest.name ? `${words} is in!` : "Somebody's in! They're picking a name…"}</b>
+      <b class="grow">{words} is in!</b>
       <button class="quiet" data-action="came-in-ok" onClick={() => session.seatSeen()}>OK</button>
     </div>
   );
