@@ -21,6 +21,8 @@
   their own (docs/phone-protocol.md section 15). A guest comes in with a code from your phone, can do nothing but play their
   own turns, and is gone when you remove them, forget your phone or connect a different one.
 - **Connect phone** on the PC says who else is connected.
+- A guest sees the game's picture only while a local match is on, and a slow line or a flood of messages from one phone does not
+  slow down the others.
 
 ### Phone companion: an order ends in a shot
 

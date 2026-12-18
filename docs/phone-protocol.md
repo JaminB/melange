@@ -1191,7 +1191,11 @@ protocol version 1, and the relay does not change.
 - The helper keeps the guests beside the owner's keys, protected the same way (`guests.bin`: per guest the room, the tokens, the
   device key and the name). A guest stays until the owner removes them or they leave. Pairing a different owner phone, and
   "Forget phone", remove every guest. A removed guest's room is revoked first, as a forgotten phone's is.
-- The link is that of section 2 with `&g=1`. The secret lasts 5 minutes and lets in one phone. One invite is open at a time; a new one,
+  While the relay cannot be reached, the helper keeps the room and its host token and tries again, after a restart too; "Forget phone" and
+  uninstalling try for a few seconds.
+- The link is that of section 2 with `p=2` in place of `p=1`, and `&g=1` at the end: `#p=2&r=..&h=..&s=..&j=..&g=1`. An app from
+  before this section refuses `p=2` and asks to be updated, instead of taking the PC for the phone's own. The owner's link stays
+  `p=1`. The secret lasts 5 minutes and lets in one phone. One invite is open at a time; a new one,
   `seat.cancel`, or the owner's phone being forgotten ends the last. An unused one leaves nothing behind.
 
 ### What a guest may do
@@ -1204,6 +1208,14 @@ Their own turns, and nothing else. The helper decides by the link a message came
 - `order` and `answer` count only in a turn of the guest's own team. `yours`, `puzzle`, `graded`, `options` and `result` are told
   each phone for its own team only. What a player ordered is never told another phone before the game shows it.
 - Each phone gets its own "your turn" notification, by its own room.
+- `video` from a guest counts only while a local match is on (no other player's PC in it). In the menus, in a lobby and in an online match it is
+  answered `off`, and a guest who watches is told `off` when the match ends. One who sits out may watch. The app asks again in
+  the next match.
+- **Limits**, so that no guest costs the others much. A new name is taken every 2 s, else `too_soon`. `sync` is answered in full
+  once a second: those in between share the next answer. One order is with the game at a time; meanwhile the newest for this
+  turn and the newest for `"next"` wait, and one that a newer takes the place of is acked `replaced`.
+- **Words.** `status.message` and `ack.message` to a guest never say "your PC". What somebody must do at the PC is "Something
+  needs doing on the PC. Ask the first player to look at their phone."
 
 ### Who plays which team
 
@@ -1211,9 +1223,16 @@ Their own turns, and nothing else. The helper decides by the link a message came
 slots. The helper keeps that list for the match it started (and across a restart of its own, by the match's id). In a match it
 did not start this way, the owner plays the first phone team and guests watch.
 
-In a match started with guests, the helper puts each person's name on their team in `state` (`world`), so the phones show people and not the
-game's team names: "Player 2", "Player 3" for a guest with no name, the game's own team name for an owner with none. The PC's screen
+Every guest has a **`label`**, the one name that is shown everywhere: their cleaned name, made distinct when two are the same
+("Ann", "Ann 2"), or "Player N" for one with no name, where N (2 to 4) stays the same for as long as they are in, whoever sits out.
+At most 16 characters.
+
+In a match started with guests, the helper puts each person's label on their team in `state` (`world`), so the phones show people and not the
+game's team names. The owner's team, and that of a guest who has been removed, keep the game's own name. The PC's screen
 keeps the game's team names. With no guest in the match, names are sent as the game has them.
+
+When the helper loses the game for a moment and the same match is still on, everybody goes on where they were: the same team, the same
+puzzle, no second notification.
 
 ### App messages
 
@@ -1232,10 +1251,11 @@ Helper to phone:
 
 | Type | To | Fields |
 | --- | --- | --- |
-| `seats` | owner | `can` (the game and Mentat know several phones; false with a game that is up and too old), `max` 3, `list` `[{"seat","name","online","playing"}]`, and while a code is open `code` `{"link","qr","msLeft"}`: `qr` is rows of `0` and `1`, as on the PC |
-| `guest` | guest | `seat`, `name` (`""` until given), `playing` (in the match that is on), `match` (a match is on) |
+| `seats` | owner | `can` (the game and Mentat know several phones; false with a game that is up and too old), `max` 3, `list` `[{"seat","name","label","online","playing"}]`, and while a code is open `code` `{"link","qr","msLeft"}`: `qr` is rows of `0` and `1`, as on the PC |
+| `guest` | guest | `seat`, `name` (`""` until given), `label`, `playing` (in the match that is on; false when Mentat knows one phone), `match` (a match is on) |
 
-On `sync` and when changed. `guest` is sent before anything else on `sync`: it tells the app to show a guest's screens.
+On `sync` and when changed (`seats`: at once after the owner's own commands, else a few times a second at most). An app takes an
+entry with no `label` for one from an older helper, and shows `name`. `guest` is sent before anything else on `sync`: it tells the app to show a guest's screens.
 
 | `ack.code` | Why |
 | --- | --- |
@@ -1243,6 +1263,8 @@ On `sync` and when changed. `guest` is sent before anything else on `sync`: it t
 | `full` | Three guests are in already |
 | `bad_seat` | No such guest, or one whose phone is not connected (`local.start`) |
 | `old_game` | Update Melange or Mentat on the PC |
+| `too_soon` | A new name so soon after the last |
+| `replaced` | A newer order took this one's place before the game had it |
 
 A phone that gets no `seats` offers nothing of this section.
 
@@ -1262,6 +1284,8 @@ A phone that gets no `seats` offers nothing of this section.
 - `mod.mentat.state` also says `phones` (the slots of the phone teams played on this machine, ascending), `turnTeam` (whose turn
   it is, phone or not) and `results` (the last result of each phone team). `team` is the phone team whose turn it is, else the one
   that comes next of the phone teams by slot, so a helper that knows one phone reads it as before. `result` and the channel's events say their `team`.
+  The helper asks for it once per connection at the menu too: without `phones` the Mentat knows one phone, so `seats.can` is false and
+  `local.start` with guests is `old_game`. No answer, or no such method, means that it is not known yet.
   `phones` is always there (`{}` when there is none) and keeps a team that is dead, so the *k*-th stays the *k*-th. `results` is a list
   by slot, left out while there is none. A `turn` event has `team` and `turnTeam` as the state has them.
 - `mod.mentat.order` for `"next"` may name `team`, and is kept for that team's next turn. Left out: as before, the only phone team
@@ -1273,3 +1297,7 @@ A phone that gets no `seats` offers nothing of this section.
 The window is captured and encoded once, however many phones watch, and the pictures go to each phone's own direct
 connection. The rate is the lowest of the viewers' estimates; a viewer whose line is too slow (section 9) is dropped back to the
 map by itself, and the others keep their picture.
+
+A guest's estimate counts for 5 s, and for no less than a quarter of the reference: the owner's estimate, or with the owner not
+watching the best of the other guests'. One that stays under a third of it for 10 s is dropped to the map (`slow`). A guest dropped
+for a slow line is answered `slow` for a minute, on a new connection too. After a guest, the last who watched, the capture goes on for 5 s.

@@ -37,6 +37,8 @@ struct HelperConfig {
     int directSetupMs = 30000;   // and an attempt that has not come up by then
     VideoFactory video;          // empty: no live video (it needs the direct connection)
     int videoRetryMs = 3000;     // the wait before looking for the game's window again
+    int videoLingerMs = 5000;    // the capture goes on this long after a guest, the last who watched, has left
+    int videoFarMs = 10000;      // a guest's line this long far below the others' gives up the picture
     int videoSlowMs = 10000;     // a line this long under kVideoSlowKbps stops the video
     std::shared_ptr<PcGame> pc;  // empty: the phone cannot start or restart the game
     PowerTimes powerTimes;

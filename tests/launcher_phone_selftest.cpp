@@ -26,6 +26,7 @@
 #include "launcher/phone/control.h"
 #include "launcher/phone/crypto.h"
 #include "launcher/phone/game.h"
+#include "launcher/phone/game_thread.h"
 #include "launcher/phone/helper.h"
 #include "launcher/phone/log.h"
 #include "launcher/phone/pc_game.h"
@@ -1674,6 +1675,7 @@ struct SocialPc {
     bool localLost = false;                            // the next start is made, but its answer does not arrive
     std::vector<std::string> localCalls;
     int localSeq = 0, optionReads = 0, peopleMax = 0;   // peopleMax 0: a game that does not say
+    int several = 1;                                   // what Mentat is known to take: -1 not yet, 0 one phone
     ph::LocalNews news;                                // the last told
     std::vector<std::string> players;                  // who plays, as told
     std::string localOp;
@@ -1698,6 +1700,7 @@ struct SocialPc {
         io.clock = [this] { return now; };
         io.log = [this](const std::string& s) { logged += s + "\n"; };
         io.local = [this](const ph::LocalNews& n) { news = n; };
+        io.mentat = [this] { return several; };
         io.players = [this](bool started, const std::vector<int>& seats, const std::string& over) {
             std::string one = started ? "on " : "off ";
             for (const int s : seats) one += std::to_string(s) + " ";
@@ -2819,6 +2822,7 @@ struct FakeRelay {
         return rooms["/r/" + cr::B64(room)].notifies;
     }
     std::atomic<int> leaked{0};
+    std::atomic<bool> down{false};   // takes nobody in; who is there stays
 
     static void Text(mg_connection* c, const std::string& s) { mg_websocket_write(c, MG_WEBSOCKET_OPCODE_TEXT, s.data(), s.size()); }
     static int Data(mg_connection* c, int bits, char* data, size_t len, void* self) {
@@ -2849,6 +2853,7 @@ struct FakeRelay {
         const json::Value j = P(msg);
         if (S(j, "t") == "notify" && me == "host") ++room.notifies;
         if (S(j, "t") != "join") return 1;
+        if (r.down) return 0;
         const std::string role = S(j, "role"), token = S(j, "token");
         bool ok = true;
         if (role == "host") {
@@ -3034,6 +3039,7 @@ struct FakeCapture {
     int kbps = 0, keys = 0;
     std::vector<int> rates;
     bool stopped = false;
+    std::atomic<int> closeMs{0};   // how long its program takes to end
 
     void Emit(ph::VideoSource::Event e) {
         std::lock_guard lk(mx);
@@ -3048,6 +3054,7 @@ class FakeVideoSource : public ph::VideoSource {
 public:
     explicit FakeVideoSource(std::shared_ptr<FakeCapture> c) : c_(std::move(c)) {}
     ~FakeVideoSource() override {
+        Sleep(static_cast<DWORD>(c_->closeMs.load()));
         std::lock_guard lk(c_->mx);
         c_->stopped = true;
     }
@@ -3910,8 +3917,173 @@ void TestSeatTurns() {
     busy.guest.SetSeat(0, 1);
     busy.Say(MentatFor("3:7", "ordering", 0, "[0]"));
     busy.guest.SetExecutor([&](ph::Brain::Work w, bool) { held.push_back(std::move(w)); });
-    for (size_t i = 0; i < ph::kGuestInFlight; ++i) busy.Send(busy.guest, order(("q" + std::to_string(i)).c_str(), "3:7"));
-    Expect(held.size() == ph::kGuestInFlight && busy.Send(busy.guest, order("more", "3:7")) == "busy" && held.size() == ph::kGuestInFlight, "seats: so many orders under way at once");
+    busy.guestOut.clear();
+    auto give = [&](const char* id, const char* turn) { busy.guest.OnPhone(order(id, turn)); };
+    auto acked = [&](const std::string& id) {
+        for (const std::string& m : busy.guestOut)
+            if (S(P(m), "type") == "ack" && S(P(m), "re") == id) return S(P(m), "code");
+        return std::string();
+    };
+    auto finish = [&] {   // the game answers the first
+        auto work = std::move(held.front());
+        held.erase(held.begin());
+        if (auto done = work()) done();
+    };
+    const size_t orders = busy.game.calls.size();
+    for (const char* id : {"q1", "q2", "q3", "q4"}) give(id, "3:7");
+    give("n1", "next");
+    give("n2", "next");
+    give("q4", "3:7");   // sent again: it waits already
+    Expect(held.size() == 1 && acked("q2") == "replaced" && acked("q3") == "replaced" && acked("n1") == "replaced" && acked("q1").empty() && acked("q4").empty() && acked("n2").empty(),
+           "seats: a guest's orders go one at a time, and a newer one takes the waiting one's place");
+    finish();
+    Expect(held.size() == 1 && acked("q1") == "ok" && acked("q4").empty(), "seats: then the newest for this turn");
+    finish();
+    finish();
+    Expect(held.empty() && acked("q4") == "ok" && acked("n2") == "ok" && busy.game.calls.size() == orders + 3 && LastCall(busy.game) == R"(order next null "Bazooka" 5 team 0)",
+           "seats: and the one for the next turn, which it did not replace: " + LastCall(busy.game));
+    give("r1", "3:7");
+    give("r2", "3:7");
+    busy.game.state = MentatFor("3:8", "ordering", 2, "[0,2]");   // the turn goes on while one waits
+    busy.guest.SetExecutor(nullptr);
+    busy.now += 1000;
+    busy.guest.Poll();
+    finish();
+    Expect(acked("r1") == "ok" && acked("r2") == "stale_turn", "seats: one that waited too long is looked at afresh: " + acked("r2"));
+}
+
+// The game is away for a moment: a guest goes on where they were.
+void TestSeatKept() {
+    SeatRig r;
+    int told = 0;
+    r.guest.SetNotify([&] { return ++told, true; });
+    r.guest.SetSeat(1, 2, "77-5");   // a helper that starts in the middle of a match knows this before the guest's side does
+    r.Start();
+    r.Say(MentatFor("3:8", "ordering", 2, "[0,2]"));
+    const std::string first = S(P(r.Last(r.guestOut, "puzzle")), "puzzle");
+    Expect(!first.empty() && told == 1, "kept: the guest's turn");
+    auto away = [&](uint64_t ms, int place, const std::string& match) {
+        for (ph::Brain* b : {&r.owner, &r.guest}) b->SetConnected(false);
+        r.guest.SetSeat(-1, 1, "");
+        r.guestOut.clear();
+        for (ph::Brain* b : {&r.owner, &r.guest}) b->SetConnected(true);
+        r.guest.SetSeat(ph::Brain::kUnknown, 1, match);
+        r.guest.OnGameState(P(kSnapshot));
+        r.owner.OnGameState(P(kSnapshot));
+        for (uint64_t t = 0; t < ms; t += 500) {
+            r.now += 500;
+            r.guest.Poll();
+        }
+        const std::string before = r.Last(r.guestOut, "turn");
+        r.guest.SetSeat(place, 2, match);
+        r.now += 100;
+        r.guest.Poll();
+        return before;
+    };
+    Expect(away(1000, 1, "77-5").empty() && S(P(r.Last(r.guestOut, "puzzle")), "puzzle") == first && told == 1, "kept: the same puzzle, no second call, and nothing said before it is known");
+    Expect(!away(5000, 1, "77-5").empty() && B(P(r.Last(r.guestOut, "turn")), "yours") && S(P(r.Last(r.guestOut, "puzzle")), "puzzle") == first && told == 1, "kept: also when that takes long");
+    r.game.next = {ph::GameApi::Status::Unreachable, false, ""};
+    Expect(r.Send(r.guest, R"({"type":"answer","id":"k1","turn":"3:8","uci":"e1d2"})") == "ok" && r.Last(r.guestOut, "graded").empty(), "kept: an answer the game did not hear");
+    r.game.next = {ph::GameApi::Status::Ok, true, "ok"};
+    away(1000, 1, "77-5");
+    Expect(LastCall(r.game) == "answer 3:8 2" && N(P(r.Last(r.guestOut, "graded")), "level") == 2 && r.Last(r.guestOut, "puzzle").empty(), "kept: is told to it when it is back");
+    away(1000, -1, "77-5");
+    Expect(!B(P(r.Last(r.guestOut, "turn")), "yours") && r.Last(r.guestOut, "graded").empty() && r.Last(r.guestOut, "puzzle").empty(), "kept: nothing for one who does not play any more");
+    r.guest.SetSeat(1, 2, "77-5");
+    r.now += 1000;
+    r.guest.Poll();
+    away(1000, 1, "78-1");
+    Expect(told == 3 && !r.Last(r.guestOut, "puzzle").empty(), "kept: another match is another match: " + std::to_string(told));
+}
+
+// Mentat is asked at the menu what it knows, and a guest is not told to do things at a PC that is not theirs.
+void TestSeatMenu() {
+    SeatRig r;
+    for (ph::Brain* b : {&r.owner, &r.guest}) b->SetConnected(true);
+    r.game.status = ph::GameApi::Status::NoMentat;
+    r.Say("{}");
+    Expect(r.owner.Several() == -1 && !r.owner.MentatMissing() && r.Last(r.ownerOut, "status").find("message") == std::string::npos, "menu: no Mentat yet is nothing to say");
+    r.game.status = ph::GameApi::Status::Unreachable;
+    r.now += 2000;
+    r.Say("{}");
+    Expect(r.owner.Several() == -1, "menu: nor is no answer");
+    r.game.status = ph::GameApi::Status::Ok;
+    r.now += 2000;
+    r.Say(R"({"v":1,"phase":"waiting","phones":{}})");
+    Expect(r.owner.Several() == 1 && !r.owner.MentatTooOld(), "menu: a new Mentat is known by its empty list");
+    r.now += 2000;
+    r.Say(R"({"v":1,"phase":"waiting"})");
+    Expect(r.owner.Several() == 1, "menu: asked once for each game");
+    r.owner.SetConnected(false);
+    Expect(r.owner.Several() == -1, "menu: the next may have another");
+    r.owner.SetConnected(true);
+    r.Say(R"({"v":1,"phase":"waiting"})");
+    Expect(r.owner.MentatTooOld(), "menu: an old one says nothing of phones");
+
+    const std::string neutral = "Something needs doing on the PC. Ask the first player to look at their phone.";
+    r.owner.SetProblem("Close the game on your PC.");
+    r.guest.SetProblem("Close the game on your PC.");
+    Expect(S(P(r.Last(r.ownerOut, "status")), "message") == "Close the game on your PC." && S(P(r.Last(r.guestOut, "status")), "message") == neutral, "words: a guest is sent to the first player");
+    SeatRig g;
+    g.Start();
+    g.guest.SetSeat(0, 1);
+    g.Say(MentatFor("3:7", "ordering", 0, "[0]"));
+    const std::string order = R"("turn":"3:7","dest":null,"weapon":"Bazooka","target":5})";
+    auto words = [&](const std::string& m) {
+        g.Send(g.guest, m);
+        return S(P(g.Last(g.guestOut, "ack")), "message");
+    };
+    g.game.next = {ph::GameApi::Status::NoMentat, false, ""};
+    Expect(words(R"({"type":"order","id":"w1",)" + order) == neutral, "words: for Mentat too");
+    g.game.next = {ph::GameApi::Status::Unreachable, false, ""};
+    const std::string reach = words(R"({"type":"order","id":"w2",)" + order), owners = words(R"({"type":"local.start","id":"w3"})");
+    Expect(!reach.empty() && !owners.empty() && !Has(reach, "our PC") && !Has(owners, "PC"), "words: and it is not their PC: " + reach + " " + owners);
+}
+
+// A relay that takes the call and says nothing: links that are told to end together wait together, not one after another.
+void TestRelayHalt() {
+    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int len = sizeof a;
+    const bool up = s != INVALID_SOCKET && bind(s, reinterpret_cast<sockaddr*>(&a), len) == 0 && listen(s, 8) == 0 && getsockname(s, reinterpret_cast<sockaddr*>(&a), &len) == 0;
+    Expect(up, "halt: a silent relay");
+    ph::Relay links[3];
+    for (ph::Relay& l : links)
+        Expect(l.Start("ws://127.0.0.1:" + std::to_string(ntohs(a.sin_port)), cr::Random(16), cr::Random(32), cr::Random(16), [](ph::Relay::Event) {}), "halt: a link");
+    Sleep(300);   // all of them wait for its answer
+    const ULONGLONG since = GetTickCount64();
+    for (ph::Relay& l : links) l.Halt();
+    for (ph::Relay& l : links) l.Stop();
+    const ULONGLONG took = GetTickCount64() - since;
+    Expect(took < 15000, "halt: three links end in the time of one: " + std::to_string(took));
+    closesocket(s);
+}
+
+// Orders that keep coming do not stop what is shown.
+void TestGameThread() {
+    std::mutex mx;
+    std::string done;
+    std::atomic<bool> go{false};
+    ph::GameThread thread([] {});
+    auto work = [&](char c) -> ph::Brain::Work {
+        return [&, c]() -> std::function<void()> {
+            while (!go) Sleep(1);
+            std::lock_guard lk(mx);
+            done += c;
+            return nullptr;
+        };
+    };
+    thread.Submit(work('-'), true);
+    for (int i = 0; i < 9; ++i) thread.Submit(work('c'), true);
+    for (int i = 0; i < 2; ++i) thread.Submit(work('r'), false);
+    go = true;
+    const bool all = WaitFor([&] {
+        std::lock_guard lk(mx);
+        return done.size() == 12;
+    });
+    Expect(all && done == "-ccrcccrcccc", "game thread: a read after three commands at most: " + done);
 }
 
 void TestSharedGame() {
@@ -3953,16 +4125,18 @@ void TestGuestStore(const std::wstring& dir) {
     owner.device = phone.pub;
     ph::Guests g, back;
     for (int i = 1; i <= 2; ++i) {
-        ph::Guest one{i, i == 1 ? "Anna" : "", {}};
+        ph::Guest one{i, i + 1, i == 1 ? "Anna" : "", {}};
         ph::NewKeys(&one.keys);
         one.keys.device = phone.pub;
         g.list.push_back(one);
     }
+    g.revoked.push_back({g.list[0].keys.room, g.list[0].keys.host});
     g.next = 5, g.match = "77-5", g.players = {2, 0}, g.starting = true, g.over = "77-4", g.waiting = {1};
     Expect(ph::SaveGuests(at, owner, g) && ph::LoadGuests(at, owner, &back), "guests: saved and read back");
     Expect(back.list.size() == 2 && back.list[0].name == "Anna" && back.list[1].keys.room == g.list[1].keys.room && back.list[1].keys.join == g.list[1].keys.join &&
                back.list[0].keys.helper.priv == owner.helper.priv && back.next == 5 && back.match == "77-5" && back.players == g.players && back.starting &&
-               back.over == "77-4" && back.waiting == g.waiting, "guests: all of it");
+               back.over == "77-4" && back.waiting == g.waiting && back.list[1].number == 3 && back.revoked.size() == 1 && back.revoked[0].room == g.revoked[0].room &&
+               back.revoked[0].host == g.revoked[0].host, "guests: all of it");
     std::string raw;
     Expect(L::ReadAll(at + L"\\guests.bin", &raw) && !Has(raw, "Anna") && !Has(raw, cr::B64(g.list[0].keys.room)), "guests: stored protected");
     other.device = owner.device;
@@ -3970,6 +4144,8 @@ void TestGuestStore(const std::wstring& dir) {
     owner.device[10] ^= 1;
     Expect(!ph::LoadGuests(at, owner, &back), "guests: nor of another owner's phone");
     g.list.clear();
+    Expect(ph::SaveGuests(at, owner, g) && ph::LoadGuests(at, owner, &back) && back.list.empty() && back.revoked.size() == 1, "guests: a room still to close keeps the file");
+    g.revoked.clear();
     Expect(ph::SaveGuests(at, owner, g) && !L::FileExists(at + L"\\guests.bin"), "guests: none: no file");
 }
 
@@ -4033,6 +4209,29 @@ void TestLocalPeople(const std::wstring& dir) {
     pc.social->OnPhone(R"({"type":"sync"})");
     Expect(pc.localCalls.size() == calls && Has(S(pc.Last("local"), "note"), "Update Melange"), "people: the older game is not asked: " + S(pc.Last("local"), "note"));
 
+    // Nor may a Mentat that knows one phone: it may be known only once the game is up.
+    pc.peopleMax = 4, pc.several = -1;
+    pc.up = false;
+    run(1000);
+    pc.up = true;
+    run(2000);
+    Expect(start(two, 1) == "ok" && pc.localCalls.size() == calls, "people: with Mentat not known yet the game is not asked");
+    pc.several = 0;
+    run(1000);
+    pc.social->OnPhone(R"({"type":"sync"})");
+    Expect(pc.localCalls.size() == calls && Has(S(pc.Last("local"), "note"), "Update Melange"), "people: an old one ends it: " + S(pc.Last("local"), "note"));
+    Expect(start(two, 1) == "old_game" && pc.localCalls.size() == calls, "people: and is not asked again");
+    Expect(start({}, 1) == "ok" && pc.localCalls.size() == calls + 1, "people: for the owner alone it will do");
+    pc.localPending = false;
+    run(1500);
+    pc.several = -1;
+    Expect(start(two, 1) == "ok" && pc.localCalls.size() == calls + 1, "people: not known again");
+    pc.several = 1;
+    run(1000);
+    Expect(pc.localCalls.size() == calls + 2 && Has(pc.localCalls.back(), R"("people":["","Ben"])"), "people: a new one gets the match");
+    pc.localPending = false;
+    run(1500);
+
     // Only guests are there.
     pc.social->SetPhoneHere(false);
     pc.localState = "match", pc.localMatch = "9-7";
@@ -4082,6 +4281,8 @@ void TestGuests(const std::wstring& dir) {
     cfg.social.lobbyMs = 100;
     cfg.social.localOptionsMs = 200;
     cfg.videoSlowMs = 500;
+    cfg.videoLingerMs = 1500;
+    cfg.videoFarMs = 1500;
     cfg.directSilenceMs = 60000;
     std::mutex wiresMx;
     std::vector<std::shared_ptr<FakeWire>> wires;
@@ -4122,7 +4323,7 @@ void TestGuests(const std::wstring& dir) {
         }
         std::lock_guard lk(snapMx);
         snapshot = R"({"available":true,"matchSerial":)" + std::to_string(serial) + R"(,"match":{"inMatch":)" + (mentat.find("\"turn\"") != std::string::npos ? "true" : "false") +
-                   R"(,"attract":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","active":true},{"slot":2,"name":"B","active":true},{"slot":3,"name":"C","active":true}],"worms":[]})";
+                   R"(,"attract":false,"online":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","active":true},{"slot":2,"name":"B","active":true},{"slot":3,"name":"C","active":true}],"worms":[]})";
     };
     auto turn = [&](const std::string& mentat) {
         std::lock_guard lk(oasis.mx);
@@ -4186,9 +4387,13 @@ void TestGuests(const std::wstring& dir) {
         });
     };
     auto sync = [](FakePhone& p) { p.Send(R"({"type":"sync","app":"0.1.0"})"); };
-    auto invite = [&](FakePhone& owner) {
+    auto invite = [&](FakePhone& owner, bool cancel = false) {
         Expect(ask(owner, "seat.invite") == "ok", "guests: a code is made");
         const json::Value s = until(owner, "seats", [](const json::Value& v) { return v.Get("code") != nullptr; });
+        if (cancel) {
+            Expect(ask(owner, "seat.cancel") == "ok" && !until(owner, "seats", [](const json::Value& v) { return !v.Get("code"); }).IsNull(), "guests: and cancelled");
+            return std::pair{std::string(), s};
+        }
         const std::string url = s.Get("code") ? S(*s.Get("code"), "link") : std::string();
         const Link l(url);
         secrets += cr::B64(l.secret) + " " + cr::B64(l.j) + " ";
@@ -4231,7 +4436,7 @@ void TestGuests(const std::wstring& dir) {
     seats = until(owner->ph, "seats", [](const json::Value& v) { return v.Get("code") != nullptr; });
     const json::Value code = seats.Get("code") ? *seats.Get("code") : json::Value{};
     const std::string url1 = S(code, "link");
-    Expect(url1.rfind("https://app.example/#p=1&r=", 0) == 0 && Has(url1, "&g=1") && N(code, "msLeft") > 290000 && N(code, "msLeft") <= 300000 && code.Get("qr") &&
+    Expect(url1.rfind("https://app.example/#p=2&r=", 0) == 0 && Has(url1, "&g=1") && N(code, "msLeft") > 290000 && N(code, "msLeft") <= 300000 && code.Get("qr") &&
                code.Get("qr")->items.size() >= 21 && code.Get("qr")->items[0].string.size() == code.Get("qr")->items.size(), "guests: its link and picture");
     const Link l1(url1);
     Expect(l1.room != owner->link->room && l1.helperPub == owner->link->helperPub && l1.j.size() == 16 && l1.secret.size() == 16, "guests: a room of its own, and the PC's one key");
@@ -4250,8 +4455,8 @@ void TestGuests(const std::wstring& dir) {
     auto anna = enter(url3);
     Expect(!anna->ph.seen.empty() && S(P(anna->ph.seen[0]), "type") == "guest", "guests: `guest` comes before anything else");
     json::Value me = P(anna->ph.seen.empty() ? "" : anna->ph.seen[0]);
-    Expect(N(me, "seat") == 1 && S(me, "name").empty() && !B(me, "playing") && !B(me, "match"), "guests: and says who it is");
-    seats = until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 1) && B(*seat(v, 1), "online"); });
+    Expect(N(me, "seat") == 1 && S(me, "name").empty() && S(me, "label") == "Player 2" && !B(me, "playing") && !B(me, "match"), "guests: and says who it is");
+    seats = until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 1) != nullptr; });
     Expect(!seats.IsNull() && !seats.Get("code"), "guests: the owner sees them come in, and the code is gone");
     Expect(refused(*anna->link, anna->link->j), "guests: the link's token is shut out once it was used");
     {
@@ -4261,9 +4466,17 @@ void TestGuests(const std::wstring& dir) {
     }
     Expect(again(*anna), "guests: the guest comes back with its own token");
     Expect(ask(anna->ph, "seat.name", R"("name":"  ")") == "bad_request" && ask(anna->ph, "seat.name", R"("name":7)") == "bad_request", "guests: no name is no name");
+    std::string unnamed, named;
+    ULONGLONG since = GetTickCount64();
+    L::ReadAll(data + L"\\guests.bin", &unnamed);
     Expect(ask(anna->ph, "seat.name", R"("name":" An\u202ena\u0007 of the long long name")") == "ok", "guests: a name");
+    L::ReadAll(data + L"\\guests.bin", &named);
+    Expect(!unnamed.empty() && named == unnamed, "guests: which is not written to the disk at once");
+    const std::string next1 = ask(anna->ph, "seat.name", R"("name":"Another")"), same = ask(anna->ph, "seat.name", R"("name":"Anna of the long")");
+    Expect(next1 == "too_soon" && same == "ok", "guests: the next one only after a while; the same is no new one: " + next1 + " " + same + " " + std::to_string(GetTickCount64() - since));
+    Expect(WaitFor([&] { return L::ReadAll(data + L"\\guests.bin", &named) && named != unnamed; }), "guests: but soon");
     seats = until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 1) && !S(*seat(v, 1), "name").empty(); });
-    Expect(!seats.IsNull() && S(*seat(seats, 1), "name") == "Anna of the long", "guests: cleaned and cut: " + (seats.IsNull() ? "" : S(*seat(seats, 1), "name")));
+    Expect(!seats.IsNull() && S(*seat(seats, 1), "name") == "Anna of the long" && S(*seat(seats, 1), "label") == "Anna of the long", "guests: cleaned and cut: " + (seats.IsNull() ? "" : S(*seat(seats, 1), "name")));
     Expect(WaitFor([&] {
                const json::Value s = status();
                const json::Value* g = s.Get("guests");
@@ -4284,10 +4497,40 @@ void TestGuests(const std::wstring& dir) {
     auto ben = enter(invite(owner->ph).first);
     Expect(again(*ben), "guests: Ben, with his own token");
     Expect(ask(ben->ph, "seat.name", R"("name":"Ben")") == "ok", "guests: the second");
+    since = GetTickCount64();
+    for (int i = 0; i < 3; ++i) invite(owner->ph, true);
+    Expect(GetTickCount64() - since < 1200, "guests: what the owner does is answered at once, however often: " + std::to_string(GetTickCount64() - since));
     auto cleo = enter(invite(owner->ph).first);
     Expect(ask(owner->ph, "seat.invite") == "full", "guests: three at most");
     Expect(again(*cleo), "guests: Cleo, with her own token");
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 3) && S(*seat(v, 3), "label") == "Player 4" && S(*seat(v, 3), "name").empty(); }).IsNull(),
+           "guests: without a name she is the player of her number");
+    Expect(ask(cleo->ph, "seat.name", R"("name":"ben")") == "ok" && !until(cleo->ph, "guest", [](const json::Value& v) { return S(v, "label") == "ben 2" && S(v, "name") == "ben"; }).IsNull(),
+           "guests: the same name twice: the second is told apart");
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 3) && S(*seat(v, 3), "label") == "ben 2" && S(*seat(v, 2), "label") == "Ben"; }).IsNull(), "guests: to the owner too");
     Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 2) && seat(v, 3) && B(*seat(v, 2), "online") && B(*seat(v, 3), "online"); }).IsNull(), "guests: all there");
+
+    // ---- what a guest may cost the others
+    auto count = [](const std::string& all, const std::string& what) {
+        size_t n = 0;
+        for (size_t at = 0; (at = all.find(what, at)) != std::string::npos; ++at) ++n;
+        return n;
+    };
+    drained(owner->ph);
+    since = GetTickCount64();
+    for (int i = 0; i < 10; ++i) Expect(again(*cleo), "guests: on and off");
+    std::string flood = drained(owner->ph);
+    Expect(count(flood, R"("type":"seats")") <= (GetTickCount64() - since) / 400 + 2, "guests: a connection that comes and goes is told a few times a second: " + std::to_string(count(flood, R"("type":"seats")")));
+    cleo->ph.ws.Close();
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 3) && !B(*seat(v, 3), "online"); }).IsNull() && again(*cleo) &&
+               !until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 3) && B(*seat(v, 3), "online"); }).IsNull(), "guests: and how it stands in the end");
+    drained(cleo->ph);
+    since = GetTickCount64();
+    for (int i = 0; i < 20; ++i) sync(cleo->ph);
+    cleo->ph.Next("guest");
+    Expect(!cleo->ph.Next("guest").empty(), "guests: those that ask too often are answered");
+    flood = drained(cleo->ph);
+    Expect(count(flood, R"("type":"guest")") <= (GetTickCount64() - since) / 1000 + 1, "guests: once a second: " + std::to_string(count(flood, R"("type":"guest")")));
 
     // ---- a match: the owner, Ben (seat 2), then Anna (seat 1); Cleo watches
     const std::string pick = R"("skill":1,"worms":2,"mode":"","map":"","opponents":)";
@@ -4343,6 +4586,23 @@ void TestGuests(const std::wstring& dir) {
         const std::string all = drained(p->ph);
         Expect(!Has(all, "Bazooka") && !Has(all, "\"puzzle\"") && !Has(all, "graded") && !Has(all, R"("type":"result")") && !Has(all, "uci"), "guests: to him alone: " + all);
     }
+
+    // ---- the game is away for a moment in the middle of his turn
+    turn(MentatFor("5:12", "ordering", 2, phones));
+    const std::string asked = yours(*ben, "5:12") ? S(P(ben->ph.Next("puzzle")), "puzzle") : std::string();
+    Expect(!asked.empty() && WaitFor([&] { return relay.Notifies(ben->link->room) == 2; }), "guests: another turn of Ben's");
+    drained(ben->ph);
+    oc::router::CloseAll(1001, "test");
+    Expect(!until(ben->ph, "status", [](const json::Value& v) { return S(v, "game") == "closed"; }).IsNull(), "guests: the game is out of reach");
+    Expect(S(P(ben->ph.Next("puzzle")), "puzzle") == asked, "guests: back in the match Ben has the same puzzle");
+    const std::string afterwards = drained(ben->ph);
+    Expect(!Has(afterwards, R"("turn":"5:12","phase":"ordering","yours":false)") && relay.Notifies(ben->link->room) == 2, "guests: is never told that he does not play, nor called twice: " + afterwards);
+    Expect(ask(ben->ph, "answer", R"("turn":"5:12","uci":"e1d2")") == "ok" && N(P(ben->ph.Next("graded")), "level") == 2, "guests: and his answer counts");
+    turn(Mentat("5:13", "ordering", true, 90000));
+    Expect(!until(ben->ph, "guest", [](const json::Value& v) { return !B(v, "playing") && B(v, "match"); }).IsNull(), "guests: with a Mentat that knows one phone no guest plays");
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return !B(v, "can") && seat(v, 2) && !B(*seat(v, 2), "playing"); }).IsNull(), "guests: and the owner is told");
+    turn(MentatFor("5:14", "ordering", 0, phones));
+    Expect(!until(ben->ph, "guest", [](const json::Value& v) { return B(v, "playing"); }).IsNull(), "guests: with a new one he does");
 
     // ---- the helper stops and starts in the middle of it
     std::string blob;
@@ -4438,15 +4698,136 @@ void TestGuests(const std::wstring& dir) {
     Expect(WaitFor([&] { return cap->Read([](FakeCapture& x) { return x.stopped; }); }), "guests: nobody watches: nothing is captured");
     for (Player* p : {owner.get(), ben.get()}) p->ph.Send(R"({"type":"rtc.leave","n":1})");
 
+    auto why = [](FakePhone& p) {
+        const json::Value v = P(p.Next("video"));
+        return (B(v, "on") ? "on " : "off ") + S(v, "why");
+    };
+    auto newest = [&] {
+        std::lock_guard lk(wiresMx);
+        return captures.back();
+    };
+    auto stopped = [](const std::shared_ptr<FakeCapture>& c) { return c->Read([](FakeCapture& x) { return x.stopped; }); };
+    auto rate = [&] { return cap->Read([](FakeCapture& x) { return x.rates.empty() ? 0 : x.rates.back(); }); };
+    auto says = [](FakePhone& p, int kbps) { p.wire->Emit({ph::DirectPeer::Event::Kind::Bitrate, {}, {}, kbps}); };
+    auto snap = [&](const char* was, const char* is) {
+        std::lock_guard lk(snapMx);
+        const size_t at = snapshot.find(was);
+        if (at != std::string::npos) snapshot.replace(at, strlen(was), is);
+    };
+    d2 = direct(*ben, 2);
+    d2->Send(want);
+    Expect(why(*d2) == "off slow", "video: a guest whose line was too slow is not back with a new connection");
+
+    // Cleo, who sits out, turns it on and off.
+    auto d4 = direct(*cleo, 1);
+    size_t made = captured();
+    d4->Send(want);
+    Expect(WaitFor([&] { return captured() == made + 1; }, 12000), "video: a guest who sits out may watch");
+    cap = newest();
+    frame("a");
+    Expect(why(*d4) == "on ok", "video: and sees it");
+    for (int i = 0; i < 5; ++i) {
+        d4->Send(R"({"type":"video","on":false})");
+        Expect(why(*d4) == "off off", "video: off");
+        d4->Send(want);
+        Expect(WaitFor([&] {
+                   const size_t n = units(d4->wire);
+                   frame("b");
+                   return units(d4->wire) > n;
+               }) && why(*d4) == "on ok", "video: and on again");
+    }
+    Expect(captured() == made + 1 && !stopped(cap), "video: by the same capture all the time");
+
+    // What a guest says of its line.
+    d1 = direct(*owner, 2);
+    d1->Send(want);
+    Expect(WaitFor([&] {
+               frame("c");
+               return units(d1->wire) > 0;
+           }) && why(*d1) == "on ok", "video: the owner watches too");
+    says(*d4, 1500);
+    Expect(WaitFor([&] { return says(*d1, 4000), rate() == 1500; }), "video: the guest's estimate counts: " + std::to_string(rate()));
+    Expect(WaitFor([&] { return says(*d1, 4000), rate() > 2500; }, 9000), "video: but not for ever");
+
+    // Only in a match at this PC.
+    drained(*d1);
+    snap(R"("online":false)", R"("online":true)");
+    Expect(why(*d4) == "off off", "video: a match with others ends it for the guest");
+    d4->Send(want);
+    Expect(why(*d4) == "off off", "video: who cannot have it there");
+    size_t seenBy = units(d4->wire), seenByOwner = units(d1->wire);
+    frame("d");
+    Expect(units(d4->wire) == seenBy && units(d1->wire) == seenByOwner + 1 && !stopped(cap) && !Has(drained(*d1), R"("on":false)"), "video: the owner goes on");
+    snap(R"("online":true,)", "");
+    d4->Send(want);
+    Expect(why(*d4) == "off off", "video: nor where it is not known");
+    snap(R"("inMatch":true,)", R"("inMatch":false,"online":false,)");
+    Expect(WaitFor([&] { return S(status(), "game") == "menu"; }), "video: in the menus");
+    d4->Send(want);
+    Expect(why(*d4) == "off off" && !stopped(cap), "video: nor there");
+    snap(R"("inMatch":false,)", R"("inMatch":true,)");
+    Expect(WaitFor([&] { return S(status(), "game") == "match"; }), "video: the match again");
+    d4->Send(want);
+    Expect(WaitFor([&] {
+               frame("e");
+               return units(d4->wire) > seenBy;
+           }) && why(*d4) == "on ok", "video: where the guest may watch");
+
+    // A line far below the owner's.
+    int least = 100000;
+    const bool dropped = WaitFor([&] {
+        says(*d1, 4000);
+        says(*d4, 300);
+        if (rate()) least = std::min(least, rate());
+        std::lock_guard lk(d4->wire->mx);
+        return !d4->wire->toPhone.empty();
+    });
+    Expect(dropped && why(*d4) == "off slow" && least >= 1000, "video: it cannot hold the others down, and gives up the picture: " + std::to_string(least));
+    Expect(WaitFor([&] { return says(*d1, 4000), rate() > 2500; }) && !stopped(cap), "video: which the owner keeps");
+
+    // A capture that is slow to end.
+    cap->closeMs = 1500;
+    made = captured();
+    since = GetTickCount64();
+    d1->Send(R"({"type":"video","on":false})");
+    d1->Send(want);
+    drained(*d1);
+    drained(anna->ph);
+    Expect(GetTickCount64() - since < 1000 && !stopped(cap), "video: holds up nobody");
+    Expect(captured() == made, "video: no other starts meanwhile");
+    Expect(WaitFor([&] { return captured() == made + 1; }) && stopped(cap), "video: but then");
+    cap = newest();
+    frame("f");
+    Expect(why(*d1) == "on ok", "video: the owner has the picture back");
+    owner->ph.Send(R"({"type":"rtc.leave","n":2})");
+    Expect(WaitFor([&] { return stopped(cap); }, 1200), "video: the owner leaves last: it ends at once");
+    for (auto [p, n] : {std::pair{ben.get(), 2}, {cleo.get(), 1}}) p->ph.Send(R"({"type":"rtc.leave","n":)" + std::to_string(n) + "}");
+
     // ---- out
+    relay.down = true;
     Expect(ask(owner->ph, "seat.remove", R"("seat":9)") == "bad_seat" && ask(owner->ph, "seat.remove", R"("seat":2)") == "ok", "guests: the owner removes Ben");
-    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return !seat(v, 2) && seat(v, 1); }).IsNull() && refused(*ben->link, ben->own), "guests: he is out, at the relay too");
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return !seat(v, 2) && seat(v, 1); }).IsNull(), "guests: he is out");
+    Expect(ph::StopHelper(cfg.names), "guests: the helper stops before the relay could be told");
+    helper.join();
+    relay.down = false;
+    {
+        FakePhone p;
+        Expect(p.Join(cfg.relayUrl, ben->link->room, ben->own), "guests: whose room is still open to him");
+    }
+    helper = run();
+    Expect(refused(*ben->link, ben->own), "guests: the next helper closes it");
+    Expect(WaitFor([&] { return B(status(), "online") && S(status(), "game") == "match"; }), "guests: and goes on");
+    for (Player* p : {owner.get(), anna.get(), cleo.get()}) {
+        Expect(again(*p), "guests: with the others");
+        sync(p->ph);
+    }
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return !seat(v, 2) && seat(v, 1); }).IsNull(), "guests: and without him");
     turn(MentatFor("5:5", "ordering", 2, phones));
     Expect(!until(anna->ph, "turn", [](const json::Value& v) { return S(v, "turn") == "5:5"; }).IsNull() && shot(*anna, "5:5") == "not_your_turn", "guests: his team is nobody's now");
     turn(MentatFor("5:6", "ordering", 3, phones));
     Expect(yours(*anna, "5:6"), "guests: and Anna's is still hers");
     sync(owner->ph);
-    Expect(called(*owner, {"A", "Player 2", "Anna of the long"}), "guests: a team without a name is the player's number");
+    Expect(called(*owner, {"A", "B", "Anna of the long"}), "guests: a team nobody plays any more has the game's name");
 
     // Another match, which the phone did not start.
     match(6, R"({"v":1,"state":"match","match":"77-6","ours":false,"online":false,"played":true,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("6:1", "ordering", 3, phones));
@@ -4482,6 +4863,16 @@ void TestGuests(const std::wstring& dir) {
         oasis.peopleMax = 4;
     }
     Expect(!until(owner->ph, "seats", [](const json::Value& v) { return B(v, "can"); }).IsNull(), "guests: a newer one again");
+    auto mentat = [&](const std::string& s) {   // the game starts again, with this Mentat
+        turn(s);
+        oc::router::CloseAll(1001, "test");
+    };
+    mentat(R"({"v":1,"phase":"waiting","yours":false,"msLeft":0})");
+    Expect(!until(owner->ph, "seats", [](const json::Value& v) { return !B(v, "can"); }).IsNull(), "guests: a Mentat that knows one phone is noticed at the menu");
+    Expect(ask(owner->ph, "seat.invite") == "old_game" && ask(owner->ph, "local.start", pick + R"(1,"guests":[1])") == "old_game" && calls("local.start").size() == starts,
+           "guests: before anybody is let in for nothing");
+    mentat(R"({"v":1,"phase":"waiting","yours":false,"msLeft":0,"phones":{}})");
+    Expect(!until(owner->ph, "seats", [](const json::Value& v) { return B(v, "can"); }).IsNull(), "guests: and so is a new one");
 
     // ---- another owner
     ph::WriteRequest(data, "pair");
@@ -4489,7 +4880,7 @@ void TestGuests(const std::wstring& dir) {
     Expect(WaitFor([&] { return !(next = S(status(), "link")).empty(); }), "guests: a code for a different phone");
     Expect(L::FileExists(data + L"\\guests.bin"), "guests: which changes nothing until it is used");
     auto second = enter(next);
-    Expect(refused(*anna->link, anna->own) && !L::FileExists(data + L"\\guests.bin"), "guests: a different owner's phone: the guests are out");
+    Expect(refused(*anna->link, anna->own) && WaitFor([&] { return !L::FileExists(data + L"\\guests.bin"); }), "guests: a different owner's phone: the guests are out");
     Expect(again(*second), "guests: the new owner");
     sync(second->ph);
     auto dora = enter(invite(second->ph).first);
@@ -4543,6 +4934,10 @@ int main(int argc, char** argv) {
         TestLocal(dir);
     }
     TestSeatTurns();
+    TestSeatKept();
+    TestSeatMenu();
+    TestGameThread();
+    if (all) TestRelayHalt();
     TestSharedGame();
     TestGuestStore(dir);
     TestLocalPeople(dir);
