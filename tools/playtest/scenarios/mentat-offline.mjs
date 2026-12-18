@@ -552,19 +552,19 @@ async function o8first(cat, out, mod, { windSeed = 508, seeds = [1, 2], maps = M
       if (n++ < from || n > to || done.has(`${map}|${persona}|${sd}`)) continue;
       if (!g.alive()) break outer;
       const teamSeed = 900000 + sd * 1000 + PERSONAS.indexOf(persona) * 10;
-      const setup = duel(cat, { id: "o8f", cell: { map, windSeed, mirror: false }, teams: [{ level: 3, persona, seed: teamSeed }, { level: 3, persona: "neutral", seed: teamSeed + 5 }], maxTurns: 1 });
+      const setup = duel(cat, { id: "o8f", cell: { map, windSeed, mirror: false }, teams: [{ level: 3, persona: "neutral", seed: teamSeed + 5 }, { level: 3, persona, seed: teamSeed }], maxTurns: 1 });
       let at;
       try { at = await g.match(setup.rules, { map }); } catch (e) { g.say("match failed", String(e.message)); if (!(await g.quit())) break outer; continue; }
       const pos = await g.lua('local s="" for _,w in ipairs(wum.game.worms() or {}) do s=s..string.format("%d:%.1f,%.1f;", w.slot, w.pos.x, w.pos.z) end return s').catch(() => "");
       let first = null; const t0 = Date.now();
-      while (Date.now() - t0 < 120000 && g.alive()) {
+      while (Date.now() - t0 < 240000 && g.alive()) {
         await sleep(1500);
-        const m = g.msgs(at), d = m.find((x) => /^decision: turn \d+ team 0 /.test(x));
+        const m = g.msgs(at), d = m.find((x) => /^decision: turn \d+ team 1 /.test(x));
         if (d) { first = d; break; }
       }
       const m = g.msgs(at);
       const dec = first ? /: (\w+) (k\w+|-) (\S+) from (\S+)/.exec(first.replace(/^decision: [^:]*:\s*/, ": ")) : null;
-      const sel = m.find((x) => /^inputs: turn \d+ team 0 .*select (k\w+)/.test(x));
+      const sel = m.find((x) => /^inputs: turn \d+ team 1 .*select (k\w+)/.test(x));
       const row = { map, persona, seed: sd, teamSeed, windSeed, pos: pos.length, posHash: [...pos].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7), decision: first ? first.slice(0, 220) : null, kind: dec?.[1] ?? null, item: dec?.[2] ?? null, target: dec?.[3] ?? null, stance: dec?.[4] ?? null, selected: sel ? /select (k\w+)/.exec(sel)[1] : null };
       fs.appendFileSync(file, JSON.stringify(row) + "\n"); rows.push(row);
       g.say("first turn", map, persona, sd, row.item, row.target, row.stance);
@@ -699,11 +699,11 @@ async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
 
 // ================================================================ O6: Sandtide
 export const SANDTIDE = `${DESK}/melange-plugins-sandtide-12/plugins/sandtide/mod`;
-export function planO6(cat, mod, perLevel = 3, seed0 = 680000) {
+export function planO6(cat, mod, perLevel = 3, seed0 = 680000, levels = [1, 2, 3, 4, 5, 6], k0 = 0) {
   const out = [], maps = ["Multi.DesertOasis", "Multi.LandWormsForgot", "Multi.RobInTheHood", "Multi.DinerMight"];
-  for (let k = 0; k < perLevel; k++) for (let level = 1; level <= 6; level++) {
+  for (let k = k0; k < k0 + perLevel; k++) for (const level of levels) {
     const cell = { map: maps[(k + level) % maps.length], windSeed: 701 + k, mirror: k % 2 === 1 };
-    const s = duel(cat, { id: `O6-L${level}-${k}`, cell, teams: [{ level, seed: seed0 + level * 100 + k * 10, worms: 4 }, { level, seed: seed0 + level * 100 + k * 10 + 5, worms: 4 }], mods: { mentat: mod, sandtide: SANDTIDE }, maxTurns: 44 });
+    const s = duel(cat, { id: `O6-L${level}-${k}`, cell, teams: [{ level, seed: seed0 + level * 100 + k * 10, worms: 4 }, { level, seed: seed0 + level * 100 + k * 10 + 5, worms: 4 }], mods: { mentat: mod, kindjal: KINDJAL, sandtide: SANDTIDE }, maxTurns: 44 });
     s.rules.mode = "sandtide/sandworms"; delete s.rules.scheme; delete s.rules.weapons;
     s.rules.mods = { sandtide: { teamClockMs: 180000, hungry: true, breakout: true, technique: "player" } };
     s.level = level; out.push(s);
@@ -716,14 +716,15 @@ export function safeLines(msgs) {
   for (const m of msgs) { const x = /^safe: turn (\d+) team (\d+) reach (\d+) here (\w+) line ([-\d.]+) clock (\S+)/.exec(m); if (x && !o.has(`${x[1]}:${x[2]}`)) o.set(`${x[1]}:${x[2]}`, { reach: +x[3], here: x[4] === "true", line: +x[5], clock: x[6] === "nil" ? null : +x[6] }); }
   return o;
 }
-function analyzeO6(out) {
-  const { matches, rows } = readRun(out);
+function analyzeO6(outs) {
+  const runs = String(outs).split(",").map((o) => readRun(o)), matches = runs.flatMap((r) => r.matches), rows = runs.flatMap((r) => r.rows);
   const res = { test: "O6", levels: {} };
   for (let level = 1; level <= 6; level++) {
     const ms = matches.filter((m) => new RegExp(`^O6-L${level}-`).test(m.setup));
-    let turns = 0, eligible = 0, above = 0, aboveAll = 0, clockMin = Infinity, clockEmptyTurns = 0, breakouts = 0, anchoredTurns = 0; const think = [], perTurn = [];
+    let turns = 0, eligible = 0, above = 0, aboveAll = 0, clockMin = Infinity, clockEmptyTurns = 0, breakouts = 0, anchoredTurns = 0; const sandEvents = {}; const think = [], perTurn = [];
     for (const m of ms) {
       const msgs = mentatMsgs(m), safe = safeLines(msgs), S = selects(msgs);
+      for (const ln of eventLines(m)) { const q = /sandtide: clock team=(\d+) ms=(-?\d+)/.exec(ln); if (q) { clockMin = Math.min(clockMin, +q[2]); if (+q[2] <= 0) clockEmptyTurns++; } const k = /sandtide: .*(break|curse|cursed|anchor)/i.exec(ln); if (k && !/mentat/.test(ln)) sandEvents[k[1].toLowerCase()] = (sandEvents[k[1].toLowerCase()] || 0) + 1; }
       const R = rows.filter((r) => r.match === m.match);
       const byTurn = new Map(R.map((r) => [r.turn, r]));
       breakouts += msgs.filter((x) => /break/i.test(x) && !/^(candidate|dump)/.test(x)).length;
@@ -740,7 +741,7 @@ function analyzeO6(out) {
         if (elig) { eligible++; if (up) above++; }
       }
     }
-    res.levels[level] = { matches: ms.length, aiTurnsWithLine: turns, eligibleTurns: eligible, endedAbove: above, shareAbove: eligible ? hp(above / eligible) : null, clockMinMs: Number.isFinite(clockMin) ? clockMin : null, clockEmptyAtTurnStart: clockEmptyTurns,
+    res.levels[level] = { matches: ms.length, aiTurnsWithLine: turns, eligibleTurns: eligible, endedAbove: above, shareAbove: eligible ? hp(above / eligible) : null, clockMinMs: Number.isFinite(clockMin) ? clockMin : null, sandEvents, clockEmptyAtTurnStart: clockEmptyTurns,
       thinkMedianSec: think.length ? hp(T.median(think)) : null, thinkSumSec: hp(T.sum(think)), breakoutLines: breakouts, perTurn: perTurn.slice(0, 400) };
   }
   return res;
@@ -765,9 +766,9 @@ async function main() {
   }
   if (!cmd || !test || !out) { console.error("mentat-offline.mjs plan|run|analyze <test> --out <dir> ..."); process.exit(2); }
   const mod = opt("mod", `${SCR}/mod-census2`);
-  const builders = { o4: () => planO4(cat, Number(opt("n", 10)), mod), o8: () => planO8(cat, mod, 700000 + 100000 * (Number(opt("round", 1)) - 1), Number(opt("round", 1))), o5a: () => planO5a(cat, mod, Number(opt("n", 4))), o6: () => planO6(cat, mod, Number(opt("n", 3))) };
+  const builders = { o4: () => planO4(cat, Number(opt("n", 10)), mod), o8: () => planO8(cat, mod, 700000 + 100000 * (Number(opt("round", 1)) - 1), Number(opt("round", 1))), o5a: () => planO5a(cat, mod, Number(opt("n", 4))), o6: () => planO6(cat, mod, Number(opt("n", 3)), 680000, String(opt("levels", "1,2,3,4,5,6")).split(",").map(Number), Number(opt("k0", 0))) };
   const analyzers = { o6: analyzeO6, o5a: analyzeO5a, o4: analyzeO4, o8: analyzeO8, o8first: analyzeO8first };
-  fs.mkdirSync(out, { recursive: true });
+  if (cmd !== "analyze") fs.mkdirSync(out, { recursive: true });
   if (cmd === "plan" || cmd === "run") {
     const setups = builders[test]();
     const file = `${out}/bench-catalogue.json`;
