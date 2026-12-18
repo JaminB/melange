@@ -1245,7 +1245,9 @@ of phones may open until the party is closed. It leads no further than the door;
   already, that is `ok` too. One door is open at a time, and a one-phone code may be open beside it.
 - It closes by itself 12 hours after it was opened (the PC's clock; a time further off than that counts as 12 hours from now),
   and at the 31st knock. A knock is a device that the door has not had before; saying hello again is none, and neither is an
-  answer of `full` or `no`. "Forget phone" and pairing a different owner phone close it too.
+  answer of `full` or `no`. One who left, or was away too long, may come back five times without being a knock; after that each time
+  is one, since each costs a room at the relay. A restart of the helper forgets who came before, but for those who are at the
+  door, in the list or sent away. The 31st gets no `door` message: the link is `bad_token` from then on, and the app says that the party is over. "Forget phone" and pairing a different owner phone close it too.
 - Closing removes everybody still at the door, and the door's room is revoked as a removed guest's is: its link is `bad_token`
   at the relay from then on. Opened again, it has a new link. Guests who are in stay.
 - The helper keeps an open door in `guests.bin`, so its own restart does not close it. Those at the door are kept there as part
@@ -1285,7 +1287,7 @@ of phones may open until the party is closed. It leads no further than the door;
 - `seat.admit` puts them in the list. They keep their room and their number, and are told `guest` without `waiting`, then
   everything that a guest is told.
 - `seat.remove` sends them away, and their device gets `no` at this door from then on. A guest who is removed from the list, or
-  leaves, may knock again. (It is the device that is refused. Somebody who opens the link in another browser knocks as somebody
+  leaves, may knock again, and so may one who left the door by themselves. One who is at the door and comes in with a one-phone code has no place at the door any more. (It is the device that is refused. Somebody who opens the link in another browser knocks as somebody
   new.)
 - One whose phone has been away for 10 minutes is removed. The time starts over when the helper does.
 - One who is sent away hears it first if they are connected: `guest` with `over` `"no"`, or `"closed"` when the door closed. One

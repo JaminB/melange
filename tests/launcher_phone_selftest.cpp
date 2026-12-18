@@ -2954,7 +2954,7 @@ struct FakeOasis {
         if (m == "lobby.status") r.json = g.lobby;
         else if (m == "local.status") r.json = g.localStatus;
         else if (m == "local.options")
-            r.json = R"({"v":1,"ready":true,"code":"","modes":[{"id":"s","title":"Standard","blurb":""}],"left":[],"maps":[],"wormsMax":8,"wormsTotal":16)" +
+            r.json = R"({"v":1,"ready":true,"code":"","modes":[{"id":"s","title":"Standard","blurb":""}],"left":[],"maps":[{"id":"hills.1","title":"Green hills","mod":false}],"wormsMax":8,"wormsTotal":16)" +
                      (g.peopleMax ? ",\"peopleMax\":" + std::to_string(g.peopleMax) : std::string()) + "}";
         else if (m == "local.start") {
             g.localStatus = R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":false,"op":{"name":"start","seq":1,"pending":true}})";
@@ -5058,7 +5058,8 @@ void TestDoor(const std::wstring& dir) {
         ++directs;
         return std::make_unique<FakeDirectPeer>(std::make_shared<FakeWire>());
     };
-    std::atomic<bool> stop{false}, publish{true};
+    std::atomic<bool> stop{false}, publish{true}, noKeys{false};
+    cfg.newKeys = [&](ph::Keys* k) { return !noKeys && ph::NewKeys(k); };
     auto run = [&] { return std::thread([&] { ph::RunHelper(cfg, stop); }); };
     auto status = [&] { return P(ph::ReadStatus(data)); };
     std::mutex snapMx;
@@ -5199,6 +5200,11 @@ void TestDoor(const std::wstring& dir) {
         return std::pair{link, s};
     };
     Expect(ask(o, "seat.door") == "bad_request" && ask(o, "seat.door", R"("open":1)") == "bad_request" && ask(o, "seat.door", R"("open":false)") == "ok", "door: closed already is closed");
+    noKeys = true;
+    Expect(ask(o, "seat.door", R"("open":true)") == "failed", "door: no keys to be had");
+    o.Send(R"({"type":"sync"})");
+    Expect(!until(o, "seats", any).Get("party") && !L::FileExists(data + L"\\guests.bin"), "door: then none is open, and nothing is kept");
+    noKeys = false;
     const auto [link1, with1] = openDoor(o);
     const Link door(link1);
     const json::Value* party = with1.Get("party");
@@ -5359,6 +5365,199 @@ void TestDoor(const std::wstring& dir) {
     for (const int n : {1, 3, 6}) Expect(ask(o, "seat.remove", R"("seat":)" + std::to_string(n)) == "ok", "door: everybody goes");
     Expect(WaitFor([&] { return !L::FileExists(data + L"\\guests.bin"); }), "door: and nothing is kept");
 
+    // ---- the table
+    auto byCode = [&] {
+        auto v = visitor();
+        Expect(ask(o, "seat.invite") == "ok", "table: a code");
+        const json::Value s = until(o, "seats", [](const json::Value& m) { return m.Get("code") != nullptr; });
+        const std::string link = s.Get("code") ? S(*s.Get("code"), "link") : std::string();
+        const Link l(link);
+        secrets += cr::B64(l.secret) + " " + cr::B64(l.j) + " ";
+        json::Value pcSays;
+        Expect(WaitFor([&] { return (pcSays = status()).Get("guestCode") != nullptr; }), "status: the code for one more is there for the launcher");
+        if (const json::Value* g = pcSays.Get("guestCode"); g && s.Get("code")) {
+            const json::Value *qr = g->Get("qr"), *shown = s.Get("code")->Get("qr");
+            bool same = g->members.size() == 3 && S(*g, "link") == link && link.find("#p=2&") != std::string::npos && qr && qr->items.size() == shown->items.size();
+            for (size_t i = 0; same && i < qr->items.size(); ++i) same = qr->items[i].string == shown->items[i].string;
+            const double left = N(*g, "expiresAt") - static_cast<double>(ph::UnixMs());
+            Expect(same && left > 0 && left <= cfg.inviteMs, "status: the same as on the phone, and when it runs out");
+            Expect(!pcSays.Get("link") && !pcSays.Get("qr") && !pcSays.Get("expiresAt") && !Has(ph::ReadStatus(data), "#p=3"), "status: not in the place of the owner's code, and no link of a party");
+        }
+        Expect(WaitFor([&] { return v->ph.Join(cfg.relayUrl, l.room, l.j); }) && v->ph.Hello(l.helperPub, l.secret).empty(), "table: a guest comes in");
+        v->room = l.room, v->own = ph::PairedJoin(v->ph.key, l.helperPub);
+        Expect(WaitFor([&] { return !status().Get("guestCode"); }), "status: a code that was used is gone");
+        Expect(in(*v, l), "table: with a token of their own");
+        return v;
+    };
+    auto lastOf = [](const FakePhone& p, const std::string& type) {
+        for (size_t i = p.seen.size(); i-- > 0;)
+            if (S(P(p.seen[i]), "type") == type) return p.seen[i];
+        return std::string();
+    };
+    auto tableOf = [&](FakePhone& p, const std::function<bool(const json::Value&)>& good) { return until(p, "table", good).IsNull() ? std::string() : lastOf(p, "table"); };
+    auto person = [](const std::string& label, bool you, bool online, bool ready, bool plays, int wish) {
+        return jm::Obj().Str("label", label).Bool("host", label.empty()).Bool("you", you).Bool("online", online).Bool("ready", ready).Bool("plays", plays).Int("wish", wish).End();
+    };
+    const std::string host = person("", false, true, false, true, -1);
+    auto tableIs = [&](const std::string& people, long long n, const std::string& deal, int pick, const std::string& state, const std::string& more) {
+        return R"({"type":"table","people":[)" + host + "," + people + R"(],"max":4,"n":)" + std::to_string(n) + R"(,"deal":[)" + deal + R"(],"pick":)" + std::to_string(pick) + R"(,"state":")" + state + "\"" + more + "}";
+    };
+    // The whole message each time, letter by letter: that is how nothing else can be in it.
+    auto same = [&](const std::string& got, const std::string& want, const std::string& what) { Expect(!got.empty() && got == want, "table: " + what + "\n  got  " + got + "\n  want " + want); };
+    auto acts = [&] {
+        std::lock_guard lk(oasis.mx);
+        return std::count_if(oasis.calls.begin(), oasis.calls.end(), [](const std::string& c) {
+            for (const char* m : {"local.start", "local.end", "lobby.join", "mod.mentat.order", "mod.mentat.answer"})
+                if (c.rfind(std::string(m) + " ", 0) == 0) return true;
+            return false;
+        });
+    };
+    auto seatOf = [&](FakePhone& p) {
+        p.Send(R"({"type":"sync"})");
+        return static_cast<int>(N(until(p, "guest", any), "seat"));
+    };
+
+    play(menu, idle, menuState);
+    auto sam = byCode();
+    Expect(ask(sam->ph, "seat.name", R"("name":"Sam")") == "ok", "table: Sam");
+    tableOf(sam->ph, [](const json::Value& v) { return v.Get("people")->items.size() == 2 && S(v.Get("people")->items[1], "label") == "Sam"; });
+    drained(sam->ph);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    sam->ph.Send(R"({"type":"sync"})");
+    std::string t = tableOf(sam->ph, any);
+    const long long n0 = static_cast<long long>(N(P(t), "n"));
+    same(t, tableIs(person("Sam", true, true, false, true, -1), n0, "", -1, "open", ""), "nothing is dealt yet");
+    Expect(sam->ph.seen.size() >= 2 && S(P(sam->ph.seen[0]), "type") == "guest" && S(P(sam->ph.seen[1]), "type") == "table", "table: on sync, after `guest`");
+    const int samSeat = seatOf(sam->ph);
+
+    // With a door, and somebody at it.
+    const Link partyDoor(openDoor(o).first);
+    const std::string ownersSeats = lastOf(o, "seats");
+    const size_t pAt = ownersSeats.find("\"party\":"), pEnd = ownersSeats.find(",\"msLeft\"", pAt);
+    const std::string partyMore = "," + ownersSeats.substr(pAt, pEnd - pAt) + "}";
+    same(tableOf(sam->ph, [](const json::Value& v) { return v.Get("party") != nullptr; }), tableIs(person("Sam", true, true, false, true, -1), n0, "", -1, "open", partyMore), "a door's link, to bring somebody");
+    auto robin = visitor();
+    Expect(waits(knock(*robin, partyDoor)) && in(*robin, partyDoor) && ask(robin->ph, "seat.name", R"("name":"Robin")") == "ok", "table: Robin is at the door");
+
+    // The owner deals.
+    const std::string two = R"("cards":[{"map":"hills.1","mode":"","worms":4,"opponents":0},{"map":"","mode":"s","worms":2,"opponents":1}])";
+    const std::string twoTold = R"({"map":"Green hills","mode":"","worms":4,"opponents":0},{"map":"","mode":"Standard","worms":2,"opponents":1})";
+    const auto before1 = acts();
+    Expect(ask(o, "table.deal", two + R"(,"pick":1,"out":[])") == "ok", "table: dealt");
+    const long long n1 = n0 + 1;
+    same(tableOf(sam->ph, [&](const json::Value& v) { return N(v, "n") == n1; }), tableIs(person("Sam", true, true, false, true, -1), n1, twoTold, 1, "open", partyMore), "the cards by their titles");
+    Expect(ask(o, "table.deal", R"("cards":[{"map":"none.such","mode":"","worms":4,"opponents":0}],"pick":0,"out":[])") == "bad_map", "table: a card that is none changes nothing");
+    Expect(ask(sam->ph, "table.deal", two + R"(,"pick":0,"out":[])") == "not_allowed" && ask(robin->ph, "table.deal", two + R"(,"pick":0,"out":[])") == "not_allowed", "table: only the owner deals");
+    Expect(ask(o, "table.deal", two + R"(,"pick":0,"out":[)" + std::to_string(samSeat) + ",77]") == "ok", "table: another pick, and Sam sits out");
+    same(tableOf(sam->ph, [](const json::Value& v) { return N(v, "pick") == 0; }), tableIs(person("Sam", true, true, false, false, -1), n1, twoTold, 0, "open", partyMore), "that is no new deal");
+
+    // Wishes and "ready".
+    auto eve = byCode();
+    const int eveSeat = seatOf(eve->ph);
+    Expect(ask(o, "table.deal", two + R"(,"pick":-1,"out":[])") == "ok", "table: nothing picked");
+    const std::string ofDeal = ",\"n\":" + std::to_string(n1);
+    Expect(ask(sam->ph, "seat.wish", "\"card\":1" + ofDeal) == "ok" && ask(eve->ph, "seat.wish", "\"card\":0" + ofDeal) == "ok" && ask(sam->ph, "seat.ready", R"("ready":true)") == "ok", "table: what they would like");
+    auto settled = [](const json::Value& v) { return v.Get("people")->items.size() == 3 && N(v.Get("people")->items[1], "wish") == 1 && B(v.Get("people")->items[1], "ready") && N(v.Get("people")->items[2], "wish") == 0 && N(v, "pick") == -1; };
+    const std::string eveLabel = S(P(lastOf(eve->ph, "guest")), "label");
+    Expect(eveLabel.rfind("Player ", 0) == 0, "table: a guest with no name has a number: " + eveLabel);
+    same(tableOf(eve->ph, settled), tableIs(person("Sam", false, true, true, true, 1) + "," + person(eveLabel, true, true, false, true, 0), n1, twoTold, -1, "open", partyMore), "everybody sees it, and which one they are");
+    same(tableOf(sam->ph, settled), tableIs(person("Sam", true, true, true, true, 1) + "," + person(eveLabel, false, true, false, true, 0), n1, twoTold, -1, "open", partyMore), "each from their own side");
+    seats = until(o, "seats", [&](const json::Value& v) { const json::Value* s = find(v.Get("list"), samSeat); return s && B(*s, "ready") && N(*s, "wish") == 1; });
+    Expect(!seats.IsNull() && find(seats.Get("list"), eveSeat) && !B(*find(seats.Get("list"), eveSeat), "ready"), "table: the owner too");
+    Expect(ask(sam->ph, "seat.wish", "\"card\":0,\"n\":" + std::to_string(n0)) == "changed" && S(P(lastOf(sam->ph, "ack")), "message").empty(), "table: a wish for other cards does not count, and that takes no words");
+    for (const char* card : {"2", "3", "-2", "0.5", "\"1\"", "null"}) Expect(ask(sam->ph, "seat.wish", std::string("\"card\":") + card + ofDeal) == "bad_request", std::string("table: no such card: ") + card);
+    Expect(ask(sam->ph, "seat.wish", "\"card\":0") == "bad_request" && ask(sam->ph, "seat.ready") == "bad_request" && ask(sam->ph, "seat.ready", R"("ready":1)") == "bad_request", "table: nor half a message");
+    Expect(ask(robin->ph, "seat.wish", "\"card\":0" + ofDeal) == "not_allowed" && ask(robin->ph, "seat.ready", R"("ready":true)") == "not_allowed", "table: nobody at the door has a say");
+    Expect(ask(o, "seat.wish", "\"card\":0" + ofDeal) == "bad_request", "table: the owner picks");
+    Expect(acts() == before1, "table: none of it did anything at the PC");
+
+    // How often it is told is limited, however often it is said.
+    drained(eve->ph);
+    const uint64_t since = GetTickCount64();
+    for (int i = 0; i < 60; ++i) {
+        sam->ph.Send(R"({"type":"seat.ready","id":"r)" + std::to_string(i) + R"(","ready":)" + (i % 2 ? "true}" : "false}"));
+        if (i % 6 == 0) eve->ph.Send(R"({"type":"sync"})");
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    Expect(ask(sam->ph, "seat.ready", R"("ready":false)") == "ok", "table: not ready after all");
+    const std::string much = drained(eve->ph);
+    size_t told = 0;
+    for (size_t at = 0; (at = much.find(R"("type":"table")", at)) != std::string::npos; ++at) ++told;
+    Expect(told >= 1 && told <= (GetTickCount64() - since) / 500 + 2, "table: twice a second at most, on `sync` too: " + std::to_string(told));
+    eve->ph.Send(R"({"type":"sync"})");
+    Expect(!tableOf(eve->ph, [](const json::Value& v) { return !B(v.Get("people")->items[1], "ready"); }).empty() && ask(sam->ph, "seat.ready", R"("ready":true)") == "ok", "table: the last word counts");
+
+    // New cards.
+    const std::string oneCard = R"("cards":[{"map":"","mode":"","worms":3,"opponents":2}])", oneTold = R"({"map":"","mode":"","worms":3,"opponents":2})";
+    const long long n2 = n1 + 1;
+    Expect(ask(o, "table.deal", oneCard + R"(,"pick":-1,"out":[])") == "ok", "table: other cards");
+    same(tableOf(sam->ph, [&](const json::Value& v) { return N(v, "n") == n2 && B(v.Get("people")->items[1], "ready"); }),
+         tableIs(person("Sam", true, true, true, true, -1) + "," + person(eveLabel, false, true, false, true, -1), n2, oneTold, -1, "open", partyMore), "then nobody has a wish, and who is ready still is");
+    Expect(ask(sam->ph, "seat.wish", "\"card\":0" + ofDeal) == "changed" && ask(sam->ph, "seat.wish", "\"card\":0,\"n\":" + std::to_string(n2)) == "ok", "table: the new ones have a number of their own");
+
+    // A start that fails.
+    const std::string started = R"({"map":"Green hills","mode":"","worms":2,"opponents":1})";
+    const std::string start = R"("skill":1,"worms":2,"mode":"","map":"hills.1","opponents":1,"guests":[)" + std::to_string(samSeat) + "]";
+    auto isStarting = [](const json::Value& v) { return S(v, "state") == "starting"; };
+    auto isOpen = [](const json::Value& v) { return S(v, "state") == "open"; };
+    tableOf(sam->ph, [](const json::Value& v) { return N(v.Get("people")->items[1], "wish") == 0; });
+    Expect(ask(o, "local.start", start) == "ok", "table: a start");
+    same(tableOf(eve->ph, isStarting), tableIs(person("Sam", false, true, true, true, 0) + "," + person(eveLabel, true, true, false, false, -1), n2, oneTold, -1, "starting", ",\"match\":" + started + partyMore),
+         "what is being started, and who is in it");
+    Expect(!tableOf(sam->ph, isStarting).empty(), "table: for both");
+    auto localSays = [&](const std::string& json) {
+        std::lock_guard lk(oasis.mx);
+        oasis.localStatus = json;
+    };
+    localSays(R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":true,"op":{"name":"start","seq":1,"pending":false,"error":"failed"}})");
+    same(tableOf(sam->ph, isOpen), tableIs(person("Sam", true, true, true, true, 0) + "," + person(eveLabel, false, true, false, true, -1), n2, oneTold, -1, "open", partyMore), "it failed: the table as it was");
+
+    // One that does not.
+    Expect(ask(o, "local.start", start) == "ok" && !tableOf(sam->ph, isStarting).empty(), "table: again");
+    std::string third = inMatch;
+    third.replace(third.find("\"matchSerial\":5"), 15, "\"matchSerial\":7");
+    play(third, R"({"v":1,"state":"match","match":"77-3","ours":true,"online":false,"played":false,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("7:1", "ordering", 0, "[0,2]"));
+    same(tableOf(sam->ph, isOpen), tableIs(person("Sam", true, true, false, true, -1) + "," + person(eveLabel, false, true, false, false, -1), n2, oneTold, -1, "open", partyMore),
+         "the match is on: nothing is left of wishes and \"ready\", and one of them plays");
+    Expect(ask(eve->ph, "seat.wish", "\"card\":0,\"n\":" + std::to_string(n2)) == "ok" && !tableOf(sam->ph, [](const json::Value& v) { return N(v.Get("people")->items[2], "wish") == 0; }).empty(), "table: a wish for the next one");
+    play(menu, idle, menuState);
+    same(tableOf(sam->ph, [](const json::Value& v) { return B(v.Get("people")->items[2], "plays"); }),
+         tableIs(person("Sam", true, true, false, true, -1) + "," + person(eveLabel, false, true, false, true, 0), n2, oneTold, -1, "open", partyMore), "after it the wish is still there, and both may play");
+
+    // What they never hear.
+    const std::string fromDoor = drained(robin->ph);
+    robin->ph.Send(R"({"type":"sync"})");
+    until(robin->ph, "guest", any);
+    Expect(!Has(fromDoor + drained(robin->ph), R"("type":"table")") && !fromDoor.empty(), "table: nothing of it at the door");
+    sam->ph.Send(R"({"type":"sync"})");
+    tableOf(sam->ph, any);
+    bool theirsOnly = true, atDoor = false;
+    for (const std::string& m : sam->ph.seen) {
+        const std::string type = S(P(m), "type");
+        for (const char* no : {"seats", "social", "lobby", "local", "local.options", "ai", "presets", "chat", "door"}) theirsOnly &= type != no;
+        theirsOnly &= !Has(m, "#p=1") && !Has(m, "#p=2") && !Has(m, "#p=4");
+        atDoor |= Has(m, "Robin");
+    }
+    Expect(theirsOnly && !atDoor, "table: nothing of the owner's, no code for one, and not who is at the door");
+
+    // It is not kept over a restart, in the middle of a start either.
+    Expect(ask(o, "local.start", start) == "ok" && !tableOf(sam->ph, isStarting).empty(), "table: a start, and the helper goes");
+    Expect(ask(o, "seat.invite") == "ok" && WaitFor([&] { return status().Get("guestCode") != nullptr; }), "status: with a code open");
+    Expect(ph::StopHelper(cfg.names), "table: it stops");
+    helper.join();
+    Expect(!Has(ph::ReadStatus(data), "guestCode") && !Has(ph::ReadStatus(data), "#p="), "status: which is not left behind");
+    localSays(idle);
+    helper = run();
+    Expect(WaitFor([&] { return B(status(), "online") && S(status(), "game") == "menu"; }) && in(*owner, pc) && in(*sam, pc), "table: and is back");
+    sam->ph.Send(R"({"type":"sync"})");
+    t = tableOf(sam->ph, [](const json::Value& v) { return B(v.Get("people")->items[0], "online"); });
+    Expect(S(P(t), "state") == "open" && P(t).Get("deal") && P(t).Get("deal")->items.empty() && N(P(t), "pick") == -1 && !P(t).Get("match") && N(P(t), "n") != n2, "table: empty, until the owner's phone deals again: " + t);
+    Expect(ask(o, "seat.invite") == "ok" && WaitFor([&] { return status().Get("guestCode") != nullptr; }) && ask(o, "seat.cancel") == "ok" && WaitFor([&] { return !status().Get("guestCode"); }),
+           "status: a code that is cancelled is gone");
+    Expect(ask(o, "seat.door", R"("open":false)") == "ok" && !tableOf(sam->ph, [](const json::Value& v) { return !v.Get("party"); }).empty(), "table: no link once the door is closed");
+    for (const int s : {samSeat, eveSeat}) Expect(ask(o, "seat.remove", R"("seat":)" + std::to_string(s)) == "ok", "table: they go");
+    Expect(WaitFor([&] { return !L::FileExists(data + L"\\guests.bin"); }), "table: and nothing is kept");
+
     // ---- too many tries
     const Link many(openDoor(o).first);
     Expect(many.room != door.room && many.secret != door.secret && many.j != door.j, "door: another one has another link");
@@ -5403,6 +5602,7 @@ void TestDoor(const std::wstring& dir) {
     helper.join();
     cfg.doorAwayMs = 700;
     cfg.doorMs = 4000;
+    cfg.inviteMs = 1500;
     helper = run();
     Expect(WaitFor([&] { return B(status(), "online"); }) && in(*owner, pc), "door: and starts again");
     auto gus = visitor();
@@ -5417,6 +5617,7 @@ void TestDoor(const std::wstring& dir) {
     const Link brief(openDoor(o).first);
     seats = until(o, "seats", [](const json::Value& v) { return v.Get("party") && v.Get("party")->Get("closed"); });
     Expect(!seats.IsNull() && S(*seats.Get("party"), "closed") == "time" && refused(brief.room, brief.j), "door: after its time it closes by itself");
+    Expect(ask(o, "seat.invite") == "ok" && WaitFor([&] { return status().Get("guestCode") != nullptr; }) && WaitFor([&] { return !status().Get("guestCode"); }), "status: a code that runs out is gone");
 
     const Link missed(openDoor(o).first);
     Expect(ph::StopHelper(cfg.names), "door: its time passes while the helper is off");
@@ -5433,8 +5634,24 @@ void TestDoor(const std::wstring& dir) {
     helper.join();
     cfg.doorMs = ph::kDoorMs;
     cfg.doorAwayMs = 600000;
+    cfg.inviteMs = 300000;
+    cfg.doorKnocks = 3;
     helper = run();
     Expect(WaitFor([&] { return B(status(), "online"); }) && in(*owner, pc), "door: the same owner");
+
+    // Who comes back is nobody new, five times; then each time counts, as each costs a room at the relay.
+    const Link often(openDoor(o).first);
+    auto ivo = visitor(), jan = visitor(), kim = visitor();
+    auto comes = [&] { return waits(knock(*ivo, often)); };
+    auto leaves = [&] { return in(*ivo, often) && ask(ivo->ph, "seat.leave") == "ok"; };
+    bool freely = comes();
+    for (int i = 0; i < 5; ++i) freely &= leaves() && comes();
+    Expect(freely, "door: Ivo comes, and comes back five times");
+    Expect(leaves() && comes() && waits(knock(*jan, often)), "door: once more is the second of three, and Jan the third");
+    Expect(kim->ph.Join(cfg.relayUrl, often.room, often.j) && kim->ph.Hello(often.helperPub, often.secret).empty(), "door: Kim");
+    seats = until(o, "seats", [](const json::Value& v) { return v.Get("party") && v.Get("party")->Get("closed"); });
+    Expect(!seats.IsNull() && S(*seats.Get("party"), "closed") == "tries", "door: is one too many");
+
     const Link old(openDoor(o).first);
     Expect(waits(knock(*gus, old)), "door: somebody at it");
     Expect(ask(o, "seat.invite") == "ok", "door: who scans a code as well");
