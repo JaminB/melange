@@ -186,15 +186,21 @@ export const reportText = (r: Report) => `Melange match report. ${RESULT_WORDS[r
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const COLOURS = ["#ef3e46", "#2f7fe8", "#2fae3a", "#e8a800"];
 const INK = "#2a1a3a";
-export const PICTURE_SIZE: [number, number] = [1080, 1440];
+/** The picture's width, and where its lines of numbers start and how far apart they are. */
+const PIC_W = 1080, LINES_Y = 900, LINE_GAP = 74, FOOT_GAP = 96, FOOT_PAD = 50;
+/** The picture's size: as wide as ever, and as tall as its lines of numbers need, with no empty space under them. */
+export function pictureSize(r: Report): [number, number] {
+  const n = reportLines(r).length;
+  return [PIC_W, LINES_Y + (n - 1) * LINE_GAP + FOOT_GAP + FOOT_PAD];
+}
 
 /**
  * The shareable picture, as SVG text: the match's map with team tokens, the bursts of its explosions and any crates, and
- * the numbers under it. Props only: no worm drawings, and never a still of the game. `landHref`: the land as an image
- * (a data URL), when there is one.
+ * the numbers under it (the only place they are shown on the report card). Props only: no worm drawings, and never a still
+ * of the game. `landHref`: the land as an image (a data URL), when there is one. Its size is `pictureSize`.
  */
 export function reportSvg(r: Report, landHref: string | null): string {
-  const [W, H] = PICTURE_SIZE, p = r.props;
+  const [W, H] = pictureSize(r), p = r.props;
   const mapX = 60, mapY = 190, mapW = W - 120, mapH = 640;
   const box = p.land ? landBox(p.land, p.water) : null;
   const xs = [...p.worms.map((x) => x.x), ...p.booms.map((x) => x.x), ...(box ? [box[0], box[2]] : [])];
@@ -210,14 +216,14 @@ export function reportSvg(r: Report, landHref: string | null): string {
   const crates = p.crates.map((c) => `<rect x="${c.x - u}" y="${c.z - u}" width="${2 * u}" height="${2 * u}" fill="#d9a05b" stroke="${INK}" stroke-width="${u / 4}"/>`).join("");
   const tokens = p.worms.map((x) => `<path d="${teamShape(x.colour, u)}" transform="translate(${x.x} ${x.z})" fill="${COLOURS[x.colour & 3]}" stroke="${INK}" stroke-width="${u / 3.2}" stroke-linejoin="round"/>`).join("");
   const lines = reportLines(r);
-  const text = lines.map((l, i) => `<text x="${W / 2}" y="${900 + i * 74}" text-anchor="middle" font-size="46" fill="${INK}">${esc(l)}</text>`).join("");
+  const text = lines.map((l, i) => `<text x="${W / 2}" y="${LINES_Y + i * LINE_GAP}" text-anchor="middle" font-size="46" fill="${INK}">${esc(l)}</text>`).join("");
   const font = `font-family="Arial Rounded MT Bold, Arial, system-ui, sans-serif" font-weight="700"`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ${font}>`
-    + `<rect width="${W}" height="${H}" fill="#bfe9ff"/><rect width="${W}" height="${H * 0.18}" fill="#35a7ff"/>`
+    + `<rect width="${W}" height="${H}" fill="#bfe9ff"/><rect width="${W}" height="260" fill="#35a7ff"/>`
     + `<text x="${W / 2}" y="96" text-anchor="middle" font-size="64" fill="#fff" stroke="${INK}" stroke-width="10" paint-order="stroke">MATCH REPORT</text>`
     + `<text x="${W / 2}" y="160" text-anchor="middle" font-size="54" fill="#ffd92e" stroke="${INK}" stroke-width="9" paint-order="stroke">${esc(RESULT_WORDS[r.result])}</text>`
     + `<rect x="${mapX - 6}" y="${mapY - 6}" width="${mapW + 12}" height="${mapH + 12}" rx="28" fill="${INK}"/>`
     + `<svg x="${mapX}" y="${mapY}" width="${mapW}" height="${mapH}" viewBox="${vx} ${vz} ${vw} ${vh}" preserveAspectRatio="xMidYMid slice"><rect x="${vx}" y="${vz}" width="${vw}" height="${vh}" fill="#246eba"/>${land}${crates}${booms}${tokens}</svg>`
     + text
-    + `<text x="${W / 2}" y="${H - 50}" text-anchor="middle" font-size="40" fill="${INK}" opacity="0.7">Played with Melange</text></svg>`;
+    + `<text x="${W / 2}" y="${H - FOOT_PAD}" text-anchor="middle" font-size="40" fill="${INK}" opacity="0.7">Played with Melange</text></svg>`;
 }

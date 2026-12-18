@@ -499,7 +499,5 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .report-head b { display: block; font: 400 1.4rem var(--display); }
 .report-head small { color: var(--dim); }
 .report-pic { display: block; width: 100%; height: auto; border: 3px solid var(--ink); border-radius: 16px; background: #fff; margin: 6px 0; }
-.report-lines { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; }
-.shelf-card.report-lines li, .report-lines li { display: block; background: none; border: 0; padding: 0; font-size: 1rem; }
 .report .shelf-card > button { width: 100%; margin: 6px 0 0; }
 .report .shelf-card .row > button { width: auto; margin: 0; }

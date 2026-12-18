@@ -539,8 +539,12 @@ try {
   const reportPic = decodeURIComponent((await page.locator('[data-report-picture]').getAttribute("src")).split(",").slice(1).join(","));
   check("report: the picture is the map and props, never a video still",
     /^<svg /.test(reportPic) && !/<video|<canvas|<foreignObject|data:image\/jpeg/.test(reportPic) && /MATCH REPORT/.test(reportPic) && /Victory!/.test(reportPic), reportPic.slice(0, 120));
-  check("report: friends get 'Again?', and the numbers are in words", (await page.locator('[data-action="again"]').count()) === 1
-    && /Chess level/.test(await page.locator('[data-screen="report"]').innerText()));
+  check("report: friends get 'Again?', and the numbers are in words, once: in the picture and not again under it",
+    (await page.locator('[data-action="again"]').count()) === 1 && /Chess level/.test(reportPic)
+    && !/Chess level/.test(await page.locator('[data-screen="report"]').innerText()) && /Chess level/.test(await page.locator('[data-report-picture]').getAttribute("alt")));
+  const pic = await page.locator('[data-report-picture]').evaluate((e) => [e.naturalWidth, e.naturalHeight]);
+  const tall = Number(/^<svg [^>]*height="(\d+)"/.exec(reportPic)?.[1]);
+  check("report: the picture is as tall as its content", pic[0] === 1080 && pic[1] === tall && tall < 1440, `${pic} ${tall}`);
   await page.waitForTimeout(700);
   await shot("report-card");
   await page.evaluate(() => { navigator.canShare = () => false; });   // a desktop browser has no share sheet for files

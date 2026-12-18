@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { World } from "../../src/app/messages";
 import type { Happening } from "../../src/juice/events";
-import { averageLevel, latestReport, levelWords, onReport, PICTURE_SIZE, ReportBuilder, reportLines, reportSvg, reportText, setReport } from "../../src/juice/report";
+import { averageLevel, latestReport, levelWords, onReport, pictureSize, ReportBuilder, reportLines, reportSvg, reportText, setReport } from "../../src/juice/report";
 
 const world = (): World => ({
   teams: [{ id: 0, name: "Us", colour: 0, yours: true }, { id: 1, name: "Them", colour: 1, yours: false }],
@@ -103,8 +103,15 @@ test("the shared picture is drawn from the map and props only: no video, no stil
   play(b);
   const r = b.event({ type: "wipe", won: true })!;
   const svg = reportSvg(r, null);
-  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="1080" height="1440"/);
-  assert.deepEqual(PICTURE_SIZE, [1080, 1440]);
+  // As tall as its lines need: the footer sits just under the last line, with no empty band at the bottom.
+  const [w, h] = pictureSize(r);
+  assert.equal(w, 1080);
+  assert.match(svg, new RegExp(`^<svg xmlns="http://www\\.w3\\.org/2000/svg" width="1080" height="${h}"`));
+  const ys = [...svg.matchAll(/<text x="540" y="(\d+)"/g)].map((m) => Number(m[1]));
+  const last = ys.at(-2)!, foot = ys.at(-1)!;
+  assert.ok(foot - last <= 100 && h - foot <= 60, `last line ${last}, footer ${foot}, height ${h}`);
+  const fewer = { ...r, awards: [], calls: { total: 0, right: 0, points: 0 } };
+  assert.ok(pictureSize(fewer)[1] < h, "fewer lines, a shorter picture");
   assert.equal(/<video|<canvas|<foreignObject|<script|<iframe|data:image\/(jpeg|png)/i.test(svg), false);
   assert.match(svg, /MATCH REPORT/);
   assert.match(svg, /Victory!/);
