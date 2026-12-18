@@ -246,7 +246,7 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         r.worms[r.img.n] = 0;
         for (int k = 0; k < r.humans; ++k) r.img.t[k].num[kInAlly] = before.t[k].num[kInAlly];
     }
-    if (only && o.start >= 0 && o.start < 4) r.img.allyToStart = o.start;
+    if ((only || o.online) && o.start >= 0 && o.start < 4) r.img.allyToStart = o.start;
     FixAllyTeams(&r.img);
     return r;
 }
