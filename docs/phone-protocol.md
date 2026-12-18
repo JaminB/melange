@@ -913,6 +913,8 @@ one not answered is sent again after 15 s, four times in all. A friend any of wh
 is a **peer**. With no peer there is no chat on the phone: no friend at the table who has a
 helper that knows Table talk, or none that is linked.
 
+The phones of a party (section 15) have the same chat among themselves, carried by the one PC: "The party's chat" there.
+
 Three and four at a table: chat goes between each pair that is linked; a guest not linked with another guest does not
 hear them. (Relaying through the host is not built.)
 
@@ -1322,8 +1324,8 @@ done as one step, or nothing is. They are removed as by `seat.remove`. With a se
 Their own turns, and nothing else. The helper decides by the link a message came over, never by what the message says.
 
 - Taken from a guest: `sync`, `order`, `answer`, `ping`, `icons`, `warmup`, `warmup.answer`, `seat.name`, `seat.leave`, `seat.wish`,
-  `seat.ready`, `rtc.*` and `video`; from one at the door still less (above). Anything else is acked `not_allowed` and does nothing: no start, restart or end, no lobby, friends, chat, AI or
-  saved matches. Nothing of sections 10, 11, 13 or 14 is sent to one, but for the titles in `table`.
+  `seat.ready`, `chat.send`, `rtc.*` and `video`; from one at the door still less (above). Anything else is acked `not_allowed` and does nothing: no start, restart or end, no lobby, friends, AI or
+  saved matches. Nothing of sections 10, 11, 13 or 14 is sent to one, but for the titles in `table` and the `chat` of the party (below).
 - `order` and `answer` count only in a turn of the guest's own team. `yours`, `puzzle`, `graded`, `options` and `result` are told
   each phone for its own team only. What a player ordered is never told another phone before the game shows it.
 - Each phone gets its own "your turn" notification, by its own room.
@@ -1377,7 +1379,7 @@ Owner to helper, with `id` and acked:
 | `local.start` | as in section 14, and `guests` `[seat, …]`: the guests who play, at most 3. `opponents` may be 0 when there is a guest; people and opponents together are 2 to 4 teams |
 
 Guest to helper, with `id` and acked: `seat.name` (`name`, 1 to 16 characters, cleaned as every name is), `seat.leave`,
-`seat.wish` (`card` -1 to 2, -1 for none; `n`, the number of the deal it belongs to) and `seat.ready` (`ready` bool).
+`seat.wish` (`card` -1 to 2, -1 for none; `n`, the number of the deal it belongs to) and `seat.ready` (`ready` bool); and `chat.send` as in section 11.
 
 Helper to phone:
 
@@ -1386,6 +1388,7 @@ Helper to phone:
 | `seats` | owner | `doors` true (this helper knows everything here about doors and the table), `can` (the game and Mentat know several phones; false with a game that is up and too old), `max` 3, `list` `[{"seat","name","label","online","playing","ready","wish"}]` (`wish` -1: none), and while a code is open `code` `{"link","qr","msLeft"}`: `qr` is rows of `0` and `1`, as on the PC. `party`: while a door is open `{"link","qr","msLeft","rest"?,"knocks":[{"seat","name","label","online"}]}` (`rest`: seconds until it takes somebody new, only while it rests), those at the door, the first to come first; after it closed by itself `{"closed":"tries"\|"time"}`, until the next `seat.door`; else left out |
 | `guest` | guest | `seat`, `name` (`""` until given), `label`, `playing` (in the match that is on; false when Mentat knows one phone), `match` (a match is on), `waiting` true for one at the door (left out for everybody else), `over` `"no"`\|`"closed"`\|`"later"` as the last message to one who is sent away from it |
 | `table` | guests in the list | below |
+| `chat` | owner, guests in the list | as in section 11; The party's chat, below |
 
 On `sync` and when changed (`seats`: at once after the owner's own commands, else a few times a second at most). An app takes an
 entry with no `label` for one from an older helper, and shows `name`. `guest` is sent before any other app message on a new connection, whether the phone has sent `sync` yet or not, and first in the answer to each `sync`: it tells the app to show a guest's screens.
@@ -1429,6 +1432,35 @@ restart: the owner's phone deals again when it connects.
 
 The helper keeps the last `local.options` it read (`options.json`: ids and titles of maps and modes, nothing about a person;
 deleted by "Forget phone"). So it knows them in the middle of a match and with the game closed, also right after its own start.
+
+### The party's chat
+
+The owner and the guests who are in have Table talk (section 11) among themselves. The messages are the same, `chat.send` and `chat`,
+with the same fields, acks, limits, cleaning and 30 items. The PC carries them from phone to phone: no Steam, no card, no friend link, and the
+relay sees sealed frames as ever. The switch `invites.set` has no say in it.
+
+- **Who.** The owner and everybody in `list`, whether they play or not. A phone at the door is sent no `chat`, and its `chat.send` is `not_allowed`.
+- **The table** begins with the first guest who is let in, with a new random name, and ends when nobody is left in `list`. Closing
+  the door does not end it. It is in memory only: a helper that starts again begins a new, empty one. Nothing of it is written to a file or the
+  log, and there is no notification for it.
+- **What is seen.** Somebody who is let in sees what is said from then on, nothing from before. One who was away gets what they missed on `sync`, as
+  far as it is among the last 30. One who is removed or leaves gets nothing more; what they said stays for the others. Let in again at the same table, they
+  start with nothing, like anybody else.
+- **`peers`**: the others who are in, connected or not.
+- **`from`**: 0 for the phone's own. Everybody else has a number at this table, the owner too. It is the same on every phone, stays with the
+  device also when it leaves and is let in again, and is never given to another one. It is above 1000000, so it is never the number of a friend
+  of section 11: a friend's Mute does not count here.
+- **`seat`**: the place in `people` of `table`, the owner 0, then the guests in the order of `list`. It is the place they have **now**, so it is changed in all
+  items when somebody goes and the others move up; -1 for one who is not in any more.
+- **`name`**: the `label` they have **now**, also on what they said before; for one who has gone, the last they had. `""` for the owner, as in `table`:
+  the app says "Host".
+- **Who speaks** is decided by the link a message came over. `from`, `name` and `seat` in a `chat.send` are passed over.
+- **The limit** of 5 in 10 s is each person's own, and leaving and coming back does not renew it.
+- **One chat at a time.** While the owner's game is in a lobby, or in that lobby's match, the owner's phone has the lobby's chat, and the party's is
+  paused: guests get `chat` with `table` `""`, `peers` 0 and no items, and their `chat.send` is `nobody`. Afterwards it goes on where it was, with the same
+  `table`. The words of one never get to the other: the owner's `chat.send` goes where its `table` says, and is `moved` when that is not the chat the
+  owner has now. During a party one without `table` is `moved` too.
+- **An older helper** sends a guest no `chat`, and an older app passes it over: with no `chat`, or `peers` 0, the app shows none.
 
 ### Old and new together
 
