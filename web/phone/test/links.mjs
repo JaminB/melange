@@ -140,6 +140,11 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     await sam.see('[data-screen="name"]');
     await sam.shot("a5-door-name");
     await sam.locator(".name-input").fill("Sam");
+    t.knocks[0].helper.disconnect();
+    await sam.gone('[data-screen="name"]');
+    await t.knocks[0].helper.reconnect();
+    await sam.see('[data-screen="name"]', 40000);
+    check("name: what was typed is still there after the connection was gone", (await sam.locator(".name-input").inputValue()) === "Sam");
     await sam.press('[data-action="name-ok"]');
     await sam.see('[data-screen="door"][data-state="waiting"]');
     const door = await sam.text('[data-screen="door"]');

@@ -63,11 +63,14 @@ export function VisitOver({ text, visit, rescan }: { text: string; visit: Visit;
   );
 }
 
+/** A half-typed name outlives the moment without a connection that takes the screen away (a PC moves rooms when a code was used). */
+let typed = "";
+
 function AskName({ session, view, first, done }: { session: Session; view: View; first: boolean; done(): void }) {
-  const [text, setText] = useState(view.guest?.name || myName());
+  const [text, setText] = useState(typed || view.guest?.name || myName());
   const ask = view.seatAsk?.message.type === "seat.name" ? view.seatAsk : null;
   const [sent, setSent] = useState("");
-  useEffect(() => { if (sent && ask?.id === sent && ask.ok) done(); }, [sent, ask?.id, ask?.ok]);
+  useEffect(() => { if (sent && ask?.id === sent && ask.ok) { typed = ""; done(); } }, [sent, ask?.id, ask?.ok]);
   const name = seatName(text), waiting = !!sent && ask?.id === sent && ask.ok === null;
   const send = (e: Event) => {
     e.preventDefault();
@@ -82,11 +85,11 @@ function AskName({ session, view, first, done }: { session: Session; view: View;
       <p>{view.guest?.waiting ? "The host sees it when they let you in." : "The others see it when it's your turn."}</p>
       <form onSubmit={send}>
         <input type="text" class="name-input" value={text} maxLength={16} autocomplete="given-name" autocapitalize="words" spellcheck={false} enterKeyHint="done"
-          aria-label="Your name" placeholder="Your name" onInput={(e) => setText(e.currentTarget.value)} />
+          aria-label="Your name" placeholder="Your name" onInput={(e) => setText(typed = e.currentTarget.value)} />
         {sent && ask?.id === sent && ask.ok === false && <p class="error" role="alert">{ask.text}</p>}
         <button class="primary" type="submit" data-action="name-ok" disabled={!name || waiting}>{waiting ? "Saving…" : "That's me"}</button>
       </form>
-      <button class="quiet" data-action="name-skip" onClick={() => { if (first) skipName(); done(); }}>{first ? "Skip" : "Cancel"}</button>
+      <button class="quiet" data-action="name-skip" onClick={() => { typed = ""; if (first) skipName(); done(); }}>{first ? "Skip" : "Cancel"}</button>
     </section>
   );
 }
