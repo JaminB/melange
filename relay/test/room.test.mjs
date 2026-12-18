@@ -190,6 +190,59 @@ test("ping is answered", async () => {
   assert.equal(phone.sent.at(-1), "pong");
 });
 
+// A party's door (docs/phone-protocol.md section 15) is a room whose link many phones use, one after the other.
+test("a door: phones take turns in one room, and the PC always has the newest", async () => {
+  const r = makeRoom(), host = r.open();
+  await r.say(host, hostJoin());
+  const answer = (n) => new Uint8Array([1, n]);
+  let before = null;
+  for (let n = 1; n <= 5; n++) {
+    const phone = r.open();
+    await r.say(phone, phoneJoin());
+    assert.deepEqual(msgs(phone), [{ t: "joined", peer: true }], `phone ${n} is let in with the same link`);
+    if (before) {
+      assert.deepEqual(last(before), { t: "error", code: "replaced" });
+      assert.equal(before.closed.reason, "replaced");
+      // It was on its way when they changed places: the newcomer gets what was meant for the one before, and must ignore it.
+      const had = before.sent.length;
+      await r.say(host, answer(n - 1));
+      assert.deepEqual(phone.sent.at(-1), answer(n - 1));
+      assert.equal(before.sent.length, had, "nothing more reaches the one who was replaced");
+    }
+    assert.deepEqual(last(host), { t: "peer", online: true });
+    await r.say(phone, new Uint8Array([1, 100 + n]));
+    assert.deepEqual(host.sent.at(-1), new Uint8Array([1, 100 + n]));
+    room.closed(r.io, before ?? { att: null });   // the old socket's close comes late, and says nothing
+    assert.equal(msgs(host).some((m) => m.online === false), false);
+    before = phone;
+  }
+  assert.equal(host.closed, null);
+  room.closed(r.io, before);
+  assert.deepEqual(last(host), { t: "peer", online: false });
+});
+
+test("a door: with the PC away a phone is told so, and hears when it is back", async () => {
+  const r = makeRoom(), host = r.open();
+  await r.say(host, hostJoin());
+  room.closed(r.io, host);
+  const phone = r.open();
+  await r.say(phone, phoneJoin());
+  assert.deepEqual(msgs(phone), [{ t: "joined", peer: false }]);
+  await r.say(r.open(), hostJoin());
+  assert.deepEqual(last(phone), { t: "peer", online: true });
+});
+
+test("a door: closed, its link lets nobody in, and whoever was at it is told", async () => {
+  const { r, phone } = await paired();
+  await r.say(r.open(), hostJoin({ joinHash: sha(randomBytes(16)) }));
+  assert.deepEqual(last(phone), { t: "error", code: "bad_token" });
+  for (let n = 0; n < 3; n++) {
+    const late = r.open();
+    await r.say(late, phoneJoin());
+    assert.deepEqual(msgs(late), [{ t: "error", code: "bad_token" }]);
+  }
+});
+
 const EP = "https://fcm.googleapis.com/fcm/send/abc";
 
 async function pushing() {
