@@ -30,6 +30,7 @@
 #include "launcher/phone/helper.h"
 #include "launcher/phone/log.h"
 #include "launcher/phone/names.h"
+#include "launcher/phone/party_chat.h"
 #include "launcher/phone/pc_game.h"
 #include "launcher/phone/phone_link.h"
 #include "launcher/phone/puzzles.h"
@@ -2934,6 +2935,9 @@ struct FakeOasis {
     oa::ChannelId stateCh = 0, remoteCh = 0;
     bool local = false;   // it has local.* (section 14); with peopleMax 0 it takes one person
     int peopleMax = 4;
+    std::string friends = "[]";             // friends.list
+    std::vector<std::string> cards;         // friends.send, in order
+    oa::ChannelId friendCh = 0;
     std::string lobby;     // what lobby.status says; "" at the start: a game without lobbies
     std::string localStatus = R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":false,"op":null})";
     static inline FakeOasis* now = nullptr;   // the methods stay registered when a test is over
@@ -2953,6 +2957,8 @@ struct FakeOasis {
         }
         g.calls.push_back(m + " " + std::string(c.paramsJson));
         if (m == "lobby.status") r.json = g.lobby;
+        else if (m == "friends.list") r.json = g.friends;
+        else if (m == "friends.send") g.cards.push_back(std::string(c.paramsJson)), r.json = R"({"ok":true})";
         else if (m == "local.status") r.json = g.localStatus;
         else if (m == "local.options")
             r.json = R"({"v":1,"ready":true,"code":"","modes":[{"id":"s","title":"Standard","blurb":""}],"left":[],"maps":[{"id":"hills.1","title":"Green hills","mod":false}],"wormsMax":8,"wormsTotal":16)" +
@@ -2974,13 +2980,13 @@ struct FakeOasis {
         oc::SetBuild("test");
         oa::ChannelOptions co;
         co.overflow = oa::Overflow::Coalesce;
-        static const oa::ChannelId state = oa::AddChannel("state", co), remote = oa::AddChannel("mod.mentat.remote");
-        stateCh = state, remoteCh = remote;
+        static const oa::ChannelId state = oa::AddChannel("state", co), remote = oa::AddChannel("mod.mentat.remote"), cards = oa::AddChannel("friends.msg");
+        stateCh = state, remoteCh = remote, friendCh = cards;
         now = this;
         if (local)
             for (const char* m : {"local.options", "local.status", "local.start", "local.end"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         if (!lobby.empty())
-            for (const char* m : {"lobby.status", "lobby.join"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
+            for (const char* m : {"lobby.status", "lobby.join", "friends.list", "friends.send"}) oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         for (const char* m : {"mod.mentat.state", "mod.mentat.options", "mod.mentat.order", "mod.mentat.answer", "mod.mentat.terrain", "lua.eval", "ini.set", "mods.setEnabled"})
             oa::AddMethod(m, &Method, nullptr, oa::kRpcServerThread);
         oc::Config cfg;
@@ -4508,13 +4514,13 @@ void TestGuests(const std::wstring& dir) {
            }), "guests: the PC's page says who is there: " + ph::ReadStatus(data));
     Expect(!Has(ph::ReadStatus(data), cr::B64(anna->link->room)), "guests: and nothing more");
 
-    for (const char* type : {"local.start", "local.end", "game", "lobby.host", "chat.send", "ai.ask", "presets.use", "seat.invite", "seat.remove", "friend.set"})
+    for (const char* type : {"local.start", "local.end", "game", "lobby.host", "ai.ask", "presets.use", "seat.invite", "seat.remove", "friend.set"})
         Expect(ask(anna->ph, type, R"("seat":1,"opponents":1,"skill":1,"worms":1,"mode":"","map":"","match":"77-5","action":"start","rev":1)") == "not_allowed",
                std::string("guests: refused: ") + type);
     sync(anna->ph);
     const std::string seenByAnna = drained(anna->ph);
     bool ownersOnly = false;
-    for (const char* type : {"local", "local.options", "social", "lobby", "chat", "ai", "presets", "game", "seats"}) ownersOnly |= Has(seenByAnna, std::string("{\"type\":\"") + type + "\"");
+    for (const char* type : {"local", "local.options", "social", "lobby", "ai", "presets", "game", "seats"}) ownersOnly |= Has(seenByAnna, std::string("{\"type\":\"") + type + "\"");
     Expect(!ownersOnly, "guests: nothing of the owner's is sent to one: " + seenByAnna);
     Expect(calls("local.start").empty() && calls("local.end").empty(), "guests: and nothing was done");
 
@@ -4995,6 +5001,69 @@ void TestDoorLink() {
     Expect(knocks.empty(), "door: nobody after its time, nor with another secret");
 }
 
+// A party's chat by itself.
+void TestPartyChat() {
+    ph::PartyChat chat;
+    uint64_t now = 100000;
+    auto said = [](const std::string& fields) { return P("{" + fields + "}"); };
+    auto line = [&](uint64_t phone, const std::string& l) { return chat.Send(phone, said("\"table\":\"\",\"k\":\"line\",\"l\":\"" + l + "\""), now += 3000); };
+    auto sees = [&](uint64_t phone) { return P(chat.Message(phone)); };
+    auto items = [&](uint64_t phone) { return sees(phone).Get("items")->items; };
+    using Who = ph::PartyChat::Person;
+    const Who host{1, "H", ""}, ann{2, "A", "Ann"}, ben{3, "B", "Ben"}, cleo{4, "C", "Cleo"};
+    chat.People({host});
+    Expect(!chat.On() && line(1, "gg") == "nobody" && S(sees(1), "table").empty() && N(sees(1), "peers") == 0, "party chat: none without a guest");
+    chat.People({host, ann});
+    const std::string table = S(sees(1), "table");
+    Expect(chat.On() && !table.empty() && S(sees(2), "table") == table && N(sees(2), "peers") == 1 && chat.Named(table) && !chat.Named("x"), "party chat: with the first one");
+    Expect(line(1, "ready") == "ok" && line(2, "nice") == "ok" && line(9, "rude") == "nobody", "party chat: both speak, and nobody who is not in");
+    auto a = items(2);
+    Expect(a.size() == 2 && N(a[0], "from") > 1000000 && N(a[0], "seat") == 0 && S(a[0], "name").empty() && N(a[1], "from") == 0 && N(a[1], "seat") == 1 && S(a[1], "name").empty() && N(a[0], "n") < N(a[1], "n"), "party chat: the owner and herself, as Ann sees it");
+    chat.People({host, ann, ben});
+    Expect(items(3).empty() && N(sees(3), "peers") == 2 && items(1).size() == 2, "party chat: Ben sees nothing from before him");
+    line(3, "hello");
+    const double bens = N(items(1).back(), "from");
+    Expect(items(3).size() == 1 && bens != N(items(1)[1], "from") && N(items(2).back(), "from") == bens && N(items(1).back(), "seat") == 2, "party chat: the same number for Ben on each phone, and nobody else's");
+    chat.People({host, ben});
+    a = items(1);
+    Expect(N(a[1], "seat") == -1 && S(a[1], "name") == "Ann" && N(a[2], "seat") == 1 && items(2).empty() && S(sees(2), "table").empty() && line(2, "rude") == "nobody",
+           "party chat: Ann has gone: what she said stays, her place is Ben's, and she sees and says nothing");
+    chat.People({host, {3, "B", "Benny"}, {5, "A", "Ann 2"}, cleo});
+    a = items(1);
+    Expect(items(5).empty() && S(a[1], "name") == "Ann 2" && N(a[1], "seat") == 2 && S(a[2], "name") == "Benny" && S(sees(5), "table") == table, "party chat: back in she starts with nothing, has her number, and all names are today's");
+    line(4, "gg");
+    Expect(N(items(1).back(), "from") != bens && N(items(1).back(), "from") != N(items(1)[1], "from"), "party chat: Cleo's number is nobody's before her");
+
+    // Nothing of who it is from is taken from the message.
+    Expect(chat.Send(4, said(R"("table":")" + table + R"(","k":"text","x":" \u202eme\u0007 ","from":0,"name":"Benny","seat":0,"n":1,"device":"H")"), now += 3000) == "ok", "party chat: hostile fields");
+    const json::Value h = items(1).back();
+    Expect(S(h, "x") == "me" && S(h, "name") == "Cleo" && N(h, "seat") == 3 && N(h, "from") == N(items(1)[3], "from") && h.members.size() == 6, "party chat: are passed over, and the text is cleaned");
+    for (const char* no : {R"("k":"hi")", R"("k":"text","x":" ")", R"("k":"text")", R"("k":"line","l":"A b")", R"("k":"line","l":7)", R"("k":1)", R"("k":"text","x":["a"])", ""})
+        Expect(chat.Send(4, said(no), now += 3000) == "bad_request", std::string("party chat: refused: ") + no);
+    Expect(chat.Send(4, said("\"k\":\"text\",\"x\":\"" + std::string(121, 'x') + "\""), now) == "too_long", "party chat: too long");
+    Expect(chat.Send(4, said(R"("table":"other","k":"line","l":"gg")"), now) == "moved" && chat.Send(4, said(R"("table":5,"k":"line","l":"gg")"), now) == "moved", "party chat: another table");
+
+    // The limit is each one's own, and a new stay is no new one.
+    now += 10000;
+    auto at = [&](uint64_t phone) { return chat.Send(phone, said(R"("k":"line","l":"spam")"), now); };
+    bool five = true;
+    for (int i = 0; i < 5; ++i) five &= at(4) == "ok";
+    Expect(five && at(4) == "rate" && at(3) == "ok" && at(1) == "ok", "party chat: five in ten seconds, for each");
+    chat.People({host, {3, "B", "Benny"}});
+    chat.People({host, {3, "B", "Benny"}, {6, "C", "Cleo"}});
+    Expect(at(6) == "rate", "party chat: also after coming in again");
+    now += 10000;
+    Expect(at(6) == "ok", "party chat: then again");
+    for (int i = 0; i < 40; ++i) line(3, "l" + std::to_string(i));
+    a = items(1);
+    Expect(a.size() == 30 && S(a.back(), "l") == "l39", "party chat: the last thirty");
+    const double last = N(a.back(), "n");
+    chat.People({host});
+    Expect(!chat.On() && items(1).empty() && chat.Named(table), "party chat: over with the last guest");
+    chat.People({host, {7, "A", "Ann"}});
+    Expect(S(sees(1), "table") != table && items(1).empty() && line(7, "gg") == "ok" && N(items(1)[0], "n") > last, "party chat: the next one is another, and the numbers go on");
+}
+
 void TestNames() {
     namespace nm = ph::names;
     auto clean = [](const std::string& s) { return nm::Clean(s, 16); };
@@ -5116,6 +5185,7 @@ void TestDoor(const std::wstring& dir) {
     cfg.tickMs = 20;
     cfg.social.lobbyMs = 100;
     cfg.social.localOptionsMs = 200;
+    cfg.social.friendsMs = 200;
     cfg.doorHelloMs = 5;
     std::atomic<int> directs{0};
     cfg.direct = [&]() -> std::unique_ptr<ph::DirectPeer> {
@@ -5302,7 +5372,7 @@ void TestDoor(const std::wstring& dir) {
     Expect(!until(o, "seats", [&](const json::Value& v) { const json::Value* k = find(knocksOf(v), 1); return k && S(*k, "label") == "Anna" && B(*k, "online"); }).IsNull(), "door: which the owner sees");
     const int before = directs;
     for (const char* type : {"order", "answer", "video", "icons", "warmup", "warmup.answer", "seat.door", "seat.admit", "seat.invite", "seat.remove", "seat.wish", "seat.ready", "table.deal", "local.start",
-                             "lobby.join", "game", "rtc.offer", "rtc.ice"})
+                             "lobby.join", "chat.send", "game", "rtc.offer", "rtc.ice"})
         Expect(ask(anna->ph, type, R"("seat":1,"open":true,"on":true,"n":4,"sdp":"m=video","turn":"5:1","weapon":"Bazooka","want":["x"],"action":"start","rev":1)") == "not_allowed",
                std::string("door: refused: ") + type);
     anna->ph.Send(R"({"type":"rtc.offer","n":5,"sdp":"m=video"})");
@@ -5514,7 +5584,7 @@ void TestDoor(const std::wstring& dir) {
     const long long n0 = static_cast<long long>(N(P(t), "n"));
     same(t, tableIs(person("Sam", true, true, false, true, -1), n0, "", -1, "open", ""), "nothing is dealt yet");
     Expect(sam->ph.seen.size() >= 2 && S(P(sam->ph.seen[0]), "type") == "guest" && S(P(sam->ph.seen[1]), "type") == "table", "table: on sync, after `guest`");
-    const int samSeat = seatOf(sam->ph);
+    int samSeat = seatOf(sam->ph);
 
     // With a door, and somebody at it.
     const Link partyDoor(openDoor(o).first);
@@ -5537,9 +5607,16 @@ void TestDoor(const std::wstring& dir) {
     Expect(ask(o, "table.deal", two + R"(,"pick":0,"out":[)" + std::to_string(samSeat) + ",77]") == "ok", "table: another pick, and Sam sits out");
     same(tableOf(sam->ph, [](const json::Value& v) { return N(v, "pick") == 0; }), tableIs(person("Sam", true, true, false, false, -1), n1, twoTold, 0, "open", partyMore), "that is no new deal");
 
-    // Wishes and "ready".
+    // Somebody comes in, and the owner's phone deals the same cards with fewer teams for the computer.
+    Expect(ask(sam->ph, "seat.wish", "\"card\":1,\"n\":" + std::to_string(n1)) == "ok", "table: Sam would like one");
     auto eve = byCode();
     const int eveSeat = seatOf(eve->ph);
+    Expect(ask(o, "table.deal", R"("cards":[{"map":"hills.1","mode":"","worms":4,"opponents":1},{"map":"","mode":"s","worms":2,"opponents":0}],"pick":0,"out":[])") == "ok", "table: dealt again, with Eve in");
+    Expect(ask(eve->ph, "seat.wish", "\"card\":1,\"n\":" + std::to_string(n1)) == "ok", "table: a wish that was on its way counts");
+    const json::Value fewer = P(tableOf(sam->ph, [](const json::Value& v) { return v.Get("people")->items.size() == 3 && N(v.Get("people")->items[2], "wish") == 1 && N(v.Get("deal")->items[0], "opponents") == 1; }));
+    Expect(!fewer.IsNull() && N(fewer, "n") == n1 && N(fewer.Get("people")->items[1], "wish") == 1 && N(fewer.Get("deal")->items[1], "opponents") == 0, "table: the same cards, told with the new numbers, and Sam's wish is still there");
+
+    // Wishes and "ready".
     Expect(ask(o, "table.deal", two + R"(,"pick":-1,"out":[])") == "ok", "table: nothing picked");
     const std::string ofDeal = ",\"n\":" + std::to_string(n1);
     Expect(ask(sam->ph, "seat.wish", "\"card\":1" + ofDeal) == "ok" && ask(eve->ph, "seat.wish", "\"card\":0" + ofDeal) == "ok" && ask(sam->ph, "seat.ready", R"("ready":true)") == "ok", "table: what they would like");
@@ -5620,11 +5697,192 @@ void TestDoor(const std::wstring& dir) {
     bool theirsOnly = true, atDoor = false;
     for (const std::string& m : sam->ph.seen) {
         const std::string type = S(P(m), "type");
-        for (const char* no : {"seats", "social", "lobby", "local", "local.options", "ai", "presets", "chat", "door"}) theirsOnly &= type != no;
+        for (const char* no : {"seats", "social", "lobby", "local", "local.options", "ai", "presets", "door"}) theirsOnly &= type != no;
+        if (type == "chat") theirsOnly &= P(m).Get("items")->items.empty() && !S(P(m), "table").empty();   // the party's, where nobody has spoken
         theirsOnly &= !Has(m, "#p=1") && !Has(m, "#p=2") && !Has(m, "#p=4");
         atDoor |= Has(m, "Robin");
     }
     Expect(theirsOnly && !atDoor, "table: nothing of the owner's, no code for one, and not who is at the door");
+
+    // ---- the party's chat: the owner, Sam and Eve, with Robin at the door
+    auto chatIs = [&](FakePhone& p, const std::function<bool(const json::Value&)>& good) { return until(p, "chat", good); };
+    auto says = [&](FakePhone& p, const std::string& table, const std::string& words) {
+        return ask(p, "chat.send", "\"table\":\"" + table + "\",\"k\":\"text\",\"x\":\"" + words + "\"");
+    };
+    auto hears = [](const std::string& words) { return [words](const json::Value& v) { return !v.Get("items")->items.empty() && S(v.Get("items")->items.back(), "x") == words; }; };
+    o.Send(R"({"type":"sync"})"), sam->ph.Send(R"({"type":"sync"})"), eve->ph.Send(R"({"type":"sync"})");
+    auto threeIn = [](const json::Value& v) { return N(v, "peers") == 2 && !S(v, "table").empty(); };
+    const std::string party1 = S(chatIs(o, threeIn), "table");
+    Expect(!party1.empty() && S(chatIs(sam->ph, threeIn), "table") == party1 && S(chatIs(eve->ph, threeIn), "table") == party1, "chat: one table for the three of them");
+    Expect(says(sam->ph, party1, "sesame-one") == "ok", "chat: Sam speaks");
+    json::Value c = chatIs(o, hears("sesame-one"));
+    const json::Value samOnOwner = c.IsNull() ? json::Value() : c.Get("items")->items.back();
+    Expect(S(samOnOwner, "name") == "Sam" && N(samOnOwner, "seat") == 1 && N(samOnOwner, "from") > 1000000, "chat: the owner hears him");
+    c = chatIs(eve->ph, hears("sesame-one"));
+    Expect(!c.IsNull() && N(c.Get("items")->items.back(), "from") == N(samOnOwner, "from"), "chat: Eve too, with the same number for him");
+    Expect(!(c = chatIs(sam->ph, hears("sesame-one"))).IsNull() && N(c.Get("items")->items.back(), "from") == 0, "chat: and he sees it as his");
+    o.Send(R"({"type":"chat.send","id":"twice","table":")" + party1 + R"(","k":"line","l":"nice","from":7,"name":"Sam"})");
+    o.Send(R"({"type":"chat.send","id":"twice","table":")" + party1 + R"(","k":"line","l":"nice"})");
+    auto nice = [](const json::Value& v) { return !v.Get("items")->items.empty() && S(v.Get("items")->items.back(), "l") == "nice"; };
+    c = chatIs(sam->ph, nice);
+    Expect(!c.IsNull() && c.Get("items")->items.size() == 2 && S(c.Get("items")->items[1], "name").empty() && N(c.Get("items")->items[1], "seat") == 0, "chat: the owner is the owner, whatever it says; sent twice it is said once");
+    Expect(says(o, "", "sesame-two") == "moved" && says(o, "elsewhere", "sesame-two") == "moved", "chat: the owner has to say at which table");
+    Expect(says(robin->ph, party1, "sesame-robin") == "not_allowed", "chat: nobody speaks from the door");
+    robin->ph.Send(R"({"type":"sync"})");
+    until(robin->ph, "guest", any);
+    Expect(!Has(drained(robin->ph), R"("type":"chat")"), "chat: nor hears anything there");
+    bool ok5 = true;
+    for (int i = 0; i < 4; ++i) ok5 &= says(sam->ph, party1, "sesame-more") == "ok";
+    Expect(ok5 && says(sam->ph, party1, "sesame-many") == "rate" && says(eve->ph, party1, "sesame-eve") == "ok" && says(o, party1, "sesame-own") == "ok", "chat: Sam's limit is his alone");
+    // Away for a moment.
+    eve->ph.ws.Close();
+    Expect(says(o, party1, "sesame-missed") == "ok" && in(*eve, pc), "chat: Eve misses something");
+    eve->ph.Send(R"({"type":"sync"})");
+    Expect(!chatIs(eve->ph, hears("sesame-missed")).IsNull(), "chat: and gets it when she is back");
+
+    // The game goes into a lobby, where a Steam friend with Table talk is too.
+    const std::string palId = "76561190000000099", lobbyId = "109775240000000077";
+    const std::string inLobby = R"({"state":"hosting","lobbyId":")" + lobbyId + R"(","isHost":true,"members":[{"id":"11","name":"Me","ready":false,"self":true,"host":true},{"id":")" + palId +
+                                R"(","name":"Pal","ready":false,"self":false,"host":false}]})";
+    {
+        std::deque<std::string> toPal;
+        std::vector<std::string> palHears;
+        ph::SocialIo io;
+        bool palIn = false;
+        io.game = [&](const char* method, const std::string& params, json::Value* out) {
+            const std::string m = method;
+            if (m == "friends.list") *out = P(R"([{"id":"11","name":"Me","online":true,"inGame":true}])");
+            else if (m == "friends.send") {
+                oa::Publish(oasis.friendCh, jm::Obj().Str("from", palId).Str("data", S(P(params), "data")).End());
+                *out = P(R"({"ok":true})");
+            } else if (m == "lobby.status") {
+                *out = P(palIn ? R"({"state":"joined","lobbyId":")" + lobbyId + R"(","isHost":false,"members":[{"id":")" + palId +
+                                     R"(","name":"Pal","ready":false,"self":true,"host":false},{"id":"11","name":"Me","ready":false,"self":false,"host":true}]})"
+                               : noLobby);
+            } else {
+                return ph::GameApi::Status::NoMentat;
+            }
+            return ph::GameApi::Status::Ok;
+        };
+        io.gameUp = [] { return true; };
+        io.mail = [](const char*, const std::string&, const std::string&, const std::string&, std::string*) { return 200; };
+        io.phone = [&](const std::string& m) { palHears.push_back(m); };
+        io.clock = [] { return GetTickCount64(); };
+        io.log = [](const std::string&) {};
+        ph::SocialTimes times;
+        times.friendsMs = times.lobbyMs = 100;
+        ph::Social pal(io, dir + L"\\pal", times);
+        pal.SetPhoneHere(true);
+        size_t read = 0;
+        auto palTurn = [&] {
+            std::vector<std::string> fresh;
+            {
+                std::lock_guard lk(oasis.mx);
+                for (; read < oasis.cards.size(); ++read) fresh.push_back(oasis.cards[read]);
+            }
+            for (const std::string& one : fresh) pal.OnFriendMessage(P(jm::Obj().Str("from", "11").Str("data", S(P(one), "data")).End()));
+            pal.Tick();
+        };
+        auto palLast = [&] {
+            for (size_t i = palHears.size(); i-- > 0;)
+                if (const json::Value v = P(palHears[i]); S(v, "type") == "chat") return v;
+            return json::Value();
+        };
+        auto hidden = [](const std::string& all, const char* words) { return !Has(all, words); };
+        pal.OnPhone(R"({"type":"invites.set","id":"p1","on":true})");
+        {
+            std::lock_guard lk(oasis.mx);
+            oasis.friends = R"([{"id":")" + palId + R"(","name":"Pal","online":true,"inGame":true}])";
+        }
+        Expect(ask(o, "invites.set", R"("on":true)") == "ok", "chat: invites are on");
+        Expect(WaitFor([&] {
+                   palTurn();
+                   return std::any_of(palHears.begin(), palHears.end(), [](const std::string& m) { return Has(m, R"("type":"social")") && Has(m, R"("name":"Me")"); });
+               }), "chat: a friend is linked");
+        drained(sam->ph), drained(eve->ph), drained(o);
+        setLobby(inLobby), palIn = true;
+        const json::Value paused = chatIs(sam->ph, [](const json::Value& v) { return S(v, "table").empty(); });
+        Expect(!paused.IsNull() && N(paused, "peers") == 0 && paused.Get("items")->items.empty(), "chat: the party's waits while the game is in a lobby");
+        Expect(WaitFor([&] {
+                   palTurn();
+                   return N(palLast(), "peers") == 1;
+               }), "chat: the friend is there");
+        o.mark = 0;
+        const json::Value lobbyChat = chatIs(o, [&](const json::Value& v) { return N(v, "peers") == 1 && S(v, "table") != party1 && !S(v, "table").empty(); });
+        const std::string lobbyTable = S(lobbyChat, "table");
+        Expect(!lobbyTable.empty() && lobbyChat.Get("items")->items.empty(), "chat: the owner has the lobby's, with nothing of the party's in it");
+        Expect(says(sam->ph, party1, "sesame-late") == "nobody" && says(eve->ph, "", "sesame-late") == "nobody" && says(eve->ph, lobbyTable, "sesame-late") == "nobody", "chat: a guest has nobody to talk to meanwhile");
+        Expect(says(o, party1, "sesame-late") == "moved" && says(o, "", "sesame-late") == "moved", "chat: what the owner says to the party is not said in the lobby");
+        Expect(says(o, lobbyTable, "lobby-from-owner") == "ok" && WaitFor([&] {
+                   palTurn();
+                   return !palLast().IsNull() && !palLast().Get("items")->items.empty();
+               }), "chat: the friend hears the owner");
+        pal.OnPhone(R"({"type":"chat.send","id":"p2","k":"text","x":"lobby-from-pal"})");
+        Expect(!chatIs(o, hears("lobby-from-pal")).IsNull(), "chat: and the owner the friend");
+        for (Visitor* v : {sam.get(), eve.get(), robin.get()}) {
+            v->ph.Send(R"({"type":"sync"})");
+            until(v->ph, "guest", any);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+        for (Visitor* v : {sam.get(), eve.get(), robin.get()}) {
+            const std::string got = drained(v->ph);
+            Expect(!got.empty() && hidden(got, "lobby-from") && hidden(got, lobbyTable.c_str()) && hidden(got, "Pal"), "chat: no guest hears anything of the lobby: " + got);
+        }
+        std::string palAll;
+        for (const std::string& m : palHears) palAll += m;
+        {
+            std::lock_guard lk(oasis.mx);
+            for (const std::string& m : oasis.calls) palAll += m;
+        }
+        Expect(hidden(palAll, "sesame") && Has(palAll, "lobby-from-owner"), "chat: and nothing of the party's got to Steam");
+
+        // Also with the owner's phone away the PC sees that the lobby is over.
+        o.ws.Close();
+        setLobby(noLobby), palIn = false;
+        c = chatIs(sam->ph, [&](const json::Value& v) { return S(v, "table") == party1; });
+        Expect(!c.IsNull() && c.Get("items")->items.size() > 5 && S(c.Get("items")->items.back(), "x") == "sesame-missed", "chat: after the lobby the party's goes on where it was");
+        Expect(in(*owner, pc), "chat: the owner is back");
+        o.Send(R"({"type":"sync"})");
+        c = chatIs(o, [&](const json::Value& v) { return S(v, "table") == party1; });
+        Expect(!c.IsNull() && hidden(lastOf(o, "chat"), "lobby-from"), "chat: with the party's, and nothing of the lobby's in it");
+        Expect(says(o, lobbyTable, "sesame-old") == "moved", "chat: and cannot speak in the lobby that is over");
+    }
+
+    for (const wchar_t* name : {L"\\guests.bin", L"\\friends.bin", L"\\options.json", L"\\status.json"}) {
+        std::string blob2, plain;
+        L::ReadAll(data + name, &blob2);
+        if (!cr::Unprotect(blob2, &plain)) plain = blob2;
+        Expect(!plain.empty() && !Has(plain, "sesame"), "chat: nothing of it in a file");
+    }
+
+    // Somebody goes, and comes back.
+    const std::string samRoom = sam->room, samOwn = sam->own;
+    drained(sam->ph);
+    o.Send(R"({"type":"seat.remove","id":"bye","seat":)" + std::to_string(samSeat) + "}");
+    Expect(says(o, party1, "sesame-behind") == "ok", "chat: Sam is sent away, and somebody speaks at once");
+    Expect(refused(samRoom, samOwn), "chat: his room is closed");
+    std::string samsLast;
+    for (std::string m = sam->ph.Next("chat"); !m.empty(); m = sam->ph.Next("chat")) samsLast += m;
+    for (const std::string& m : sam->ph.seen) samsLast += m;
+    Expect(!Has(samsLast, "sesame-behind"), "chat: he heard nothing of that");
+    c = chatIs(eve->ph, hears("sesame-behind"));
+    bool stays = false;
+    for (size_t i = 0; !c.IsNull() && i < c.Get("items")->items.size(); ++i) {
+        const json::Value& one = c.Get("items")->items[i];
+        stays |= S(one, "x") == "sesame-one" && S(one, "name") == "Sam" && N(one, "seat") == -1;
+    }
+    Expect(stays && N(c, "peers") == 1, "chat: what he said stays, and he is at no place");
+    const std::string doorAgain = knock(*sam, partyDoor);
+    Expect(waits(doorAgain) && in(*sam, partyDoor), "chat: he knocks");
+    const int samNow = seatOf(sam->ph);
+    Expect(ask(o, "seat.admit", "\"seat\":" + std::to_string(samNow)) == "ok", "chat: and is let in again");
+    c = chatIs(sam->ph, threeIn);
+    Expect(!c.IsNull() && S(c, "table") == party1 && c.Get("items")->items.empty(), "chat: with nothing of what was said before");
+    Expect(says(eve->ph, party1, "sesame-again") == "ok" && !(c = chatIs(sam->ph, hears("sesame-again"))).IsNull() && c.Get("items")->items.size() == 1, "chat: only of what is said from now on");
+    Expect(ask(sam->ph, "seat.name", R"("name":"Sam")") == "ok", "chat: Sam it is");
+    const int samSeatWas = samSeat;
+    samSeat = samNow;
+    Expect(samNow != samSeatWas, "chat: with another number");
 
     // It is not kept over a restart, in the middle of a start either.
     Expect(ask(o, "local.start", start) == "ok" && !tableOf(sam->ph, isStarting).empty(), "table: a start, and the helper goes");
@@ -5638,6 +5896,8 @@ void TestDoor(const std::wstring& dir) {
     sam->ph.Send(R"({"type":"sync"})");
     t = tableOf(sam->ph, [](const json::Value& v) { return B(v.Get("people")->items[0], "online"); });
     Expect(S(P(t), "state") == "open" && P(t).Get("deal") && P(t).Get("deal")->items.empty() && N(P(t), "pick") == -1 && !P(t).Get("match") && N(P(t), "n") != n2, "table: empty, until the owner's phone deals again: " + t);
+    c = chatIs(sam->ph, [](const json::Value& v) { return !S(v, "table").empty(); });
+    Expect(!c.IsNull() && S(c, "table") != party1 && c.Get("items")->items.empty() && says(o, party1, "sesame-restart") == "moved", "chat: a helper that starts again has a new table, and nothing of the last");
     Expect(ask(o, "seat.invite") == "ok" && WaitFor([&] { return status().Get("guestCode") != nullptr; }) && ask(o, "seat.cancel") == "ok" && WaitFor([&] { return !status().Get("guestCode"); }),
            "status: a code that is cancelled is gone");
     Expect(ask(o, "seat.door", R"("open":false)") == "ok" && !tableOf(sam->ph, [](const json::Value& v) { return !v.Get("party"); }).empty(), "table: no link once the door is closed");
@@ -5786,6 +6046,7 @@ void TestDoor(const std::wstring& dir) {
 
     std::string log;
     L::ReadAll(data + L"\\phone.log", &log);
+    Expect(!Has(log, "sesame") && !Has(log, "lobby-from"), "chat: nor in the log");
     bool clean = !log.empty() && !Has(log, "Anna") && !Has(log, cr::B64(anna->room));
     for (size_t from = 0, to; (to = secrets.find(' ', from)) != std::string::npos; from = to + 1) clean = clean && to - from >= 20 && !Has(log, secrets.substr(from, to - from));
     Expect(clean, "door: no secret, token, room or name in the log");
@@ -5837,6 +6098,7 @@ int main(int argc, char** argv) {
     if (all) TestHelper(dir);
     TestGuests(dir);
     TestNames();
+    TestPartyChat();
     TestDoorLink();
     TestDoorStore(dir);
     TestDoor(dir);

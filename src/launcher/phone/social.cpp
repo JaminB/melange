@@ -917,7 +917,7 @@ void Social::Tick() {
             }
         }
     }
-    const bool wanted = phoneHere_ || goal_.kind != Goal::Kind::None || InLobby() || !link_.lobby.empty();
+    const bool wanted = phoneHere_ || guestsIn_ || goal_.kind != Goal::Kind::None || InLobby() || !link_.lobby.empty();
     if (up && wanted && available_ && now >= lobbyAt_) {
         lobbyAt_ = now + static_cast<uint64_t>(t_.lobbyMs);
         ReadLobby();

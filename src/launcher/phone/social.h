@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "launcher/phone/brain.h"
+#include "launcher/phone/chat.h"
 #include "launcher/phone/crypto.h"
 #include "tools/json_read.h"
 
@@ -57,6 +58,8 @@ struct SocialIo {
     std::function<void(bool started, const std::vector<int>& seats, const std::string& over)> players;
     // A `table.deal` that was taken, and what a start is for (just before its `players`). On the social thread, as `players` is.
     std::function<void(const TableNews&)> table;
+    // The game is in a lobby, or in its match, or not any more. Comes before the `chat` that goes with it.
+    std::function<void(bool)> lobby;
 };
 
 // Who plays a match the owner's phone starts, as the helper found the guests it named. `code`: why it cannot be, or "".
@@ -98,6 +101,8 @@ public:
     // Guests wait to hear which match is on: local.status is read with the owner's phone away too.
     void SetGuestsPlay(bool on) { guestsPlay_ = on; }
     void MatchChanged() { localAt_ = 0; }
+    // Their chat waits while the game is in a lobby: lobby.status is read with the owner's phone away too.
+    void SetGuestsIn(bool on) { guestsIn_ = on; }
     void OnFriendMessage(const json::Value& d);      // the `friends.msg` channel
     void SetPhoneHere(bool here) { phoneHere_ = here; }
     // The game a local match was waiting for could not be started: why, in words (section 14).
@@ -131,11 +136,6 @@ private:
         std::string name;
         bool ready = false, self = false, host = false;
         std::string sid;                    // the game's id of them; never sent to the phone
-    };
-    struct ChatItem {                       // Table talk: one line or text at this table
-        uint64_t n = 0;
-        int from = 0, seat = -1;            // the friend's number, 0 for this player
-        std::string name, k, l, x;
     };
     struct Goal {
         enum class Kind { None, Host, Join } kind = Kind::None;
@@ -202,7 +202,7 @@ private:
     std::string ChatSend(const json::Value& m);
     bool SendChat(const Friend& f, const char* k, const std::string& l, const std::string& x, bool ack);
     bool ChatRate(const std::string& who);            // false: over the limit; else counted
-    void ChatAdd(int from, int seat, const std::string& name, const std::string& k, const std::string& l, const std::string& x);
+    void ChatAdd(int from, int seat, const std::string& name, ChatItem said);
     void ChatClear();
     void ChatTick();
     void PublishChat(bool force);
@@ -288,7 +288,7 @@ private:
     std::map<std::string, int> chatHiTries_;                      // friend -> how many his (this table)
     std::set<std::string> chatPeers_;                             // friends whose packet was taken (this table)
     std::map<std::string, uint64_t> chatAnswered_;                // friend -> when their hi was last answered
-    std::map<std::string, std::deque<uint64_t>> chatRate_;       // sender ("" for this player) -> times taken
+    std::map<std::string, ChatLimit> chatRate_;                   // sender, "" for this player
     std::string chatMsg_;
 
     // Setting up the lobby with AI: Landsraad's state as last read, ready for the phone; "" for nothing to show.
@@ -327,28 +327,23 @@ private:
         bool Known() const { return !maps.empty() || !modes.empty(); }
     } offer_;
     uint64_t localAt_ = 0, localOptionsAt_ = 0, peopleAt_ = 0;
-    bool guestsPlay_ = false;
+    bool guestsPlay_ = false, guestsIn_ = false;
+    bool lobbyTold_ = false;   // io_.lobby
     int peopleMax_ = -1;
     int Seats() const { return peopleMax_ < 0 || !io_.mentat ? peopleMax_ : io_.mentat() < 0 ? -1 : io_.mentat() ? peopleMax_ : 1; }   // how many may play
 };
 
-// Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
-// kept there for the next helper to delete at the relay (nothing is sent from here). True: a box is left to delete.
-bool ForgetFriendsOffline(const std::wstring& dataDir);
+// Forgetting the phone where no helper runs (the launcher): every link goes from friends.bin at once, and the mailbox is
+// kept there for the next helper to delete at the relay (nothing is sent from here). True: a box is left to delete.
+bool ForgetFriendsOffline(const std::wstring& dataDir);
 
-// Table talk's packet between two PCs (docs/phone-protocol.md section 11): b64(iv || AES-256-GCM), AAD naming the pair.
-std::string SealChat(std::string_view key, std::string_view iv, const std::string& fromBox, const std::string& toBox, const std::string& json);
-bool OpenChat(std::string_view key, const std::string& fromBox, const std::string& toBox, const std::string& data, std::string* json);
-// Text as Table talk carries it: control characters and bidi controls removed, spaces trimmed. Ok, or why not.
-enum class ChatTextIs { Ok, Empty, TooLong, Bad };
-ChatTextIs CleanChatText(const std::string& in, std::string* out);
-// One code point of strict UTF-8 at s[*i]; false for anything malformed, overlong, a surrogate or past U+10FFFF.
-bool NextCodePoint(const std::string& s, size_t* i, uint32_t* cp);
+// Table talk's packet between two PCs (docs/phone-protocol.md section 11): b64(iv || AES-256-GCM), AAD naming the pair.
+std::string SealChat(std::string_view key, std::string_view iv, const std::string& fromBox, const std::string& toBox, const std::string& json);
+bool OpenChat(std::string_view key, const std::string& fromBox, const std::string& toBox, const std::string& data, std::string* json);
 // Text to or from the AI as the phone may see it: control characters become spaces, bidi controls and malformed bytes go,
 // trimmed and cut at `maxChars` characters. *cut says whether anything was cut off.
 std::string CleanWords(const std::string& in, size_t maxChars, bool* cut = nullptr);
 constexpr size_t kAiAskChars = 500;
-constexpr size_t kChatChars = 120, kChatBytes = 400, kChatItems = 30;
 
 // The relay's mailbox over WinHTTP. `relayUrl`: wss://host (ws:// on this PC only).
 int MailRequest(const std::string& relayUrl, const char* method, const std::string& box, const std::string& bearer,

@@ -131,7 +131,7 @@ constexpr uint64_t kUnknownMs = 3000, kAskMentatMs = 2000;
 constexpr const char* kAskFirst = "Something needs doing on the PC. Ask the first player to look at their phone.";
 
 bool GuestMay(const std::string& type) {
-    for (const char* t : {"sync", "order", "answer", "ping", "icons", "warmup", "warmup.answer", "seat.name", "seat.leave", "seat.wish", "seat.ready", "video"})
+    for (const char* t : {"sync", "order", "answer", "ping", "icons", "warmup", "warmup.answer", "seat.name", "seat.leave", "seat.wish", "seat.ready", "chat.send", "video"})
         if (type == t) return true;
     return type.rfind("rtc.", 0) == 0;
 }
@@ -1215,6 +1215,8 @@ void Brain::OnPhone(const std::string& text) {
         Ack(id, "not_allowed");
     } else if (seatCommand_ && type.rfind("seat.", 0) == 0) {
         Ack(id, seatCommand_(type, m));
+    } else if (chatCommand_ && type == "chat.send") {
+        Ack(id, chatCommand_(m));
     } else if (type == "order") {
         if (!Order(m, id, &code)) Ack(id, code);
     } else if (type == "answer") {

@@ -92,6 +92,8 @@ public:
     // seat.* (section 15), by whoever keeps the guests: returns the ack code.
     using SeatCommand = std::function<std::string(const std::string& type, const json::Value& m)>;
     void SetSeatCommand(SeatCommand run) { seatCommand_ = std::move(run); }
+    // `chat.send` of a party (section 15); the ack's code.
+    void SetChatCommand(std::function<std::string(const json::Value&)> run) { chatCommand_ = std::move(run); }
     // At a party's door (section 15): a name, leaving and `ping` are all it takes, until the owner lets them in.
     void SetAtDoor(bool on) { atDoor_ = on; }
     void SetGameMessage(const std::string& message);   // the `game` message, sent when it changes and on `sync`
@@ -240,6 +242,7 @@ private:
     std::function<bool()> notify_;
     GameCommand gameCommand_;
     SeatCommand seatCommand_;
+    std::function<std::string(const json::Value&)> chatCommand_;
     std::string gameMsg_;
     bool online_ = false, demo_ = false, local_ = false;
     std::string notified_;   // the turn it was last called for
