@@ -157,6 +157,14 @@ export function planLine(step: Plan["steps"][number]): string {
 
 export const READY = (path: string, line: string): Copy => ({ title: "You're all set", body: [`Melange is installed in ${path}.${line ? ` ${line}` : ""}`] });
 
+/** "Connect phone": who else plays at this PC from a phone of their own, by name ("" for one who gave none). Null: nobody. */
+export function guestsText(names: string[]): string | null {
+  const known = names.filter((n) => n), rest = names.length - known.length;
+  const all = [...known, ...(rest ? [rest === 1 ? (known.length ? "one more player" : "one other player") : `${rest} ${known.length ? "more" : "other"} players`] : [])];
+  if (!all.length) return null;
+  return `Also connected: ${all.length === 1 ? all[0] : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`}.`;
+}
+
 /** "Connect phone": the last time Windows was asked about the live picture, nothing came of it. `view`: how it is now. */
 export function viewSaidText(said: "refused" | "failed", view: "ask" | "asking" | "allowed"): string {
   const still = view === "allowed" ? "Your phone can still show the game." : "Your phone keeps showing the map.";

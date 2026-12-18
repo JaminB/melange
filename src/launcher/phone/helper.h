@@ -1,7 +1,7 @@
 #pragma once
 // The body of Melange.exe --phone: turns Oasis on in the game's Melange.ini, keeps the relay and the game connected for
-// ever, pairs a phone when asked, lets in the guests that phone invites, and writes what the launcher shows to status.json. One thread owns everything; the
-// relay's and the game's receive threads only queue events for it.
+// ever, pairs a phone when asked, lets in the guests that phone invites, and writes what the launcher shows to status.json.
+// One thread owns everything; the receive threads of the relay and the game only queue events for it.
 #include <atomic>
 #include <cstdint>
 #include <functional>
