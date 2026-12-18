@@ -221,7 +221,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-strong)
 .la-party-head { justify-content: flex-start; gap: 14px; padding: 8px 18px; border-bottom: 3px solid var(--outline); }
 .la-party-head h2 { margin: 0; font-size: 30px; line-height: 1.1; color: #fff; paint-order: stroke; -webkit-text-stroke: 5px var(--ink); }
 .la-party-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px 26px; padding: 18px; }
-.la-party .la-qr { flex: none; width: max(264px, min(520px, 100vh - 270px)); border: 3px solid var(--outline); border-radius: 16px; box-sizing: border-box; }
+.la-party .la-qr { flex: none; width: max(264px, min(620px, 100vh - 270px)); border: 3px solid var(--outline); border-radius: 16px; box-sizing: border-box; }
 .la-party-text { flex: 1 1 230px; min-width: 0; font-size: 20px; line-height: 1.35; }
 .la-party-text h3 { margin: 0 0 8px; font: 400 40px/1.1 var(--display); }
 .la-party-text p { margin: 0 0 10px; overflow-wrap: anywhere; }
