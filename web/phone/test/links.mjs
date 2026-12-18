@@ -408,6 +408,75 @@ export async function linksTests({ browser, relay, dist, shots, check, watch, ph
     check("bring someone: gone with the door", true);
   });
 
+  await part("chat", async () => {
+    const t = await table(), CARD = '[data-card="table-talk"]';
+    await say(t, { type: "seat.door", open: true });
+    const knocks = async (name, options) => {
+      const page = await open(options);
+      await page.goto(partyLink(t));
+      await page.press('[data-action="join-yes"]');
+      await page.see('[data-screen="name"]');
+      await page.locator(".name-input").fill(name);
+      await page.press('[data-action="name-ok"]');
+      await page.see('[data-state="waiting"]');
+      return page;
+    };
+    const letIn = async (page, name) => {
+      await say(t, { type: "seat.admit", seat: t.knocks.find((g) => g.name === name).seat });
+      await page.see('[data-screen="table"]');
+    };
+    const says = (page, s, re) => until(async () => re.test(await page.locator(s).allInnerTexts().then((all) => all.join("|")).catch(() => "")), `${re} in ${s}`);
+    const ann = await open();
+    await ann.goto(t.owner.link);
+    await ann.see(".clubhouse");
+    if (await ann.has('[data-action="howto-skip"]')) await ann.press('[data-action="howto-skip"]');
+    await ann.press('[data-action="open-party"]');
+    const sam = await knocks("Sam");
+    await letIn(sam, "Sam");
+    await sam.press(`${CARD} [data-line="kettle"]`);
+    await says(ann, `${CARD} li`, /Sam:\s*Kettle's on!/);
+    const mia = await knocks("Mia", { userAgent: IPHONE });
+    const robin = await knocks("Robin");
+    await letIn(mia, "Mia");
+    await mia.see(CARD);
+    check("chat: somebody who is let in sees nothing from before", !(await mia.has(`${CARD} li`)));
+    await mia.press(`${CARD} [data-action="talk-write"]`);
+    await mia.locator(".talk-write input").fill("hello all");
+    await mia.press('[data-action="talk-send"]');
+    await Promise.all([ann, sam].map((p) => says(p, `${CARD} li`, /Mia:\s*hello all/)));
+    await ann.press(`${CARD} [data-line="scone"]`);
+    await Promise.all([sam, mia].map((p) => says(p, `${CARD} li`, /Host:\s*Saved you a scone\./)));
+    check("chat: three phones hear each other, each by name, the host as Host", (await sam.locator(`${CARD} li`).count()) === 3 && (await mia.locator(`${CARD} li`).count()) === 2);
+    const heard = t.knocks.find((g) => g.name === "Robin").helper.received.length;
+    const words = await robin.text("main");
+    check("chat: at the door there is nothing of it", !(await robin.has(`${CARD}, [data-action="talk-peek"]`)) && !/hello all|scone|Kettle/.test(words));
+    check("chat: the guest's table with it fits", await sam.fits("a6-chat"));
+
+    await sam.press(`${CARD} [data-action="talk-menu"]`);
+    await sam.press('[data-action="talk-mute"][data-friend="Mia"]');
+    await says(sam, `${CARD} li`, /Mia said something/);
+    check("chat: a mute is on that phone only", (await ann.locator(`${CARD} li`).allInnerTexts()).some((l) => /Mia:\s*hello all/.test(l)));
+    await sam.press(`${CARD} [data-action="talk-menu"]`);
+
+    // A lost connection: what was said meanwhile is there afterwards, and the mute too.
+    const g = t.guests.find((x) => x.name === "Sam");
+    g.helper.disconnect();
+    await until(() => !g.online || sam.has('[data-screen="table"]').then((here) => !here), "Sam to be away");
+    await ann.press(`${CARD} [data-line]`);
+    await g.helper.reconnect();
+    await until(async () => (await sam.locator(`${CARD} li`).count()) === 4, "what Sam missed");
+    check("chat: back after a lost connection, with what was missed and who is muted", (await sam.locator(`${CARD} li`).allInnerTexts()).some((l) => /Mia said something/.test(l)));
+
+    await mia.press('[data-action="leave-seat"]');
+    await mia.press('[data-action="confirm-leave"]');
+    await until(() => t.guests.length === 1, "Mia to leave");
+    await mia.gone(CARD);
+    await ann.see(`${CARD} li.gone`);
+    check("chat: one leaves: her words stay for the others, and nothing of it on her phone", /Mia:\s*hello all/.test(await ann.text(`${CARD} li.gone`)) && !/hello all/.test(await mia.text("body")));
+    check("chat: and still nothing at the door", !(await robin.has(CARD)) && heard === t.knocks.find((x) => x.name === "Robin").helper.received.filter((m) => m.type !== "chat.send").length);
+    await ann.shot("a6-chat-host");
+  });
+
   await part("older PC", async () => {
     const t = await table({ old: true }), push = t.owner.push;
     const code = new Promise((ok) => { t.owner.push = (m) => { if (m.code) ok(m.code.link); return push(m); }; });
