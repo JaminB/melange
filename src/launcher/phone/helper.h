@@ -1,6 +1,6 @@
 #pragma once
 // The body of Melange.exe --phone: turns Oasis on in the game's Melange.ini, keeps the relay and the game connected for
-// ever, pairs a phone when asked, and writes what the launcher shows to status.json. One thread owns everything; the
+// ever, pairs a phone when asked, lets in the guests that phone invites, and writes what the launcher shows to status.json. One thread owns everything; the
 // relay's and the game's receive threads only queue events for it.
 #include <atomic>
 #include <cstdint>
@@ -30,6 +30,7 @@ struct HelperConfig {
     SocialTimes social;
     int tickMs = 200;
     int pairingMs = 5 * 60 * 1000;
+    int inviteMs = 5 * 60 * 1000;   // a guest's code (section 15)
     int restartHintMs = 20000;   // how long a running game may be silent before "restart the game"
     DirectFactory direct;        // empty (no firewall rule, or built without it): the relay only
     int directSilenceMs = 8000;  // a direct channel this quiet is given up
