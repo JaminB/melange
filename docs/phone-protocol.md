@@ -1173,5 +1173,92 @@ Phone to helper, with `id` and acked:
 
 ### Not here
 
-- **Two players on one phone.** Mentat plays one phone team on a PC, so a second player cannot take turns on the same phone.
+- **Two players on one phone.** Each player has a phone of their own (section 15).
 - **Setting up with AI** (section 13) proposes rules for Landsraad's draft, which this match does not use.
+
+## 15. Several phones at one PC
+
+Up to four people play one local match at one PC, each from their own phone. The first phone, the one paired in section 2, is
+the **owner**; up to three more are **guests**. The owner's phone shows a code, the guest scans it, and that is all. Additive:
+protocol version 1, and the relay does not change.
+
+### Each phone has its own link
+
+- A guest has a room, host token, join token and pairing secret of its own, so sections 1 to 3 hold for each link as they
+  stand: no phone can read, replace or knock out another one. The PC's static key is the same one in every link.
+- The helper keeps the guests beside the owner's keys, protected the same way (`guests.bin`: per guest the room, the tokens, the
+  device key and the name). A guest stays until the owner removes them or they leave. Pairing a different owner phone, and
+  "Forget phone", remove every guest. A removed guest's room is revoked first, as a forgotten phone's is.
+- The link is that of section 2 with `&g=1`. The secret lasts 5 minutes and lets in one phone. One invite is open at a time; a new one,
+  `seat.cancel`, or the owner's phone being forgotten ends the last. An unused one leaves nothing behind.
+
+### What a guest may do
+
+Their own turns, and nothing else. The helper decides by the link a message came over, never by what the message says.
+
+- Taken from a guest: `sync`, `order`, `answer`, `ping`, `icons`, `warmup`, `warmup.answer`, `seat.name`, `seat.leave`, `rtc.*`
+  and `video`. Anything else is acked `not_allowed` and does nothing: no start, restart or end, no lobby, friends, chat, AI or
+  saved matches. Nothing of sections 10, 11, 13 or 14 is sent to one.
+- `order` and `answer` count only in a turn of the guest's own team. `yours`, `puzzle`, `graded`, `options` and `result` are told
+  each phone for its own team only. What a player ordered is never told another phone before the game shows it.
+- Each phone gets its own "your turn" notification, by its own room.
+
+### Who plays which team
+
+`local.start` carries who plays, the owner first; person *k* plays the *k*-th phone team of the match, in the order of team
+slots. The helper keeps that list for the match it started (and across a restart of its own, by the match's id). In a match it
+did not start this way, the owner plays the first phone team and guests watch.
+
+### App messages
+
+Owner to helper, with `id` and acked:
+
+| Type | Fields |
+| --- | --- |
+| `seat.invite` | none. A code for one more phone; answered by `ack`, then `seats` with `code` |
+| `seat.cancel` | none. The open code is no longer good |
+| `seat.remove` | `seat` |
+| `local.start` | as in section 14, and `guests` `[seat, …]`: the guests who play, at most 3. `opponents` may be 0 when there is a guest; people and opponents together are 2 to 4 teams |
+
+Guest to helper, with `id` and acked: `seat.name` (`name`, 1 to 16 characters, cleaned as every name is) and `seat.leave`.
+
+Helper to phone:
+
+| Type | To | Fields |
+| --- | --- | --- |
+| `seats` | owner | `can` (the game and Mentat know several phones; false with a game that is up and too old), `max` 3, `list` `[{"seat","name","online","playing"}]`, and while a code is open `code` `{"link","qr","msLeft"}`: `qr` is rows of `0` and `1`, as on the PC |
+| `guest` | guest | `seat`, `name` (`""` until given), `playing` (in the match that is on), `match` (a match is on) |
+
+On `sync` and when changed. `guest` is sent before anything else on `sync`: it tells the app to show a guest's screens.
+
+| `ack.code` | Why |
+| --- | --- |
+| `not_allowed` | Only the owner's phone may do that |
+| `full` | Three guests are in already |
+| `bad_seat` | No such guest, or one whose phone is not connected (`local.start`) |
+| `old_game` | Update Melange or Mentat on the PC |
+
+A phone that gets no `seats` offers nothing of this section.
+
+### The app
+
+- **A visit does not cost the phone its own PC.** A link with `g=1` is kept in a store of its own, with a key of its own; the PC
+  the phone is paired with, its friends and their keys stay as they are. The app opens on the visit while there is one, and
+  always offers "Back to my own PC" (when there is one) and "Leave".
+- **iPhone and iPad.** A guest link works in the browser tab, with nothing to install first. (The owner's link does not: section 2.)
+
+### Game side
+
+- `local.options` also says `peopleMax` (4). A game that leaves it out takes one person.
+- `local.start` also takes `people`: a list of 1 to 4 names (`""`: none given), one for each team played from a phone. Left out: one. `opponents` is
+  0 to 3, and 0 only with two people or more; people and opponents together at most 4 teams, and at most `wormsTotal` worms.
+- `mod.mentat.state` also says `phones` (the slots of the phone teams played on this machine, ascending), `turnTeam` (whose turn
+  it is, phone or not) and `results` (the last result of each phone team). `team` is the phone team whose turn it is, else the one
+  that comes next of the phone teams by slot, so a helper that knows one phone reads it as before. `result` and the channel's events say their `team`.
+- `mod.mentat.order` for `"next"` may name `team`, and is kept for that team's next turn. Left out: as before, the only phone team.
+
+### Live video
+
+The window is captured and encoded once, however many phones watch, and the pictures go to each phone's own direct
+connection. The rate is the lowest of the viewers' estimates; a viewer whose line is too slow (section 9) is dropped back to the
+map by itself, and the others keep their picture.
