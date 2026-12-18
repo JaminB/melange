@@ -824,7 +824,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
 
     // -------- a quick line, a few typed words
     await sam.press(`${CARD} [data-line="tea"]`);
-    await ann.says(PEEK, /Sam: One sec, tea\./);
+    await ann.says(PEEK, /Sam:\s*One sec, tea\./);
     check("chat: a quick line, with the name of who said it, in the bubble and in the card", /Sam:\s*One sec, tea\./.test(await ann.text(`${CARD} [data-talk-item="Sam"]`)) && /You:\s*One sec, tea\./.test(await sam.text(PEEK)));
     check("chat: no friend's phone, no lobby: it went over the party's own link", !t.owner.received.some((m) => m.type === "chat.send") && t.guests[0].helper.received.some((m) => m.type === "chat.send" && m.l === "tea" && m.table));
     await ann.press(PEEK);
@@ -834,7 +834,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     await ann.locator(".talk-write input").fill("<b>kettle's on</b>");
     await ann.shot("chat-03-host-writing");
     await ann.press('[data-action="talk-send"]');
-    await sam.says(PEEK, /Host: <b>kettle's on<\/b>/);
+    await sam.says(PEEK, /Host:\s*<b>kettle's on<\/b>/);
     check("chat: the host is called Host, and words are only words", /Host:\s*<b>kettle's on<\/b>/.test(await sam.text(`${CARD} [data-talk-item="Host"]`)) && !(await sam.locator(`${CARD} b`, { hasText: /^kettle/ }).count()));
 
     // -------- the keyboard is up, on the smallest screen

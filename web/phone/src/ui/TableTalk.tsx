@@ -96,7 +96,7 @@ export function TalkPeek({ view }: { view: View }) {
     <button class="talk-peek" data-action="talk-peek" onClick={go}>
       {last ? <Token seat={last.seat} gone={last.gone} /> : <span class="talk-dots" aria-hidden="true"><i /><i /><i /></span>}
       <span class="for-readers">Table talk. </span>
-      <span key={last?.n} class="talk-last">{!last ? PARTY_TALK.hello : last.folded ? PARTY_TALK.something(last.who) : <><b>{last.who}:</b> {last.words}</>}</span>
+      <span key={last?.n} class="talk-last">{!last ? <span>{PARTY_TALK.hello}</span> : last.folded ? <span>{PARTY_TALK.something(last.who)}</span> : <><b>{last.who}:</b> <span>{last.words}</span></>}</span>
     </button>
   );
 }

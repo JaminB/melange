@@ -102,7 +102,9 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
   const { seats, seatAsk: ask } = view;
   const free = seats ? roomFrom(seats) : undefined, full = !!seats && seats.list.length >= seats.max;
   const rows = knocks.length ? door.rows : [], now = performance.now();
-  if (!rows.length || tall.current.width !== innerWidth) tall.current = { width: innerWidth, places: [] };
+  if (!rows.length) tall.current = { width: innerWidth, places: [] };
+  // Turned: the cards are measured again. The place of one who is gone cannot be, and keeps its height.
+  else if (tall.current.width !== innerWidth) tall.current = { width: innerWidth, places: rows.map((r, i) => (knocks.some((k) => k.seat === r.seat) ? 0 : tall.current.places[i] ?? 0)) };
   const fresh = knocks.some((k) => !rests.current.has(k.seat));
   for (const n of [...rests.current.keys()]) if (!knocks.some((k) => k.seat === n)) rests.current.delete(n);
   if (refusedName(ask) && heard !== ask!.id) {

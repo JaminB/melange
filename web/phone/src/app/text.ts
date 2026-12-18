@@ -418,5 +418,5 @@ export const PARTY_TALK = {
 export const CHAT_HINT = {
   off: "Want to chat here? Let friends invite you.",
   waiting: (names: string[]) => `Waiting for ${listed(names)} to tap it too.`,
-  where: "It's in the lobby on their phone. Then you can chat here.",
+  where: "It's in the lobby on their phone: \"Let friends invite me\". Then you can chat here.",
 };

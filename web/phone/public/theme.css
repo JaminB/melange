@@ -419,12 +419,16 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .talk-write input { flex: 1 1 auto; width: 0; min-height: 44px; padding: 4px 12px; font-size: 1rem; min-width: 0; }
 .talk-write button { flex: none; width: auto; min-height: 44px; margin: 0; font-size: 1.05rem; padding: 2px 18px; }
 .talk-menu { min-width: 44px; min-height: 44px; font-size: 1.3rem; }
-.talk-settings { display: grid; gap: 6px; margin: 4px 0 8px; }
+[data-chat-hint] { overflow-wrap: anywhere; }
+.talk-settings { display: grid; gap: 10px; margin: 4px 0 8px; }
 .talk-settings .pair { display: flex; flex-wrap: wrap; gap: 6px; }
 .talk-settings button { min-height: 44px; margin: 0; padding: 2px 12px; font-size: .95rem; }
 .talk-settings button[aria-checked="true"] { background: var(--grass); }
 .talk-folded { min-height: 44px; padding: 0; text-decoration: underline dotted; color: var(--dim); text-align: left; }
+.talk .note { margin: 4px 0; padding: 0; border: 0; background: none; }
 .talk.off { color: var(--dim); }
+.talk.off .grow { flex: 1; min-width: 0; }
+.talk.off button { flex: none; width: auto; min-height: 44px; margin: 0; }
 .talk:focus { outline: none; }
 /* Said by somebody who is not at the party any more: still easy to read, with a mark that is nobody's. */
 .talk-token.gone { box-sizing: border-box; border: 2.5px dashed var(--dim); border-radius: 50%; }
@@ -432,7 +436,10 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 /* The last thing said, as a bubble under the seats of a party. One line whatever it says, so nothing below it moves. */
 .talk-peek, .talk-peek:active:not(:disabled) { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 4px 0 10px; padding: 4px 14px; border-radius: 22px; background: #fff; box-shadow: none; font: 400 1rem/1.25 system-ui, sans-serif; text-align: left; }
 .talk-peek::before { content: ""; position: absolute; left: 26px; top: -9px; width: 12px; height: 12px; background: #fff; border: solid var(--ink); border-width: 3px 0 0 3px; transform: rotate(45deg); }
-.talk-last { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; animation: pop-in .3s var(--pop) both; }
+/* A long name leaves room for what was said. */
+.talk-last { flex: 1; min-width: 0; display: flex; gap: .35em; animation: pop-in .3s var(--pop) both; }
+.talk-last > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; min-width: 0; }
+.talk-last > b { flex: none; max-width: 45%; }
 .talk-dots { flex: none; display: flex; gap: 3px; }
 .talk-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); animation: talk-dot 1.2s 3 both; }
 .talk-dots i:nth-child(2) { animation-delay: .15s; }
@@ -553,3 +560,7 @@ ul.people li .seat-pick { border: 0; background: none; box-shadow: none; padding
 .ways-out { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; }
 .to-visit { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; background: var(--zing); }
 .to-visit.card > button { width: auto; margin: 0 0 4px; flex: none; }
+@media (max-width: 359px) {
+  .talk .talk-chips { gap: 8px 6px; }
+  .talk .talk-chips button { padding: 4px 11px; font-size: .95rem; }
+}
