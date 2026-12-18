@@ -843,28 +843,28 @@ a later Join is still taken up), `duplicate` (already accepted: `ok`, nothing is
 
 ### A link to the lobby
 
-An invite through the mailbox needs a linked friend. A link needs nothing before it but Steam friendship: the host sends it
-in any chat, and the friend's own PC joins.
+An invite through the mailbox needs a linked friend. A link needs nothing before it but Steam friendship: the host sends it in
+any chat, and the friend's own PC joins.
 
 `https://<app>/#p=4&l=<lobby id>`
 
 There is nothing else in it: no name, no key, no PC. It is good while that lobby is open.
 
-- **`lobby` says `links`: true** from a helper that can join from a link and make one. While this player is the host
-  (`state` `hosting`, `host` true) and the game has named the lobby, it also says `link` `{"link","qr"}`, `qr` as in `seats`.
+- **`lobby` says `links`: true** from a helper that can join from a link and make one. While this player is the host (`state`
+  `hosting`, `host` true) and the game has named the lobby, it also says `link` `{"link","qr"}`, `qr` as in `seats`.
 - **`lobby.join` `{"lobby"}`**, from the owner's phone only: 1 to 20 digits, as text. It does what an accepted invite does,
   without a mailbox item and with the invites switch on or off: the game is started if it has to be (up to 5 minutes), then
   joins. Nobody is replied to. How it goes is told by `lobby`, as for an invite.
-- `ack`: `ok`; `duplicate` (already in that lobby, or joining it; nothing is done twice, and the app takes it for `ok`); `in_match` (a local match counts);
-  `busy` (in another lobby, or starting or joining something else); `no_lobby`; `bad_request`; `rate` (more than one in 5 s or
-  six in 10 minutes; only those that were not refused for another reason count).
-- **Steam friends only.** A lobby hosted from a phone is friends-only, so Steam turns everybody else away. A lobby opened in
-  the game may be public, and a link may come from anybody. So once it is in a lobby it joined by link, the helper looks for the
-  lobby's host in `friends.list`, and leaves when they are not there. A list that cannot be read or is empty says nothing
-  (Steam may not be ready): it is read again until it does.
-- A join that fails, for whatever reason, and one that is left again, end with `state` `none` and the `note` "Couldn't join. This works between
-  Steam friends, and only while the lobby is open." The helper cannot tell a full lobby from a closed one or from one of a
-  stranger, and does not pretend to.
+- `ack`: `ok`; `duplicate` (already in that lobby, or joining it; nothing is done twice, and the app takes it for `ok`);
+  `in_match` (a local match counts); `busy` (in another lobby, or starting or joining something else); `no_lobby`;
+  `bad_request`; `rate` (more than one in 5 s or six in 10 minutes; only those that were not refused for another reason count).
+- **Steam friends only.** A lobby hosted from a phone is friends-only, so Steam turns everybody else away. A lobby opened in the
+  game may be public, and a link may come from anybody. So once it is in a lobby it joined by link, the helper looks for the
+  lobby's host in `friends.list`, and leaves when they are not there. A list that cannot be read or is empty says nothing (Steam
+  may not be ready): it is read again until it does.
+- A join that fails, for whatever reason, and one that is left again, end with `state` `none` and the `note` "Couldn't join.
+  This works between Steam friends, and only while the lobby is open." The helper cannot tell a full lobby from a closed one or
+  from one of a stranger, and does not pretend to.
 - The host hears nothing of a link that was opened: the friend shows up when they are in the lobby.
 - **The app** never follows such a link by itself: it asks first. With the PC off it keeps the yes for 10 minutes and sends
   `lobby.join` once the PC is there. It never sends it to a PC whose `lobby` has no `links`, and says to update Melange instead.
@@ -1234,63 +1234,66 @@ protocol version 1, and the relay does not change.
 
 ### A link for the whole party
 
-The code above lets in whoever opens it first, so it is shown, not sent. To send there is the **door**: one link that any number of phones
-may open until the party is closed. It leads no further than the door; the owner lets each one in.
+The code above lets in whoever opens it first, so it is shown, not sent. To send there is the **door**: one link that any number
+of phones may open until the party is closed. It leads no further than the door; the owner lets each one in.
 
 `#p=3&r=..&h=..&s=..&j=..&g=1`, with a room, host token, join token and secret of its own, and the PC's static key.
 
 **The door opens and closes.**
 
-- `seat.door` `{"open":true}` opens it. Open already, it stays as it is, with the same link. `{"open":false}` closes it;
-  closed already, that is `ok` too. One door is open at a time, and a one-phone code may be open beside it.
+- `seat.door` `{"open":true}` opens it. Open already, it stays as it is, with the same link. `{"open":false}` closes it; closed
+  already, that is `ok` too. One door is open at a time, and a one-phone code may be open beside it.
 - It closes by itself 12 hours after it was opened (the PC's clock; a time further off than that counts as 12 hours from now),
-  and after 30 knocks. A knock is a device that the door has not had before; saying hello again is none, and neither is an answer
-  of `full` or `no`. "Forget phone" and pairing a different owner phone close it too.
-- Closing removes everybody still at the door, and the door's room is revoked as a removed guest's is: its link is `bad_token` at the
-  relay from then on. Opened again, it has a new link. Guests who are in stay.
-- The helper keeps an open door in `guests.bin`, so its own restart does not close it. Those at the door are kept there
-  as part of the door, never in the list of guests: an older helper reading that file sees no door and nobody at it.
+  and after 30 knocks. A knock is a device that the door has not had before; saying hello again is none, and neither is an
+  answer of `full` or `no`. "Forget phone" and pairing a different owner phone close it too.
+- Closing removes everybody still at the door, and the door's room is revoked as a removed guest's is: its link is `bad_token`
+  at the relay from then on. Opened again, it has a new link. Guests who are in stay.
+- The helper keeps an open door in `guests.bin`, so its own restart does not close it. Those at the door are kept there as part
+  of the door, never in the list of guests: an older helper reading that file sees no door and nobody at it.
 
 **What happens at the door.** The room keeps the link's `J`, since many phones use it.
 
 1. The phone joins the room with `J` and says hello (section 3) with `pair` made from the door's secret and the key it visits
    with. The helper takes the hello of any device while the secret lasts, and keeps no device for this room.
-2. The helper makes a guest for that device: a room and a host token of its own, and `J'` of section 1 as its join token from the
-   start. A device that is at the door or in the list already is given the room it has. Once that room is claimed at the relay
-   (it waits 3 s for it at most), the helper sends the one message of this channel,
+2. The helper makes a guest for that device: a room and a host token of its own, and `J'` of section 1 as its join token from
+   the start. A device that is at the door or in the list already is given the room it has. Once that room is claimed at the
+   relay (it waits 3 s for it at most), the helper sends the one message of this channel,
 
    `{"type":"door","ok":true,"r":<room>,"wait":bool}` or `{"type":"door","ok":false,"code":"full"|"no"}`
 
    and only while the channel is still that phone's. `wait`: the owner has to let them in. False: they are in the list.
-3. The phone stores that room as its visit, with the `J'` it works out itself, leaves the door and joins there. No `pair` is needed.
+3. The phone stores that room as its visit, with the `J'` it works out itself, leaves the door and joins there. No `pair` is
+   needed.
 
-- **`full`**: three are at the door, or all three seats are taken by guests who are online or playing. **`no`**: the owner sent this
-  device away from this door.
+- **`full`**: three are at the door, or all three seats are taken by guests who are online or playing. **`no`**: the owner sent
+  this device away from this door.
 - The helper reads nothing on a door's channel but the hello: no message, no `rtc.*`. It sends nothing else there.
-- **Two phones at once.** The relay has one phone in a room: the newer one replaces the older (section 1), and a frame on its way to one may reach the
-  other, whose `confirm` then does not match and which ignores it. A phone that is `replaced`, or gets no `door` within 5 s, tries again after 1 to 3 s, by chance; after
-  six tries the app says that the door is busy. A hello `error` is not authenticated, and at a door counts as no answer.
-- **The PC is off** (`no_room`, or `peer` false): the phone leaves and looks again every 10 to 20 s, by chance, while the page is on the screen. Those
-  are no tries. It does not stay: it would keep the next one out.
+- **Two phones at once.** The relay has one phone in a room: the newer one replaces the older (section 1), and a frame on its
+  way to one may reach the other, whose `confirm` then does not match and which ignores it. A phone that is `replaced`, or gets
+  no `door` within 5 s, tries again after 1 to 3 s, by chance; after six tries the app says that the door is busy. A hello
+  `error` is not authenticated, and at a door counts as no answer.
+- **The PC is off** (`no_room`, or `peer` false): the phone leaves and looks again every 10 to 20 s, by chance, while the page
+  is on the screen. Those are no tries. It does not stay: it would keep the next one out.
 - **`bad_token`**: the party is over.
 - The helper answers 4 hellos at once and one more every 2 s; the rest are passed over in silence.
 
 **At the door.** Such a guest holds no seat. They are not in `list`, do not count in `max`, and are nobody's "Player N".
 
-- The helper takes `sync`, `ping`, `seat.name` and `seat.leave` from them. Everything else is `not_allowed`, `rtc.*` and `video` too: no direct
-  connection is made, so neither side learns the other's address.
+- The helper takes `sync`, `ping`, `seat.name` and `seat.leave` from them. Everything else is `not_allowed`, `rtc.*` and `video`
+  too: no direct connection is made, so neither side learns the other's address.
 - It sends them `guest` (with `waiting` true), `ack` and `pong`, and nothing else: no `status`, match, table or picture.
-- `seat.admit` puts them in the list. They keep their room and their number, and are told `guest` without `waiting`, then everything
-  that a guest is told.
-- `seat.remove` sends them away, and their device gets `no` at this door from then on. A guest who is removed from the list, or leaves, may
-  knock again. (It is the device that is refused. Somebody who opens the link in another browser knocks as somebody new.)
+- `seat.admit` puts them in the list. They keep their room and their number, and are told `guest` without `waiting`, then
+  everything that a guest is told.
+- `seat.remove` sends them away, and their device gets `no` at this door from then on. A guest who is removed from the list, or
+  leaves, may knock again. (It is the device that is refused. Somebody who opens the link in another browser knocks as somebody
+  new.)
 - One whose phone has been away for 10 minutes is removed. The time starts over when the helper does.
-- One who is sent away hears it first if they are connected: `guest` with `over` `"no"`, or `"closed"` when the door closed. One who was away
-  finds their room revoked, and the app then says only that the party is over or the host did not let them in.
+- One who is sent away hears it first if they are connected: `guest` with `over` `"no"`, or `"closed"` when the door closed. One
+  who was away finds their room revoked, and the app then says only that the party is over or the host did not let them in.
 
 **Letting somebody in when the list is full.** Guests stay in the list, so last week's may fill it. `seat.admit` with `instead`
-names a guest who makes room: one who is not connected and does not play. A match that is on or being started counts. Both are done as one step,
-or nothing is. They are removed as by `seat.remove`.
+names a guest who makes room: one who is not connected and does not play. A match that is on or being started counts. Both are
+done as one step, or nothing is. They are removed as by `seat.remove`.
 
 ### What a guest may do
 
@@ -1371,27 +1374,30 @@ A phone that gets no `seats` offers nothing of this section.
 
 ### The table
 
-While guests are in, the helper tells each of them who is there and what is on offer, on `sync` and when it changes, twice a second at most:
+While guests are in, the helper tells each of them who is there and what is on offer, on `sync` and when it changes, twice a
+second at most:
 
 `{"type":"table","people":[{"label","host","you","online","ready","plays","wish"}],"max":4,"n":7,"deal":[{"map","mode","worms","opponents"}],"pick":-1,"state":"open","match"?:{"map","mode","worms","opponents"},"party"?:{"link","qr"}}`
 
-- `people`: the owner first (`label` `""`: the app has no name for them and says "Host"), then the guests in the order of `list`. `plays`: in the next match if it
-  were started now, or in the one that is starting or on. `wish`: the card they would like, -1 for none.
-- `deal`, `pick` and who sits out are what the owner's phone said last with `table.deal`. `map` and `mode` are **titles** here, the PC's own, `""` for a surprise map and
-  the standard kind; the computer's strength is not said. `n` counts the deals: it changes with the cards, and then nobody has a wish any more.
-  A new `pick` or `out` with the same cards is no new deal.
-- `state` is `starting` from an accepted `local.start` until its match is on or the start has failed, else `open`. `match` goes with `starting` and says
-  what is being started, whether it was one of the cards or not.
+- `people`: the owner first (`label` `""`: the app has no name for them and says "Host"), then the guests in the order of
+  `list`. `plays`: in the next match if it were started now, or in the one that is starting or on. `wish`: the card they would
+  like, -1 for none.
+- `deal`, `pick` and who sits out are what the owner's phone said last with `table.deal`. `map` and `mode` are **titles** here,
+  the PC's own, `""` for a surprise map and the standard kind; the computer's strength is not said. `n` counts the deals: it
+  changes with the cards, and then nobody has a wish any more. A new `pick` or `out` with the same cards is no new deal.
+- `state` is `starting` from an accepted `local.start` until its match is on or the start has failed, else `open`. `match` goes
+  with `starting` and says what is being started, whether it was one of the cards or not.
 - `party` is there while a door is open, so that a guest can bring somebody.
-- It never says: the one-phone code, who is at the door, friends, lobbies, the AI, saved matches, or the number, device or room of anybody.
+- It never says: the one-phone code, who is at the door, friends, lobbies, the AI, saved matches, or the number, device or room
+  of anybody.
 
 `table.deal` is checked as `local.start` is, against the maps and modes that the PC has told the owner's phone; it starts nothing. `seat.wish` and
 `seat.ready` do nothing either: they are shown, and the owner starts what the owner picks. The last one of each counts; how often they are told is
-limited, not how often they are sent. A match that begins clears wishes and "ready". None of it is kept over the helper's restart: the owner's phone
-deals again when it connects.
+limited, not how often they are sent. A match that begins clears wishes and "ready". None of it is kept over the helper's
+restart: the owner's phone deals again when it connects.
 
-The helper keeps the last `local.options` it read (`options.json`: ids and titles of maps and modes, nothing about a person; deleted by "Forget phone"). So it knows
-them in the middle of a match and with the game closed, also right after its own start.
+The helper keeps the last `local.options` it read (`options.json`: ids and titles of maps and modes, nothing about a person;
+deleted by "Forget phone"). So it knows them in the middle of a match and with the game closed, also right after its own start.
 
 ### Old and new together
 
