@@ -5,6 +5,7 @@
 // shown only if they ask for it.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Session, View } from "../app/session";
+import { noVideo } from "../app/messages";
 import { note, noted } from "../app/turnNote";
 
 /** "off": video only when asked for. */
@@ -112,7 +113,7 @@ export function useLive(session: Session, view: View, { turn, planning, warm, co
     return () => clearTimeout(t);
   }, [wanted, shown, !!stream]);
 
-  const reason = !wanted || shown ? ""
+  const reason = !wanted || shown || noVideo(session.asGuest, view.video) ? ""
     : !stream ? (late ? `No video without a direct link to ${pc}. The same Wi-Fi works best.` : "Starting video…")
     : why === "minimised" ? `The game is minimised on ${pc}.`
     : why === "no_window" ? "The game has no window to show. Is it minimised?"

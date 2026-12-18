@@ -96,6 +96,9 @@ export function world(m: Raw): World {
   };
 }
 
+/** A guest is answered `off` outside a local match: nothing is wrong and nothing is on its way, so the map is simply there. */
+export const noVideo = (guest: boolean, video: { on: boolean; why?: string } | null) => guest && !!video && !video.on && video.why === "off";
+
 const place = (v: unknown): [number, number] | null =>
   Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === "number" && Number.isFinite(c)) ? [v[0] as number, v[2] as number] : null;
 

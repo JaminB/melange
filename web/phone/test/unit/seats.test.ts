@@ -327,6 +327,20 @@ test("guest: what goes wrong is the first player's to see to, never \"your PC\""
   s.stop();
 });
 
+test("guest: an order a newer one took the place of, and a picture refused outside a local match, are nothing to hear of", async () => {
+  const { helper, session: s } = rig();
+  await s.start(linkOf(helper, false));
+  await until(() => s.view.options && s.view.turn?.yours, "an own turn");
+  const o = s.view.options!.weapons.find((w) => w.targets.length)!;
+  assert.ok(s.sendOrder(null, o.id, o.targets[0]!));
+  helper.push({ type: "ack", re: s.view.order!.id, ok: false, code: "replaced", message: "Your newer order counts." });
+  await until(() => !s.view.order, "the order to be dropped without a word");
+  s.stop();
+  assert.equal(M.noVideo(true, { on: false, why: "off" }), true);
+  for (const v of [null, { on: true, why: "ok" }, { on: false, why: "failed" }, { on: false }]) assert.equal(M.noVideo(true, v), false);
+  assert.equal(M.noVideo(false, { on: false, why: "off" }), false, "the owner is told as before");
+});
+
 test("guest: leaving waits for the PC, but not for ever", async () => {
   const { helper, session: s, got } = rig({ guest: true });
   await s.start(linkOf(helper));

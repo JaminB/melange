@@ -852,7 +852,8 @@ export class Session {
         const talk = answered && answered.ok === false && v.talk?.id !== said.id ? answered : done(v.talk);
         this.set({
           ...(v.warm ? { warm: { ...v.warm, ask: done(v.warm.ask), answer: done(v.warm.answer) } } : {}),
-          order: done(v.order), answer: done(v.answer), join: done(v.join), localAsk: done(v.localAsk), seatAsk: done(v.seatAsk), talk, asks: v.asks.map((c) => done(c)!),
+          // "replaced": a newer order of this phone's has its place. Nothing for the player to hear of.
+          order: m.code === "replaced" && v.order?.id === m.re ? null : done(v.order), answer: done(v.answer), join: done(v.join), localAsk: done(v.localAsk), seatAsk: done(v.seatAsk), talk, asks: v.asks.map((c) => done(c)!),
           // "changed": the PC's rev has already moved on from the command's, by one at least.
           power: power && { ...power, sent: v.power!.sent, ...(power.ok === false ? { about: this.about(power, power.code === "changed" ? 1 : 0) } : {}) },
         });
