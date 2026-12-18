@@ -4637,6 +4637,20 @@ void TestGuests(const std::wstring& dir) {
     cfg.inviteMs = 1500;
     helper = run();
     Expect(WaitFor([&] { return B(status(), "online") && S(status(), "game") == "match"; }), "guests: and back in the match");
+    // Each connection begins with `guest`, also when the phone has asked for nothing yet and something happens in the match.
+    auto firstHeard = [&](Player& p, const std::string& mentat, const std::string& id) {
+        if (!again(p)) return std::string("(no connection)");
+        const size_t from = p.ph.seen.size();
+        turn(mentat);
+        until(p.ph, "turn", [&](const json::Value& v) { return S(v, "turn") == id; });
+        std::string all;
+        for (size_t i = from; i < p.ph.seen.size(); ++i) all += S(P(p.ph.seen[i]), "type") + " ";
+        return all;
+    };
+    std::string order = firstHeard(*ben, MentatFor("5:21", "ordering", 2, phones), "5:21");
+    Expect(order.rfind("guest ", 0) == 0 && Has(order, "turn"), "guests: after the helper's restart a phone hears first that it is a guest: " + order);
+    order = firstHeard(*ben, MentatFor("5:22", "ordering", 2, phones), "5:22");
+    Expect(order.rfind("guest ", 0) == 0 && Has(order, "turn"), "guests: and after its own: " + order);
     for (Player* p : {ben.get(), anna.get()}) {
         Expect(again(*p), "guests: no code is needed");
         sync(p->ph);
@@ -4944,6 +4958,7 @@ void TestDoorLink() {
     cfg.appUrl = "https://app.example";
     std::vector<std::pair<std::string, uint64_t>> knocks;
     ph::PhoneLink::Hooks h;
+    h.hello = [] {};
     int apps = 0;
     h.app = [&](const std::string&) { ++apps; };
     h.paired = [&](const std::string&) { ++apps; };
@@ -5009,12 +5024,14 @@ void TestNames() {
     auto alike = [&](const std::string& a, const std::string& b) { return nm::Alike(a, b) && nm::Alike(b, a); };
     Expect(alike("Anna", "aNNA") && alike("Anna", utf8({0xFF21, 0xFF4E, 0xFF4E, 0xFF41})) && alike("Anna", utf8({0x410, 'n', 'n', 0x430})) && alike("Anna", utf8({0x391, 'n', 'n', 'a'})) &&
                alike("Bill", "BiII") && alike("Zo\u00eb", utf8({'Z', 'o', 'e', 0x308})) && alike(utf8({0x41E, 0x43B, 0x44F}), utf8({0x43E, 0x41B, 0x42F})) &&
-               alike(utf8({0x39D, 0x3AF, 0x3BA, 0x3BF, 0x3C2}), utf8({0x3BD, 0x3AF, 0x3BA, 0x3BF, 0x3C2})) && alike("Anna", utf8({'A', 'n', 0x200C, 'n', 'a'})),
+               alike(utf8({0x39D, 0x3AF, 0x3BA, 0x3BF, 0x3C2}), utf8({0x3BD, 0x3AF, 0x3BA, 0x3BF, 0x3C2})) && alike("Anna", utf8({'A', 'n', 0x200C, 'n', 'a'})) &&
+               alike(utf8({0x645, 0x6CC, 0x200C, 0x62E, 0x648, 0x627}), utf8({0x645, 0x6CC, 0x62E, 0x648, 0x627})) && alike(utf8({0x915, 0x94D, 0x200D, 0x937}), utf8({0x915, 0x94D, 0x937})),
            "names: taken for each other");
     Expect(!alike("Anna", "Ann") && !alike("Anna", "Hanna") && !alike("Zoe", "Zo\u00eb") && !alike("Ben", "Dan") && !alike(utf8({0x7F8E}), utf8({0x54B2})) && !alike("Anna", "An na"), "names: but not these");
 
     auto label = [](const std::string& name, const std::vector<std::string>& taken = {}) { return nm::Distinct(name, 16, taken); };
-    Expect(label("Anna") == "Anna" && label("anna", {"Anna"}) == "anna 2" && label("ANNA", {"Anna", "anna 2"}) == "ANNA 3" && label("1234567890123456", {"1234567890123456"}) == "12345678901234 2",
+    Expect(label("Anna") == "Anna" && label("anna", {"Anna"}) == "anna 2" && label("ANNA", {"Anna", "anna 2"}) == "ANNA 3" &&
+               label(utf8({0x915, 0x94D, 0x200D, 0x937}), {utf8({0x915, 0x94D, 0x937})}) == utf8({0x915, 0x94D, 0x200D, 0x937, ' ', '2'}) && label("1234567890123456", {"1234567890123456"}) == "12345678901234 2",
            "names: a number after the second");
     Expect(label("Host") == "Host 2" && label(utf8({0x41D, 0x43E, 's', 't'})) == utf8({0x41D, 0x43E, 's', 't', ' ', '2'}) && label("y0u") == "y0u 2" && label("Host", {"Host 2"}) == "Host 3" &&
                label("Player 2") == "Player 2 (2)" && label("PIayer") == "PIayer (2)" && label("player 3", {"Player 3 (2)"}) == "player 3 (3)" && label("Hostess") == "Hostess" && label("Players") == "Players" &&

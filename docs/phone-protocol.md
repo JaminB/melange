@@ -1388,7 +1388,7 @@ Helper to phone:
 | `table` | guests in the list | below |
 
 On `sync` and when changed (`seats`: at once after the owner's own commands, else a few times a second at most). An app takes an
-entry with no `label` for one from an older helper, and shows `name`. `guest` is sent before anything else on `sync`: it tells the app to show a guest's screens.
+entry with no `label` for one from an older helper, and shows `name`. `guest` is sent before any other app message on a new connection, whether the phone has sent `sync` yet or not, and first in the answer to each `sync`: it tells the app to show a guest's screens.
 
 | `ack.code` | Why |
 | --- | --- |

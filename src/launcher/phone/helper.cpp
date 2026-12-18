@@ -373,6 +373,7 @@ private:
             e.direct = std::move(ev);
             queue_.Push(std::move(e));
         };
+        h.hello = [p] { p->told.clear(); };   // `guest` comes first again
         h.app = [this, p](const std::string& m) { OnApp(*p, m); };
         h.video = [this, p](bool on) {
             if (!p->gone && !p->waiting) video_.Want(p->id, *p->link, p->guest, on);
