@@ -31,12 +31,14 @@ void DeleteKeys(const std::wstring& dir);
 constexpr size_t kMaxRevoked = 16;   // an older helper reads the first 8
 constexpr size_t kMaxAtDoor = 3;
 constexpr uint64_t kDoorMs = 12 * 60 * 60 * 1000;   // a door is open so long at most
+constexpr uint64_t kDoorRestMs = 10 * 60 * 1000;    // ... and takes nobody new for so long at a time
 constexpr int kMaxSeat = 99;   // a guest's number is 1 to this
 struct Guest {
     int seat = 0;        // its number for as long as it stays; given again only after all the others
     int number = 0;      // "Player <number>", 2 to 4, while there is no name
     std::string name;    // "" until the player gives one
     Keys keys;           // keys.helper is the owner's: there is one PC
+    std::string label;   // what they are called with that name; it stays theirs. "": not settled
 };
 // The room of a guest who is out, while the relay has not been told: its old token would still open it.
 struct Revoked {
@@ -48,6 +50,7 @@ struct Door {
     std::string secret;            // 16 bytes
     uint64_t until = 0;            // Unix ms
     int knocks = 0;                // the new devices so far
+    uint64_t rest = 0;             // Unix ms: nobody new is taken until then
     std::vector<std::string> no;   // SHA-256 of the devices that were sent away
     std::vector<Guest> waiting;    // who is at it: no guests yet, they only have a guest's keys
     bool Open() const { return !secret.empty(); }
