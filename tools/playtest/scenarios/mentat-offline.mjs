@@ -647,7 +647,9 @@ function analyzeO5a(out) {
 }
 
 /** Part B: prepared positions. An enemy is parked beside the active worm at each of its turns (until its team has used the Spade); counts the turns that were opportunities and those in which the Spade was used. */
-const PARK = `local act=wum.game.activeWorm() local W=wum.game.worms() or {} local A for _,w in ipairs(W) do if w.slot==act then A=w end end if not A then return "" end local Y=1-A.team local lastY=__LAST__ local ys={} for _,w in ipairs(W) do if w.alive and w.team==Y then ys[#ys+1]=w end end table.sort(ys,function(a,b) return a.slot<b.slot end) local B for _,w in ipairs(ys) do if w.slot>lastY then B=w break end end B=B or ys[1] local out="X"..A.team..",A"..act..";" if not B then return out end local E for _,w in ipairs(W) do if w.alive and w.team==A.team and w.slot~=act then E=w break end end if not E then return out end out=out.."B"..B.slot..";" local wl=(wum.game.match() or {}).waterLevel or 0 local d=math.sqrt((B.pos.x-E.pos.x)^2+(B.pos.y-E.pos.y)^2+(B.pos.z-E.pos.z)^2) if d<=20 then return out.."NEAR"..E.slot..";" end for i=0,7 do local x,z=B.pos.x+14*math.sin(i*0.785),B.pos.z+14*math.cos(i*0.785) local t,nx,ny=wum.game.landRay(x,B.pos.y+20,z,x,B.pos.y-15,z) if type(t)=="number" and t>0.05 then local y=B.pos.y+20-35*t if math.abs(y-B.pos.y)<5 and ny>0.85 and y>wl+12 then return out.."M"..E.slot..","..string.format("%.2f,%.2f,%.2f",x,y+0.2,z)..";" end end end return out`;
+const PARK = `local act=wum.game.activeWorm() local W=wum.game.worms() or {} local A for _,w in ipairs(W) do if w.slot==act then A=w end end if not A then return "" end local Y=1-A.team local ys,hs={},{} for _,w in ipairs(W) do if w.alive and w.team==Y then ys[#ys+1]=w elseif w.alive and w.team==A.team and w.slot~=act then hs[#hs+1]=w end end local out="X"..A.team..",A"..act..";" local wl=(wum.game.match() or {}).waterLevel or 0 for i,B in ipairs(ys) do local E=hs[i] if E then local d=math.sqrt((B.pos.x-E.pos.x)^2+(B.pos.y-E.pos.y)^2+(B.pos.z-E.pos.z)^2) if d>20 then for k=0,7 do local x,z=B.pos.x+14*math.sin(k*0.785),B.pos.z+14*math.cos(k*0.785) local t,nx,ny=wum.game.landRay(x,B.pos.y+20,z,x,B.pos.y-15,z) if type(t)=="number" and t>0.05 then local y=B.pos.y+20-35*t if math.abs(y-B.pos.y)<5 and ny>0.85 and y>wl+12 then out=out.."M"..E.slot..","..string.format("%.2f,%.2f,%.2f",x,y+0.2,z)..";" break end end end end end end return out`;
+/** Is an enemy within 20 units of the active worm now (an execution opportunity for this turn)? */
+const OPPCHK = `local act=wum.game.activeWorm() local W=wum.game.worms() or {} local A for _,w in ipairs(W) do if w.slot==act then A=w end end if not A then return "NO" end for _,e in ipairs(W) do if e.alive and e.team~=A.team and math.sqrt((A.pos.x-e.pos.x)^2+(A.pos.y-e.pos.y)^2+(A.pos.z-e.pos.z)^2)<=20 then return "OPP" end end return "NO"`;
 async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
   const g = new Game({ tag: `o5b-L${level}`, out, mods: { mentat: mod, kindjal: KINDJAL }, ini: ["CpuTest.Seed=605"], minutes: 58 });
   const res = { test: "O5b", level, target, matches: [], opportunities: 0, taken: 0, notes: [] };
@@ -675,15 +677,12 @@ async function o5b(cat, out, mod, level, target = 25, seed0 = 660000) {
           for (const o of m.opps) if (o.taken === undefined && S.find((x) => x.turn === o.turn && x.team === o.team && x.item === "kWeaponGraveSpade")) { o.taken = true; m.used[o.team] = true; }
           const team = (await g.lua('local a=wum.game.activeWorm() for _,w in ipairs(wum.game.worms() or {}) do if w.slot==a then return w.team end end return -1').catch(() => -1));
           if (team >= 0) {
-            // Mentat plans at the first frame of its turn (0.2 s after the turn start), so the enemy is parked at the START OF THE TURN BEFORE: beside the worm that will be next on the other team (the next alive slot after that team's last active worm)
-            const Y = 1 - team;
-            const r = String(await g.lua(PARK.replace("__LAST__", String(m.last[Y] ?? -1))).catch(() => ""));
-            const xa = /X(\d),A(\d+);/.exec(r); if (xa) m.last[+xa[1]] = +xa[2];
-            if (!m.used[Y]) {
-              const mm = /M(\d+),([-\d.]+),([-\d.]+),([-\d.]+);/.exec(r);
-              if (mm) { const q = await g.rpc("level.test.placeWorm", { worm: +mm[1], pos: [+mm[2], +mm[3], +mm[4]] }, 30); if (!q.ok) g.say("place", JSON.stringify(q).slice(0, 160)); }
-              if (mm || /NEAR/.test(r)) { m.opps.push({ turn: turn + 1, team: Y, parked: !!mm }); }
-            }
+            // an opportunity of THIS turn: an enemy beside the active worm now (parked one turn ahead; Mentat plans 0.2 s after the turn start, too early for the harness)
+            if (!m.used[team] && String(await g.lua(OPPCHK).catch(() => "")) === "OPP") m.opps.push({ turn, team, parked: true });
+            // park for the next turn: every other worm of this team beside one worm of the other team (the next worm is not predictable)
+            const r = String(await g.lua(PARK).catch(() => ""));
+            const xa = /X(\d),A(\d+);/.exec(r);
+            if (xa && !m.used[1 - team]) for (const mm of r.matchAll(/M(\d+),([-\d.]+),([-\d.]+),([-\d.]+);/g)) { const q = await g.rpc("level.test.placeWorm", { worm: +mm[1], pos: [+mm[2], +mm[3], +mm[4]] }, 30); if (!q.ok) g.say("place", JSON.stringify(q).slice(0, 160)); }
           }
         }
         const al = await countAlive(g).catch(() => null);
