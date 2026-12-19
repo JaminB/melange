@@ -385,13 +385,13 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     // A rest that ends while the cards are being drawn: after the buttons are, and before the cards are measured. They take taps all the same.
     await ann.evaluate(() => {
       const real = performance.now.bind(performance), at = real(), height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
-      let clock = at;
-      performance.now = () => clock;
+      let clock = at, jumped = 0;   // it stands still until the jump, and runs on from there: a card that moves rests once more
+      performance.now = () => (jumped ? real() - jumped + clock : clock);
       window.nearly = () => {
         clock = at + 599;
-        Object.defineProperty(HTMLElement.prototype, "offsetHeight", { ...height, get() { if (clock === at + 599) clock = at + 700; return height.get.call(this); } });
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", { ...height, get() { if (clock === at + 599) { clock = at + 700; jumped = real(); } return height.get.call(this); } });
       };
-      window.after = () => { Object.defineProperty(HTMLElement.prototype, "offsetHeight", height); performance.now = () => real() + 700; return clock === at + 700; };
+      window.after = () => { Object.defineProperty(HTMLElement.prototype, "offsetHeight", height); if (!jumped) performance.now = () => real() + 700; return jumped > 0; };
     });
     kim.name = "Kit"; t.tell();
     await ann.says(`[data-knock="${kim.seat}"]`, /Kit is at the door!/);
