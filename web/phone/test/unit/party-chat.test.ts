@@ -2,8 +2,8 @@
 // and mutes that outlast the pause while the host is in a lobby.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shown, unseen } from "../../src/app/chat";
-import { chat } from "../../src/app/messages";
+import { markOf, shown, unseen } from "../../src/app/chat";
+import { chat, world } from "../../src/app/messages";
 import { Session, type View } from "../../src/app/session";
 import { memoryStore } from "../../src/app/store";
 import type { Transport, TransportEvents } from "../../src/app/transport";
@@ -27,6 +27,23 @@ test("who somebody is: no name is the host, and nobody else; one who has gone st
   assert.deepEqual(s.map((x) => x.gone), [false, false, true, false, false, false, false, false]);
   assert.equal(s[2]!.words, "One sec, tea.", "what they said can still be read");
   assert.equal(shown(chat({ items: [line(1, 3, -1, "Ben")] }).items, "all", () => false)[0]!.gone, false, "in a lobby -1 only means not known");
+});
+
+test("marks: a seat's without a match; in one the team's, and never somebody else's", () => {
+  const w = world({ teams: [{ id: 0, name: "Sam", colour: 3 }, { id: 2, name: "Sam", colour: 0, yours: true }, { id: 3, name: "C", colour: 1 }], worms: [] });
+  const [host, sam, mia, me, gone] = chat({ table: "p", peers: 3, items: [
+    { ...line(1, HOST, 0, ""), team: 0 }, { ...line(2, SAM, 1, "Sam"), team: 3 }, { ...line(3, MIA, 2, "Mia"), team: -1 }, { ...line(4, 0, 3, "Jo"), team: 2 }, { ...line(5, 1_000_009, -1, "Al"), team: -1 },
+  ] }).items as [any, any, any, any, any];
+  assert.deepEqual([host, sam, mia, me, gone].map((i) => markOf(i, null)), [0, 1, 2, 3, -1], "no match: the seats");
+  assert.deepEqual([host, sam, mia, me, gone].map((i) => markOf(i, w)), [3, 1, -1, 0, -1], "a match: the teams' colours by id, whatever they are called, and none for who sits out or has gone");
+  for (const team of [null, 1, 99, "x"]) {
+    assert.equal(markOf({ ...sam, team }, w), -1, `${team}: nobody's, and not the seat's`);
+    assert.equal(markOf({ ...me, team }, w), 0, `${team}: the player's own team is known from the state`);
+  }
+  assert.equal(markOf({ ...me, team: null }, world({ teams: [{ id: 0, colour: 1 }], worms: [] })), -1, "one who looks on has none");
+  assert.equal(markOf({ ...me, team: -1 }, w), -1);
+  assert.equal(chat({ items: [line(1, SAM, 1, "Sam")] }).items[0]!.team, null, "a PC that does not say");
+  assert.deepEqual(shown([sam, mia], "all", () => false, w).map((s) => [s.mark, s.gone]), [[1, false], [-1, false]], "the dashed mark is not \"not here any more\"");
 });
 
 test("mutes of a party: for this table, through the pause, and never a Steam friend's", () => {

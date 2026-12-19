@@ -12,6 +12,7 @@ import { startRelay } from "../../../relay/test/start.mjs";
 import { serve } from "./fake-helper.mjs";
 import { startFakeOasis } from "./fake-oasis.mjs";
 import { tapChannel } from "./frames.mjs";
+import { marks as marksOf } from "./marks.mjs";
 
 const [dist, port, exe, shots = "web/phone/test/out/seats-real"] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -554,6 +555,19 @@ try {
   await kim.see(TALK);
   await write(kim, "good luck, Host");
   await heard(kim, "you", "good luck, Host");
+  // The stand-in's teams have other colours than the seats: the host's is blue, and the next one red.
+  const teamOf = (p, words) => item(p, words)?.team, RED = "rgb(239, 62, 70)", BLUE = "rgb(47, 127, 232)";
+  const teamsTold = (p) => teamOf(p, "Nia has gone") === 0 && teamOf(p, "good luck, Host") === 1 && teamOf(p, "can Kim read this") === -1;
+  await until(() => teamsTold(zoe) && teamsTold(kim), "the teams in the chat").catch(() => {});
+  check("chat: the PC says whose team is whose in the match, and that one who has gone has none", teamsTold(zoe) && teamsTold(kim), JSON.stringify([zoe, kim].map((p) => p.last("chat").items)));
+  /** Of `p`: the marks in its chat and in its list of teams are the same, for the host (blue) and for Kim (red). */
+  const sameMarks = async (p, host, kims) => {
+    const m = await marksOf(p.page), all = Object.entries(m.teams), own = all.find(([name]) => name.endsWith("(you)"))?.[1], other = all.find(([name]) => !name.endsWith("(you)"))?.[1];
+    const [hostTeam, kimTeam] = host === "you" ? [own, other] : [other, own];
+    return { ok: all.length === 2 && m.chat[host] === hostTeam && m.chat[kims] === kimTeam && hostTeam.endsWith(BLUE) && kimTeam.endsWith(RED) && (m.chat.Nia ?? "dashed") === "dashed", nia: m.chat.Nia, told: JSON.stringify(m) };
+  };
+  const atKims = await sameMarks(kim, "Host", "you");
+  check("chat: on a guest's phone everybody has the mark of their team on the map, and Nia, who has gone, the dashed one", atKims.ok && atKims.nia === "dashed", atKims.told);
   await kim.page.locator(TALK).scrollIntoViewIfNeeded();
   await kim.page.screenshot({ path: join(shots, "10-kim-chat-in-the-match.png") });
   t = await play(zoe);
@@ -562,6 +576,8 @@ try {
   await zoe.see(TALK);
   check("chat: in the match, what was said during the host's turn is there after it", await heard(zoe, "Kim", "good luck, Host"));
   await zoe.leave('[data-juice="reveal"]');   // the level lies over it for a moment
+  const atZoes = await sameMarks(zoe, "you", "Kim");
+  check("chat: and on the host's", atZoes.ok, atZoes.told);
   await zoe.page.locator(TALK).scrollIntoViewIfNeeded();
   await zoe.page.screenshot({ path: join(shots, "11-host-chat-in-the-match.png") });
   t = await play(kim);

@@ -96,7 +96,7 @@ const TEAMS = ["Fremen", "Harkonnen", "Corrino", "Ordos"], SPOTS = [[-42, 8, -18
  *
  * The party's door is a real one at the relay. `t.knocks`: who is at it; `t.deals`: every `table.deal` taken; `t.table()`: what
  * a guest is told of the table; `t.closeDoor("tries" | "time")`: it closes by itself. `t.loadMs`: how long a match takes to
- * load ("Here we go!"); `t.failLoad`: then it fails with this note. `old`: a helper from before all that. `lobby`: this PC
+ * load ("Here we go!"); `t.failLoad`: then it fails with this note. `t.colours`: those of the teams of the next match. `old`: a helper from before all that. `lobby`: this PC
  * also has lobbies (section 11), with links; `t.joins`: the lobbies it was sent to.
  *
  * The party's chat ("The party's chat"): `t.say(g, item)`: somebody with no browser says something (no `g`: the owner); `t.chat(g)`:
@@ -155,8 +155,10 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     if (me === "owner" && inLobby()) return { type: "chat", table: "", peers: 0, items: [], ...t.owner.chat };
     if (!p?.in || inLobby()) return { type: "chat", table: "", peers: 0, items: [] };
     const seat = (k) => (k === "owner" ? 0 : t.guests.findIndex((x) => key(x) === k) + 1 || -1);
+    // The team they play in the match that is on, -1 for none.
+    const plays = (k) => (t.match ? { team: seat(k) < 0 ? -1 : t.match.people.indexOf(k === "owner" ? t.owner : t.guests.find((x) => key(x) === k).helper) } : {});
     return { type: "chat", table: talk.table, peers: t.guests.length, items: talk.items.filter((i) => i.n > p.since)
-      .map(({ n, who, ...what }) => ({ n, from: who === me ? 0 : talk.all.get(who).from, seat: seat(who), name: talk.all.get(who).name, ...what })) };
+      .map(({ n, who, ...what }) => ({ n, from: who === me ? 0 : talk.all.get(who).from, seat: seat(who), name: talk.all.get(who).name, ...plays(who), ...what })) };
   };
   /** To everybody who is in, when it is not what they were told last. */
   const told = new WeakMap();
@@ -335,7 +337,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
     for (const g of t.guests) Object.assign(g, { ready: false, wish: -1 });
     t.serial++;
     const names = [TEAMS[0], ...with_.map(label), ...TEAMS.slice(1)].slice(0, teams);
-    t.match = { teams: names.map((name, id) => ({ id, name, colour: id, active: true })), people, turn: 0 };
+    t.match = { teams: names.map((name, id) => ({ id, name, colour: (t.colours ?? [0, 1, 2, 3])[id], active: true })), people, turn: 0 };
     for (const h of all()) watch(h);
     t.tell();
     t.next();

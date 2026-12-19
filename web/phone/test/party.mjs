@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import jsQR from "jsqr";
 import { chromium } from "playwright-core";
 import { serve, startTable } from "./fake-helper.mjs";
+import { marks } from "./marks.mjs";
 
 const MAPS = [["b", "Green hills"], ["c", "Blocks"], ["d", "The Very Long Canyon of Lost Boots"], ["e", "Moon base"], ["f", "Teapot"], ["g", "Sawmill"]].map(([id, title]) => ({ id, title, mod: id > "d" }));
 const MODES = [{ id: "rush", title: "Crate rush", blurb: "Crates fall all the time." }];
@@ -926,7 +927,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     // -------- one leaves: their words stay, with nobody's mark
     t.guests = t.guests.filter((g) => g !== mia); t.tell();
     await ann.see(`${CARD} li.gone`);
-    check("gone: their line stays, with their name and a mark that is nobody's", /Mia:\s*Saved you a scone\./.test(await ann.text(`${CARD} li.gone`)) && (await ann.has(`${CARD} li.gone .talk-token.gone`)) && !(await ann.has(`${CARD} li.gone svg`)));
+    check("gone: their line stays, with their name and a mark that is nobody's", /Mia:\s*Saved you a scone\./.test(await ann.text(`${CARD} li.gone`)) && (await ann.has(`${CARD} li.gone [data-mark="none"]`)) && !(await ann.has(`${CARD} li.gone svg`)));
     await ann.shot("chat-08-one-has-gone");
 
     // -------- the host goes to a lobby: the party's chat waits, the same table comes back
@@ -959,6 +960,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
 
     // -------- in the match, between turns, for who plays and who watches
     sit(t, t.guests[0]);
+    t.colours = [2, 0, 3, 1];   // not the order of the seats
     await ann.says("[data-who-plays]", /^You and Sam[,.]/);   // Start is for who is at the table on this phone
     await ann.press('[data-action="local-start"]');
     await Promise.all([ann.see('[data-screen="match"]'), sam.see('[data-screen="match"]')]);
@@ -973,8 +975,29 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     await idle.shot("chat-11-match-waiting");
     if (busy === sam) { t.say(null, { k: "line", l: "nice" }); check("match: a muted one is not counted", !(await sam.has("[data-talk-count]"))); }
     await busy.shot("chat-12-match-my-turn");
+    // Everybody's mark is their team's, as on the map, on the host's phone and on a guest's. Olga came in during the match.
+    const olga = ghost("Olga");
+    t.guests.push(olga); t.tell();
+    t.say(null, { k: "line", l: "good-luck" });
+    t.say(t.guests[0], { k: "line", l: "nice" });
+    t.say(olga, { k: "text", x: "only looking" });
+    const GREEN = "rgb(47, 174, 58)", RED = "rgb(239, 62, 70)";
+    for (const [p, team, host, sams] of [[ann, 0, "you", "Sam"], [sam, 1, "Host", "you"]]) {
+      while ((t.match.turn - 1) % t.match.teams.length === team) t.next();
+      await p.says(`${CARD} [data-talk-item="Olga"]`, /only looking/);
+      await p.see(".legend");
+      const m = await marks(p), hostTeam = m.teams[team ? "Fremen" : "Fremen (you)"], samTeam = m.teams[team ? "Sam (you)" : "Sam"], whose = team ? "a guest's" : "the host's";
+      check(`marks: on ${whose} phone everybody who plays has their team's mark in the chat, not their seat's`, !!hostTeam && !!samTeam && m.chat[host] === hostTeam && m.chat[sams] === samTeam && hostTeam.endsWith(GREEN) && samTeam.endsWith(RED), JSON.stringify(m));
+      check(`marks: on ${whose} phone one who plays no team has the dashed one, and their words`, m.chat.Olga === "dashed", JSON.stringify(m.chat));
+      const folded = team ? "Host" : "Sam", line = await p.text(`${CARD} [data-talk-item="${folded}"]`);
+      check(`marks: on ${whose} phone a muted one is told from that by what it says`, /said something/.test(line) && m.chat[folded] !== "dashed" && !/said something/.test(await p.text(`${CARD} [data-talk-item="Olga"]`)), line);
+      await p.locator(CARD).scrollIntoViewIfNeeded();
+      await p.shot(team ? "chat-14-match-marks-guest" : "chat-13-match-marks-host");
+    }
     t.end();
     await sam.see(`[data-screen="table"] ~ ${CARD}, ${CARD}`);
+    await sam.see(`${CARD} [data-talk-item="you"] [data-mark="1"]`);
+    check("marks: after the match those of the seats are back", (await sam.has(`${CARD} [data-talk-item="Host"] [data-mark="0"]`)) && (await sam.has(`${CARD} [data-talk-item="Olga"] [data-mark="2"]`)) && !(await sam.has(`${CARD} [data-mark="none"]`)), JSON.stringify(await marks(sam)));
     check("after the match: the same chat at the table", (await sam.locator(`${CARD} li`).count()) > 0);
 
     // -------- nobody left

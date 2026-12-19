@@ -2,7 +2,7 @@
 // busy, and how a received item is shown. Lines travel as ids; the words are this app's own. No DOM, so node --test
 // drives it.
 import type { Happening } from "../juice/events";
-import { cleanText, type ChatItem, PARTY_FROM } from "./messages";
+import { cleanText, type ChatItem, PARTY_FROM, type World } from "./messages";
 import { PARTY } from "./text";
 
 export type Mood = "lobby" | "idle" | "hurt" | "selfhit" | "hit" | "whiff" | "over";
@@ -89,7 +89,8 @@ export interface Shown {
   n: number;
   /** "You" or the friend's name, from the PC's own records. */
   who: string;
-  seat: number;
+  /** The shape and colour (0 to 3) that go with them; -1: the neutral mark, nobody's. */
+  mark: number;
   /** The words, as plain text; "…" for typed text while only quick lines are taken. */
   words: string;
   /** Muted sender: folded behind "<name> said something". */
@@ -103,16 +104,27 @@ export interface Shown {
 export const sayer = (i: Pick<ChatItem, "from" | "name">) => (i.from === 0 ? "You" : i.name || PARTY.host);
 
 /**
+ * Who somebody is in shape and colour. In a match it is their team's, as on the map, and never that of their seat: that would
+ * be somebody else's. Their name does not tell which team is theirs, since two can be called the same.
+ */
+export function markOf(i: Pick<ChatItem, "from" | "seat" | "team">, world: World | null): number {
+  if (!world) return i.seat < 0 ? -1 : i.seat & 3;
+  if (i.team === -1) return -1;
+  const team = (i.team === null ? undefined : world.teams.find((t) => String(t.id) === String(i.team))) ?? (i.from === 0 ? world.teams.find((t) => t.yours) : undefined);
+  return team ? team.colour : -1;
+}
+
+/**
  * The items as the card shows them, oldest first: unknown lines left out (a newer friend's new line), text cleaned
  * again, typed words hidden in "quick lines only".
  */
-export function shown(items: ChatItem[], mode: Mode, muted: (from: number) => boolean): Shown[] {
+export function shown(items: ChatItem[], mode: Mode, muted: (from: number) => boolean, world: World | null = null): Shown[] {
   const out: Shown[] = [];
   for (const i of items) {
     const mine = i.from === 0;
     const words = i.k === "line" ? lineWords(i.l) : mode === "quick" && !mine ? "…" : cleanText(i.x);
     if (!words) continue;
-    out.push({ n: i.n, who: sayer(i), seat: i.seat, words, folded: !mine && muted(i.from), mine, gone: i.from > PARTY_FROM && i.seat < 0 });
+    out.push({ n: i.n, who: sayer(i), mark: markOf(i, world), words, folded: !mine && muted(i.from), mine, gone: i.from > PARTY_FROM && i.seat < 0 });
   }
   return out;
 }

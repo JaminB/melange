@@ -431,7 +431,7 @@ ul.people li button { min-height: 40px; margin: 0; padding: 2px 12px; }
 .talk.off button { flex: none; width: auto; min-height: 44px; margin: 0; }
 .talk:focus { outline: none; }
 /* Said by somebody who is not at the party any more: still easy to read, with a mark that is nobody's. */
-.talk-token.gone { box-sizing: border-box; border: 2.5px dashed var(--dim); border-radius: 50%; }
+.talk-token.nobodys { box-sizing: border-box; border: 2.5px dashed var(--dim); border-radius: 50%; }
 .talk li.gone .talk-words b { color: var(--dim); }
 /* The last thing said, as a bubble under the seats of a party. One line whatever it says, so nothing below it moves. */
 .talk-peek, .talk-peek:active:not(:disabled) { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 4px 0 10px; padding: 4px 14px; border-radius: 22px; background: #fff; box-shadow: none; font: 400 1rem/1.25 system-ui, sans-serif; text-align: left; }

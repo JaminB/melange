@@ -76,9 +76,10 @@ export function useMood(view: View): Mood {
   return mood;
 }
 
-const Token = ({ seat, gone }: { seat: number; gone: boolean }) => (
-  seat < 0 ? <span class={`talk-token${gone ? " gone" : ""}`} aria-hidden="true" /> : (
-    <svg class={`talk-token shape team${seat & 3}`} viewBox="-12 -12 24 24" width="18" height="18" aria-hidden="true"><path d={teamShape(seat, 8)} /></svg>
+/** Nobody's shape and colour: a dashed ring. */
+const Token = ({ mark }: { mark: number }) => (
+  mark < 0 ? <span class="talk-token nobodys" data-mark="none" aria-hidden="true" /> : (
+    <svg class={`talk-token shape team${mark}`} data-mark={mark} viewBox="-12 -12 24 24" width="18" height="18" aria-hidden="true"><path d={teamShape(mark, 8)} /></svg>
   )
 );
 
@@ -86,7 +87,7 @@ const Token = ({ seat, gone }: { seat: number; gone: boolean }) => (
 export function TalkPeek({ view }: { view: View }) {
   const mode = useTalk(), chat = view.chat;
   if (!chat || chat.peers < 1 || mode === "off") return null;
-  const last = shown(chat.items, mode, (from) => isMuted(view, from)).at(-1);
+  const last = shown(chat.items, mode, (from) => isMuted(view, from), view.world).at(-1);
   const go = () => {
     const card = document.querySelector<HTMLElement>('[data-card="table-talk"]');
     card?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -94,7 +95,7 @@ export function TalkPeek({ view }: { view: View }) {
   };
   return (
     <button class="talk-peek" data-action="talk-peek" onClick={go}>
-      {last ? <Token seat={last.seat} gone={last.gone} /> : <span class="talk-dots" aria-hidden="true"><i /><i /><i /></span>}
+      {last ? <Token mark={last.mark} /> : <span class="talk-dots" aria-hidden="true"><i /><i /><i /></span>}
       <span class="for-readers">Table talk. </span>
       <span key={last?.n} class="talk-last">{!last ? <span>{PARTY_TALK.hello}</span> : last.folded ? <span>{PARTY_TALK.something(last.who)}</span> : <><b>{last.who}:</b> <span>{last.words}</span></>}</span>
     </button>
@@ -142,7 +143,7 @@ function Talk({ session, view, mood }: { session: Session; view: View; mood: Moo
       </section>
     );
   }
-  const lines = shown(chat.items, mode, muted).slice(-5);
+  const lines = shown(chat.items, mode, muted, view.world).slice(-5);
   const senders = [...new Map(chat.items.filter((i) => i.from !== 0).map((i) => [i.from, sayer(i)])).entries()];
   const talk = view.talk;
   const note = talk?.ok === false ? talk.text : "";
@@ -186,7 +187,7 @@ function Talk({ session, view, mood }: { session: Session; view: View; mood: Moo
         <ul aria-live="polite">
           {lines.map((l) => (
             <li key={l.n} data-talk-item={l.mine ? "you" : l.who} class={l.mine ? "mine" : l.gone ? "gone" : ""}>
-              <Token seat={l.seat} gone={l.gone} />
+              <Token mark={l.mark} />
               {l.folded && !unfolded.has(l.n) ? (
                 <button class="quiet talk-folded" data-action="talk-unfold" onClick={() => setUnfolded(new Set([...unfolded, l.n]))}>{PARTY_TALK.something(l.who)}</button>
               ) : (

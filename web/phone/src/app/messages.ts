@@ -264,7 +264,8 @@ export function lobby(m: Raw): Lobby | null {
 
 // ---------------------------------------------------------------- Table talk (section 11)
 /** One thing said at this table. `from`: the friend's number, 0 for this player. `seat`: place in the lobby, -1 unknown. */
-export interface ChatItem { n: number; from: number; seat: number; name: string; k: "line" | "text"; l: string; x: string }
+/** `team`: the id, in `World`, of the team its sender plays in the match that is on; -1: none. null: the PC does not say. */
+export interface ChatItem { n: number; from: number; seat: number; team: Id | null; name: string; k: "line" | "text"; l: string; x: string }
 /** `peers`: friends at the table who can hear this player. None: no Table talk at all. */
 /** Numbers of the people of a phone party (section 15, "The party's chat") are above this; those of Steam friends never are. */
 export const PARTY_FROM = 1_000_000;
@@ -290,7 +291,7 @@ export function chat(m: Raw): Chat {
     const seat = Math.floor(num(i.seat, -1));
     // In a party the one without a name is the host, and only the host: a name with nothing to see in it is not.
     const name = from > PARTY_FROM ? (i.name === "" && seat === 0 ? "" : personName(i.name, "Somebody")) : personName(i.name, "A friend");
-    items.push({ n, from, seat, name, k, l, x });
+    items.push({ n, from, seat, team: id(i.team), name, k, l, x });
   }
   return { table: str(m.table).slice(0, 64), peers: Math.max(0, Math.floor(num(m.peers))), items };
 }

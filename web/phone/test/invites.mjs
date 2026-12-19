@@ -15,6 +15,7 @@ import { fakeLandsraad } from "./fake-landsraad.mjs";
 import { startFakeOasis } from "./fake-oasis.mjs";
 import { createSteam } from "./fake-steam.mjs";
 import { tapChannel } from "./frames.mjs";
+import { marks } from "./marks.mjs";
 import { pushStub } from "./push-stub.mjs";
 
 const [dist, port, exe, shots = "web/phone/test/out/invites"] = process.argv.slice(2);
@@ -345,6 +346,27 @@ try {
   await talk(ben).locator("[data-line]").first().tap();
   await until(async () => (await talk(anna).innerText()).includes(`Ben: ${said}`), "Ben's line in the match", 15_000);
   check("talk: carries on into the match", true);
+  // Once the game is in it, with the turn at neither phone: nothing says which team is the friend's, so no team's mark is put beside them.
+  for (const h of [anna, ben]) {
+    h.game.online = true;
+    h.game.startMatch(1, 1);
+    h.game.nextTurn(), h.game.nextTurn();
+  }
+  for (const [h, friend] of [[anna, "Ben"], [ben, "Anna"]]) {
+    await h.see(`[data-card="table-talk"] [data-talk-item="${friend}"], [data-card="table-talk"] [data-talk-item="you"]`);
+    await h.see('.legend:has-text("(you)")');   // which team is their own is told a moment after the teams
+  }
+  const annas = await marks(anna.page), bens = await marks(ben.page), mine = (m) => Object.entries(m.teams).find(([name]) => name.endsWith("(you)"))?.[1];
+  check("talk: in the match a friend has the dashed mark beside their name", annas.chat.Ben === "dashed", JSON.stringify(annas));
+  check("talk: and the player's own words their own team's", !!mine(bens) && bens.chat.you === mine(bens), JSON.stringify(bens));
+  await anna.page.locator('[data-card="table-talk"]').scrollIntoViewIfNeeded();
+  await anna.page.screenshot({ path: join(shots, "08b-talk-in-the-match.png") });
+  for (const h of [anna, ben]) {
+    h.game.endMatch();
+    h.game.online = false;
+  }
+  await anna.gone(".legend");
+  await ben.gone(".legend");
   check("privacy: the helpers' logs hold no words of it", ![anna, ben].some((h) => /tea first|Ready when|7656119/.test(h.log())));
   steam.reset();
   await anna.gone('[data-card="table-talk"]');
