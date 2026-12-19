@@ -305,18 +305,23 @@ try {
   await ann.see('.banner.yours[data-phase="ordering"]');
   game.nextTurn();
   await sam.see('.banner.yours[data-phase="ordering"]');
-  const before = game.answers.length;
+  const before = game.answers.length, samsTurn = turnKey();
   check("remove: in the middle of the match", (await ann.say({ type: "seat.remove", seat: 1 })) === "ok");
   await sam.see('[data-screen="visit-over"]');
   check("remove: the guest's phone says so", /not in this game any more/.test(await sam.text('[data-screen="visit-over"]')));
   sam.gone = true;
+  // Nobody waits for him: the helper gives the answer, over an order that names nothing.
+  await until(() => game.answers.length === before + 1, "the answer for Sam's turn");
+  const passed = game.orders.findLast((o) => o.turn === samsTurn);
+  check("remove: his turn is passed on at once, with level 1 and no order", game.answers.at(-1).turn === samsTurn && game.answers.at(-1).level === 1 && passed && passed.weapon == null && passed.target == null,
+    JSON.stringify([passed, game.answers.at(-1)]));
   await everybodySees("Fremen,Harkonnen,Player 3", "the names with Sam gone");
   check("remove: nobody else's name or number changes, and the team left behind has the game's own name", true);
   await ann.shot("02-owner-sam-removed");
   game.nextTurn();
   t = await play(mia, 1);
   check("remove: the other guest keeps their team", t.order.team === 2 && t.result.team === 2, JSON.stringify(t.order));
-  check("remove: and Sam's turn was nobody's", game.answers.length === before + 1);
+  check("remove: and Sam's turn was nobody else's, and passed on once", game.answers.length === before + 2 && game.answers.filter((a) => a.turn === samsTurn).length === 1);
 
   // -------- leaving
   game.nextTurn();
