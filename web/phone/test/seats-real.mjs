@@ -568,11 +568,13 @@ try {
   const teamsTold = (p) => teamOf(p, "Nia has gone") === 0 && teamOf(p, "good luck, Host") === 1 && teamOf(p, "can Kim read this") === -1;
   await until(() => teamsTold(zoe) && teamsTold(kim), "the teams in the chat").catch(() => {});
   check("chat: the PC says whose team is whose in the match, and that one who has gone has none", teamsTold(zoe) && teamsTold(kim), JSON.stringify([zoe, kim].map((p) => p.last("chat").items)));
-  /** Of `p`: the marks in its chat and in its list of teams are the same, for the host (blue) and for Kim (red). */
+  /** Of `p`: the marks in its chat and in its list of teams are the same, for the host (blue) and for Kim (red). The card may bring
+   *  computer teams: they are in the list of teams, after the people, with marks of their own. */
   const sameMarks = async (p, host, kims) => {
     const m = await marksOf(p.page), all = Object.entries(m.teams), own = all.find(([name]) => name.endsWith("(you)"))?.[1], other = all.find(([name]) => !name.endsWith("(you)"))?.[1];
     const [hostTeam, kimTeam] = host === "you" ? [own, other] : [other, own];
-    return { ok: all.length === 2 && m.chat[host] === hostTeam && m.chat[kims] === kimTeam && hostTeam.endsWith(BLUE) && kimTeam.endsWith(RED) && (m.chat.Nia ?? "dashed") === "dashed", nia: m.chat.Nia, told: JSON.stringify(m) };
+    const marks = all.map(([, mark]) => mark);
+    return { ok: all.length === 2 + go.opponents && new Set(marks).size === marks.length && m.chat[host] === hostTeam && m.chat[kims] === kimTeam && hostTeam.endsWith(BLUE) && kimTeam.endsWith(RED) && (m.chat.Nia ?? "dashed") === "dashed", nia: m.chat.Nia, told: JSON.stringify(m) };
   };
   const atKims = await sameMarks(kim, "Host", "you");
   check("chat: on a guest's phone everybody has the mark of their team on the map, and Nia, who has gone, the dashed one", atKims.ok && atKims.nia === "dashed", atKims.told);
