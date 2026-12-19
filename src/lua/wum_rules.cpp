@@ -409,7 +409,8 @@ int RulesTeamPlan(lua_State* L) {
         PushProblems(L, problems);
         return 3;
     }
-    const int humans = static_cast<int>(n), nai = static_cast<int>(t.ai.size()), total = humans + nai;
+    // a `seat` entry plays one of the humans' teams, so it adds none
+    const int humans = static_cast<int>(n), nai = static_cast<int>(R::ExtraAiTeams(t.ai)), total = humans + nai;
     if (total > t.max || total > melange::teams::kMaxTeams) {
         lua_pushnil(L);
         lua_pushstring(L, "invalid");
@@ -423,7 +424,9 @@ int RulesTeamPlan(lua_State* L) {
     // Start order: the humans (the document's worms entries 1..4, then the lobby's counts), then the AI teams.
     int worms[melange::teams::kMaxTeams] = {};
     for (int i = 0; i < humans && i < 4; ++i) worms[i] = t.worms[i];
-    for (int i = 0; i < nai; ++i) worms[humans + i] = t.ai[static_cast<size_t>(i)].worms;
+    int at = humans;
+    for (const R::AiEntry& a : t.ai)
+        if (!a.seat) worms[at++] = a.worms;
     const melange::teams::PlanResult r = melange::teams::Plan(worms, lobby, total, t.slots);
     lua_createtable(L, 0, 7);
     for (const char* key : {"counts", "requested"}) {

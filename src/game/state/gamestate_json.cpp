@@ -114,6 +114,8 @@ std::string EntityJson(const Entity& e) {
         .Str("label", e.label);
     if (e.hasPos) o.Raw("pos", VecJson(e.pos)).Raw("vel", VecJson(e.vel));
     else o.Raw("pos", "null").Raw("vel", "null");
+    // `pos` of a shell is where its flight started; `at` is where the engine has it now.
+    if (e.hasPos && e.kind == EntityKind::Projectile && e.motion != Entity::Motion::None) o.Raw("at", VecJson(e.livePos));
     return o.End();
 }
 

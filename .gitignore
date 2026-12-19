@@ -5,6 +5,8 @@ dist/*.pdb
 dist/*.dll
 dist/tools/
 /tools/*
+!/tools/puzzlepack/
+tools/puzzlepack/__pycache__/
 !/tools/xom/
 !/tools/wsr/
 !/tools/xomtool/

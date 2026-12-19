@@ -3,6 +3,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -13,6 +16,7 @@
 #include "game/state/gamestate_internal.h"
 #include "game/state/gamestate_json.h"
 #include "levels/engine.h"
+#include "melange/bus.h"
 #include "melange/gamestate.h"
 #include "melange/oasis.h"
 #include "melange/sim.h"
@@ -111,6 +115,50 @@ void OnFrame() {
     const uint64_t now = GetTickCount64();
     if (st) PumpState(now);
     if (en) PumpEntities(now);
+}
+
+// `explosions`: the game's own explosion messages, the last second of them in each push (a client takes the ones whose
+// `n` is new to it, so a coalesced or batched push loses none). The bus is only listened to while someone subscribes.
+constexpr uintptr_t kExplosionVt = 0x854184;   // ExplosionMessage (core/bus_decoders.cpp)
+struct Blast { uint64_t n, at, frame; float pos[3], radius; };
+ChannelId g_explosions = 0;
+std::deque<Blast> g_blasts;
+uint64_t g_blastSeq = 0;
+bus::SubId g_blastPost = 0, g_blastDeliver = 0;
+
+void OnBlast(const bus::MessageView& m, void*) {
+    if (m.vtable != kExplosionVt || (m.path == bus::Path::Deliver && m.fromPost)) return;
+    Blast b{};
+    float radius = 0, land = 0;
+    if (!m.Read(0x08, b.pos, sizeof b.pos) || !std::isfinite(b.pos[0]) || !std::isfinite(b.pos[1]) || !std::isfinite(b.pos[2])) return;
+    m.Get(0x34, radius);
+    m.Get(0x38, land);
+    b.radius = (std::max)(radius, land);
+    if (!std::isfinite(b.radius) || b.radius < 0) b.radius = 0;
+    b.at = GetTickCount64();
+    b.frame = m.frame;
+    for (const Blast& x : g_blasts)   // one explosion seen both posted and delivered
+        if (x.frame == b.frame && !std::memcmp(x.pos, b.pos, sizeof b.pos)) return;
+    b.n = ++g_blastSeq;
+    g_blasts.push_back(b);
+    while (g_blasts.size() > 1 && (g_blasts.size() > 16 || b.at - g_blasts.front().at > 1000)) g_blasts.pop_front();
+    jsonmini::Arr a;
+    for (const Blast& x : g_blasts)
+        a.Raw(jsonmini::Obj().UInt("n", x.n).Raw("pos", gs::wire::VecJson({x.pos[0], x.pos[1], x.pos[2]})).Float("radius", x.radius).End());
+    Publish(g_explosions, a.End());
+}
+
+void OnBlastSub(ChannelId ch, int, std::string_view, bool, void*) {
+    const bool want = HasSubscribers(ch);
+    if (want && !g_blastPost) {
+        g_blastPost = bus::SubscribeAll(bus::Path::Post, &OnBlast);
+        g_blastDeliver = bus::SubscribeAll(bus::Path::Deliver, &OnBlast);
+    } else if (!want && g_blastPost) {
+        bus::Unsubscribe(g_blastPost);
+        bus::Unsubscribe(g_blastDeliver);
+        g_blastPost = g_blastDeliver = 0;
+        g_blasts.clear();
+    }
 }
 
 void StateGet(const Call&, Result& r, void*) {
@@ -238,6 +286,8 @@ void InstallState() {
     g_entities = AddChannel("entities", co);
     OnSubscribe(g_state, &OnSub, nullptr);
     OnSubscribe(g_entities, &OnSub, nullptr);
+    g_explosions = AddChannel("explosions", co);
+    OnSubscribe(g_explosions, &OnBlastSub, nullptr);
     AddMethod("state.get", &StateGet, nullptr, kRpcGameOnly);
     AddMethod("state.vars", &StateVars, nullptr, kRpcGameOnly);
     events::Subscribe(events::Event::Frame, &OnFrame);

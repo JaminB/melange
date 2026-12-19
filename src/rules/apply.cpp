@@ -31,6 +31,7 @@
 #include "net/net.h"
 #include "rules/apply_plan.h"
 #include "rules/draft.h"
+#include "rules/local_match.h"
 #include "rules/registry.h"
 #include "spawns/spawns.h"
 #include "teams/apply.h"
@@ -61,6 +62,7 @@ std::shared_ptr<const MatchRules> g_frozen, g_applied;
 ApplyResult g_last;
 // main thread only
 Plan g_plan;
+std::shared_ptr<const MatchRules> g_local;  // ArmLocal: one-shot, frozen at the next local StartGame
 std::shared_ptr<const MatchRules> g_test;   // rules.test: one-shot, frozen at the next local StartGame
 bool g_testAnyVm = false;                   // rules.test demo: frozen at the next match VM instead (the attract demo too)
 bool g_localActive = false;
@@ -192,7 +194,7 @@ void SetApplied(std::shared_ptr<const MatchRules> m) {
     g_applied = std::move(m);
 }
 
-std::shared_ptr<const MatchRules> MakeRules(const Resolved& r, const char* source) {
+std::shared_ptr<const MatchRules> MakeRules(const Resolved& r, const char* source, int keep = -1) {
     auto m = std::make_shared<MatchRules>();
     m->canonical = r.canonical;
     m->sha256 = r.sha256;
@@ -200,6 +202,7 @@ std::shared_ptr<const MatchRules> MakeRules(const Resolved& r, const char* sourc
     m->mode = r.mode;
     m->schemeName = r.schemeName;
     m->source = source ? source : "";
+    m->keep = keep;
     return m;
 }
 
@@ -386,19 +389,28 @@ void Apply(l5::State* L, const std::shared_ptr<const MatchRules>& m) {
 // ---------------------------------------------------------------- events
 bool Offline() { return wum::Phase() == wum::SessionPhase::None; }
 
-bool OfflineSource(const MatchRules& m) { return m.source == "test" || m.source == "draft" || m.source == "replay"; }
+bool OfflineSource(const MatchRules& m) { return m.source == "test" || m.source == "draft" || m.source == "replay" || m.source == kSourcePhone; }
 
 void OnStartGame(const char* text, void*) {
     Restore("a new match started", false);
+    const std::shared_ptr<const MatchRules> local = std::move(g_local);
+    g_local.reset();
     if (!Offline()) return;   // an online match's rules are the lobby's (ld-06)
+    std::string type;
+    levels::engine::GetString("GameOver.GameType", &type);
+    const bool plays = rules::local::PlaysDraft(text ? text : "", type);
     std::shared_ptr<const MatchRules> next;
     std::shared_ptr<const MatchRules> cur = Frozen();
     if (cur && cur->source == "replay") {
         // A replay of a recording with rules: its document is frozen already (FreezeReplay), nothing else may replace it.
+    } else if (local) {
+        next = local;
+    } else if (cur && cur->keep >= 0 && rules::local::SecondPost(text, l5::ContextSerial(), g_frozenAtVm)) {
+        // The game's second message of the start Melange armed: the draft must not take its place, it knows no `keep`.
     } else if (g_test && !g_testAnyVm) {
         next = g_test;
         g_test.reset();
-    } else if (g_localActive) {
+    } else if (g_localActive && plays) {
         const DraftFile d = Draft();
         std::shared_ptr<const Registry> reg = Current();
         Resolved r;
@@ -411,13 +423,17 @@ void OnStartGame(const char* text, void*) {
         } else {
             next = MakeRules(r, "draft");
         }
+    } else if (g_localActive) {
+        LOG_INFO("[rules] the draft is for matches between teams: '%s' ('%s') keeps its own rules", text ? text : "", type.c_str());
     }
     const uint32_t vm = l5::ContextSerial();
     bool dropped = false;
     {
         std::lock_guard lk(g_mx);
-        // A second StartGame of the same start (no match VM since the freeze) keeps the document.
-        if (!next && g_frozen && OfflineSource(*g_frozen) && g_frozen->source != "replay" && vm != g_frozenAtVm) {
+        // A second StartGame of the same start (no match VM since the freeze) keeps the document. A mission never takes over
+        // the draft of a start that came to nothing.
+        if (!next && g_frozen && OfflineSource(*g_frozen) && g_frozen->source != "replay" &&
+            (vm != g_frozenAtVm || (!plays && g_frozen->source == kSourceDraft))) {
             g_frozen.reset();
             dropped = true;
         }
@@ -656,6 +672,18 @@ bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::stri
     }
     Freeze(r, "replay");
     return true;
+}
+
+void ArmLocal(const Resolved& r, const char* source, int keep) {
+    g_local = MakeRules(r, source, keep);
+    LOG_INFO("[rules] armed %s (%s, from %s) for the match Melange starts", r.hash16.c_str(), r.mode.c_str(), source);
+}
+
+void DisarmLocal() { g_local.reset(); }
+
+void DropLocal(const Resolved& r, const char* source, bool cameUp) {
+    const std::shared_ptr<const MatchRules> f = Frozen();
+    if (f && rules::local::LeftOver(f->keep, f->source, f->hash16, source, r.hash16, cameUp)) Unfreeze("the start came to nothing");
 }
 
 void UnfreezeReplay() {

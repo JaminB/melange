@@ -100,6 +100,7 @@ struct Roster {
     bool ok = false;             // the start data was written (else the match plays as the frontend set it up)
     bool stock = false, only = false;   // the [CpuTest] modes this match runs with (offline, test only)
     int start = -1;              // [CpuTest] StartAlly (with RosterOnly), -1 without
+    int keep = -1;               // only the frontend's first `keep` teams play (a match started from the phone), -1 for all
     int n = 0;
     RosterSlot slots[kMaxTeams];
     std::string error;           // why it is not ok ("" when it is)
@@ -110,7 +111,7 @@ Roster CurrentRoster();
 std::string RosterJson();
 // A replay is armed: the test modes its recording was made with, used in place of [CpuTest] while the replay's rules are
 // the frozen ones.
-void SetReplayRosterModes(bool stock, bool only, int start);
+void SetReplayRosterModes(bool stock, bool only, int start, int keep = -1);
 // [CpuTest] StockRoster=1 with [Testing] Enabled=1: the rules accept a roster without its brain mod on this machine (the
 // lobby's ack gate does not; the mode acts offline only).
 bool StockRosterWaiver();

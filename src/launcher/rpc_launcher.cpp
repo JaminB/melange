@@ -14,10 +14,11 @@
 #include "core/log.h"
 #include "launcher/app.h"
 #include "launcher/autobuild.h"
+#include "launcher/launch.h"
+#include "launcher/phone/control.h"
 #include "launcher/rpc.h"
 #include "launcher/setup/detect.h"
 #include "launcher/setup/engine.h"
-#include "launcher/setup/laa.h"
 #include "launcher/setup/running.h"
 #include "launcher/util.h"
 #include "launcher/window.h"
@@ -75,38 +76,14 @@ bool StartGame(std::string* how, std::string* laa, int* code, std::string* messa
     if (setup::GameRunning(game)) return fail(-32000, "The game is already running.");
     // A Store job (an install, or the compatibility sweep updating a plugin) is changing Mods\ right now.
     if (store::GetStatus().busy) return fail(-32002, "Melange is updating your plugins. Try again in a moment.");
-    // The 4 GB mode follows Melange.ini just before the game starts, so Steam's "Verify files" (which restores the
-    // stock exe) is undone here. A failure is reported, never a reason not to launch.
     {
-        const bool want = setup::IniWantsLaa(game);
         std::unique_lock lk(app::Tx(), std::try_to_lock);   // not while an install or a repair is writing the folder
-        if (!lk.owns_lock()) {
-            *laa = "failed:" + app::BusyMessage();
-        } else if (want || setup::LaaMarkerPresent(game)) {
-            const setup::LaaResult res = setup::EnsureLaa(app::MakeContext(), want);
-            if (!res.ok) {
-                LOG_WARN("[laa] not applied at launch: %s", res.message.c_str());
-                *laa = "failed:" + res.message;
-            } else if (res.changed) {
-                *laa = res.state;
-            }
-        }
+        if (!lk.owns_lock()) *laa = "failed:" + app::BusyMessage();
+        else *laa = ApplyLaa(app::MakeContext());
     }
-    if (setup::StoreOf(game, setup::SystemRegistry()) == "steam") {
-        const auto h = reinterpret_cast<INT_PTR>(ShellExecuteW(app::Window(), L"open", L"steam://rungameid/70600", nullptr, nullptr, SW_SHOWNORMAL));
-        if (h <= 32) return fail(-32000, "Steam didn't start the game. Is Steam installed?");
-        *how = "steam";
-        return true;
-    }
-    std::wstring cmd = L"\"" + game + L"\\WormsMayhem.exe\"";
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, game.c_str(), &si, &pi))
-        return fail(-32000, "Could not start the game: " + Win32Message(GetLastError()));
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    *how = "exe";
+    phone::EnsureRunning(game);   // the paired phone's helper starts with the game
+    std::string error;
+    if (!StartGameProcess(app::Window(), game, how, &error)) return fail(-32000, error);
     return true;
 }
 

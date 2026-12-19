@@ -481,7 +481,7 @@ bool ParseAi(const Value& v, const std::string& path, TeamsSpec* t, Out& o) {
         return false;
     }
     bool ok = true;
-    static const char* kKeys[] = {"name", "owner", "level", "persona", "seed", "worms", "side", "brain"};
+    static const char* kKeys[] = {"name", "owner", "level", "persona", "seed", "worms", "side", "brain", "seat"};
     for (size_t i = 0; i < v.items.size(); ++i) {
         const Value& e = v.items[i];
         const std::string ep = path + "[" + std::to_string(i) + "]";
@@ -493,7 +493,7 @@ bool ParseAi(const Value& v, const std::string& path, TeamsSpec* t, Out& o) {
         bool eok = true;
         for (const auto& [k, x] : e.members)
             if (std::none_of(std::begin(kKeys), std::end(kKeys), [&](const char* a) { return k == a; })) {
-                o.Add(ep + "." + k, "unknown_field", "'" + k + "' is not an AI team field (name, owner, level, persona, seed, worms, side, brain)");
+                o.Add(ep + "." + k, "unknown_field", "'" + k + "' is not an AI team field (name, owner, level, persona, seed, worms, side, brain, seat)");
                 eok = false;
             }
         AiEntry a;
@@ -533,6 +533,17 @@ bool ParseAi(const Value& v, const std::string& path, TeamsSpec* t, Out& o) {
                 eok = false;
             } else {
                 a.owner = ov->string;
+            }
+        }
+        if (const Value* sv = e.Get("seat")) {
+            if (!sv->IsBool()) {
+                o.Add(ep + ".seat", "type", ep + ".seat must be true or false");
+                eok = false;
+            } else if (sv->boolean && a.side) {
+                o.Add(ep + ".side", "seat_side", ep + " plays its player's own team: it has no side of its own");
+                eok = false;
+            } else {
+                a.seat = sv->boolean;
             }
         }
         if (const Value* bv = e.Get("brain")) {
@@ -591,13 +602,14 @@ bool ParseTakeover(const Value& v, const std::string& path, TeamsSpec* t, Out& o
 // The counts a document alone can check: AI teams plus the humans its sides name (at least 1) against max, and the sides
 // in use once there are more than 4 teams.
 bool CheckRosterCounts(const TeamsSpec& t, Out& o) {
-    if (t.ai.empty()) return true;
+    const size_t extra = ExtraAiTeams(t.ai);
+    if (!extra) return true;
     size_t humans = 0;
     for (const auto& s : t.sides) humans += s.size();
-    const size_t teams = t.ai.size() + (humans < 1 ? 1 : humans);
+    const size_t teams = extra + (humans < 1 ? 1 : humans);
     if (teams > static_cast<size_t>(t.max)) {
         o.Add("teams.ai", "too_many_teams",
-              "teams.ai: " + std::to_string(t.ai.size()) + " AI team(s) and " + std::to_string(humans < 1 ? 1 : humans) +
+              "teams.ai: " + std::to_string(extra) + " AI team(s) and " + std::to_string(humans < 1 ? 1 : humans) +
                   " human team(s) are more than teams.max (" + std::to_string(t.max) + (t.max == 4 ? ", the default; max 8 allows 8)" : ")"));
         return false;
     }
@@ -606,6 +618,7 @@ bool CheckRosterCounts(const TeamsSpec& t, Out& o) {
         for (size_t i = 0; i < t.sides.size(); ++i) used.insert(static_cast<int>(i) + 1);
         size_t own = t.sides.empty() ? 1 : 0;   // no sides: the humans are at least one side
         for (const AiEntry& a : t.ai) {
+            if (a.seat) continue;
             if (a.side) used.insert(a.side);
             else ++own;
         }
@@ -618,6 +631,10 @@ bool CheckRosterCounts(const TeamsSpec& t, Out& o) {
     return true;
 }
 }  // namespace
+
+size_t ExtraAiTeams(const std::vector<AiEntry>& ai) {
+    return static_cast<size_t>(std::count_if(ai.begin(), ai.end(), [](const AiEntry& a) { return !a.seat; }));
+}
 
 bool ParseTeams(const json::Value& tv, TeamsSpec* out, std::vector<Problem>* problems) {
     Out o{problems};
@@ -714,7 +731,9 @@ std::string TeamsCanonical(const TeamsSpec& t) {
             if (!a.brain.empty()) c += "\"brain\":" + Quote(a.brain) + ",";
             c += "\"level\":" + std::to_string(a.level) + ",\"name\":" + Quote(a.name);
             if (!a.owner.empty()) c += ",\"owner\":" + Quote(a.owner);
-            c += ",\"persona\":" + Quote(a.persona) + ",\"seed\":" + std::to_string(a.seed);
+            c += ",\"persona\":" + Quote(a.persona);
+            if (a.seat) c += ",\"seat\":true";
+            c += ",\"seed\":" + std::to_string(a.seed);
             if (a.side) c += ",\"side\":" + std::to_string(a.side);
             c += ",\"worms\":" + std::to_string(a.worms) + "}";
         }
@@ -1182,7 +1201,7 @@ std::string AiSchema(const Registry* regp) {
     auto entry = [](const char* brainSchema, const std::string& persona, const std::string& level, bool needBrain = false) {
         return std::string(R"J({"type":"object","additionalProperties":false,"required":["name","level","persona","seed","worms")J") +
                (needBrain ? ",\"brain\"" : "") + R"J(],"properties":{"name":{"description":"the team's name (invented), 1-31 bytes","type":"string","minLength":1,"maxLength":31},"owner":{"description":"the lobby member key whose machine plays it (offline: absent = this machine)","type":"string","pattern":"^[A-Za-z0-9:_.-]{1,32}$"},"level":)J" +
-               level + R"J(,"persona":)J" + persona + R"J(,"seed":{"description":"the team's seed","type":"integer","minimum":0,"maximum":16777215},"worms":{"type":"integer","minimum":1,"maximum":8},"side":{"description":"the side (alliance) 1-4; absent = a side of its own","type":"integer","minimum":1,"maximum":4},"brain":)J" +
+               level + R"J(,"persona":)J" + persona + R"J(,"seed":{"description":"the team's seed","type":"integer","minimum":0,"maximum":16777215},"worms":{"type":"integer","minimum":1,"maximum":8},"side":{"description":"the side (alliance) 1-4; absent = a side of its own","type":"integer","minimum":1,"maximum":4},"seat":{"description":"true: no team more, this plays its owner's own team (worms and side are the team's)","type":"boolean"},"brain":)J" +
                brainSchema + "}}";
     };
     const std::string head = R"J({"description":"AI teams in roster order (they start after the humans); needs the brain mod on every machine (docs/rules.md, AI teams)","type":"array","maxItems":8,"items":)J";

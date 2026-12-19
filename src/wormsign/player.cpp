@@ -469,7 +469,7 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     melange::rules::UnfreezeReplay();
     if (!rec->rulesHash.empty() && !melange::rules::FreezeReplay(rec->rules, rec->rulesHash, &why))
         return refuse("recorded with match rules (" + rec->rulesHash.substr(0, 16) + ") that cannot be applied here: " + why);
-    melange::teams::SetReplayRosterModes(rec->rosterStock, rec->rosterOnly, rec->rosterStart);
+    melange::teams::SetReplayRosterModes(rec->rosterStock, rec->rosterOnly, rec->rosterStart, rec->rosterKeep);
     const bool sameEngine = rec->engineHash == static_cast<int>(kEngineHashVersion) || rec->engineHash == static_cast<int>(kEngineHashVersion8);
     g_note.clear();
     if (!sameEngine) g_note = "recorded with engine hash v" + std::to_string(rec->engineHash) + ": ticks are not compared";

@@ -9,6 +9,10 @@
 #include <thread>
 
 #include "core/log.h"
+#include "launcher/phone/control.h"
+#ifdef MELANGE_PHONE_DIRECT
+#include "launcher/phone/firewall.h"
+#endif
 #include "launcher/app.h"
 #include "launcher/rpc.h"
 #include "launcher/setup/detect.h"
@@ -136,9 +140,19 @@ void Apply(const Call& c, Result& r, void*) {
     if (!lk.owns_lock()) return Fail(r, -32002, app::BusyMessage());
     setup::Context ctx = app::MakeContext();
     ctx.progress = [action = rq.action](int step, int of, const std::string& label) { app::PublishProgress(action, step, of, label); };
+    const phone::Paused helper(ctx.gameDir);   // it runs from the files being replaced
     const setup::Outcome o = setup::Apply(ctx, rq, planId);
+    // Only once Melange is really removed: a refused uninstall (game running, stale plan) keeps the phone paired, and
+    // `helper` starts it again.
+    if (o.ok && rq.action == "uninstall") phone::ForgetPhone();
     if (o.ok && rq.action != "uninstall") updatehost::SyncInGameCheck();   // a new Melange.ini has the template's CheckInGame=1
     lk.unlock();
+#ifdef MELANGE_PHONE_DIRECT
+    // Melange's firewall rule goes with Melange. Windows asks first; without a rule there is no prompt. Not under the
+    // setup lock: the prompt waits for the player.
+    if (o.ok && rq.action == "uninstall" && phone::FirewallState(ctx.gameDir + L"\\Melange.exe") != phone::Firewall::Missing)
+        phone::AskFirewall(ExePath(), false);
+#endif
     if (!o.ok) {
         app::PublishStatus();
         return SetError(r, o);
@@ -158,6 +172,7 @@ void RestoreMethod(const Call& c, Result& r, void*) {
     if (!lk.owns_lock()) return Fail(r, -32002, app::BusyMessage());
     setup::Context ctx = app::MakeContext();
     ctx.progress = [](int step, int of, const std::string& label) { app::PublishProgress("restore", step, of, label); };
+    const phone::Paused helper(ctx.gameDir);
     const setup::Outcome o = setup::Restore(ctx, id);
     if (o.ok) updatehost::SyncInGameCheck();
     lk.unlock();
@@ -216,12 +231,15 @@ void VanillaApplyMethod(const Call& c, Result& r, void*) {
     setup::VanillaContext ctx;
     ctx.base = app::MakeContext();
     ctx.base.progress = [](int step, int of, const std::string& label) { app::PublishProgress("vanilla", step, of, label); };
+    phone::StopHelper();
     setup::VanillaOutcome o = setup::ApplyVanilla(ctx, planId);
     lk.unlock();
     if (!o.outcome.ok) {
+        phone::EnsureRunning(ctx.base.gameDir);   // nothing was changed: the paired phone keeps its helper
         app::PublishStatus();
         return SetError(r, o.outcome);
     }
+    phone::ForgetPhone();
     app::DeleteOnExit(o.pending);
     app::ForgetGame();
     updater::Clean(updater::Root(), "", ExePath());

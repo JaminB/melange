@@ -47,7 +47,7 @@ unsigned g_ticks = 0;
 std::chrono::steady_clock::time_point g_lastClient = std::chrono::steady_clock::now();
 bool g_idleExit = false;
 
-COLORREF Bg(bool dark) { return dark ? RGB(0x15, 0x17, 0x1a) : RGB(0xf6, 0xf5, 0xf1); }
+COLORREF Bg(bool dark) { return dark ? RGB(0x1a, 0x14, 0x28) : RGB(0xff, 0xfa, 0xec); }
 
 void Pump() {
     if (g_inPump) return;   // a modal dialog inside a main-thread call still dispatches WM_TIMER
@@ -372,7 +372,7 @@ LRESULT CALLBACK SmallProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLORSTATIC: {
             const bool dark = DarkTheme(app::GetSettings().theme);
             SetBkColor(reinterpret_cast<HDC>(wp), Bg(dark));
-            SetTextColor(reinterpret_cast<HDC>(wp), dark ? RGB(0xe8, 0xe6, 0xe1) : RGB(0x1f, 0x22, 0x26));
+            SetTextColor(reinterpret_cast<HDC>(wp), dark ? RGB(0xff, 0xf6, 0xdc) : RGB(0x2a, 0x1a, 0x3a));
             return reinterpret_cast<LRESULT>(g_brush);
         }
         case WM_APP_QUIT:

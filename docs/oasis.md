@@ -177,6 +177,9 @@ oasis::AddMethod("hello.echo", &Echo, nullptr);  // runs on the main thread, in 
 - Methods run on the main thread by default, at most 0.5 ms of them per frame; `kRpcServerThread` runs one on the
   server thread instead (it must not touch the game). A method that faults three times is disabled.
 - `kRpcMutating` methods are refused when `ReadOnly=1`.
+- `oasis::IsPhoneHelper(client)` (`src/oasis/phone_client.h`): the call comes from the phone companion's helper, a native
+  connection (the launch token, no `Origin`) whose `hello` said `"client":"melange-phone"`. A page or a panel never is; another
+  program of the same Windows user can be, and gains nothing it did not have (docs/phone-protocol.md section 13).
 
 ## Protocol (version 1)
 
@@ -443,7 +446,8 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
 | Channel | Payload | Filter | Overflow |
 |---|---|---|---|
 | `state` | a snapshot: `{available, frame, matchSerial, match, teams, worms}` | `hz` 1-10 (default 5) | Coalesce |
-| `entities` | `[{handle, object, vtable, kind, type, label, pos, vel}]`; `[]` outside a match | `hz` 1-5 (default 2), `kinds` | Coalesce |
+| `entities` | `[{handle, object, vtable, kind, type, label, pos, vel, at?}]`; `[]` outside a match | `hz` 1-5 (default 2), `kinds` | Coalesce |
+| `explosions` | `[{n, pos, radius}]`: the explosions of the last second, pushed as each goes off | none | Coalesce |
 
 - `match`: `{inMatch, attract, online, currentTeam, activeWorm, turnMs, turnMsLeft, roundMs, roundMsLeft, windSpeed,
   windDir, waterLevel, turnsStarted, suddenDeath, theme}` (times in ms, `-1` for no team or worm, wind direction in
@@ -455,7 +459,10 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
   world units with +Y up, `vel` is the engine's raw value in world units per millisecond of game time (Lua's
   `wum.game.worms()` gives it per second), `weapon` is `-1` for none.
 - Outside a match `teams` and `worms` are empty. `kind` is one of `Worm`, `Projectile`, `Crate`, `Barrel`, `Other`;
-  `pos` and `vel` are `{x, y, z}` or `null` when the class's position is not known.
+  `pos` and `vel` are `{x, y, z}` or `null` when the class's position is not known. For a `Projectile`, `pos` is the
+  stored position (where the flight started, for a shell on a parabola) and `at` is where the engine has it now.
+- `explosions`: `n` counts up for as long as the game runs, so a client takes the entries it has not seen; `radius` is
+  the larger of the worm and land damage radii, world units.
 
 | Method | Params → result | Notes |
 |---|---|---|
@@ -465,6 +472,78 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
 | `entity.inspect` | `{handle, len?}` or `{addr, len?}` → `{addr, len, vtable, type, kind?, handle?, fields, hex}` | `len` 1-4096 (default 256); `hex` has two characters per byte, `??` where memory is not readable; `{addr}` and `hex` need `[Oasis] RawInspect=1` (`-32000` / `null` otherwise) |
 
 The raw view reads committed, readable pages only (never a guard page) and copies under a fault guard.
+
+### Lobby control
+
+Game only. Hosting, joining and leaving network games by posting what the game's own menu buttons post (the join is
+the game's `+connect_lobby` / Steam invite path), so it works from a cold boot, over the idle demo and with the window
+not focused. Ids are strings.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `lobby.status` | `{}` → `LobbyStatus` | |
+| `lobby.host` ! | `{maxPlayers?: 2\|3\|4, friendsOnly?: bool, phone?: bool}` → `LobbyStatus` | Defaults 4 and false. From the main menu or the online menu. The game only makes public lobbies; `friendsOnly` changes the Steam lobby type afterwards. |
+| `lobby.join` ! | `{lobbyId, phone?: bool}` → `LobbyStatus` | From the main menu or the online menu. Brings the first local team. `phone` (also on `lobby.host`): this player's team is played from the phone (docs/phone-protocol.md section 11). |
+| `lobby.leave` ! | `{}` → `LobbyStatus` | Confirms the game's "leave" box and returns to the main menu. |
+| `lobby.ready` ! | `{ready: bool}` → `LobbyStatus` | The game cannot take ready back: `false` while ready fails with `cannot_unready`. |
+| `lobby.start` ! | `{}` → `LobbyStatus` | Host only, with everyone else ready. The game has no start button: this readies the host, which starts the match. |
+| `friends.list` | `{}` → `[{id, name, online, inGame, inThisGame, lobbyId \| null}]` | The Steam friends list. |
+| `friends.send` ! | `{id, data}` → `{}` | Sends `data` (1 to 1000 bytes of text) to that Steam friend over Steam P2P on channel 8. Friends only, rate limited (4 at once and one in 2 s per friend; 120 at once and 10 a second in all). Refusals: `unsupported`, `too_big`, `not_friend`, `rate`, `send_failed`. |
+
+Channel `friends.msg` publishes `{from, data}` for each such message that arrives while somebody is subscribed. `from`
+is the sender as Steam reports it; only friends' messages are published and only friends' P2P sessions are accepted by
+Melange for them.
+
+`LobbyStatus` is `{state: "none"|"menu"|"hosting"|"joined"|"ingame", lobbyId: string | null, isHost,
+members: [{id, name, ready, self, host}], menu, op: null | {name, seq, pending, error: string | null, detail}}`.
+`menu` is the game's current screen, empty while there is none.
+
+The five changing methods answer at once with `op.pending` true; poll `lobby.status` until it is false, then read
+`op.error`. A refusal is `-32000` (`-32002` for `busy`) with `data.code`.
+
+- Refusals: `unsupported_build`, `busy`, `in_match`, `already_in_lobby`, `not_in_lobby`, `not_host`,
+  `not_enough_players`, `not_all_ready`.
+- `op.error`: `wrong_menu`, `join_failed`, `leave_failed`, `ready_failed`, `cannot_unready`, `friends_only_failed`,
+  `already_in_lobby`, `not_in_lobby`, `unsupported_build`, `timeout`.
+
+### Local matches
+
+Game only. Starts an offline match of one to four people's teams, each played from a phone, against Mentat teams, with nothing
+set up on the PC (docs/phone-protocol.md sections 14 and 15 have the messages, the refusals and what is offered).
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `local.options` | `{}` → `{v, ready, code, modes, left, maps, wormsMax, wormsTotal, peopleMax}` | The modes and maps that can be played, and the modes left out with the reason. |
+| `local.status` | `{}` → `LocalStatus` | |
+| `local.start` ! | `{opponents: 0-3, skill: 1-3, worms: 1-8, mode, map, replace?, people?}` → `LocalStatus` | `people`: 1 to 4 names (`""`: none given), one for each team played from a phone, in the order of the team slots; left out: one person. `opponents` 0 only with two people or more; at most 4 teams together. The teams keep the names they have in the game: a person's name is in the match's rules only. `mode` `""`: the standard match; `map` `""`: one of the maps at random. At most 16 worms. `replace`: the `match` that runs now, which is ended first. |
+| `local.end` ! | `{match}` → `LocalStatus` | Ends that offline match. |
+
+`LocalStatus` is `{v: 1, state: "none"|"menu"|"lobby"|"match", match, ours, online, played, op: null | {name, seq, pending,
+error}}`. The changing methods answer at once with `op.pending` true. A refusal carries `data.code`: `in_match`, `online`,
+`in_lobby`, `changed`, `busy`, `no_mentat`, `no_rules`, `bad_mode`, `bad_map`, `bad_request`. `op.error` `paused`: the match to
+end stands still (its pause menu is up) and runs on; the order to end it is dropped.
+
+The rules document is made by the PC, is for that one start and goes in front of the local draft, whether "use these rules"
+is on or off; neither is written, nor is the game's own set-up.
+
+### Weapon icons
+
+Game only. What the weapons panel of this machine shows, for the phone companion (docs/phone-protocol.md section 12).
+The pictures are read at run time from the player's `Data\Bundles\Bundl09.xom` and installed mods; none ships with
+Melange.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `weapons.icons` | `{}` → `{ready, weapons: [{id, name, icon?}]}` | The 58 catalog weapons by container name, and the clones live in this match. `icon` is the picture's hash: the first 16 bytes of the SHA-256 of its PNG, in hex. |
+| `weapons.icons` | `{want: [hash, …]}` (at most 16) → `{ready, icons: [{hash, png}]}` | `png`: base64 of a 64x64 PNG. A hash it does not hold is left out. |
+
+`ready` is false while the pictures are being read (about a second, on a thread of its own, from the first call):
+names come at once, `icon` follows. A weapon without a panel cell has no picture.
+
+A mod's `weaponText` names and `weaponIcons` pictures count only where the running match has made them live (every
+peer agrees), exactly as the panel does; outside a match the list is the game's own. A clone shows its own
+`panelIcon`, else its base's picture as the panel has it. A replacement's transparent parts show the game's picture
+beneath, as they do on the panel.
 
 ### Erg (the map editor)
 

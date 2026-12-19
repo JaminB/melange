@@ -158,7 +158,7 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
     gamestate::TurnInput in;
     in.inMatch = inMatch;
     in.online = g.online;
-    uint32_t computerTeams = 0;
+    uint32_t computerTeams = 0, pilotTeams = 0;
     if (inMatch) {
         gamestate::Snapshot snap;
         if (gamestate::Read(&snap)) {
@@ -172,7 +172,10 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
         }
         if (in.online) in.current = CurrentLocal();
         for (int i = 0; teams::cpu::Active() && i < teams::cpu::kTeams; ++i)
-            if (teams::cpu::Computer(i)) computerTeams |= 1u << i;
+            {
+                if (teams::cpu::Computer(i)) computerTeams |= 1u << i;
+                if (teams::cpu::PlaysHere(i)) pilotTeams |= 1u << i;
+            }
         if (in.team >= 0 && ((computerTeams >> in.team) & 1)) {
             in.computer = true;
             in.pilotHere = teams::cpu::PilotHere(in.team);
@@ -188,6 +191,7 @@ void UpdateTurnUi(GameState& g, bool inMatch) {
     g.pilot = v.pilot;
     g.fallback = v.fallback;
     g.computerTeams = computerTeams;
+    g.pilotTeams = pilotTeams;
     g.phase = gamestate::PhaseName(v.phase);
 
     // melange.turn: at GameLogic.Turn.Started, after this frame's snapshot (so team and worm are the new turn's).

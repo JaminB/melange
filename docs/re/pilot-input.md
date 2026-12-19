@@ -59,6 +59,10 @@ sim clock ([0x96d030]+0x38). The test module was scratch code and never ships.
   key mapping). A tagged post that skips the 0x505990 hook applied -40. Posts must skip the hook.
 - While the game is paused ([svc]+0xe9 = 1) the posters apply **locally only** (0x505410, W t=166440). The sender
   functions still accept messages. A pilot must not post then.
+- That byte is a cache. 0x504920 (thiscall(svc)) works it out from the task manager's pause, the network throttle and the
+  flow control, and runs only when the window gets a key or the mouse moves (0x507b40) and for a key binding (0x507017).
+  A match that starts with nobody at the PC keeps the value from the loading, 1, through its whole first turn. `wum.pilot`
+  therefore calls 0x504920 itself when the byte is set and the sim runs.
 
 ### (e) Payloads of a human-flagged team
 - SpawnPayload 0x585330 uses aim x power when team+0x6e is 0, and AI.LaunchVelocity otherwise.

@@ -18,6 +18,7 @@ struct LevelInfo {
 };
 int List(LevelInfo* out, int max, bool includeVanilla = false);   // main thread; returns the total
 bool IsModLevel(const char* key);                // Pack or Test
+bool IsHidden(const char* key);                  // hidden in Melange (hidden-levels.txt)
 
 // Test workspace (<game>\Melange\erg\test). Registers Multi.<stem> for an ergtest_ stem once per launch, at the
 // frontend. Any thread (queued to the main thread); the result arrives through OnTestState.

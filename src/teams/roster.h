@@ -62,6 +62,7 @@ InitRestore RestoreInit(InitMem* m, uintptr_t init, const InitImage& orig, const
 struct RosterAi {
     std::string name, owner, persona, brain;
     int level = 0, worms = 0, side = 0;   // side 0: one of its own
+    bool seat = false;                    // plays its owner's own team: no team is added, nothing of the block changes
     int64_t seed = 0;
     std::string speech;                   // "" = the owner's
     std::string wormNames[6];             // "" = "Worm k"
@@ -84,6 +85,7 @@ struct RosterOptions {
     bool only = false;                    // test only: the frontend's teams are dropped
     int maxTeams = kEngineTeams;          // 8 when the match runs with the 8-team tables
     int start = -1;                       // test only, with `only`: the alliance that plays first (-1: as it is)
+    int keep = -1;                        // offline: only the frontend's first `keep` teams play (-1: all of them)
 };
 struct RosterResult {
     InitImage img;

@@ -26,6 +26,7 @@ inline void Emit(const std::string& mod, const std::string& payload) {
 }
 }  // namespace fake_ai
 namespace ai {
+bool PhoneAllowed() { return fake_ai::g_status.phone; }
 bool ModAllowed(const std::string& mod) { return fake_ai::g_allowed.count(mod) != 0; }
 Status GetStatus() { return fake_ai::g_status; }
 uint32_t Ask(const AskReq& r, std::string* reason) {

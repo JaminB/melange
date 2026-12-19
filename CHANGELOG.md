@@ -2,6 +2,82 @@
 
 ## 0.21.0 (in progress)
 
+### Lobby control (companion-lobby)
+
+- `lobby.status`, `lobby.host`, `lobby.join`, `lobby.leave`, `lobby.ready`, `lobby.start` and `friends.list` over Oasis:
+  host and join network games without touching the game's window. docs/oasis.md "Lobby control".
+- `friends.send` and the channel `friends.msg`: short messages between Steam friends over Steam P2P, friends only, for
+  the phone's invites.
+
+### Start a local match from a mod
+
+- `wum.rules.start`, `wum.rules.startStatus` and `wum.rules.maps`: a mod with `permissions.rules` starts a local match with the
+  draft, one to four people and its computer teams, on a map of choice. Landsraad's **Start match** uses it. docs/lua-api.md.
+- The game's demo no longer starts behind a mod's open panel, where it took the mouse cursor away.
+- A match or lobby asked for just as the game's demo loads no longer crashes the game: the demo is ended once it plays.
+
+### Phone companion: several phones at one PC
+
+- The phone helper lets up to three guests play a local match at your PC, each from their own phone and each with a team of
+  their own (docs/phone-protocol.md section 15). A guest comes in with a code from your phone, can do nothing but play their
+  own turns, and is gone when you remove them, forget your phone or connect a different one.
+- **Connect phone** on the PC says who else is connected.
+- A guest sees the game's picture only while a local match is on, and a slow line or a flood of messages from one phone does not
+  slow down the others.
+
+### Phone companion: an order ends in a shot
+
+- With a Mentat that finds shots, the weapon list shows what each weapon can do: clear shots first, then those your worm walks
+  for, and grey what can hit nobody. Choosing a weapon and a target leads to an attack: the worm walks closer if need be, and only
+  if that fails uses another weapon or goes for another target. The card after the turn says what was changed and why.
+- Grey now means that no place was left to shoot from. What the search could not settle in its time says "may not reach" and can
+  still be chosen.
+- Ending a match from the phone only ever ends that match, and a paused one says to close the pause menu first. A short break in
+  the connection while a match loads is no longer reported as "a match is already on", and Play is also pressed after a game
+  update.
+- When Steam thinks the game is already running and so does not start it, the phone says so after half a minute instead of
+  waiting three minutes.
+
+### Phone companion: live video
+
+- Releases now include the direct connection between PC and phone, and with it live video of the game window on the
+  phone (docs/phone-protocol.md sections 8 and 9). Turn it on once with **Allow** under **Connect phone** on the PC:
+  Windows asks for administrator permission to add one firewall rule, `Melange phone video`. Until then, and away from
+  the home network when no direct path can be made, the phone shows the map.
+
+### Phone companion: the game from the phone, lobbies and invites
+
+- The paired phone can start and restart the game, host a lobby, invite Steam friends who use the companion, and join
+  theirs (docs/phone-protocol.md sections 10 and 11).
+- A player who hosts or joins from the phone plays their own team from it, with nothing to set up on the PC
+  (`teams.ai[i].seat`, docs/rules.md "AI teams").
+- **Play a local match** from the phone: one tap starts a match of your own team, played from the phone, against one to three
+  computer teams. Opponents, how tough they are, worms per team, map (installed map packs too) and kind of match can be
+  changed and are remembered; "Same again" after a match. The game is started first when it is closed. Your Landsraad draft,
+  its "Use these rules" switch and the game's own set-up are neither needed nor changed. Modes with one clock per team for
+  the whole match are left out, with the reason. `local.options`, `local.status`, `local.start` and `local.end` over Oasis
+  (docs/phone-protocol.md section 14, docs/oasis.md "Local matches").
+- Several phones at one PC: `local.start` takes `people`, one to four teams each played from a phone of its own, with or without
+  computer teams, and `local.options` says `peopleMax` (docs/phone-protocol.md section 15).
+- Starting the game from the phone, and **Launch** in Melange, now also press **Play** in the game's own launcher, which
+  used to wait for a click on the PC. Its settings are kept, and a launcher you opened yourself is left alone. If Play can't
+  be pressed, the phone says "Press Play on your PC".
+- Table talk: linked friends at the same table, in the lobby and through the match, send each other quick lines (one
+  tap) and short text, PC to PC over `friends.send`, sealed with the link's key; the relay never sees it and nothing is
+  kept beyond the table. Hidden while the player is ordering, with a count on the banner. Mute for the match, Block,
+  and a switch for everything, quick lines only or off (docs/phone-protocol.md section 11, "Table talk").
+
+- Setting up the lobby with AI: when the host's PC has Landsraad and Claude, the host's phone offers it in the lobby. Say what
+  match you want, follow the steps, then use, decline, change or undo what is proposed. A proposal from an assistant
+  connected to the game over MCP gets the same card. The phone and Landsraad's AI tab show one state. `[AI] Phone=0` turns
+  it off (docs/phone-protocol.md section 13).
+- `wum.web.phoneMethod`: a mod's Oasis method that only the paired phone can call, and whose tap can count as the click
+  `wum.ai.ask` needs. `wum.ai.status().phone`.
+
+- Weapon icons: every weapon on the phone shows its panel picture and in-game name, mods' clones and replacements
+  included, read from the player's own game at run time and kept on the phone (`weapons.icons` over Oasis,
+  docs/phone-protocol.md section 12). No game or mod art ships with Melange.
+
 ### An untouched first turn takes pilot input (fix-first-turn)
 
 - `wum.pilot` answered `"paused"` for a whole first turn when nobody touched the game: the input service keeps a cached pause

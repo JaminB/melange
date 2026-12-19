@@ -132,7 +132,7 @@ int g_frozenMax = 4;
 bool g_testArmed = false;
 TestSpec g_test;
 bool g_replayStock = false, g_replayOnly = false;   // SetReplayRosterModes
-int g_replayStart = -1;
+int g_replayStart = -1, g_replayKeep = -1;
 
 // The roster's write to GM.GameInitData, until it is put back (the match VM's close).
 struct RosterBackup {
@@ -266,6 +266,7 @@ RosterSpec ParseRoster(const std::string* canonical) {
         x.level = a.level;
         x.worms = a.worms;
         x.side = a.side;
+        x.seat = a.seat;
         x.seed = a.seed;
         const rules::AiCatalog* c = reg ? reg->FindAi(x.brain) : nullptr;
         const rules::AiPersonaDecl* p = c ? c->FindPersona(a.persona) : nullptr;
@@ -292,8 +293,14 @@ RosterOptions RosterModes() {
         o.stock = g_replayStock;
         o.only = g_replayOnly;
         o.start = g_replayStart;
+        o.keep = g_replayKeep;
         if (o.stock || o.only)
             LOG_WARN("[teams] ai: the replay was recorded with%s%s (test only): used here too", o.stock ? " StockRoster" : "", o.only ? " RosterOnly" : "");
+        return o;
+    }
+    // The Quick Game brings the player's team and a computer's: a match started for one person has its own opponents.
+    if (!o.online && m && m->keep > 0) {
+        o.keep = m->keep;
         return o;
     }
     const bool allowed = !o.online && TestingOn();
@@ -368,6 +375,7 @@ bool InjectRoster(uintptr_t init, const RosterSpec& spec, Spec* s, RosterResult*
     ro.stock = o.stock;
     ro.only = o.only;
     ro.start = o.start;
+    ro.keep = o.keep;
     g_rosterBackup.held = true;
     g_rosterBackup.init = init;
     g_rosterBackup.orig = in;
@@ -418,9 +426,10 @@ void FinishRoster(const RosterSpec& spec, const RosterResult& rr) {
                       : "");
     }
     ro.fnv16 = Hex16(FoldRoster(0xcbf29ce484222325ull, ro.n, g, g_vm.p.counts, levels));
+    const int ais = static_cast<int>(std::count_if(ro.slots, ro.slots + std::min(ro.n, kMaxTeams), [](const RosterSlot& s) { return s.ai; }));
     LOG_INFO("[teams] ai: roster %s: %d teams (%d AI), turns start with alliance %d, queues %d/%d/%d/%d", ro.fnv16.c_str(), ro.n,
-             ro.n - rr.humans, g.allyToStart, g.allyTeam[0], g.allyTeam[1], g.allyTeam[2], g.allyTeam[3]);
-    jlog::Rec("teams", jlog::Level::Info, "ai_roster").Str("fnv", ro.fnv16).Int("teams", ro.n).Int("ai", ro.n - rr.humans)
+             ais, g.allyToStart, g.allyTeam[0], g.allyTeam[1], g.allyTeam[2], g.allyTeam[3]);
+    jlog::Rec("teams", jlog::Level::Info, "ai_roster").Str("fnv", ro.fnv16).Int("teams", ro.n).Int("ai", ais)
         .Bool("stock", ro.stock).Bool("only", ro.only);
 }
 
@@ -920,13 +929,15 @@ std::string RosterJson() {
     jsonmini::Obj o;
     o.Str("fnv", r.fnv16).Bool("stock", r.stock).Bool("only", r.only);
     if (r.start >= 0) o.Int("start", r.start);
+    if (r.keep >= 0) o.Int("keep", r.keep);
     return o.Raw("teams", teams.End()).End();
 }
 
-void SetReplayRosterModes(bool stock, bool only, int start) {
+void SetReplayRosterModes(bool stock, bool only, int start, int keep) {
     g_replayStock = stock;
     g_replayOnly = only;
     g_replayStart = start;
+    g_replayKeep = keep;
 }
 
 bool StockRosterWaiver() { return TestKey("StockRoster") && TestingOn(); }

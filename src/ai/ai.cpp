@@ -33,6 +33,7 @@
 #include "mcp/registry.h"
 #include "melange/oasis.h"
 #include "net/net.h"
+#include "oasis/core/router.h"
 #include "net/peerbus_api.h"
 #include "tools/json_mini.h"
 
@@ -69,7 +70,7 @@ void DeclareKeys() {
     };
     static const K kKeys[] = {{"Backend", "auto"},   {"Model", "claude-opus-5-5"}, {"Effort", "medium"},
                               {"ClaudePath", ""},    {"MaxTurns", "24"},           {"MaxBudgetUSD", "1.00"},
-                              {"TimeoutSec", "240"}};
+                              {"TimeoutSec", "240"}, {"Phone", "1"}};
     for (const K& k : kKeys) {
         config::EnsureKey(kSection, k.key, k.def);
         config::schema::MarkLive(kSection, k.key);  // read at every ask
@@ -439,12 +440,15 @@ void SetSink(Sink* sink) { g_sink = sink; }
 
 uint32_t ActiveJob() { return g_job && !g_job->ended ? g_job->id : 0; }
 
+bool PhoneAllowed() { return config::GetInt(kSection, "Phone", 1) != 0 && !oasis::core::router::ReadOnly(); }
+
 Status GetStatus() {
     Status s;
     const logic::Config c = ReadConfig();
     s.model = c.model;
     s.apiKey = secrets::GetConfigSecret(kSection, "ApiKey").empty() ? "unset" : "set";
     s.oasis = oasis::Running();
+    s.phone = PhoneAllowed();
     s.busy = (g_job != nullptr) || MachineBusyElsewhere();
     if (!g_installed) {
         s.reason = "unavailable";

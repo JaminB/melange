@@ -108,13 +108,13 @@ bool ValidKey(const std::string& k) {
 }
 
 // The shared front of setKey and clearKey: the folder, the write gate and the transaction lock.
-bool Prepare(Result& r, std::wstring* game, std::unique_lock<std::mutex>* lk) {
+bool Prepare(Result& r, std::wstring* game, std::unique_lock<app::TxMutex>* lk) {
     *game = app::GameDir();
     if (game->empty()) return Fail(r, -32000, "Choose the game folder first."), false;
     if (const std::string gate = app::WriteGate(); !gate.empty()) return Fail(r, -32000, gate), false;
     if (setup::GameRunning(*game)) return Fail(r, -32000, "Close the game to change the API key: it rewrites Melange.ini when it exits."), false;
     if (!FileExists(*game + L"\\Melange.ini")) return Fail(r, -32000, "Install Melange first: the API key is one of its settings."), false;
-    *lk = std::unique_lock<std::mutex>(app::Tx(), std::try_to_lock);
+    *lk = std::unique_lock<app::TxMutex>(app::Tx(), std::try_to_lock);
     if (!lk->owns_lock()) return Fail(r, -32002, app::BusyMessage()), false;
     return true;
 }
@@ -129,7 +129,7 @@ void SetKey(const Call& c, Result& r, void*) {
     while (b < key.size() && isspace(static_cast<unsigned char>(key[b]))) ++b;
     key.erase(0, b);
     std::wstring game;
-    std::unique_lock<std::mutex> lk;
+    std::unique_lock<app::TxMutex> lk;
     std::string err, stored;
     if (!ValidKey(key)) {
         SecureZeroMemory(key.data(), key.size());
@@ -149,7 +149,7 @@ void SetKey(const Call& c, Result& r, void*) {
 
 void ClearKey(const Call&, Result& r, void*) {
     std::wstring game;
-    std::unique_lock<std::mutex> lk;
+    std::unique_lock<app::TxMutex> lk;
     if (!Prepare(r, &game, &lk)) return;
     std::string err;
     if (!WriteKey(game, "", &err)) return Fail(r, -32000, err);

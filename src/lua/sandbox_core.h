@@ -199,6 +199,7 @@ struct GameState {
     // the bit of every such team. All clear in a match without a roster.
     bool computer = false, pilot = false, fallback = false;
     uint32_t computerTeams = 0;
+    uint32_t pilotTeams = 0;   // of those, the ones whose turns this machine plays
     const char* phase = "none";  // "intro" | "play" | "retreat" | "settle" | "none"
     struct Ui {
         bool valid = false;  // false on an unrecognised build: wum.game.ui() is nil

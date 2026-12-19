@@ -1770,6 +1770,39 @@ void TestUpdateApply() {
            "result: read back");
     Expect(!L::FileExists(res) && !U::TakeResult(res, &t) && !t.present, "result: shown once");
 }
+
+// Melange.exe asks for administrator rights from the game folder: a DLL planted beside it must not be loaded. The plants
+// have none of the real ones' functions, so an exe that takes one does not start.
+// `--apply-update` without its arguments ends at once with 2.
+void TestPlantedDlls() {
+    const std::wstring dir = Fresh(L"planted"), exe = dir + L"\\Melange.exe";
+    Copy(g_bin + L"\\Melange.exe", exe);
+    auto run = [&] {
+        std::wstring cmd = L"\"" + exe + L"\" --apply-update";
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        const UINT old = SetErrorMode(SEM_FAILCRITICALERRORS);   // no box about the missing functions
+        const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi);
+        SetErrorMode(old);
+        if (!ok) return static_cast<DWORD>(-1);
+        DWORD code = STILL_ACTIVE;
+        if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0) TerminateProcess(pi.hProcess, 99);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return code;
+    };
+    SetEnvironmentVariableW(L"MELANGE_DATA_DIR", (dir + L"\\data").c_str());   // its log
+    const DWORD clean = run();
+    Expect(clean == 2, "planted: Melange.exe runs from a folder of its own", std::to_string(clean));
+    for (const wchar_t* dll : {L"version.dll", L"bcrypt.dll", L"winhttp.dll", L"dwmapi.dll", L"comctl32.dll", L"wintrust.dll", L"crypt32.dll",
+                               L"iphlpapi.dll", L"oleaut32.dll", L"d3d11.dll", L"mfplat.dll", L"dinput8.dll"})
+        Copy(g_bin + L"\\fake_dinput8_other.dll", dir + L"\\" + dll);
+    const DWORD planted = run();
+    SetEnvironmentVariableW(L"MELANGE_DATA_DIR", nullptr);
+    Expect(planted == 2, "planted: DLLs beside it are not loaded", std::to_string(planted));
+}
 }  // namespace
 
 int main(int, char** argv) {
@@ -1811,6 +1844,7 @@ int main(int, char** argv) {
     TestUpdateClean();
     TestUpdateArgs();
     TestStoreReconcile();
+    TestPlantedDlls();
     melange::store::Shutdown();
     Wipe(g_tmp);
     printf("launcher_selftest: %d passed, %d failed\n", g_pass, g_fail);

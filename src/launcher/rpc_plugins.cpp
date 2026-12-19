@@ -270,7 +270,7 @@ void RecommendedApply(const Call& c, Result& r, void*) {
     // lock for the actual duration instead of inheriting this one: a std::mutex must be unlocked by the same
     // thread that locked it, so a lock can't cross the thread boundary into the detached worker.
     {
-        std::unique_lock<std::mutex> probe(app::Tx(), std::try_to_lock);
+        std::unique_lock<app::TxMutex> probe(app::Tx(), std::try_to_lock);
         if (!probe.owns_lock()) {
             g_applying = false;
             return Fail(r, -32002, app::BusyMessage());
@@ -284,7 +284,7 @@ void RecommendedApply(const Call& c, Result& r, void*) {
         // Held for the whole batch so setup.apply/restore can't run against the same Mods\ folder or
         // Melange.ini while plugins are being installed. A setup.* call that sneaks in between the probe
         // above and this lock just waits here rather than racing the writes below.
-        std::lock_guard<std::mutex> lk(app::Tx());
+        std::lock_guard<app::TxMutex> lk(app::Tx());
         GuardedThreadBody("plugins-apply", [&] {
             int step = 0;
             for (const auto& a : list) {

@@ -2,11 +2,15 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
+#include "ai/ai.h"
+#include "lua/phone_tap.h"
 #include "lua/sandbox_core.h"
 #include "mcp/registry.h"
 #include "melange/oasis.h"
+#include "oasis/phone_client.h"
 #include "oasis/webpanels.h"
 
 namespace melange::sandbox {
@@ -57,10 +61,27 @@ int WebChannel(lua_State* L) {
 }
 
 // ---------------------------------------------------------------- wum.web.method
-struct MethodBox { uint32_t cbId = 0; };
+struct MethodBox {
+    uint32_t cbId = 0;
+    bool phone = false;   // wum.web.phoneMethod: the phone helper's calls only
+    bool ask = false;     // ... and the call is a tap that counts as the click of one wum.ai.ask
+    std::string mod;
+};
 
 void MethodTramp(const oasis::Call& c, oasis::Result& r, void* user) {
     auto* box = static_cast<MethodBox*>(user);
+    if (box->phone && !oasis::IsPhoneHelper(c.client)) {
+        r.ok = false;
+        r.code = -32000;
+        r.message = "only the phone companion may call this";
+        return;
+    }
+    if (box->ask && !ai::PhoneAllowed()) {
+        r.ok = false;
+        r.code = -32000;
+        r.message = "turned off on this PC ([AI] Phone=0)";
+        return;
+    }
     Callback* cb = FindCallback(box->cbId);
     if (!CallbackLive(cb)) {
         r.ok = false;
@@ -79,9 +100,12 @@ void MethodTramp(const oasis::Call& c, oasis::Result& r, void* user) {
     json::Value result;
     bool got = false;
     std::string convErr;
+    std::optional<phonetap::Grant> tap;
+    if (box->ask) tap.emplace(box->mod);
     const bool ran = Invoke(
         cb, [&](lua_State* L) { PushJson(L, params); return 1; }, 1,
         [&](lua_State* L) { got = ToJson(L, -1, &result, &convErr); });
+    tap.reset();
     if (!ran) {
         r.ok = false;
         r.code = -32004;
@@ -97,7 +121,7 @@ void MethodTramp(const oasis::Call& c, oasis::Result& r, void* user) {
     r.json = WriteJson(result);
 }
 
-int WebMethod(lua_State* L) {
+int AddWebMethod(lua_State* L, const char* fn, bool phone, bool ask) {
     ModRec* m = NeedMod(L);
     const std::string name = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
@@ -107,14 +131,31 @@ int WebMethod(lua_State* L) {
     auto handle = std::make_shared<int>(0);
     auto box = std::make_shared<MethodBox>();
     box->cbId = cid;
+    box->phone = phone;
+    box->ask = ask;
+    box->mod = m->id;
     cb->attach = [full, handle, box] {
-        *handle = oasis::AddMethod(full.c_str(), &MethodTramp, box.get(), oasis::kRpcNone);
+        *handle = oasis::AddMethod(full.c_str(), &MethodTramp, box.get(), box->phone ? oasis::kRpcMutating : oasis::kRpcNone);
         return *handle != 0;
     };
     cb->revoke = [handle] { oasis::RemoveMethod(*handle); };
-    if (!Activate(cb)) return luaL_error(L, "wum.web.method: '%s' is invalid or already exists", full.c_str());
+    if (!Activate(cb)) return luaL_error(L, "wum.web.%s: '%s' is invalid or already exists", fn, full.c_str());
     lua_pushinteger(L, cid);
     return 1;
+}
+
+int WebMethod(lua_State* L) { return AddWebMethod(L, "method", false, false); }
+
+// wum.web.phoneMethod(name, fn[, {ask = true}]): a method that changes something, for the paired phone only.
+int WebPhoneMethod(lua_State* L) {
+    bool ask = false;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        lua_getfield(L, 3, "ask");
+        ask = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+    }
+    return AddWebMethod(L, "phoneMethod", true, ask);
 }
 
 // ---------------------------------------------------------------- wum.web.tool
@@ -236,7 +277,7 @@ int WebPanel(lua_State* L) {
 }
 
 void Shared(lua_State* L, int wum) {
-    static const luaL_Reg kWeb[] = {{"channel", WebChannel}, {"method", WebMethod}, {"tool", WebTool}, {"panel", WebPanel}, {nullptr, nullptr}};
+    static const luaL_Reg kWeb[] = {{"channel", WebChannel}, {"method", WebMethod}, {"phoneMethod", WebPhoneMethod}, {"tool", WebTool}, {"panel", WebPanel}, {nullptr, nullptr}};
     lua_newtable(L);
     RegisterFunctions(L, -1, kWeb);
     lua_setfield(L, wum, "web");

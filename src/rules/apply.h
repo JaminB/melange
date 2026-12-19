@@ -17,8 +17,11 @@ namespace melange::rules {
 
 struct MatchRules {
     std::string canonical, sha256, hash16, mode, schemeName;
-    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06)
+    std::string source;   // "test" (rules.test), "draft" (the local switch), "lobby" (ld-06), "phone" (ArmLocal from the phone)
+    int keep = -1;        // offline: only the first `keep` teams the game's own start brings play (ArmLocal), -1 for all
 };
+constexpr const char* kSourcePhone = "phone";
+constexpr const char* kSourceDraft = "draft";
 
 // Freezes `r` (a resolved document) as the rules of the coming match. Replaces any frozen document.
 void Freeze(const Resolved& r, const char* source);
@@ -30,7 +33,7 @@ std::shared_ptr<const MatchRules> Frozen();
 std::shared_ptr<const MatchRules> Applied();
 
 // The local "use these rules" switch (wum.rules.active, ld-07): while on, a local match freezes the draft at its
-// StartGame. Off by default and not persisted.
+// StartGame (a match between teams only: missions, challenges and the tutorials keep their own rules). Off by default and not persisted.
 void SetLocalActive(bool on);
 bool LocalActive();
 
@@ -54,6 +57,14 @@ bool ApplyReady();
 // `sha256`) and freezes it with source "replay": the next match VM gets it, whatever the local switch or a rules.test
 // document would do. False with *why (the reason shown to the player) when this build cannot reproduce it.
 bool FreezeReplay(std::string_view canonical, std::string_view sha256, std::string* why);
+// A match Melange itself starts (local/control.h): `r` is the rules of the next local match, for that match alone, whatever
+// the draft and the local switch say. Neither is read or written here. `source`: kSourcePhone for the phone's own rules,
+// kSourceDraft for the draft (wum.rules.start). DisarmLocal takes back one that no match has used.
+void ArmLocal(const Resolved& r, const char* source, int keep);
+void DisarmLocal();
+// The start of `r` from `source` was given up: the rules it froze at the game's StartGame are dropped, unless its match
+// came up (`cameUp`) or something else is frozen by now.
+void DropLocal(const Resolved& r, const char* source, bool cameUp);
 // Drops a frozen document whose source is "replay" (a replay ended or was disarmed); any other source is kept.
 void UnfreezeReplay();
 

@@ -190,12 +190,16 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
     r.img = in;
     r.humans = in.n;
     for (int i = 0; i < kEngineTeams; ++i) r.worms[i] = i < in.n ? spec.worms[i] : 0;
-    if (spec.ai.empty() && spec.sides.empty()) return r;   // max or takeover alone change no start data
-    const bool only = o.only && !o.online && !spec.ai.empty();
+    const bool adds = std::any_of(spec.ai.begin(), spec.ai.end(), [](const RosterAi& a) { return !a.seat; });
+    const bool only = o.only && !o.online && adds;
     if (only) {
         r.humans = 0;
         r.img.n = 0;
         for (int& w : r.worms) w = 0;
+    }
+    if (!only && !o.online && o.keep > 0 && o.keep < in.n) {   // a match started from the phone: the player's own team, not the Quick Game's computer
+        r.humans = r.img.n = o.keep;
+        for (int i = o.keep; i < kEngineTeams; ++i) r.worms[i] = 0;
     }
     // Offline a team with no owner in the match belongs to this machine: the first human-played team's player.
     int local = 0;
@@ -203,6 +207,7 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         if (in.t[i].num[kInSkill] == 0) local = i;
     for (size_t k = 0; k < spec.ai.size(); ++k) {
         const RosterAi& a = spec.ai[k];
+        if (a.seat) continue;
         const std::string who = "AI team " + std::to_string(k + 1) + " (" + a.name + ")";
         if (r.img.n >= o.maxTeams) {
             r.errors.push_back(who + (o.maxTeams > kEngineTeams ? ": no free team slot" : ": no free team slot (teams 5 to 8 need the 8-team layer)"));
@@ -230,7 +235,9 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         r.worms[slot] = b.num[kInWorms];
     }
     const InitImage before = r.img;   // the humans' alliances as they were: each try starts from them
-    for (int i; (i = Alliances(spec, r.ai, &r.img)) >= 0;) {
+    // Nothing added and no sides (seats only, or max and takeover alone): the alliances and the turn order stay the game's.
+    const bool order = adds || !spec.sides.empty() || r.humans < in.n;
+    for (int i; order && (i = Alliances(spec, r.ai, &r.img)) >= 0;) {
         if (r.ai[i] < 0) break;       // never: humans are at most 4
         r.errors.push_back("AI team " + std::to_string(r.ai[i] + 1) + " (" + r.img.t[i].str[kIsName] +
                            "): no alliance is free (at most 4; give it a side)");
@@ -247,7 +254,21 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         for (int k = 0; k < r.humans; ++k) r.img.t[k].num[kInAlly] = before.t[k].num[kInAlly];
     }
     if ((only || o.online) && o.start >= 0 && o.start < 4) r.img.allyToStart = o.start;
-    FixAllyTeams(&r.img);
+    if (order) FixAllyTeams(&r.img);
+    // Seats last: up to here their owners' teams were players' teams like any other.
+    for (size_t k = 0; k < spec.ai.size(); ++k) {
+        const RosterAi& a = spec.ai[k];
+        if (!a.seat) continue;
+        int slot = -1;
+        for (int i = r.humans - 1; i >= 0; --i)
+            if (r.ai[i] < 0 && (a.owner.empty() ? !o.online && r.img.t[i].num[kInSkill] == 0 : r.img.t[i].str[kIsPlayer] == a.owner)) slot = i;
+        if (slot < 0) {
+            r.errors.push_back("AI team " + std::to_string(k + 1) + " (" + a.name + "): its owner '" + a.owner + "' has no team in the match");
+            continue;
+        }
+        if (o.stock && !o.online) r.img.t[slot].num[kInSkill] = std::clamp(a.level, 1, 5);
+        r.ai[slot] = static_cast<int>(k);
+    }
     return r;
 }
 

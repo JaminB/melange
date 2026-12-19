@@ -169,7 +169,8 @@ configure_file(src/spotify/builtin_id.h.in ${CMAKE_BINARY_DIR}/generated/spotify
 add_subdirectory(src/xom EXCLUDE_FROM_ALL)
 configure_file(src/core/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 
-add_library(melange SHARED ${MELANGE_SOURCES} src/core/version.rc ${CMAKE_BINARY_DIR}/generated/oasis_web.rc)
+add_library(melange SHARED ${MELANGE_SOURCES} src/core/version.rc res/theme.rc ${CMAKE_BINARY_DIR}/generated/oasis_web.rc)
+set_source_files_properties(res/theme.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/web/public/app/fonts/LilitaOne-Regular.ttf)
 add_dependencies(melange oasis_web)
 set_target_properties(melange PROPERTIES SUFFIX ".asi" PREFIX "")
 # src/sdk is on the include path so public headers include as "melange/<name>.h".
@@ -265,6 +266,7 @@ target_compile_definitions(launcher_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMA
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(launcher_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(launcher_selftest PRIVATE melange_store bcrypt version shell32 ole32 wintrust crypt32)
+add_dependencies(launcher_selftest melange_launcher)   # run beside planted DLLs
 
 # The Store engine without the game: index, downloads, installs, the store.* methods. The plugin compiles the same
 # sources through its glob, with store/game_host.cpp as the host; Melange.exe brings its own host.
@@ -291,12 +293,21 @@ target_link_libraries(melange_import PUBLIC melange_store melange_xom)
 set(LOG_EXPORT_CORE_SOURCES
     src/tools/log_export_core.cpp src/tools/sysinfo_core.cpp src/core/pe_laa.cpp src/tools/redact.cpp src/wormsign/export_redacted.cpp)
 
+# The local Oasis client (Melange.exe --mcp and --phone), and the phone helper's parts that the self-test drives.
+set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislink/link.cpp)
+set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
+    src/launcher/phone/puzzles.cpp src/launcher/phone/brain.cpp src/launcher/phone/game.cpp src/launcher/phone/relay.cpp
+    src/launcher/phone/helper.cpp src/launcher/phone/phone_link.cpp src/launcher/phone/video_share.cpp src/launcher/phone/social.cpp src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_mail.cpp src/launcher/phone/third_party/qrcodegen.cpp src/launcher/phone/power.cpp
+    src/launcher/phone/social_local.cpp src/launcher/phone/pc_game.cpp src/launcher/play.cpp src/launcher/setup/running.cpp
+    src/oasis/standalone/game_lock.cpp)
+
 # Melange.exe: the desktop app. The standalone Oasis server plus setup, plugins and the Store, shown in WebView2.
 include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
-    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp
-    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp src/launcher/mcp/bridge.cpp
+    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp src/launcher/launch.cpp
+    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/bridge.cpp
+    ${OASISLINK_SOURCES} ${PHONE_SOURCES} src/launcher/phone/control.cpp src/launcher/phone/main_phone.cpp src/launcher/rpc_phone.cpp
     ${LAUNCHER_CORE_SOURCES}
     src/oasis/standalone/register.cpp src/core/secrets.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
     src/oasis/standalone/json_write.cpp src/oasis/standalone/wormsign_provider.cpp src/oasis/standalone/level_provider.cpp
@@ -311,19 +322,96 @@ set_source_files_properties(res/stock.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURC
 target_include_directories(melange_launcher PRIVATE src src/sdk res ${CMAKE_BINARY_DIR}/generated ${stb_SOURCE_DIR})
 target_compile_definitions(melange_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(melange_launcher PRIVATE /W4 /utf-8 /permissive- /Zi)
-target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
+# 0x800, LOAD_LIBRARY_SEARCH_SYSTEM32: the DLLs it is linked to are never taken from the game folder (main.cpp has the rest).
+target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
-    comctl32 dwmapi winhttp wintrust crypt32 lua50_ref)
+    comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)
+# The stand-in game window of the phone's live video tests (web/phone/test).
+add_executable(phone_test_window EXCLUDE_FROM_ALL tests/phone_test_window.cpp)
+target_compile_definitions(phone_test_window PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+target_compile_options(phone_test_window PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(phone_test_window PRIVATE user32 gdi32)
+
+# The phone companion (Melange.exe --phone): the addresses built into it, and the puzzle pack embedded when it is there.
+# web/phone/config.json is the one place the addresses are written; -DMELANGE_PHONE_APP_URL / _RELAY_URL override it.
+set(MELANGE_PHONE_APP_URL "" CACHE STRING "The phone web app's address (empty: web/phone/config.json)")
+set(MELANGE_PHONE_RELAY_URL "" CACHE STRING "The phone relay's address (empty: web/phone/config.json)")
+set(PHONE_CONFIG ${CMAKE_SOURCE_DIR}/web/phone/config.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PHONE_CONFIG})
+file(READ ${PHONE_CONFIG} PHONE_CONFIG_JSON)
+foreach(pair "APP:appUrl" "RELAY:relayUrl")
+    string(REPLACE ":" ";" pair ${pair})
+    list(GET pair 0 name)
+    list(GET pair 1 key)
+    if(MELANGE_PHONE_${name}_URL)
+        set(PHONE_${name}_URL ${MELANGE_PHONE_${name}_URL})
+    else()
+        string(JSON PHONE_${name}_URL GET "${PHONE_CONFIG_JSON}" ${key})
+    endif()
+endforeach()
+target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_APP_URL="${PHONE_APP_URL}" MELANGE_PHONE_RELAY_URL="${PHONE_RELAY_URL}")
+# Never on in a shipped build: it lets the full-turn test point the helper at a relay, app and data folder of its own.
+option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its addresses and data folder from the environment" OFF)
+if(MELANGE_PHONE_TEST_HOOKS)
+    target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
+endif()
+# The phone's direct connection and live video (docs/phone-protocol.md sections 8 and 9). On, and in releases: the helper
+# opens no socket for it until the player has allowed Melange's firewall rule, so Windows never prompts by itself. OFF
+# leaves out libdatachannel and its downloads.
+option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" ON)
+if(MELANGE_PHONE_DIRECT)
+    include(cmake/libdatachannel.cmake)
+    target_sources(melange_launcher PRIVATE src/launcher/phone/direct_rtc.cpp src/launcher/phone/video_host.cpp
+        src/launcher/phone/video_capture.cpp src/launcher/phone/firewall.cpp)
+    # Delay loaded: a Windows without them (the N editions have no Media Foundation) still runs Melange, without video.
+    # runtimeobject, not windowsapp: that umbrella moves every system import of this exe (the installer too) to API sets.
+    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids runtimeobject oleaut32 delayimp)
+    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll
+        /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll)
+    target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_DIRECT)
+    target_link_libraries(melange_launcher PRIVATE LibDataChannel::LibDataChannelStatic)
+endif()
+file(GLOB PHONE_PUZZLE_PACK CONFIGURE_DEPENDS res/puzzles.jsonl)
+if(PHONE_PUZZLE_PACK)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc CONTENT "PHONE_PUZZLES RCDATA \"${CMAKE_SOURCE_DIR}/res/puzzles.jsonl\"\n")
+    set_source_files_properties(${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/res/puzzles.jsonl)
+    target_sources(melange_launcher PRIVATE ${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc)
+endif()
 
 # Melange.exe --mcp: the JSON-RPC server with a fake game behind it, error mapping, discovery order, URL parsing, and a
 # WinHTTP WebSocket round trip against a throwaway local server.
-add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp
+add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp ${OASISLINK_SOURCES}
     src/launcher/mcp/bridge.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/oasis/standalone/json_write.cpp)
 target_include_directories(launcher_mcp_selftest PRIVATE src src/sdk)
 target_compile_definitions(launcher_mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(launcher_mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(launcher_mcp_selftest PRIVATE winhttp bcrypt version shlwapi shell32 ole32 ws2_32)
+
+# Melange.exe --phone without the game, the relay or a phone: the fixed vectors, the turn logic, and the whole helper
+# against a throwaway Oasis server and a stand-in relay on this PC.
+add_executable(launcher_phone_selftest tests/launcher_phone_selftest.cpp ${PHONE_SOURCES} ${OASISLINK_SOURCES}
+    src/launcher/phone/control.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp
+    src/oasis/standalone/json_write.cpp src/oasis/standalone/ini_edit.cpp src/oasis/auth.cpp)
+target_include_directories(launcher_phone_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_phone_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(launcher_phone_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_phone_selftest PRIVATE oasis_core civetweb winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32 ws2_32 user32)
+# The stand-in game it starts, closes and ends, as <a folder of its own>\WormsMayhem.exe.
+add_dependencies(launcher_phone_selftest phone_test_window)
+target_compile_definitions(launcher_phone_selftest PRIVATE MELANGE_TEST_GAME="$<TARGET_FILE:phone_test_window>")
+
+# Joining a lobby by a link and checking what is dealt at a party's table: the friends' half of the helper alone, with a game
+# that is made up. It starts nothing and reaches nobody.
+add_executable(launcher_social_link_selftest tests/launcher_social_link_selftest.cpp src/launcher/phone/social.cpp
+    src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_local.cpp src/launcher/phone/brain.cpp
+    src/launcher/phone/puzzles.cpp src/launcher/phone/crypto.cpp src/launcher/phone/log.cpp src/launcher/phone/third_party/qrcodegen.cpp
+    ${OASISLINK_SOURCES} src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp src/oasis/standalone/json_write.cpp)
+target_include_directories(launcher_social_link_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_social_link_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_options(launcher_social_link_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_social_link_selftest PRIVATE winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32)
 
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)
@@ -359,7 +447,7 @@ target_link_libraries(rules_apply_selftest PRIVATE melange_xom bcrypt)
 
 # The lobby agreement's wire values and decisions (src/rules/lobby_wire.*): header, chunks, acks, applied, status, the
 # version gate, the start hold verdict and the change count.
-add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/doc.cpp src/rules/fields.cpp
+add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/local_match.cpp src/rules/doc.cpp src/rules/fields.cpp
     src/rules/teams_plan.cpp src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_lobby_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_lobby_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -377,11 +465,12 @@ target_compile_options(rules_api_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(rules_api_selftest PRIVATE melange_xom bcrypt)
 
 # The weapon catalog rows and the panel icon atlas of wum.rules.weapons / wum.draw.weaponIcon (src/rules/weapon_rows.*).
-add_executable(rules_weapons_selftest tests/rules_weapons_selftest.cpp src/rules/weapon_rows.cpp src/rules/fields.cpp)
+add_executable(rules_weapons_selftest tests/rules_weapons_selftest.cpp src/rules/weapon_rows.cpp src/rules/fields.cpp
+    src/rules/phone_icons.cpp src/tools/json_read.cpp src/tools/hash.cpp)
 target_include_directories(rules_weapons_selftest PRIVATE src src/sdk ${stb_SOURCE_DIR})
 target_compile_definitions(rules_weapons_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(rules_weapons_selftest PRIVATE /W4 /utf-8 /permissive-)
-target_link_libraries(rules_weapons_selftest PRIVATE melange_xom)
+target_link_libraries(rules_weapons_selftest PRIVATE melange_xom miniz bcrypt)
 
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest

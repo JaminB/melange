@@ -1509,6 +1509,10 @@
                 "minimum": 1,
                 "maximum": 4
               },
+              "seat": {
+                "description": "true: no team more, this plays its owner's own team (worms and side are the team's)",
+                "type": "boolean"
+              },
               "brain": {
                 "description": "the brain mod (default mentat)",
                 "type": "string",

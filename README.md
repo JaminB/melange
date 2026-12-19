@@ -49,6 +49,34 @@ Good to know:
 - **Map packs build themselves (Melange 0.14):** a map plugin that ships its maps as Erg source (such as Foldspace) is built by `Melange.exe` the first time it starts after you install or update it, and again only when the plugin, Melange or the game changes; a line at the top says what it is building, and *Launch game* waits for it. `[Erg] AutoBuildMaps=0` in `Melange.ini` turns this off (then press *Build* in the [map editor](docs/erg.md)).
 - **Samples:** `dist\Mods\` has example mods, all switched off. Copy one into `<game>\Mods\` to try it (tick *Show local plugins* to see it).
 
+## Play with your phone
+
+Your phone can play a team of its own: pick where your worm goes and what it fires, then solve a chess puzzle. The better your move, the better your worm plays that turn. There is no account and nothing to set up.
+
+You need the Mentat plugin, switched on, and a phone on the internet. It doesn't have to be on the same Wi-Fi as your PC.
+
+1. In Melange on your PC, open **Connect phone** and press the **Connect phone** button. A square code appears.
+2. Point your phone's camera at the code and open the link.
+   - **iPhone or iPad:** the page first shows how to add Melange to your Home Screen. Do that, open Melange from the Home Screen, and scan the same code again from there.
+3. Tap **Play a local match** on your phone. It starts the game if it is closed, and a match of your own team against the computer. **Change the match** picks the opponents, the map and the kind of match.
+4. On your turn, choose where to go and what to fire, then play your chess move.
+
+You can also set a match up on the PC, with the Landsraad plugin: press **F8**, open **Teams** and turn on **Play my own team from my phone**. To play with friends, host a game from your phone.
+
+You only connect once. Next time, open Melange on your phone and it finds your PC by itself. A small Melange helper starts with Windows so you don't have to open Melange first; **Forget phone** stops that.
+
+**Watch the game on your phone.** Once a move is locked in, your phone can show the game live, without sound. Turn it on once: on the PC, open **Connect phone**, press **Allow** and answer **Yes** to Windows (an account that isn't an administrator is asked for an administrator's password). Until you do, the phone shows the map. Put the phone on the same Wi-Fi as your PC.
+
+**Good to know**
+
+- The code works for one phone, once, for five minutes. Don't show it on a stream, in a screen share or in a screenshot: whoever scans it first gets the team.
+- If someone else may have seen your code, or you give the phone away, press **Forget phone** and connect again. That makes the old code and the old phone useless.
+- If your phone says it can't find your PC, check that Melange is installed and your PC is awake and online. If Melange asks you to close the game and start it again, do that.
+- What goes over the internet is scrambled so that only your PC and your phone can read it, including the worm and team names in your match.
+- **Allow** adds one Windows Firewall rule, `Melange phone video`: incoming UDP, for `Melange.exe` only, from your local network only. It applies on public networks too, because Windows often calls home Wi-Fi public. **Turn off**, or uninstalling Melange, removes it (Windows asks again).
+- The video goes encrypted from your PC straight to your phone, never through Melange's relay, and shows only the game's window. To find a path, your PC and phone each ask Cloudflare's STUN server for their public address.
+- Connecting a phone switches on **Oasis**, Melange's local control panel, because the phone helper uses it to talk to the game. It only answers programs on your own PC. **Forget phone**, or uninstalling Melange, puts your Oasis settings back the way they were (from the next time the game starts). So does a code that no phone used: it runs out, or you close Melange.
+
 ## Uninstall
 
 Melange.exe's *Settings › Melange › Uninstall* removes Melange and keeps a backup. Or delete `melange.asi`, `Melange.ini` and the `Melange` and `Mods` folders from the game folder yourself. Delete `dinput8.dll` too, unless other `.asi` mods still need it.

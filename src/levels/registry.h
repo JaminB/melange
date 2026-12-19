@@ -21,6 +21,7 @@ void OnFrame();                              // main thread, every frame (cheap 
 bool HasModLevels();                         // an enabled pack or a registered Test level exists
 int List(LevelInfo* out, int max, bool includeVanilla);
 bool Find(const char* key, LevelInfo* out);
+bool IsHidden(const char* key);
 Stats GetStats();
 
 // Test levels and the one-shot override.
