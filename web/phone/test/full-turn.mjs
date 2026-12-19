@@ -149,20 +149,56 @@ async function videoChecks({ page, gameDir, onPath, freshTurn }) {
   await none("the capture to stop");
   check("video: the game window closing gives the map back",
     (await shownMap()) && (await page.locator("[data-worm]").count()) === 5 && (await page.locator('[role="alert"]').count()) === 0);
-  openWindow(gameDir, ["--width", "1600", "--height", "900"]);   // bigger than 720p, and on a 1080p screen
+  openWindow(gameDir, ["--width", "1600", "--height", "900", "--seconds", "600"]);   // bigger than 720p, and on a 1080p screen
   await playing();
   const big = await watchFrames(page, 3000);
   check("video: a bigger window is sent at 720p", big.width === 1280 && big.height === 720 && big.bad === 0, JSON.stringify(big));
   // A minimised game repeats its last picture: the map comes back and says why.
   const showWindow = (how) => execFileSync("powershell", ["-NoProfile", "-Command",
     `Add-Type -Name W -Namespace T -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);'; [T.W]::ShowWindow((Get-Process -Id ${windowProcess.pid}).MainWindowHandle, ${how}) | Out-Null`]);
+  // Again and again, with a capture well past the 4 s it gives a window that shows nothing: the same one goes on through all of it.
+  const ended = () => log().split("video: stopped, no_window").length - 1;
+  const endedBefore = ended(), [steady] = captures();
+  await sleep(5000);
+  const rounds = [];
+  let saysSo = true;
+  for (let i = 0; i < 6; i++) {
+    showWindow(6);
+    await gone();
+    await see("text=The game is minimised on your PC");
+    saysSo &&= await shownMap();
+    await sleep((i % 3) * 800);
+    showWindow(9);
+    await playing();
+    // From here on the picture stays: every moment without it is noted, however short.
+    rounds.push(await page.evaluate(() => new Promise((done) => {
+      const lost = [], look = () => {
+        if (document.querySelector(".live")?.dataset.live !== "playing") lost.push(document.querySelector("[data-video-note]")?.textContent ?? "no picture");
+      };
+      const eye = new MutationObserver(look);
+      eye.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      look();
+      setTimeout(() => { eye.disconnect(); done(lost); }, 2500);
+    })));
+  }
+  check("video: a minimised game gives the map back and says so, six times", saysSo);
+  check("video: restored, the picture is back and stays, six times", rounds.every((lost) => !lost.length) && !(await shownMap()), JSON.stringify(rounds));
+  check("video: one capture went on through all of it", ended() === endedBefore && captures().map((c) => c.pid).join() === String(steady.pid), `${ended() - endedBefore} ended`);
+
+  // A window that never gives a picture (minimised before anybody asks) is given up, and is there again once it does.
+  await tap('[data-view="map"]');
+  await none("the capture to stop");
   showWindow(6);
-  await gone();
-  await see("text=The game is minimised on your PC");
-  check("video: a minimised game gives the map back and says so", await shownMap());
+  await sleep(500);
+  const asked = Date.now(), endedThen = ended();
+  await tap('[data-view="game"]');
+  await until(() => ended() > endedThen, "the window with no picture to be given up", 20_000);
+  const patience = Date.now() - asked;
+  await see("text=The game has no window to show");
+  check("video: a window that never gives a picture ends with no_window, after about 4 s", patience > 3500 && patience < 10_000 && (await shownMap()), `${patience} ms`);
   showWindow(9);
   await playing();
-  check("video: restored, the picture is back", !(await shownMap()));
+  check("video: and once it has one, the picture comes", !(await shownMap()));
 
   game.nextTurn();
   await other();
