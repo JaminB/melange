@@ -1075,7 +1075,11 @@ MELANGE_MODULE(NetSession);
 
 // ---------------------------------------------------------------- Melange 0.12: phase and turn ownership (net.h)
 namespace melange::wum {
+static bool g_alone = false;
+void SetAlone(bool alone) { g_alone = alone; }
+
 SessionPhase Phase() {
+    if (g_alone) return SessionPhase::None;
     switch (CurrentState()) {
         case 0: return SessionPhase::None;
         case state::Init:
@@ -1102,6 +1106,7 @@ const char* PhaseName(SessionPhase p) {
 }
 
 Tri CurrentPlayerIsLocal() {
+    if (g_alone) return Tri::Yes;
     const uintptr_t ns = NetService();
     const uintptr_t cur = ns ? CurrentPlayer(ns) : 0;
     if (!cur) return Tri::Unknown;

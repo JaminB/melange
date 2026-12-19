@@ -18,6 +18,10 @@ void OnVmClosed();                               // before theirs
 // The turn in play is ended by an agreement and the sim is past its end: its dead player's later inputs are dropped.
 bool DropsInputs();
 
+// This machine's player key once the match goes on alone (the net session is over and the net service lists no player); "" before.
+// The reads' local teams are this key's (gt-takeover T1: with no key every team read as not local, and no brain had a viewer).
+std::string AloneKey();
+
 struct Seat {
     int team = -1;
     std::string owner, player;

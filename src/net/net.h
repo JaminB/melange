@@ -86,6 +86,9 @@ uintptr_t CurrentPlayer(uintptr_t ns);  // NetPlayer whose turn it is (0 between
 // state, i.e. no net session). Main thread.
 enum class SessionPhase : uint8_t { None, Lobby, Loading, Match, Results };
 SessionPhase Phase();
+// The match goes on on this machine alone after the others left (teams/takeover sets it): the net is over for every reader, so
+// Phase() says None and the current player is this machine's (gt-takeover T1: the pilot refused a taken seat's turns).
+void SetAlone(bool alone);
 const char* PhaseName(SessionPhase p);  // "none", "lobby", "loading", "match", "results"
 // Whether the player whose turn it is runs on this machine (NetPlayer +0x4e of CurrentPlayer). Unknown between turns
 // and outside an online match (CurrentPlayer is 0): the caller latches the last known value across the gap.

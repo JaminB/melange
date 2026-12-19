@@ -18,6 +18,7 @@
 #include "melange/sim.h"
 #include "melange/weapons.h"
 #include "net/net.h"
+#include "teams/takeover/takeover.h"
 #include "teams/w32/w32.h"
 #include "weapons/engine.h"
 
@@ -93,7 +94,16 @@ void OnFrame() {
 }  // namespace
 
 void MarkLocalTeams(Snapshot* s) {
-    if (!MainThread() || wum::Phase() != wum::SessionPhase::Match) return;
+    if (!MainThread()) return;
+    // A match gone on alone after a seat's takeover: no net session is left, the machine's key is the takeover's, and every
+    // team it owns is local (gt-takeover T1: without this no team read as local and no brain had a viewer).
+    const std::string alone = teams::takeover::AloneKey();
+    if (!alone.empty()) {
+        const char* one = alone.c_str();
+        ApplyOwners(s, &one, 1);
+        return;
+    }
+    if (wum::Phase() != wum::SessionPhase::Match) return;
     const uintptr_t ns = wum::NetService();
     char keys[16][33] = {};
     const char* local[16];

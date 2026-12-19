@@ -478,6 +478,47 @@ void OnEnded(const bus::MessageView&, void*) {
 }
 void OnSettle(const bus::MessageView&, void*) { g_settle = true; }
 
+// The engine's "player left" box (WXNETP.MessageBox) opens when the net session ends under a pair's match, and its OK button
+// leaves the match (Net.Close, GotoFrontEnd). The match goes on here alone and a pilot waits while any front-end layer is open,
+// so the box is taken away without its OK: what the OK handler posts before the Net.Close (gt-takeover T1).
+constexpr uintptr_t kPost = 0x6910e4, kStringMsgInit = 0x69151a, kFrontendLayers = 0x97a614;
+int g_boxFrames = 0;
+
+bool PostMsg(const char* name, const char* text) {
+    const bus::MsgId id = bus::IdOf(name);
+    const uintptr_t pool = Rd<uintptr_t>(0x96d14c);
+    if (id == bus::kInvalidId || !pool) return false;
+    return Guard([=] {
+        if (text) {
+            const uintptr_t m = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t, uint32_t)>(kMsgAlloc)(pool, 0xc);
+            if (!m) return;
+            reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t, uint32_t, const char*)>(kStringMsgInit)(m, id, text);
+            reinterpret_cast<int(__cdecl*)(uintptr_t)>(kPost)(m);
+        } else {
+            auto* m = reinterpret_cast<uint32_t*(__thiscall*)(uintptr_t, uint32_t)>(kMsgAlloc)(pool, 8);
+            if (!m) return;
+            m[0] = static_cast<uint32_t>(kMsgVtable);
+            *reinterpret_cast<uint16_t*>(m + 1) = id;
+            reinterpret_cast<int(__cdecl*)(void*)>(kPost)(m);
+        }
+    });
+}
+
+void DismissPlayerLeftBox() {
+    if (!g_alone || g_boxFrames <= 0 || Rd<int32_t>(kFrontendLayers) == 0) return;
+    --g_boxFrames;
+    static const char kBox[] = "WXNETP.MessageBox";
+    PostMsg("WXMsg.KillPopUpNamed", kBox);
+    PostMsg("WXMsg.HideMenu", kBox);
+    PostMsg("WXMsg.KillMenuNamed", kBox);
+    PostMsg("HUD.Show", nullptr);
+    PostMsg("App.Resume", nullptr);
+    if (Rd<int32_t>(kFrontendLayers) == 0) {
+        g_boxFrames = 0;
+        LOG_INFO("[takeover] the engine's player-left box is closed without leaving the match, simT=%u", Clock());
+    }
+}
+
 void OnTick(uint32_t, void*) {
     if (!g_on || g_dead.mode != Dead::Runs || !g_dead.ends || g_dead.posted || Clock() < g_dead.d.at) return;
     g_dead.posted = true;
@@ -499,6 +540,8 @@ void OnFrame() {
     } else if (g_online && !g_alone && !g_me.empty() && sim::InMatch() && Rd<uint8_t>(wum::NetService() + wum::off::GameEnded) == 0) {
         // Two players and one left: the engine drops the net session and the match goes on here alone.
         g_alone = true;
+        g_boxFrames = 600;
+        wum::SetAlone(true);
         g_dead = Dead{};
         LOG_INFO("[takeover] the net session is over: the match goes on here alone, simT=%u", Clock());
         for (int i = 0; i < cpu::kTeams; ++i) {
@@ -510,6 +553,7 @@ void OnFrame() {
         for (const auto& r : g_rewrites) Rewrite(r.first, r.second);
         g_rewrites.clear();
     }
+    DismissPlayerLeftBox();
     if (g_dead.mode == Dead::Hold) HoldFrame(now);
     HostFrame(now);
 }
@@ -607,6 +651,7 @@ void Remove() {
     g_rewrites.clear();
     g_me.clear();
     g_inTurn = g_settle = g_online = g_alone = false;
+    wum::SetAlone(false);
     g_posted = 0;
 }
 
@@ -686,6 +731,8 @@ void OnVmClosed() {
     Remove();
     LOG_INFO("[takeover] removed");
 }
+
+std::string AloneKey() { return g_on && g_alone ? g_me : std::string(); }
 
 bool DropsInputs() { return g_on && g_dead.mode == Dead::Runs && g_dead.ends && Clock() > g_dead.d.at; }
 
