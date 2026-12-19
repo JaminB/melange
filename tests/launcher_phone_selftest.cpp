@@ -4907,8 +4907,8 @@ void TestGuests(const std::wstring& dir) {
     Expect(left(MentatFor("5:33", "ordering", 3, phones), "5:33") && left(MentatFor("5:34", "ordering", 0, phones), "5:34"), "gone: but not Anna's turn, nor the owner's");
     Expect(left(MentatFor("5:35", "waiting", 2, phones), "5:35") && left(MentatFor("5:36", "acting", 2, phones), "5:36"), "gone: nor one that waits for no answer");
     Expect(left(MentatFor("5:37", "ordering", 2, "[2,3]"), "5:37"), "gone: nor with fewer teams than people");
-    Expect(left(Mentat("5:38", "ordering", true, 90000), "5:38"), "gone: nor with a Mentat that knows one phone");
     Expect(left(MentatFor("6:9", "ordering", 2, phones), "6:9"), "gone: nor in a match nothing is known of yet");
+    Expect(left(Mentat("5:38", "ordering", true, 90000), "5:38"), "gone: nor with a Mentat that knows one phone");
     mentatSays("", "bad_level");
     since = GetTickCount64();
     turn(MentatFor("5:39", "ordering", 2, phones));
@@ -4943,11 +4943,10 @@ void TestGuests(const std::wstring& dir) {
     // Another match, which the phone did not start.
     match(6, R"({"v":1,"state":"match","match":"77-6","ours":false,"online":false,"played":true,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("6:1", "ordering", 3, phones));
     Expect(!until(anna->ph, "guest", [](const json::Value& v) { return !B(v, "playing") && B(v, "match"); }).IsNull(), "guests: in a match nobody was asked for, guests watch");
-    Expect(left(MentatFor("6:2", "ordering", 2, phones), "6:2"), "gone: nobody's turn is passed on in a match the phone did not start");
-    turn(MentatFor("6:1", "ordering", 3, phones));
     sync(anna->ph);
     Expect(called(*anna, {"A", "B", "C"}), "guests: where the teams have the game's names");
     Expect(!until(anna->ph, "turn", [](const json::Value& v) { return S(v, "turn") == "6:1"; }).IsNull() && shot(*anna, "6:1") == "not_your_turn", "guests: and play nothing");
+    Expect(left(MentatFor("6:2", "ordering", 2, phones), "6:2"), "gone: nobody's turn is passed on in a match the phone did not start");
 
     Expect(ask(cleo->ph, "seat.leave") == "ok" && refused(*cleo->link, cleo->own), "guests: Cleo leaves");
     Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return !seat(v, 3) && seat(v, 1); }).IsNull(), "guests: and the owner sees it");
