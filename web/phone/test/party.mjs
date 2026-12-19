@@ -121,12 +121,27 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     const row = `[data-knock="${g.seat}"]`;
     await page.says(row, /Zed is at the door!/);
     g.name = real;
+    // Whether the row rests is seen from inside the page, from the moment the new name is there: a busy PC may need longer to ask.
+    await page.evaluate(([row, words]) => {
+      window.rests = new Promise((ok) => {
+        let at = 0, off = false;
+        const eye = new MutationObserver(() => {
+          const card = document.querySelector(row), button = card?.querySelector('[data-action="let-in"]');
+          if (!button || !card.textContent.includes(words)) return;
+          if (!at) { at = performance.now(); off = button.disabled; }
+          if (button.disabled) return;
+          eye.disconnect();
+          ok({ off, rested: Math.round(performance.now() - at) });
+        });
+        eye.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      });
+    }, [row, `${real} is at the door!`]);
     await page.press(`${row} [data-action="let-in"]:not([disabled])`);
     await page.see(`${row} [data-knock-changed]`);
     t.tell();
     await page.says(row, new RegExp(`${real} is at the door!`));
-    const rests = await page.locator(`${row} [data-action="let-in"]`).isDisabled(), asked = t.got("seat.admit").at(-1);
-    check(`changed name, ${where}: the name that was tapped is sent, nobody is let in, and the row says the new one and rests`, asked.seat === g.seat && asked.label === "Zed" && !t.guests.includes(g) && rests
+    const rests = await Promise.race([page.evaluate(() => window.rests), new Promise((r) => setTimeout(r, 15_000, null))]), asked = t.got("seat.admit").at(-1);
+    check(`changed name, ${where}: the name that was tapped is sent, nobody is let in, and the row says the new one and rests`, asked.seat === g.seat && asked.label === "Zed" && !t.guests.includes(g) && rests?.off && rests.rested > 450
       && (await page.text(`${row} [data-knock-changed]`)) === "Their name has just changed. Look again before you let them in." && !(await page.has("[data-seat-note]")), JSON.stringify([asked, rests]));
     await page.see(`${row} [data-action="let-in"]:not([disabled])`);
   };
@@ -944,6 +959,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
 
     // -------- in the match, between turns, for who plays and who watches
     sit(t, t.guests[0]);
+    await ann.says("[data-who-plays]", /^You and Sam[,.]/);   // Start is for who is at the table on this phone
     await ann.press('[data-action="local-start"]');
     await Promise.all([ann.see('[data-screen="match"]'), sam.see('[data-screen="match"]')]);
     t.say(null, { k: "line", l: "good-luck" });
