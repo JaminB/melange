@@ -37,4 +37,9 @@ private:
     uint32_t tick_ = 0;
     uint64_t at_ = 0;
 };
+
+// Whether the menu's demo can be ended. The game says it runs as soon as its match is made; told to quit before that match has
+// been set up and drawn, the game reads parts that are not there yet and crashes. Ticks count from the making of the match.
+constexpr uint32_t kDemoTicks = 50;
+inline bool DemoPlays(bool inMatch, bool loading, uint32_t tick) { return inMatch && !loading && tick >= kDemoTicks; }
 }  // namespace melange::local

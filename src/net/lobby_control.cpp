@@ -10,6 +10,7 @@
 #include "core/log.h"
 #include "core/mem.h"
 #include "levels/engine.h"
+#include "local/quit.h"
 #include "melange/bus.h"
 #include "melange/gamestate.h"
 #include "melange/sim.h"
@@ -183,17 +184,18 @@ std::string Common(std::string* why) {
 
 bool RealMatch() { return sim::InMatch() && !Attract(); }
 
-// The front end is up and takes menu messages. Ends the idle demo, as a key press would.
+// The front end is up and takes menu messages. Ends the idle demo, as a key press would, once it plays (local/quit.h).
 bool UsableFrontEnd() {
     static ULONGLONG quitAt = 0;
     if (Attract()) {
-        if (GetTickCount64() - quitAt > 2000) {
+        if (local::DemoPlays(sim::InMatch(), fe::Loading(), sim::Tick()) && GetTickCount64() - quitAt > 2000) {
             quitAt = GetTickCount64();
             Post("FCS.QuitAttractMode");
         }
         return false;
     }
     if (fe::Loading() || !bus::RegistryReady()) return false;
+    fe::ResetIdle();   // someone waits for the menus: the demo must not start now
     // A lobby screen with no lobby: the host left and the game shows "This session is no longer available".
     if (!lobby::Current() && Menu() == "WXNET.CustomCreate") {
         static ULONGLONG dismissedAt = 0;

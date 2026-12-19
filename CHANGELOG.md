@@ -14,6 +14,7 @@
 - `wum.rules.start`, `wum.rules.startStatus` and `wum.rules.maps`: a mod with `permissions.rules` starts a local match with the
   draft, one to four people and its computer teams, on a map of choice. Landsraad's **Start match** uses it. docs/lua-api.md.
 - The game's demo no longer starts behind a mod's open panel, where it took the mouse cursor away.
+- A match or lobby asked for just as the game's demo loads no longer crashes the game: the demo is ended once it plays.
 
 ### Phone companion: several phones at one PC
 

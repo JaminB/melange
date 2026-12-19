@@ -685,6 +685,10 @@ void TestQuit() {
     Check(s.Look(101, 5900), "still: no tick for 2.5 s");
     s.Reset();
     Check(!s.Look(101, 9000) && !s.Look(102, 11600), "still: looked at afresh");
+    using melange::local::DemoPlays;
+    Check(!DemoPlays(false, true, 0) && !DemoPlays(true, true, 500), "demo: not ended while it loads");
+    Check(!DemoPlays(true, false, 0) && !DemoPlays(true, false, 49), "demo: nor as its match is set up");
+    Check(DemoPlays(true, false, 50) && !DemoPlays(false, false, 500), "demo: ended once it plays");
 }
 
 void TestSecondPost() {
