@@ -4878,7 +4878,7 @@ void TestGuests(const std::wstring& dir) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2300));
         return !answers(key) && !orders(key);
     };
-    auto says = [&](const std::string& order, const std::string& answer) {
+    auto mentatSays = [&](const std::string& order, const std::string& answer) {
         std::lock_guard lk(oasis.mx);
         oasis.orderSays = order, oasis.answerSays = answer;
     };
@@ -4909,25 +4909,25 @@ void TestGuests(const std::wstring& dir) {
     Expect(left(MentatFor("5:37", "ordering", 2, "[2,3]"), "5:37"), "gone: nor with fewer teams than people");
     Expect(left(Mentat("5:38", "ordering", true, 90000), "5:38"), "gone: nor with a Mentat that knows one phone");
     Expect(left(MentatFor("6:9", "ordering", 2, phones), "6:9"), "gone: nor in a match nothing is known of yet");
-    says("", "bad_level");
+    mentatSays("", "bad_level");
     since = GetTickCount64();
     turn(MentatFor("5:39", "ordering", 2, phones));
     Expect(WaitFor([&] { return answers("5:39") == 4; }) && GetTickCount64() - since >= 1200, "gone: refused, it is tried again after a pause");
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     Expect(answers("5:39") == 4 && orders("5:39") == 4, "gone: four times in all");
-    says("", "lost");
+    mentatSays("", "lost");
     turn(MentatFor("5:40", "ordering", 2, phones));
     Expect(WaitFor([&] { return answers("5:40") == 2; }), "gone: lost, as well");
-    says("", "");
+    mentatSays("", "");
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     Expect(answers("5:40") == 3, "gone: until it is taken");
-    says("", "duplicate");
+    mentatSays("", "duplicate");
     turn(MentatFor("5:41", "ordering", 2, phones));
     Expect(passed("5:41", 2), "gone: one that has an answer already is left");
-    says("bad_weapon", "");
+    mentatSays("bad_weapon", "");
     turn(MentatFor("5:42", "ordering", 2, phones));
     Expect(WaitFor([&] { return answers("5:42") == 1; }) && orders("5:42") == 4, "gone: while their order may still be played there is no answer, until the last try");
-    says("", "");
+    mentatSays("", "");
     for (Player* p : {owner.get(), anna.get(), cleo.get()}) {
         Expect(again(*p), "guests: with the others");
         sync(p->ph);
