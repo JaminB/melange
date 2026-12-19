@@ -2936,6 +2936,7 @@ struct FakeOasis {
     bool local = false;   // it has local.* (section 14); with peopleMax 0 it takes one person
     int peopleMax = 4;
     std::string friends = "[]";             // friends.list
+    std::string orderSays, answerSays;      // the code a move is refused with; "lost": no reply of use, "": taken
     std::vector<std::string> cards;         // friends.send, in order
     oa::ChannelId friendCh = 0;
     std::string lobby;     // what lobby.status says; "" at the start: a game without lobbies
@@ -2970,8 +2971,10 @@ struct FakeOasis {
             r.json = Grid("3:1", 1, 0, std::string(c.paramsJson).find("3:1") == std::string::npos ? "AAAAAAAAbbbbbbbb" : "");
         else if (m == "mod.mentat.options")
             r.json = R"({"turn":"3:7","worm":2,"ready":true,"weapons":[{"id":"Bazooka","name":"Bazooka","ammo":-1,"targets":[5]}]})";
+        else if (const std::string& says = m == "mod.mentat.order" ? g.orderSays : g.answerSays; says == "lost")
+            r.ok = false, r.code = -32000, r.message = "busy";
         else
-            r.json = R"({"ok":true,"code":"ok"})";
+            r.json = says.empty() ? R"({"ok":true,"code":"ok"})" : R"({"ok":false,"code":")" + says + "\"}";
     }
     bool Start() {
         oc::Host host;
@@ -4176,6 +4179,9 @@ void TestGuestStore(const std::wstring& dir) {
     g.list.clear();
     Expect(ph::SaveGuests(at, owner, g) && ph::LoadGuests(at, owner, &back) && back.list.empty() && back.revoked.size() == 1, "guests: a room still to close keeps the file");
     g.revoked.clear();
+    g.players = {0, 0};
+    Expect(ph::SaveGuests(at, owner, g) && ph::LoadGuests(at, owner, &back) && back.players == g.players && back.match == "77-5", "guests: a match with places nobody has any more keeps it too");
+    g.players.clear();
     Expect(ph::SaveGuests(at, owner, g) && !L::FileExists(at + L"\\guests.bin"), "guests: none: no file");
 }
 
@@ -4314,6 +4320,7 @@ void TestGuests(const std::wstring& dir) {
     cfg.videoLingerMs = 1500;
     cfg.videoFarMs = 1500;
     cfg.directSilenceMs = 60000;
+    cfg.goneAgainMs = 400;
     std::mutex wiresMx;
     std::vector<std::shared_ptr<FakeWire>> wires;
     std::vector<std::shared_ptr<FakeCapture>> captures;
@@ -4847,10 +4854,44 @@ void TestGuests(const std::wstring& dir) {
     Expect(WaitFor([&] { return stopped(cap); }, 1200), "video: the owner leaves last: it ends at once");
     for (auto [p, n] : {std::pair{ben.get(), 2}, {cleo.get(), 1}}) p->ph.Send(R"({"type":"rtc.leave","n":)" + std::to_string(n) + "}");
 
+    // ---- a turn of somebody who is gone for good is passed on at once, and nobody else's
+    auto of = [&](const std::string& method, const std::string& key) {
+        std::vector<std::string> out;
+        for (const std::string& c : calls(method))
+            if (Has(c, "\"turn\":\"" + key + "\"")) out.push_back(c);
+        return out;
+    };
+    auto answers = [&](const std::string& key) { return of("mod.mentat.answer", key).size(); };
+    auto orders = [&](const std::string& key) { return of("mod.mentat.order", key).size(); };
+    auto passed = [&](const std::string& key, int team) {   // once: the empty order first, then level 1
+        if (!WaitFor([&] { return answers(key) > 0; })) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));   // another poll, and more than the pause
+        std::lock_guard lk(oasis.mx);
+        std::string all;
+        for (const auto& c : oasis.calls)
+            if (Has(c, "\"turn\":\"" + key + "\"") && !Has(c, ".options ")) all += c + "\n";
+        return all == R"(mod.mentat.order {"turn":")" + key + R"(","dest":null,"weapon":null,"target":null,"team":)" + std::to_string(team) + "}\n" +
+                          R"(mod.mentat.answer {"turn":")" + key + "\",\"level\":1}\n";
+    };
+    auto left = [&](const std::string& mentat, const std::string& key) {   // nothing is sent for it
+        turn(mentat);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2300));
+        return !answers(key) && !orders(key);
+    };
+    auto says = [&](const std::string& order, const std::string& answer) {
+        std::lock_guard lk(oasis.mx);
+        oasis.orderSays = order, oasis.answerSays = answer;
+    };
+    Expect(left(MentatFor("5:30", "ordering", 2, phones), "5:30"), "gone: Ben is there: his turn is his");
+    ben->ph.ws.Close();
+    Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return seat(v, 2) && !B(*seat(v, 2), "online"); }).IsNull() && left(MentatFor("5:31", "ordering", 2, phones), "5:31"),
+           "gone: his phone is only away: the turn waits for it");
+
     // ---- out
     relay.down = true;
     Expect(ask(owner->ph, "seat.remove", R"("seat":9)") == "bad_seat" && ask(owner->ph, "seat.remove", R"("seat":2)") == "ok", "guests: the owner removes Ben");
     Expect(!until(owner->ph, "seats", [&](const json::Value& v) { return !seat(v, 2) && seat(v, 1); }).IsNull(), "guests: he is out");
+    Expect(passed("5:31", 2), "gone: removed in the middle of his turn: it is passed on, once, and what he ordered is not played");
     Expect(ph::StopHelper(cfg.names), "guests: the helper stops before the relay could be told");
     helper.join();
     relay.down = false;
@@ -4861,6 +4902,32 @@ void TestGuests(const std::wstring& dir) {
     helper = run();
     Expect(refused(*ben->link, ben->own), "guests: the next helper closes it");
     Expect(WaitFor([&] { return B(status(), "online") && S(status(), "game") == "match"; }), "guests: and goes on");
+    turn(MentatFor("5:32", "ordering", 2, phones));
+    Expect(passed("5:32", 2), "gone: after the helper's restart too, with every phone away");
+    Expect(left(MentatFor("5:33", "ordering", 3, phones), "5:33") && left(MentatFor("5:34", "ordering", 0, phones), "5:34"), "gone: but not Anna's turn, nor the owner's");
+    Expect(left(MentatFor("5:35", "waiting", 2, phones), "5:35") && left(MentatFor("5:36", "acting", 2, phones), "5:36"), "gone: nor one that waits for no answer");
+    Expect(left(MentatFor("5:37", "ordering", 2, "[2,3]"), "5:37"), "gone: nor with fewer teams than people");
+    Expect(left(Mentat("5:38", "ordering", true, 90000), "5:38"), "gone: nor with a Mentat that knows one phone");
+    Expect(left(MentatFor("6:9", "ordering", 2, phones), "6:9"), "gone: nor in a match nothing is known of yet");
+    says("", "bad_level");
+    since = GetTickCount64();
+    turn(MentatFor("5:39", "ordering", 2, phones));
+    Expect(WaitFor([&] { return answers("5:39") == 4; }) && GetTickCount64() - since >= 1200, "gone: refused, it is tried again after a pause");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    Expect(answers("5:39") == 4 && orders("5:39") == 4, "gone: four times in all");
+    says("", "lost");
+    turn(MentatFor("5:40", "ordering", 2, phones));
+    Expect(WaitFor([&] { return answers("5:40") == 2; }), "gone: lost, as well");
+    says("", "");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    Expect(answers("5:40") == 3, "gone: until it is taken");
+    says("", "duplicate");
+    turn(MentatFor("5:41", "ordering", 2, phones));
+    Expect(passed("5:41", 2), "gone: one that has an answer already is left");
+    says("bad_weapon", "");
+    turn(MentatFor("5:42", "ordering", 2, phones));
+    Expect(WaitFor([&] { return answers("5:42") == 1; }) && orders("5:42") == 4, "gone: while their order may still be played there is no answer, until the last try");
+    says("", "");
     for (Player* p : {owner.get(), anna.get(), cleo.get()}) {
         Expect(again(*p), "guests: with the others");
         sync(p->ph);
@@ -4876,6 +4943,8 @@ void TestGuests(const std::wstring& dir) {
     // Another match, which the phone did not start.
     match(6, R"({"v":1,"state":"match","match":"77-6","ours":false,"online":false,"played":true,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("6:1", "ordering", 3, phones));
     Expect(!until(anna->ph, "guest", [](const json::Value& v) { return !B(v, "playing") && B(v, "match"); }).IsNull(), "guests: in a match nobody was asked for, guests watch");
+    Expect(left(MentatFor("6:2", "ordering", 2, phones), "6:2"), "gone: nobody's turn is passed on in a match the phone did not start");
+    turn(MentatFor("6:1", "ordering", 3, phones));
     sync(anna->ph);
     Expect(called(*anna, {"A", "B", "C"}), "guests: where the teams have the game's names");
     Expect(!until(anna->ph, "turn", [](const json::Value& v) { return S(v, "turn") == "6:1"; }).IsNull() && shot(*anna, "6:1") == "not_your_turn", "guests: and play nothing");
@@ -4930,6 +4999,29 @@ void TestGuests(const std::wstring& dir) {
     auto dora = enter(invite(second->ph).first);
     Expect(again(*dora), "guests: has guests of their own");
     Expect(L::FileExists(data + L"\\guests.bin"), "guests: kept");
+
+    // The only guest leaves in the middle of the match, and the helper starts again with no guest and no phone there.
+    seats = until(second->ph, "seats", [](const json::Value& v) { return v.Get("list")->items.size() == 1 && B(v.Get("list")->items[0], "online") && B(v, "can"); });
+    const int doras = seats.IsNull() ? 0 : static_cast<int>(N(seats.Get("list")->items[0], "seat"));
+    Expect(WaitFor([&] { return ask(second->ph, "local.start", pick + R"(0,"guests":[)" + std::to_string(doras) + "]") == "ok"; }), "gone: a match for two");
+    match(8, R"({"v":1,"state":"match","match":"77-8","ours":true,"online":false,"played":false,"op":{"name":"start","seq":1,"pending":false}})", MentatFor("8:1", "ordering", 0, "[0,2]"));
+    Expect(!until(dora->ph, "guest", [](const json::Value& v) { return B(v, "playing") && B(v, "match"); }).IsNull(), "gone: Dora plays");
+    Expect(ask(dora->ph, "seat.leave") == "ok" && refused(*dora->link, dora->own), "gone: and leaves");
+    turn(MentatFor("8:2", "ordering", 2, "[0,2]"));
+    Expect(passed("8:2", 2), "gone: the turn of one who left is passed on");
+    Expect(ph::StopHelper(cfg.names), "gone: the helper is stopped");
+    helper.join();
+    second->ph.ws.Close();
+    cfg.inviteMs = 300000;
+    helper = run();
+    turn(MentatFor("8:4", "ordering", 2, "[0,2]"));
+    Expect(passed("8:4", 2), "gone: and after its restart, with nobody there at all");
+    Expect(L::FileExists(data + L"\\guests.bin"), "gone: the places are kept for that");
+    match(8, R"({"v":1,"state":"menu","match":"","ours":false,"online":false,"played":true,"op":null})", R"({"v":1,"phase":"waiting","yours":false,"msLeft":0,"phones":{}})");
+    Expect(WaitFor([&] { return !L::FileExists(data + L"\\guests.bin"); }), "gone: until the match is over");
+    Expect(again(*second), "gone: the owner is back");
+    sync(second->ph);
+    Expect(!until(second->ph, "seats", [](const json::Value& v) { return B(v, "can"); }).IsNull(), "gone: and may ask others in");
     const std::string open = invite(second->ph).first;
     ph::WriteRequest(data, "forget");
     helper.join();

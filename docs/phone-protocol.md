@@ -1369,6 +1369,16 @@ In a match started with guests, the helper puts each person's label on their tea
 game's team names. The owner's team, and that of a guest who has been removed, keep the game's own name. The PC's screen
 keeps the game's team names. With no guest in the match, names are sent as the game has them.
 
+**Somebody is gone.** Their team then plays its turns by itself, and nobody waits for it. In a turn of a place whose person was removed or has left,
+the helper sends Mentat, as soon as the turn is `ordering`, an `order` that names nothing (it takes the place of whatever they had
+ordered, also ahead) and then `answer` with level 1: what Mentat plays when no answer comes, without the wait.
+
+- Never for a phone that is only offline: it may come back, and keeps its time. Nor for the owner's team, in a match the helper did not start
+  with several people, with fewer phone teams than people (nobody's team is known then), or with a Mentat that knows one phone.
+- Once a turn. Lost or refused, it is tried again after 2 s, four times in all; then Mentat's own wait ends the turn. When the empty order is refused
+  every time, the fourth sends the answer all the same.
+- It goes on after the helper's restart, with the owner's phone away, and when the last guest has gone: the places are kept until the match is over.
+
 When the helper loses the game for a moment and the same match is still on, everybody goes on where they were: the same team, the same
 puzzle, no second notification.
 

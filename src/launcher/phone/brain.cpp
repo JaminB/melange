@@ -245,6 +245,8 @@ void Brain::SetConnected(bool connected) {
         askAt_ = 0;
         ++asks_;
         watch_ = false;
+        asked_ = {};
+        askedMatch_.clear();
         seatMatch_.clear();
         slots_.clear();
         teamIds_.clear();
@@ -278,6 +280,8 @@ void Brain::SetProblem(const std::string& words) {
 
 void Brain::ClearMatch() {
     ++epoch_;
+    asked_ = {};
+    askedMatch_.clear();
     polling_ = readingOptions_ = readingTerrain_ = false;
     readingWeapons_ = readingIcons_ = weaponsReady_ = false;
     weaponsAt_ = 0;
@@ -475,6 +479,7 @@ void Brain::OnMentat(const json::Value& s) {
     bool yours = Flag(s, "yours"), alone = true;   // alone: no other phone has a team here
     const json::Value* phones = s.Get("phones");   // (an empty list from Lua is `{}`)
     several_ = phones ? 1 : 0;
+    asked_ = {};
     if (phones) {
         std::vector<std::string> slots;
         if (phones->IsArray())
@@ -487,6 +492,13 @@ void Brain::OnMentat(const json::Value& s) {
         const bool counted = !guest_ || slots.size() >= static_cast<size_t>(people_);
         std::string turnTeam = Scalar(s.Get("turnTeam"));
         if (turnTeam.empty()) turnTeam = teamNow;
+        if (TurnKey(turn)) {
+            // (a turn of the next match may be here before the `state` channel says it is another: it is for nobody's seat yet)
+            const std::string match = turn.substr(0, turn.find(':'));
+            if (askedMatch_.empty()) askedMatch_ = match;
+            if (yours && match == askedMatch_ && Str(s, "phase", 16) == "ordering" && std::find(slots.begin(), slots.end(), turnTeam) != slots.end())
+                asked_ = {turn, std::atoi(turnTeam.c_str())};
+        }
         teamNow = counted && seat_ >= 0 && seat_ < static_cast<int>(slots.size()) ? slots[static_cast<size_t>(seat_)] : std::string();
         if (guest_ && TurnKey(turn)) {
             // The seat is for one match. A turn of the next one may be here before the `state` channel says it is another.

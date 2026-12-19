@@ -43,6 +43,8 @@ constexpr size_t kMaxGuests = 3, kNameChars = 16, kMaxCards = 3;
 constexpr uint64_t kNameGapMs = 2000, kSyncGapMs = 1000, kSeatsGapMs = 400, kGuestsLineMs = 1000, kSaveLaterMs = 2000, kTableGapMs = 500;
 // A device the door has had may come back so often; then it counts as a new one, since each time costs a room at the relay.
 constexpr int kDoorReturns = 5;
+// A turn of somebody who is gone is answered for them, with Mentat's own level for no answer, at most so many times.
+constexpr int kGoneTries = 4, kGoneLevel = 1;
 
 struct Event {
     enum class Kind { Relay, Game, GameClosed, Direct, Video, Done, Social, StartGame, Local, Players, Table, Lobby } kind;
@@ -310,6 +312,7 @@ public:
                 ApplySeats();
             }
             TendSeats(now);
+            TendGone(now);
             if (saveAt_ && now >= saveAt_ && !StoreGuests()) Log("could not save the guests");
             WriteStatus(false);
         }
@@ -799,6 +802,7 @@ private:
         for (const auto& p : guests_) Remove(*p);
         Guests none;
         none.revoked = std::move(kept_.revoked);
+        none.match = std::move(kept_.match), none.players = std::move(kept_.players);   // nobody's now, for as long as it is on (TendGone)
         kept_ = std::move(none);
         if (!StoreGuests()) Log("could not save that the guests have gone");
     }
@@ -1140,6 +1144,43 @@ private:
         chat_.Teams(std::move(out));
     }
 
+    // Mentat waits long for the phone of a team whose person was removed or left: its turns are answered here, at once. A phone
+    // that is only away keeps its time.
+    void TendGone(uint64_t now) {
+        if (kept_.players.empty()) return;
+        Brain& brain = *owner_->brain;
+        // With no guest left these places are all the file is kept for.
+        if (GuestCount() == 0 && lastState_.IsObject() && (!brain.InMatch() || (NewsFresh() && !news_.match.empty() && news_.match != kept_.match))) {
+            kept_.match.clear();
+            kept_.players.clear();
+            if (!StoreGuests()) Log("could not save that a match is over");
+            return;
+        }
+        const Brain::Asked& asked = brain.AskedNow();
+        if (asked.turn.empty() || !PlanOn() || brain.MentatTooOld()) return;
+        const std::vector<int> teams = brain.PhoneTeams(1 + kept_.players.size());
+        const size_t place = static_cast<size_t>(std::find(teams.begin(), teams.end(), asked.team) - teams.begin());
+        if (place < 1 || place >= teams.size() || place > kept_.players.size() || kept_.players[place - 1] != 0) return;
+        if (gone_.turn != asked.turn) gone_ = {asked.turn};
+        if (gone_.over || gone_.out || now < gone_.next) return;
+        gone_.out = true;
+        const bool last = ++gone_.tries >= kGoneTries;
+        gameThread_.Submit([this, turn = asked.turn, team = asked.team, last]() -> std::function<void()> {
+            // Whatever they ordered, for this turn or ahead, must not be played: an order that names nothing takes its place.
+            GameApi::Command c = shared_.Order(turn, "null", "null", "null", {}, true, {}, std::to_string(team));
+            const bool clear = c.status == GameApi::Status::Ok && (c.ok || c.code == "duplicate");
+            if (clear || last) c = shared_.Answer(turn, kGoneLevel);
+            const bool done = c.status == GameApi::Status::Ok && (c.ok || c.code == "duplicate");
+            return [this, turn, done, last] {
+                if (gone_.turn != turn) return;
+                gone_.out = false;
+                gone_.over = done || last;
+                gone_.next = Now() + static_cast<uint64_t>(cfg_.goneAgainMs);
+                if (gone_.over) Log(done ? "a turn of somebody who is gone was passed on" : "the game did not take the turn of somebody who is gone");
+            };
+        }, true);
+    }
+
     void TendSeats(uint64_t now) {
         TellTeams();
         OwnerChat();
@@ -1283,7 +1324,7 @@ private:
             guestsIn_ = in;
             social_->Post([in](Social& s) { s.SetGuestsIn(in); });
         }
-        const bool play = GuestCount() > 0 && owner_->brain->InMatch();
+        const bool play = (GuestCount() > 0 || !kept_.players.empty()) && owner_->brain->InMatch();
         if (play != guestsPlay_) {
             guestsPlay_ = play;
             social_->Post([play](Social& s) { s.SetGuestsPlay(play); });
@@ -1411,6 +1452,7 @@ private:
         if (serial == serial_) return;
         serial_ = serial;
         ++matches_;
+        gone_ = {};   // the next game's turns may have the same names
         ApplySeats();
         social_->Post([](Social& s) { s.MatchChanged(); });
     }
@@ -1564,6 +1606,13 @@ private:
     std::unique_ptr<Power> power_;
 
     Guests kept_;                        // guests.bin
+    struct Gone {
+        std::string turn;                // the last one of somebody who is gone
+        int tries = 0;
+        uint64_t next = 0;
+        bool out = false, over = false;  // out: with the game now
+    };
+    Gone gone_;
     LocalNews news_;
     std::atomic<uint64_t> matches_{1};   // counts the changes of the match that were seen (LocalNews)
     std::atomic<int> mentat_{-1};        // Brain::Several, for the social thread

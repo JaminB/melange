@@ -100,6 +100,12 @@ public:
     // The teams of the match that is on that are played from phones, in the order of its `people` people, by the ids they have
     // in `state`. Empty while that is not known: a list with fewer teams than people says nothing about who has which.
     std::vector<int> PhoneTeams(size_t people) const;
+    // The turn in which Mentat waits for the answer of a phone team here, whoever's, as it last said. "": none.
+    struct Asked {
+        std::string turn;
+        int team = -1;
+    };
+    const Asked& AskedNow() const { return asked_; }
     bool Online() const { return online_; }           // the match being played has other players
     // A match with nobody but this PC's players is on: false unless the game says so.
     bool LocalMatch() const { return InMatch() && local_; }
@@ -226,6 +232,8 @@ private:
     bool watch_ = false;     // the match has a phone team here, if not this phone's
     std::vector<std::string> names_, slots_;   // slots_: the match's phone teams, as Mentat last said
     std::vector<std::string> teamIds_;         // every team in the last `state`
+    Asked asked_;
+    std::string askedMatch_;                   // the match of the first turn seen in this one, as the turn keys name it
     std::string seatMatch_;  // a guest's: the match of the first turn seen since it was given its seat
     bool yours_ = false, optionsReady_ = false, hasLevel_ = false;
     int stops_ = 0;   // how many stops an order may hold; 0: the game's Mentat knows neither stops nor a move only

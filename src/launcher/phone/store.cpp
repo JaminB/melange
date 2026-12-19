@@ -184,7 +184,7 @@ bool LoadGuests(const std::wstring& dir, const Keys& owner, Guests* out) {
 }
 
 bool SaveGuests(const std::wstring& dir, const Keys& owner, const Guests& g) {
-    if (g.list.empty() && g.revoked.empty() && !g.door.Open()) return DeleteFileW(GuestsFile(dir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
+    if (g.list.empty() && g.revoked.empty() && !g.door.Open() && g.players.empty()) return DeleteFileW(GuestsFile(dir).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
     MakeDirs(dir);
     jsonmini::Arr list;
     for (const Guest& one : g.list)
