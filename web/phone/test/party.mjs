@@ -73,9 +73,10 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
       if (m.type === "local.options" && m.maps.length < 2) { m.maps.push(...MAPS); m.modes.push(...MODES); }
       push(m);
     };
-    t.got = (type) => t.owner.received.filter((m) => m.type === type);
-    /** The codes asked for. One that is slow to come is asked for again under the same id, and is one. */
-    t.codes = () => new Set(t.got("seat.invite").map((m) => m.id)).size;
+    /** What the owner's phone asked for. What is slow to be answered is asked again under the same id, and is one. */
+    t.got = (type) => t.owner.received.filter((m, i, all) => m.type === type && (!m.id || all.findIndex((x) => x.id === m.id) === i));
+    /** The codes asked for. */
+    t.codes = () => t.got("seat.invite").length;
     tables.push(t);
     return t;
   };
@@ -171,7 +172,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
 
     await ann.press('[data-action="open-party"]');
     await ann.see(".small-code .qr");
-    check("party: it opens with a code, with nothing else tapped", t.codes() === 1 && t.got("seat.door").length === 1 && t.got("seat.door")[0].open === true);
+    check("party: it opens with a code, with nothing else tapped", t.codes() === 1 && t.got("seat.door").length === 1 && t.got("seat.door")[0].open === true, JSON.stringify(t.owner.received.filter((m) => /^seat[.](door|invite)$/.test(m.type))));
     const first = await scan(ann);
     check("party: a camera reads a link for one phone from it", first.startsWith(`${app.url}/#p=2&`) && first.endsWith("&g=1"), first.slice(0, 40));
     await until(() => t.deals.length > 0, "the deal");
