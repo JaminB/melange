@@ -550,7 +550,7 @@ int Run(HWND window, int kbps, bool softwareOnly, size_t which, Commands* comman
     std::unique_ptr<Encoder> encoder;
     int width = 0, height = 0;
     uint64_t sent = 0, opened = 0;
-    const uint64_t started = Micros();
+    uint64_t usable = Micros();   // when there last was a picture to send
     bool fresh = false;
     bool minimised = false;
 
@@ -588,9 +588,10 @@ int Run(HWND window, int kbps, bool softwareOnly, size_t which, Commands* comman
         const uint64_t now = Micros();
         const long cw = crop.right - crop.left, ch = crop.bottom - crop.top;
         if (!latest || cw < 16 || ch < 16) {
-            // No picture to start from: minimised, or a window that cannot be captured.
-            if (now - started > 4'000'000) return End("no_window", 0);
+            // No picture to send: minimised from the start, a window that cannot be captured, or, for a moment, one being restored.
+            if (now - usable > 4'000'000) return End("no_window", 0);
         } else {
+            usable = now;
             if (!width) {
                 const double k = std::min({1.0, static_cast<double>(kMaxWidth) / cw, static_cast<double>(kMaxHeight) / ch});
                 width = std::max(128, static_cast<int>(std::lround(cw * k)) & ~1);
