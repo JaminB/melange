@@ -1456,25 +1456,25 @@ the turn's end. Nothing moves the camera. Time is counted in sim ticks (20 ms), 
 
 | Call | |
 |---|---|
-| `available()` | `true`, or `false, why` (below). |
-| `ready()` | Ends the hot-seat countdown at the turn's start. `true`, or `nil, why`. |
-| `select(weapon)` | Takes a weapon from the panel: its name (`"kWeaponBazooka"`, a clone's name; `"Bazooka"` does too), its id or a clone's vid. Also refused: `unknown-weapon`, `no-ammo`, `busy`. |
-| `aim{pitch=[, yaw=, tol=]}` | Aims an aimed weapon at `pitch` radians (-1.57 to 1.57, as `wum.game.worms()`'s `aim`), within `tol` (0.0015). |
-| `face{yaw=[, pitch=, tol=]}` | Turns the worm to `yaw` radians (as `wum.game.worms()`'s `yaw`). Walking sets the facing again. |
-| `hold(inputs, ticks)` | Holds an input, or a list of them, for `ticks` (1 to 3000). Returns the call's id and the ticks it gets: a hold ends 0.2 s before the turn's time does (`time` when none is left). Inputs: `MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `TurnLeft`, `TurnRight`, `AimUp`, `AimDown`, `FireUtil` and [those of the utilities and walkers](#utilities-walkers-and-flyers). A backflip is two taps: `JumpBack` for 3 ticks and, when that has ended, again. Moves are relative to the camera. |
-| `fire{holdTicks=}` or `fire{full=true}` | Holds fire for exactly that many ticks (1 to 1000), or to full power. Refused when the turn has no time for all of it (`time`) or a shot is being made (`busy`). |
-| `skip()` | Uses Skip Go, or the Prod without one. |
-| `fuse(n)` | Sets the fuse of the held weapon to 1 to 5 seconds. The worm keeps it for its other fuse weapons and later turns. Refused: `no-fuse` (the weapon has none), `busy`. |
-| `herd(n)` | The same for the number the held weapon launches, 1 to 5. No stock weapon has one (`no-herd`); never more than the ammo (`no-ammo`). |
-| `bounce("hi" or "lo")` | `true` for `"lo"`. `nil, "no-bounce"` for `"hi"`: the game has only the low bounce. |
-| `selectWorm(slot)` | In the worm-select mode (`status().choosing`): makes another living worm of the team the active one. Refused: `no-select`, `bad-worm`, `busy`. Ends with `not-taken` when the game does not switch. |
-| `detonate()` | The second press of a shot that walks or flies: sets off a Sheep, an Old Woman or a Starburst; a Super Sheep takes off at the first and drops at the next. Refused: `gone` (nothing is out), `no-effect` (a Scouser), `fuse` (a Starburst younger than 3.5 s), `water`, `busy`, `time`. |
-| `sequence(steps)` | Plays keys at exact ticks: up to 64 steps `{input, at = , ticks = }`, each pressed `at` ticks after the start and let go `ticks` later (all by tick 3000). `Fire` is an input here too. Refused: `busy` (another sequence, or a key that is held), `time` (the turn has no time for all of it). |
-| `cancel()` | Gives every call up and lets go of the keys. `true` when there was one. |
-| `signal(name[, text])` | Sends a control signal, in lockstep: `"Melange.PilotAlive"` with the team's index as text (see [developer-guide.md](developer-guide.md#ai-teams)). It goes out in any turn this machine owns, a person's too; else it waits for the next one. `true, "sent"` or `true, "queued"`, or `nil, why`. |
-| `status()` | `{busy, firing, held, queued, choosing, fuse, herd}`: `choosing` is true in the worm-select mode, `fuse` and `herd` are the active worm's (in an AI turn this machine plays); `held` lists the inputs that are down, `queued` counts the signals that wait. |
-| `target{x=, y=, z=[, dir={x=, z=}][, tol=][, ytol=][, commit=][, bombs=][, eye=]}` | Turns the held item's target to the point (world units). The item is taken first with `select`. See [below](#target-and-girder). |
-| `girder{pos={x=, y=, z=}[, angle=][, tol=]}` | Steers the Girder's ghost to the point and sets it down. Returns the id, then `true` when `angle` was answered with the one allowed angle. See [below](#target-and-girder). |
+| `wum.pilot.available()` | `true`, or `false, why` (below). |
+| `wum.pilot.ready()` | Ends the hot-seat countdown at the turn's start. `true`, or `nil, why`. |
+| `wum.pilot.select(weapon)` | Takes a weapon from the panel: its name (`"kWeaponBazooka"`, a clone's name; `"Bazooka"` does too), its id or a clone's vid. Also refused: `unknown-weapon`, `no-ammo`, `busy`. |
+| `wum.pilot.aim{pitch=[, yaw=, tol=]}` | Aims an aimed weapon at `pitch` radians (-1.57 to 1.57, as `wum.game.worms()`'s `aim`), within `tol` (0.0015). |
+| `wum.pilot.face{yaw=[, pitch=, tol=]}` | Turns the worm to `yaw` radians (as `wum.game.worms()`'s `yaw`). Walking sets the facing again. |
+| `wum.pilot.hold(inputs, ticks)` | Holds an input, or a list of them, for `ticks` (1 to 3000). Returns the call's id and the ticks it gets: a hold ends 0.2 s before the turn's time does (`time` when none is left). Inputs: `MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `TurnLeft`, `TurnRight`, `AimUp`, `AimDown`, `FireUtil` and [those of the utilities and walkers](#utilities-walkers-and-flyers). A backflip is two taps: `JumpBack` for 3 ticks and, when that has ended, again. Moves are relative to the camera. |
+| `wum.pilot.fire{holdTicks=}` or `fire{full=true}` | Holds fire for exactly that many ticks (1 to 1000), or to full power. Refused when the turn has no time for all of it (`time`) or a shot is being made (`busy`). |
+| `wum.pilot.skip()` | Uses Skip Go, or the Prod without one. |
+| `wum.pilot.fuse(n)` | Sets the fuse of the held weapon to 1 to 5 seconds. The worm keeps it for its other fuse weapons and later turns. Refused: `no-fuse` (the weapon has none), `busy`. |
+| `wum.pilot.herd(n)` | The same for the number the held weapon launches, 1 to 5. No stock weapon has one (`no-herd`); never more than the ammo (`no-ammo`). |
+| `wum.pilot.bounce("hi" or "lo")` | `true` for `"lo"`. `nil, "no-bounce"` for `"hi"`: the game has only the low bounce. |
+| `wum.pilot.selectWorm(slot)` | In the worm-select mode (`status().choosing`): makes another living worm of the team the active one. Refused: `no-select`, `bad-worm`, `busy`. Ends with `not-taken` when the game does not switch. |
+| `wum.pilot.detonate()` | The second press of a shot that walks or flies: sets off a Sheep, an Old Woman or a Starburst; a Super Sheep takes off at the first and drops at the next. Refused: `gone` (nothing is out), `no-effect` (a Scouser), `fuse` (a Starburst younger than 3.5 s), `water`, `busy`, `time`. |
+| `wum.pilot.sequence(steps)` | Plays keys at exact ticks: up to 64 steps `{input, at = , ticks = }`, each pressed `at` ticks after the start and let go `ticks` later (all by tick 3000). `Fire` is an input here too. Refused: `busy` (another sequence, or a key that is held), `time` (the turn has no time for all of it). |
+| `wum.pilot.cancel()` | Gives every call up and lets go of the keys. `true` when there was one. |
+| `wum.pilot.signal(name[, text])` | Sends a control signal, in lockstep: `"Melange.PilotAlive"` with the team's index as text (see [developer-guide.md](developer-guide.md#ai-teams)). It goes out in any turn this machine owns, a person's too; else it waits for the next one. `true, "sent"` or `true, "queued"`, or `nil, why`. |
+| `wum.pilot.status()` | `{busy, firing, held, queued, choosing, fuse, herd}`: `choosing` is true in the worm-select mode, `fuse` and `herd` are the active worm's (in an AI turn this machine plays); `held` lists the inputs that are down, `queued` counts the signals that wait. |
+| `wum.pilot.target{x=, y=, z=[, dir={x=, z=}][, tol=][, ytol=][, commit=][, bombs=][, eye=]}` | Turns the held item's target to the point (world units). The item is taken first with `select`. See [below](#target-and-girder). |
+| `wum.pilot.girder{pos={x=, y=, z=}[, angle=][, tol=]}` | Steers the Girder's ghost to the point and sets it down. Returns the id, then `true` when `angle` was answered with the one allowed angle. See [below](#target-and-girder). |
 
 `select`, `aim`, `face`, `hold`, `fire`, `skip`, `fuse`, `herd`, `selectWorm`, `detonate` and `sequence` return an id, or `nil, why`; a bad argument raises. How a call ended
 comes as the event `melange.pilot` `{type = "call", id, call, ok, why, ticks}`: `ticks` is the length a hold or shot had
@@ -1564,9 +1564,9 @@ itself. A mod decides about players who are there but do nothing, and gives them
 
 | Call | |
 |---|---|
-| `list()` | `{host, holding, level, afkTurns, seats}`, or `nil, "off"` in a match without takeover. `host`: this machine is the lobby's host. `holding`: the match waits while the machines agree on the end of a turn whose player left. `level` and `afkTurns` are the document's. `seats` lists the teams that play (below). |
-| `take(team)` | The host only: the computer plays a person's `team`, on that person's machine, from the end of the current turn. `true`, or `nil, why`: `off`, `no-team`, `not-host`, `not-human`. Core asks until it happened. |
-| `reclaim(team)` | This machine's person wants its seat back. `true, "sent"` (at the end of this turn), `true, "queued"` (another machine's turn: it is sent in this machine's next turn, at whose end it applies), or `nil, why`: `off`, `no-team`, `not-yours` (or a reason of `wum.pilot.signal`). |
+| `wum.seats.list()` | `{host, holding, level, afkTurns, seats}`, or `nil, "off"` in a match without takeover. `host`: this machine is the lobby's host. `holding`: the match waits while the machines agree on the end of a turn whose player left. `level` and `afkTurns` are the document's. `seats` lists the teams that play (below). |
+| `wum.seats.take(team)` | The host only: the computer plays a person's `team`, on that person's machine, from the end of the current turn. `true`, or `nil, why`: `off`, `no-team`, `not-host`, `not-human`. Core asks until it happened. |
+| `wum.seats.reclaim(team)` | This machine's person wants its seat back. `true, "sent"` (at the end of this turn), `true, "queued"` (another machine's turn: it is sent in this machine's next turn, at whose end it applies), or `nil, why`: `off`, `no-team`, `not-yours` (or a reason of `wum.pilot.signal`). |
 
 A seat is `{team, owner, player, level, idleTurns, computer, roster, taken, here, gone, taking, returning, reclaimable}`: the first
 five as [`wum.sim.cpu`](#ai-teams) has them; `computer`: an AI team or a taken seat; `here`: its player is this machine's; `gone`: its

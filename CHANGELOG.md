@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.0 (in progress)
+## 0.21.0
 
 ### Lobby control (companion-lobby)
 
@@ -176,6 +176,13 @@
 - `wum.game.var(name)` (a closed allow-list), `wum.game.weapon(name):get(field)` (read only),
   `wum.game.match().wind`, `wum.game.teams()[i].alliance`, and the worm rows' `state`, `physicsState`, `anchored`,
   `moveScale` and `poisoned`. docs/lua-api.md "World reads".
+
+### Rendering
+
+- Fixed: after the game replaced its OpenGL context, the GLSL shader replacements kept using the old context's programs,
+  textures and framebuffer, and the engine logged `PCPostProcess.cpp ... GL ERROR` every frame for the rest of the
+  session.
+
 
 ## 0.20.0
 
