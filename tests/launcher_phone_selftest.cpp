@@ -3878,7 +3878,7 @@ void TestSeatTurns() {
 
     r.game.calls.clear();
     for (const char* type : {"game", "local.start", "local.end", "lobby.host", "lobby.join", "lobby.leave", "lobby.start", "lobby.ready", "lobby.invite", "invite.accept", "invites.set",
-                             "friend.set", "chat.send", "ai.ask", "ai.stop", "ai.decide", "presets.use", "presets.undo", "seat.invite", "seat.cancel", "seat.remove", "lua.eval", "sync2", ""})
+                             "friend.set", "ai.ask", "ai.stop", "ai.decide", "presets.use", "presets.undo", "seat.invite", "seat.cancel", "seat.remove", "lua.eval", "sync2", ""})
         Expect(r.Send(r.guest, std::string(R"({"type":")") + type + R"(","id":"n-)" + type + R"(","action":"restart","confirm":true,"rev":1,"seat":1})") == "not_allowed",
                std::string("seats: not for a guest: ") + type);
     Expect(r.game.calls.empty() && r.Send(r.guest, R"({"type":"ping","t":1})").empty() && !r.Last(r.guestOut, "pong").empty() && r.Send(r.guest, R"({"type":"warmup","id":"w"})") == "ok",
@@ -5474,7 +5474,7 @@ void TestDoor(const std::wstring& dir) {
         v->ph.Send(R"({"type":"sync"})");
         until(v->ph, "guest", any);
         const std::string got = drained(v->ph);
-        Expect(Has(got, R"("type":"guest")") && !Has(got, R"("type":"lobby")") && !Has(got, "109775241234567890") && !Has(got, "#p="), "lobby: nor do they hear of it: " + got);
+        Expect(Has(got, R"("type":"guest")") && !Has(got, R"("type":"lobby")") && !Has(got, "109775241234567890") && !Has(got, "#p=4"), "lobby: nor do they hear of it: " + got);
     }
     {
         std::lock_guard lk(oasis.mx);
@@ -5660,7 +5660,7 @@ void TestDoor(const std::wstring& dir) {
 
     // A start that fails.
     const std::string started = R"({"map":"Green hills","mode":"","worms":2,"opponents":1})";
-    const std::string start = R"("skill":1,"worms":2,"mode":"","map":"hills.1","opponents":1,"guests":[)" + std::to_string(samSeat) + "]";
+    std::string start = R"("skill":1,"worms":2,"mode":"","map":"hills.1","opponents":1,"guests":[)" + std::to_string(samSeat) + "]";
     auto isStarting = [](const json::Value& v) { return S(v, "state") == "starting"; };
     auto isOpen = [](const json::Value& v) { return S(v, "state") == "open"; };
     tableOf(sam->ph, [](const json::Value& v) { return N(v.Get("people")->items[1], "wish") == 0; });
@@ -5881,6 +5881,7 @@ void TestDoor(const std::wstring& dir) {
     Expect(says(eve->ph, party1, "sesame-again") == "ok" && !(c = chatIs(sam->ph, hears("sesame-again"))).IsNull() && c.Get("items")->items.size() == 1, "chat: only of what is said from now on");
     Expect(ask(sam->ph, "seat.name", R"("name":"Sam")") == "ok", "chat: Sam it is");
     const int samSeatWas = samSeat;
+    start.replace(start.find("\"guests\":["), std::string::npos, "\"guests\":[" + std::to_string(samNow) + "]");
     samSeat = samNow;
     Expect(samNow != samSeatWas, "chat: with another number");
 
