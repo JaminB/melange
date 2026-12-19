@@ -381,6 +381,27 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     const cards = () => ann.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-knock]")].map((c) => [c.dataset.knock, { top: Math.round(c.offsetTop), off: [...c.querySelectorAll("button")].every((b) => b.disabled) }])));
     const ready = () => until(async () => Object.values(await cards()).every((c) => !c.off), "the cards to take taps");
     await ready();
+    // A rest that ends while the cards are being drawn: after the buttons are, and before the cards are measured. They take taps all the same.
+    await ann.evaluate(() => {
+      const real = performance.now.bind(performance), at = real(), height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+      let clock = at;
+      performance.now = () => clock;
+      window.nearly = () => {
+        clock = at + 599;
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", { ...height, get() { if (clock === at + 599) clock = at + 700; return height.get.call(this); } });
+      };
+      window.after = () => { Object.defineProperty(HTMLElement.prototype, "offsetHeight", height); performance.now = () => real() + 700; return clock === at + 700; };
+    });
+    kim.name = "Kit"; t.tell();
+    await ann.says(`[data-knock="${kim.seat}"]`, /Kit is at the door!/);
+    const rested = (await cards())[kim.seat].off;
+    await ann.evaluate(() => window.nearly());
+    const free = await until(async () => !(await cards())[kim.seat].off, "a tap", 4000).then(() => true, () => false);
+    const passed = await ann.evaluate(() => window.after());
+    check("door: a card whose rest ends while it is drawn takes taps again", rested && passed && free, JSON.stringify({ rested, passed, free }));
+    kim.name = "Kim"; t.tell();
+    await ann.says(`[data-knock="${kim.seat}"]`, /Kim is at the door!/);
+    await ready();
     const places = await cards();
     await ann.press('[data-action="let-in"]');
     await until(() => t.guests.length === 1, "the first one in");

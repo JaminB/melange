@@ -117,6 +117,8 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
     if (was?.says !== says) rests.current.set(k.seat, { says, until: now + REST_MS, top: was?.top ?? null });
   }
   const resting = (seat: number) => performance.now() < (rests.current.get(seat)?.until ?? Infinity);
+  /** Those drawn as resting this time. Each is drawn once more, also when its rest ends before this drawing is done. */
+  const still = new Set(knocks.filter((k) => resting(k.seat)).map((k) => k.seat));
   useLayoutEffect(() => { if (fresh) play("ding"); });
   useLayoutEffect(() => {
     let moved = false;
@@ -131,7 +133,7 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
       rest.top = top;
     }
     if (moved) redraw((n) => n + 1);
-    const left = [...rests.current.values()].map((r) => r.until - performance.now()).filter((ms) => ms > 0);
+    const left = [...rests.current].map(([seat, r]) => ({ seat, ms: r.until - performance.now() })).filter((r) => r.ms > 0 || still.has(r.seat)).map((r) => Math.max(0, r.ms));
     if (!left.length) return;
     const t = setTimeout(() => redraw((n) => n + 1), Math.min(...left) + 5);
     return () => clearTimeout(t);
@@ -163,7 +165,7 @@ export function KnockCards({ session, view, knocks, onIn }: { session: Session; 
           const isIn = seats?.list.find((x) => x.seat === r.seat);
           return <section key={`gone${r.seat}`} class="card knock-gone center" data-knock-gone={r.seat} style={style}><p>{isIn ? PARTY_MORE.isIn(seatWords(isIn, seats!.list)) : PARTY_MORE.leftDoor(r.name)}</p></section>;
         }
-        const busy = resting(k.seat) || (ask?.ok === null && ask.message.seat === k.seat);
+        const busy = still.has(k.seat) || (ask?.ok === null && ask.message.seat === k.seat);
         return (
           <section key={k.seat} ref={(e) => { if (e) cards.current.set(k.seat, e); else cards.current.delete(k.seat); }} class={`card center knock${k.seat === front ? " front" : ""}`} data-knock={k.seat} style={style}>
             <h2>{PARTY.knock(called(k))}</h2>
