@@ -5043,6 +5043,23 @@ void TestPartyChat() {
     Expect(chat.Send(4, said("\"k\":\"text\",\"x\":\"" + std::string(121, 'x') + "\""), now) == "too_long", "party chat: too long");
     Expect(chat.Send(4, said(R"("table":"other","k":"line","l":"gg")"), now) == "moved" && chat.Send(4, said(R"("table":5,"k":"line","l":"gg")"), now) == "moved", "party chat: another table");
 
+    // Teams of the match that is on: for whoever is in it now, and none for one who is gone.
+    auto teamOf = [](const json::Value& i) { return i.Get("team") ? N(i, "team") : -99; };
+    a = items(1);
+    bool none = true;
+    for (const json::Value& i : a) none &= teamOf(i) == -99;
+    Expect(none, "party chat: no match, no teams");
+    chat.People({host, {3, "B", "Benny"}, cleo});
+    chat.Teams(std::map<uint64_t, int>{{1, 2}, {3, 0}});
+    for (const uint64_t phone : {1, 3, 4})
+        for (const json::Value& i : items(phone)) {
+            const double seat = N(i, "seat");
+            Expect(teamOf(i) == (seat == 0 ? 2 : seat == 1 ? 0 : -1), "party chat: each has their own team, on every phone, and -1 is for who has none or is gone");
+        }
+    Expect(items(1).size() == a.size() && N(items(1)[1], "seat") == -1, "party chat: one of them is gone");
+    chat.Teams(std::nullopt);
+    Expect(teamOf(items(1)[0]) == -99, "party chat: and after it no teams again");
+
     // The limit is each one's own, and a new stay is no new one.
     now += 10000;
     auto at = [&](uint64_t phone) { return chat.Send(phone, said(R"("k":"line","l":"spam")"), now); };
@@ -5884,6 +5901,67 @@ void TestDoor(const std::wstring& dir) {
     start.replace(start.find("\"guests\":["), std::string::npos, "\"guests\":[" + std::to_string(samNow) + "]");
     samSeat = samNow;
     Expect(samNow != samSeatWas, "chat: with another number");
+
+    // Whose team is whose, in a match: Yuri has the second place, Eve the third, and Sam sits out.
+    {
+        auto yuri = byCode();
+        const int yuriSeat = seatOf(yuri->ph);
+        auto teamOf = [](const json::Value& v, const std::string& words) {   // -99: left out, -98: no such words
+            for (const json::Value& i : v.Get("items")->items)
+                if (S(i, "x") == words) return i.Get("team") ? N(i, "team") : -99;
+            return -98.0;
+        };
+        auto teams = [&](double own, double yuris, double eves, double sams) {
+            return [&, own, yuris, eves, sams](const json::Value& v) {
+                return teamOf(v, "team-o") == own && teamOf(v, "team-y") == yuris && teamOf(v, "team-e") == eves && teamOf(v, "team-s") == sams;
+            };
+        };
+        auto chats = [](const std::string& all) {
+            size_t n = 0;
+            for (size_t at = 0; (at = all.find(R"("type":"chat")", at)) != std::string::npos; ++at) ++n;
+            return n;
+        };
+        Expect(WaitFor([&] { return says(o, party1, "team-o") == "ok"; }) && says(yuri->ph, party1, "team-y") == "ok" && WaitFor([&] { return says(eve->ph, party1, "team-e") == "ok"; }) &&
+                   WaitFor([&] { return says(sam->ph, party1, "team-s") == "ok"; }), "teams: everybody says something");
+        Expect(!chatIs(o, teams(-99, -99, -99, -99)).IsNull(), "teams: none without a match");
+        Expect(ask(o, "local.start", R"("skill":1,"worms":2,"mode":"","map":"hills.1","opponents":0,"guests":[)" + std::to_string(yuriSeat) + "," + std::to_string(eveSeat) + "]") == "ok" && !tableOf(sam->ph, isStarting).empty(), "teams: a start");
+        const std::string three = R"({"available":true,"matchSerial":9,"match":{"inMatch":true,"attract":false,"online":false,"waterLevel":1},"teams":[{"slot":0,"name":"A","alliance":3,"active":true},{"slot":2,"name":"B","alliance":0,"active":true},{"slot":3,"name":"C","alliance":1,"active":true}],"worms":[]})";
+        const std::string threeOn = R"({"v":1,"state":"match","match":"77-5","ours":true,"online":false,"played":true,"op":{"name":"start","seq":1,"pending":false}})";
+        play(three, threeOn, MentatFor("9:1", "ordering", 0, "[0,2,3]"));
+        for (FakePhone* p : {&o, &yuri->ph, &eve->ph, &sam->ph}) {
+            const bool late = p == &sam->ph;   // came in again, and has heard only what was said since: all four lines as well
+            Expect(!chatIs(*p, teams(0, 2, 3, -1)).IsNull(), std::string("teams: each has their own, and who sits out has none") + (late ? ", on that phone too" : ""));
+            Expect(!until(*p, "state", [](const json::Value& v) { const json::Value* t = v.Get("teams"); return t && t->items.size() == 3 && N(t->items[1], "id") == 2 && N(t->items[2], "id") == 3 && N(t->items[2], "colour") == 1; }).IsNull(),
+                   "teams: by the ids in that phone's own state");
+        }
+        // Nothing new: nothing is sent again.
+        for (FakePhone* p : {&o, &eve->ph}) drained(*p);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+        Expect(chats(drained(o)) == 0 && chats(drained(eve->ph)) == 0, "teams: told once, and not over and over");
+        // Fewer teams than people: nobody's is known. Only that has changed, and it is told once.
+        play(three, threeOn, MentatFor("9:2", "ordering", 0, "[0,3]"));
+        Expect(!chatIs(o, teams(-99, -99, -99, -99)).IsNull(), "teams: fewer teams than people say nothing");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        Expect(chats(drained(o)) == 1, "teams: said once");
+        play(three, threeOn, MentatFor("9:3", "ordering", 0, "[0,2,3]"));
+        Expect(!chatIs(o, teams(0, 2, 3, -1)).IsNull(), "teams: known again");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        Expect(chats(drained(o)) == 1, "teams: the chat is told again when only they have changed, once");
+        // Yuri is sent away: Eve, who is after him, keeps her team. Whoever comes in now has none, and does not get his.
+        Expect(ask(o, "seat.remove", R"("seat":)" + std::to_string(yuriSeat)) == "ok", "teams: one is sent away");
+        for (FakePhone* p : {&o, &eve->ph, &sam->ph}) Expect(!chatIs(*p, teams(0, -1, 3, -1)).IsNull(), "teams: the one after him keeps hers, and he has none any more");
+        auto zoe = byCode();
+        const int zoeSeat = seatOf(zoe->ph);
+        Expect(says(zoe->ph, party1, "team-z") == "ok", "teams: somebody comes in during the match");
+        for (FakePhone* p : {&o, &eve->ph}) {
+            c = chatIs(*p, [&](const json::Value& v) { return teamOf(v, "team-z") != -98; });
+            Expect(!c.IsNull() && teamOf(c, "team-z") == -1 && teamOf(c, "team-e") == 3, "teams: and has none");
+        }
+        // Over.
+        play(menu, idle, menuState);
+        Expect(!chatIs(eve->ph, [&](const json::Value& v) { return teams(-99, -99, -99, -99)(v) && teamOf(v, "team-z") == -99; }).IsNull(), "teams: after the match there are none");
+        Expect(ask(o, "seat.remove", R"("seat":)" + std::to_string(zoeSeat)) == "ok" && !tableOf(sam->ph, isOpen).empty(), "teams: and the table is as it was");
+    }
 
     // It is not kept over a restart, in the middle of a start either.
     Expect(ask(o, "local.start", start) == "ok" && !tableOf(sam->ph, isStarting).empty(), "table: a start, and the helper goes");

@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,6 +42,8 @@ public:
         }
         in_ = std::move(now);
     }
+    // Who plays which team of the match that is on, by phone; whoever is not in it plays none. nullopt: no match, or not known.
+    void Teams(std::optional<std::map<uint64_t, int>> teams) { teams_ = std::move(teams); }
     bool On() const { return !table_.empty(); }
     // A name this helper has given a party's chat, perhaps an earlier one.
     bool Named(const std::string& table) const { return tables_.count(table) > 0; }
@@ -71,6 +74,10 @@ public:
             const auto at = std::find_if(in_.begin(), in_.end(), [&](const Seat& x) { return x.device == s.device; });
             i.from = own ? 0 : s.number;
             i.seat = at == in_.end() ? -1 : static_cast<int>(at - in_.begin());
+            if (teams_) {
+                const auto plays = at == in_.end() ? teams_->end() : teams_->find(at->phone);
+                i.team = plays == teams_->end() ? -1 : plays->second;
+            }
             if (const auto who = who_.find(s.device); !own && who != who_.end()) i.name = who->second.label;
             out.push_back(std::move(i));
         }
@@ -104,6 +111,7 @@ private:
     std::vector<Seat> in_;
     std::map<std::string, Who> who_;   // by device: everybody this table has had
     std::deque<Said> items_;
+    std::optional<std::map<uint64_t, int>> teams_;
     uint64_t n_ = 0;                   // through the helper's run
 };
 }  // namespace melange::launcher::phone

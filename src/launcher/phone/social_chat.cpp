@@ -107,6 +107,7 @@ std::string ChatMessage(const std::string& table, int peers, const std::deque<Ch
     for (const ChatItem& i : items) {
         jm::Obj o;
         o.UInt("n", i.n).Int("from", i.from).Int("seat", i.seat).Str("name", i.name).Str("k", i.k);
+        if (i.team != ChatItem::kNotSaid) o.Int("team", i.team);
         if (i.k == "line") o.Str("l", i.l);
         else o.Str("x", i.x);
         list.Raw(o.End());

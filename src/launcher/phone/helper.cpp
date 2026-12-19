@@ -1125,7 +1125,23 @@ private:
         }
     }
 
+    // Who plays which team of the match that is on, for the marks in the chat. The places in it are kept when somebody goes.
+    void TellTeams() {
+        std::optional<std::map<uint64_t, int>> out;
+        if (NewsFresh()) {
+            const std::vector<int> teams = owner_->brain->PhoneTeams(PlanOn() ? 1 + kept_.players.size() : 1);
+            if (!teams.empty()) {
+                out.emplace();
+                (*out)[owner_->id] = teams[0];
+                for (const auto& p : guests_)
+                    if (const int place = PlaceOf(*p); place > 0 && place < static_cast<int>(teams.size())) (*out)[p->id] = teams[static_cast<size_t>(place)];
+            }
+        }
+        chat_.Teams(std::move(out));
+    }
+
     void TendSeats(uint64_t now) {
+        TellTeams();
         OwnerChat();
         if (std::exchange(seatsNow_, false) || now - seatsAt_ >= kSeatsGapMs) SendSeats(false);
         for (size_t i = 0; i < guests_.size(); ++i) {

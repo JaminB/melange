@@ -199,6 +199,16 @@ void Brain::AskMentat() {
 }
 
 std::string Brain::Game() const { return !connected_ ? "closed" : inMatch_ ? "match" : "menu"; }
+std::vector<int> Brain::PhoneTeams(size_t people) const {
+    std::vector<int> out;
+    if (!InMatch() || slots_.size() < people) return out;
+    for (const std::string& slot : slots_) {
+        if (std::find(teamIds_.begin(), teamIds_.end(), slot) == teamIds_.end()) return {};
+        out.push_back(std::atoi(slot.c_str()));
+    }
+    return out;
+}
+
 bool Brain::Controller() const { return InMatch() && !team_.empty() && !mentatMissing_; }
 
 void Brain::SendStatus(bool force) {
@@ -237,6 +247,7 @@ void Brain::SetConnected(bool connected) {
         watch_ = false;
         seatMatch_.clear();
         slots_.clear();
+        teamIds_.clear();
         turn_.clear();
         turnMsg_.clear();
         optionsMsg_.clear();
@@ -294,6 +305,7 @@ void Brain::ClearMatch() {
     optionsReady_ = hasLevel_ = yours_ = mentatMissing_ = watch_ = false;
     seatMatch_.clear();
     slots_.clear();
+    teamIds_.clear();
     notified_.clear();   // the next match's turn keys can repeat this one's after a restart of the game
 }
 
@@ -327,9 +339,11 @@ void Brain::OnGameState(const json::Value& s) {
         return slots_.size() >= names_.size() && k < names_.size() && !names_[k].empty() ? names_[k] : Str(team, "name");
     };
     jm::Arr teams, worms;
+    teamIds_.clear();
     if (const json::Value* ts = s.Get("teams"); ts && ts->IsArray())
         for (const json::Value& t : ts->items)
-            if (t.IsObject())
+            if (t.IsObject()) {
+                teamIds_.push_back(NumJson(Num(t, "slot")));
                 teams.Raw(jm::Obj()
                               .Raw("id", NumJson(Num(t, "slot")))
                               .Str("name", called(t))
@@ -338,6 +352,7 @@ void Brain::OnGameState(const json::Value& s) {
                               .Bool("active", Flag(t, "active"))
                               .Bool("yours", !team_.empty() && NumJson(Num(t, "slot")) == team_)
                               .End());
+            }
     if (const json::Value* ws = s.Get("worms"); ws && ws->IsArray())
         for (const json::Value& w : ws->items) {
             if (!w.IsObject()) continue;

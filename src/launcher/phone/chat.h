@@ -15,6 +15,8 @@ constexpr size_t kChatRateCount = 5;
 struct ChatItem {                          // one line or text
     uint64_t n = 0;
     int from = 0, seat = -1;               // the sender's number, 0 for the phone's own; their place at the table
+    static constexpr int kNotSaid = -2;
+    int team = kNotSaid;                   // the team they play in the match that is on, -1 for none; kNotSaid is left out
     std::string name, k, l, x;
 };
 // Text as Table talk carries it: control characters and bidi controls removed, spaces trimmed. Ok, or why not.

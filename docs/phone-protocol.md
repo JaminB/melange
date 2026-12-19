@@ -928,12 +928,20 @@ from one sender.
 | Direction | Type | Fields |
 | --- | --- | --- |
 | phone to helper | `chat.send` | `id`, `table` (as the last `chat` named it), `k` (`line` or `text`), `l` or `x`. Acked: `ok`, `moved` (the helper is at another table now, or none), `nobody` (no peer), `rate` (this limit, or Steam's own when no packet could be sent), `too_long`, `bad_request` |
-| helper to phone | `chat` | `table` (the helper's name for this table, new and random for each, `""` for none), `peers` (how many), `items`: the last 30 of this table, oldest first, each `{"n","from","seat","name","k","l"\|"x"}` |
+| helper to phone | `chat` | `table` (the helper's name for this table, new and random for each, `""` for none), `peers` (how many), `items`: the last 30 of this table, oldest first, each `{"n","from","seat","name","team"?,"k","l"\|"x"}` |
 
 - `chat` is sent on `sync` and whenever it changes. `n` rises through the helper's run, so the phone can tell what it
   has shown; `from` is the friend's number of section 11, 0 for this player; `seat` is the sender's place at the
   table, the same on every PC (the host 0, then the others in the order of their Steam ids; it picks the seat
   token's shape and colour), -1 when not known.
+- `team`: the `id`, in the `state` of this same phone, of the team the sender plays in the match that is on; -1 for one who
+  plays none in it; left out when no match is on or it is not known. During a match the app marks what is said with the shape
+  and colour of that team, as on the map, and with a neutral, dashed mark for -1, never with those of `seat`. Left out, or an
+  `id` that is not in `state` (it may come just before or after it), the player's own lines have the team that `state` calls
+  `yours` and everybody else the neutral mark. Without a match the marks are those of `seat`.
+- **A known limit:** in a lobby's match `team` is always left out. Nothing the game tells the helper says which team belongs
+  to which member of the lobby, and names are not to be trusted for it (two can be equal, and they change). So friends have the
+  neutral mark there, beside their names.
 - `name` comes from the receiver's own records (the link's name), never from the packet.
 - Lines travel as ids, never as words: the receiving app draws its own words for the id, so a sender cannot put
   arbitrary words in the announcer's lettering. An unknown id is not shown.
@@ -1456,6 +1464,10 @@ relay sees sealed frames as ever. The switch `invites.set` has no say in it.
   items when somebody goes and the others move up; -1 for one who is not in any more.
 - **`name`**: the `label` they have **now**, also on what they said before; for one who has gone, the last they had. `""` for the owner, as in `table`:
   the app says "Host".
+- **`team`** (section 11): what the sender plays in the match that is on **now**, also on what was said before it. -1 for one who sits out, came
+  in during the match, or is not in any more. Somebody who goes leaves their place in the match empty, so the others keep their teams.
+  Left out while Mentat names fewer phone teams than there are people in the match, as that says nothing about who has which. `chat` is sent again when
+  only this has changed.
 - **Who speaks** is decided by the link a message came over. `from`, `name` and `seat` in a `chat.send` are passed over.
 - **The limit** of 5 in 10 s is each person's own, and leaving and coming back does not renew it.
 - **One chat at a time.** While the owner's game is in a lobby, or in that lobby's match, the owner's phone has the lobby's chat, and the party's is
