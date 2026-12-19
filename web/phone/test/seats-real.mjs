@@ -385,11 +385,14 @@ try {
   ann.gone = true;
   await until(() => zoe.last("seats"), "the new owner's list");
   plays.get(String(game.serial())).set(zoe, 0);
-  check("another phone: it starts with nobody, and nothing is left on the PC", zoe.last("seats").list.length === 0 && !existsSync(join(dataDir, "guests.bin")));
+  check("another phone: it starts with nobody", zoe.last("seats").list.length === 0);
 
   // -------- a party: one link, two who knock, one let in and one sent away
   await zoe.tap('[data-action="local-end"]');
   await zoe.tap('[data-action="confirm-end"]');
+  // Until then the places of the match are kept, so that the turns of those who are gone are passed on.
+  await until(() => !existsSync(join(dataDir, "guests.bin")), "the match's places to be forgotten");
+  check("another phone: with the match over nothing is left on the PC", true);
   await openParty(zoe);
   await zoe.see('[data-action="send-link"]:not([disabled])');
   await zoe.tap('[data-action="send-link"]');
