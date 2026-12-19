@@ -581,6 +581,16 @@ The rules for these runs: `--guards on,matchStarted` (add `allowKills` / `allowE
 needs it), a clean rules folder per run (`--ini Rules.Dir=Melange/rules-w32-<task>-<tag>`), shot labels prefixed
 `w32-<task>-`, and the match never reaches its results screen (the lease is released after the last check).
 
+### The 0.21 regression gate (gt-regression)
+
+Run on the release-0.21.0 head after every core merge; a fix to core re-runs it. The 0.20 reference build is `melange-wt-020/dist-va-w32-final`.
+
+- `lw-net-pair.mjs mixed` is N9: a 0.21 host with Landsraad 1.3 (`--build`, `--landsraad`) and a 0.20 joiner with Landsraad 1.2 (`--b20`, `--ls12`), Teams tab with two human teams and 8/5 worms; `ctl` plays the same set-up with both peers on 0.20. Pass: both desync PASS, the document hash is equal (b708a4946cbde51e), the start is not held (the 240 ms publish hold is ignored: the 0.20 control has it too).
+- `w32-local.mjs census --counts 4,4,4,4 [--t8check 1] [--mods id=dir,...]` plays a plain 4-team match and keeps the whole Melange.log (`<tag>-census.log`) for the hook census (`hookCensus`/`diffCensus` in mentat-lib.mjs); `--t8check 1` also checks `teams.t8` reports bytesFnv equal to vanillaFnv (the 4-team patch set is the exe's own bytes).
+- `w32-local.mjs replay-old --wsr <0.20 recording> --counts 4,4,4,4 --slots 16` replays another build's Wormsign recording (0 divergences; the recording's last tick differs on 0.20 itself).
+- Known flaky checks (they fail on 0.20 as well): `sandtide-clock --run net` `water-at-roundtime`, `clock-lines-identical`, `clock-debit-vs-probe` (timing at a turn edge); `w32-net-pair` `fired-turns` and `contentHash`; `lw-net-pair caldera`; the `w32-local` `rec` phase.
+- A pair or quad run waits for its lease with the longest lease timeout; `lw-net-quad` and `w32-net-quad` need the Landsraad version their header names (1.1 and 1.2), a newer `--landsraad` gives false FAILs.
+
 ## Mentat (AI teams)
 
 `scenarios/mentat-lib.mjs` (with `mentat-stats.mjs`) holds what the AI-team tests share; `scenarios/aiwatch.mjs`
@@ -593,10 +603,29 @@ field it cannot see on a build is null, with the reason in the row's `nulls`.
   with one solo lease per match. Each comma item is one worker; `A|B` takes whichever of the two is free. Run the same
   command again to resume: set-ups marked `done` in `<dir>/done.jsonl` are skipped. Do not list X: the menu route fails
   there (it boots to the title screen).
-- **Recordings**: a bench records into the instance's own `Melangeeplays-va` folder, with the retention limits raised,
+- **Recordings**: a bench records into the instance's own `Melange
+eplays-va` folder, with the retention limits raised,
   and moves each file to `runs/<lease>/recordings` with an `index.json`. The user's replay folder is never touched.
 - **Collectors**: `hookCensus` / `diffCensus` (installed hooks of a Melange.log) and `addressSpace` /
   `peersAddressSpace` (the free-memory lines).
+- **Arsenal matrix** (`scenarios/mentat-arsenal.mjs`, gt-arsenal): `matrix <a,b> [passes]` plays every panel item of
+  `docs/re/arsenal.json` at two Mentat levels with forced turns (`MENTAT_TEST.exec{weapon=...}`) on a solo lease until each
+  has two effects read from the log (Surrender one; `SKIP=item,...` leaves items out, `SURRK=1` makes the second level's
+  team surrender). `analyze <run dirs>` classifies the saved logs again, `bars <run dirs>` gives God's quality bars, and
+  `net <tag>` plays 8 turns of each single-item family on a LocalNet pair with both owners, then `pt desync`. A `pt desync`
+  `noBundle` FAIL can be a false positive: it matches `desync-*-p<pid>-*.zip` files in the user's replay folder by process id,
+  and a pid is reused.
+- **Pair runs** (`scenarios/mentat-netpair.mjs`, gt-net-pair): `run <phase> <tag>` plays one LocalNet pair match through Landsraad 1.3's
+  roster (the joiner asks, the host approves, or the host adds its own) with Kindjal on, the humans firing one shot a turn
+  (`pt turn fire`), then `pt desync`. Phases: `base` (no AI: the frame-time and pause baseline), `n1` (one Mentat, `LEVEL=1..6`),
+  `n2` (two allied Mentats, `LEVELS=a,b`), `n3` (the owner's raw posts, keys, mouse and panel during its AI turns, recorded),
+  `n10` (n2 with Kanly, Holo and CHOAM on), `n11` (the owner's Mentat silent for its AI turns `FALL=2,5`: the stock clone plays),
+  `gate` (`GATE=a|b|c`: a 0.20 joiner, a joiner without Mentat, a joiner with another Mentat version; the start must be held).
+  `UNFOCUS=1` puts another window over the owner. `stage` builds the test mod set (the Mentat copy has its range lowered while the
+  0.21 build reports 0.20.0). The test mod `va-frametime` (generated) logs the wall time between frames per phase (`ownai` = a
+  turn of an AI team this machine plays) and every frame over 150 ms with its turn; `analyze <dir>` gives frame percentiles,
+  the planning-window split of big frames, `[watch]` throttle pauses, `[pilot] lock:` drops, fallback lines and the `melange.turn`
+  flags (`mine`, `ai`, `pilot`). Run one pair run at a time: a second game launch on the box stalls the others for seconds.
 
 ## Reference runs
 

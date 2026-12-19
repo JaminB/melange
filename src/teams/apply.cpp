@@ -316,7 +316,9 @@ RosterOptions RosterModes() {
             jlog::Rec("teams", jlog::Level::Error, "cputest_ignored").Str("key", key).Bool("online", o.online);
         }
     }
-    if (o.only) {
+    // StartAlly also works online (with [Testing] Enabled=1), but only when every machine has the same value: the first
+    // turn's alliance is part of the match set-up (fix-first-turn's LocalNet pair, a computer team's untouched turn 1).
+    if (o.only || (o.online && TestingOn())) {
         o.start = config::GetInt("CpuTest", "StartAlly", -1);
         if (o.start >= 0) LOG_WARN("[teams] ai: [CpuTest] StartAlly=%d (test only): that alliance plays first", o.start);
     }

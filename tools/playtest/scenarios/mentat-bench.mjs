@@ -7,6 +7,9 @@
 //   node mentat-bench.mjs --catalogue <cat.json> --out <dir> [--insts W,A|B|D] [--build <dist>] [--agent id]
 //   (--insts: one worker per comma item; an item "A|B|D" leases whichever of them is free first)
 //                         [--worktree <core worktree of the build>] [--max-matches n] [--retries 2] [--minutes 25] [--record 1|0]
+//                         [--nudge 1|0] (default 1: one automation key shortly after turn 1 starts; the unfocused game's input service
+//                         held a stale pause flag until the first input (fixed in core 0.21, docs/re/pilot-input.md); --nudge 0 or a set-up's
+//                         "nudge": false tests the untouched first turn)
 //                         [--yield 10] (seconds left free between two matches, so a waiting task gets the instance)
 //
 // Catalogue (JSON): {"id": "...", "defaults": {...}, "setups": [{"id": "s01", "starter": "quick-aiprobe",
@@ -161,7 +164,7 @@ async function runMatch(setup, inst, ctx) {
     // the cap: 3 minutes before the lease's deadline (deploy, launch and boot take 2-8 minutes on a loaded box)
     const deadline = Date.parse(L.findLease(cfg, { id: lease })?.deadline || "") || Date.now() + (setup.minutes || ctx.minutes) * 60000;
     const t0 = Date.now(), capMs = Math.max(60000, deadline - 3 * 60000 - t0);
-    let last = null, decidedAt = null, endedBy = null, mark = null, markAt = Date.now();
+    let nudged = false, last = null, decidedAt = null, endedBy = null, mark = null, markAt = Date.now();
     for (;;) {
       if (!L.findLease(cfg, { id: lease })) { endedBy = "lease-ended"; break; }
       const p = await probe(lease, inst);
@@ -172,6 +175,12 @@ async function runMatch(setup, inst, ctx) {
         if (setup.starter === "level" && Array.isArray(p.alive) && p.alive.filter((n) => n > 0).length <= 1) { // HoldEnd: it stands still there
           decidedAt ??= Date.now();
           if (Date.now() - decidedAt > 15000) { endedBy = "decided"; break; }
+        }
+        if (!nudged && p.turn === 1 && p.phase === "play" && (setup.nudge ?? ctx.nudge) !== false) { // one key, so the first turn does not depend on the engine's stale pause flag
+          nudged = true;
+          await sleep(2000);
+          await pt(["keys", "--lease", lease, "--inst", inst, "--seq", "key LSHIFT"], { timeoutSec: 60, quiet: true });
+          rec.nudged = true;
         }
         if (setup.stopAtSuddenDeath && p.sudden) { endedBy = "sudden-death"; break; }
         if (p.localTurn && !p.ai && p.phase === "play") await pt(["turn", "end", "--lease", lease, "--inst", inst, "--via", "match"], { timeoutSec: 60, quiet: true });
@@ -234,12 +243,12 @@ async function runMatch(setup, inst, ctx) {
   return rec;
 }
 
-export async function runBench({ catalogue, out, insts = ["W"], build, agent = "mentat-bench", maxMatches = Infinity, retries = 2, minutes = 25, maxTurns = 60, record = true, yieldSec = 10, waitSec = M.LEASE_WAIT_SEC, worktree = null, probeMod = `${DESK}/melange-private-mentat-harness/testmods/va-probe` } = {}) {
+export async function runBench({ catalogue, out, insts = ["W"], build, agent = "mentat-bench", maxMatches = Infinity, retries = 2, minutes = 25, maxTurns = 60, record = true, yieldSec = 10, waitSec = M.LEASE_WAIT_SEC, worktree = null, nudge = true, probeMod = `${DESK}/melange-private-mentat-harness/testmods/va-probe` } = {}) {
   const cat = JSON.parse(fs.readFileSync(catalogue, "utf8"));
   const setups = cat.setups.map((s) => ({ ...(cat.defaults || {}), ...s }));
   fs.mkdirSync(out, { recursive: true });
   const doneFile = `${out}/done.jsonl`;
-  const ctx = { out, agent, build, worktree, minutes, maxTurns, record, waitSec, probeMod, catId: cat.id || path.basename(catalogue, ".json") };
+  const ctx = { out, agent, build, worktree, minutes, maxTurns, record, waitSec, nudge, probeMod, catId: cat.id || path.basename(catalogue, ".json") };
   let started = 0;
   const queue = pending(setups, readDone(doneFile), retries);
   log(`bench ${ctx.catId}: ${setups.length} set-ups, ${queue.length} to run on ${insts.join(",")}`);
@@ -271,7 +280,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
     build: opt("build", `${DESK}/melange-wt-aiprobe/dist-va-aiprobe`), agent: opt("agent", "mentat-bench"),
     maxMatches: Number(opt("max-matches", Infinity)), retries: Number(opt("retries", 2)), minutes: Number(opt("minutes", 25)),
     maxTurns: Number(opt("max-turns", 60)), record: opt("record", "1") !== "0", yieldSec: Number(opt("yield", 10)), waitSec: Math.max(3600, Number(opt("wait", 3600))),
-    worktree: opt("worktree", `${DESK}/melange-wt-aiprobe`),
+    worktree: opt("worktree", `${DESK}/melange-wt-aiprobe`), nudge: opt("nudge", "1") !== "0",
     probeMod: opt("probe", `${DESK}/melange-private-mentat-harness/testmods/va-probe`),
   });
   console.log(JSON.stringify(r));

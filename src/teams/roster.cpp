@@ -253,7 +253,7 @@ RosterResult ComposeRoster(const InitImage& in, const RosterSpec& spec, const Ro
         r.worms[r.img.n] = 0;
         for (int k = 0; k < r.humans; ++k) r.img.t[k].num[kInAlly] = before.t[k].num[kInAlly];
     }
-    if (only && o.start >= 0 && o.start < 4) r.img.allyToStart = o.start;
+    if ((only || o.online) && o.start >= 0 && o.start < 4) r.img.allyToStart = o.start;
     if (order) FixAllyTeams(&r.img);
     // Seats last: up to here their owners' teams were players' teams like any other.
     for (size_t k = 0; k < spec.ai.size(); ++k) {
