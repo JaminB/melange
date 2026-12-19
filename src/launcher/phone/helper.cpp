@@ -17,6 +17,7 @@
 #include "launcher/phone/game_thread.h"
 #include "launcher/phone/log.h"
 #include "launcher/phone/names.h"
+#include "launcher/phone/party_chat.h"
 #include "launcher/phone/phone_link.h"
 #include "launcher/phone/puzzles.h"
 #include "launcher/phone/relay.h"
@@ -44,7 +45,7 @@ constexpr uint64_t kNameGapMs = 2000, kSyncGapMs = 1000, kSeatsGapMs = 400, kGue
 constexpr int kDoorReturns = 5;
 
 struct Event {
-    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done, Social, StartGame, Local, Players, Table } kind;
+    enum class Kind { Relay, Game, GameClosed, Direct, Video, Done, Social, StartGame, Local, Players, Table, Lobby } kind;
     Relay::Event relay{};
     DirectPeer::Event direct{};
     VideoSource::Event video{};
@@ -53,7 +54,7 @@ struct Event {
     std::string channel;
     json::Value data;
     LocalNews local{};
-    bool started = false;   // Players
+    bool started = false;   // Players; Lobby: in one
     std::vector<int> seats{};
     TableNews table{};
 };
@@ -183,6 +184,7 @@ class Helper {
         int wish = -1;           // the card they would like, of the deal that is on the table
         std::string tableTold;   // the last `table`
         uint64_t tableAt = 0;
+        std::string chatTold;    // the last `chat` of the party
         std::shared_ptr<int> alive = std::make_shared<int>(0);   // the game thread's answers for a brain that has gone are dropped
     };
 
@@ -243,6 +245,11 @@ public:
         io.table = [this](const TableNews& n) {
             Event e{Event::Kind::Table};
             e.table = n;
+            queue_.Push(std::move(e));
+        };
+        io.lobby = [this](bool in) {
+            Event e{Event::Kind::Lobby};
+            e.started = in;
             queue_.Push(std::move(e));
         };
         social_ = std::make_unique<SocialThread>(std::move(io), c.dataDir, c.social, c.tickMs);
@@ -358,6 +365,7 @@ private:
         p->brain->SetSeatCommand([this, p](const std::string& type, const json::Value& m) {
             return p->guest ? GuestCommand(*p, type, m) : OwnerCommand(type, m);
         });
+        p->brain->SetChatCommand([this, p](const json::Value& m) { return ChatCommand(*p, m); });
         PhoneLink::Hooks h;
         h.relayEvent = [this, id = p->id](uint64_t gen, Relay::Event ev) {
             Event e{Event::Kind::Relay};
@@ -373,7 +381,7 @@ private:
             e.direct = std::move(ev);
             queue_.Push(std::move(e));
         };
-        h.hello = [p] { p->told.clear(); };   // `guest` comes first again
+        h.hello = [p] { p->told.clear(), p->chatTold.clear(); };   // `guest` comes first again
         h.app = [this, p](const std::string& m) { OnApp(*p, m); };
         h.video = [this, p](bool on) {
             if (!p->gone && !p->waiting) video_.Want(p->id, *p->link, p->guest, on);
@@ -889,6 +897,11 @@ private:
                         if (!x->gone && x != p && !x->label.empty()) taken.push_back(x->label);
                 p->label = names::Distinct(p->name, kNameChars, taken);
             }
+        // Whoever comes, goes or is called otherwise passes here.
+        std::vector<PartyChat::Person> people{{owner_->id, Own().keys.device, {}}};
+        for (const auto& p : guests_)
+            if (!p->gone) people.push_back({p->id, p->link->keys.device, p->label});
+        chat_.People(people);
     }
     static void TakeName(Phone& p, const Guest& g) {
         p.name = names::Clean(g.name, kNameChars);
@@ -1035,8 +1048,9 @@ private:
             starting_ = n.cards.empty() ? TableCard{} : n.cards.front();
             return;
         }
+        // The computer's teams follow from who is there: another number of them makes no other cards, and the wishes stay.
         const bool same = std::equal(n.cards.begin(), n.cards.end(), deal_.cards.begin(), deal_.cards.end(), [](const TableCard& a, const TableCard& b) {
-            return a.map == b.map && a.mode == b.mode && a.worms == b.worms && a.opponents == b.opponents;
+            return a.map == b.map && a.mode == b.mode && a.worms == b.worms;
         });
         deal_ = n;
         if (same) return;
@@ -1081,7 +1095,38 @@ private:
         p.tableTold = std::move(msg);
     }
 
+    // ---------------------------------------------------------------- the party's chat (protocol section 15)
+
+    // One chat at a time: with the game in a lobby the owner has that one, and the party's waits.
+    bool ChatOn() const { return chat_.On() && !inLobby_; }
+
+    std::string ChatCommand(Phone& p, const json::Value& m) {
+        if (p.gone || p.waiting) return "not_allowed";
+        const json::Value* table = m.Get("table");
+        // The owner has another chat as well: what does not say for which it is, or is for one that is not on, is not said.
+        if (!p.guest && (!ChatOn() || !table || !table->IsString() || table->string.empty())) return "moved";
+        return ChatOn() ? chat_.Send(p.id, m, Now()) : "nobody";
+    }
+    void SendChat(Phone& p) {
+        if (p.gone || p.waiting || !p.link->Here()) return;
+        std::string msg = ChatOn() ? chat_.Message(p.id) : ChatMessage({}, 0, {});
+        if (msg == p.chatTold) return;
+        p.link->Send(msg);
+        p.chatTold = std::move(msg);
+    }
+    // The owner's phone has the party's chat, or the one of the social thread again.
+    void OwnerChat() {
+        if (ChatOn()) {
+            ownerHasParty_ = true;
+            SendChat(*owner_);
+        } else if (std::exchange(ownerHasParty_, false)) {
+            owner_->chatTold.clear();
+            Own().Send(lobbyChat_.empty() ? ChatMessage({}, 0, {}) : lobbyChat_);
+        }
+    }
+
     void TendSeats(uint64_t now) {
+        OwnerChat();
         if (std::exchange(seatsNow_, false) || now - seatsAt_ >= kSeatsGapMs) SendSeats(false);
         for (size_t i = 0; i < guests_.size(); ++i) {
             Phone& p = *guests_[i];
@@ -1089,6 +1134,7 @@ private:
             if (p.syncDue && now - p.syncedAt >= kSyncGapMs) SyncGuest(p, now);
             SendGuest(p, false);
             SendTable(p, now);
+            SendChat(p);
             if (p.fed) continue;
             p.fed = true;
             p.brain->SetProblem(problem_);
@@ -1217,6 +1263,10 @@ private:
             socialHere_ = here;
             social_->Post([here](Social& s) { s.SetPhoneHere(here); });
         }
+        if (const bool in = GuestCount() > 0; in != guestsIn_) {
+            guestsIn_ = in;
+            social_->Post([in](Social& s) { s.SetGuestsIn(in); });
+        }
         const bool play = GuestCount() > 0 && owner_->brain->InMatch();
         if (play != guestsPlay_) {
             guestsPlay_ = play;
@@ -1232,6 +1282,8 @@ private:
         SendGuest(p, true);   // first: it says whose screens the app shows
         p.tableTold.clear();
         SendTable(p, now);    // or a moment later (TendSeats)
+        p.chatTold.clear();
+        SendChat(p);
         if (!p.waiting) p.brain->OnPhone(R"({"type":"sync"})");
     }
 
@@ -1251,6 +1303,13 @@ private:
             else SyncGuest(p, now);
             return;
         }
+        if (type == "chat.send") {
+            const json::Value* table = m.Get("table");
+            const std::string name = table && table->IsString() ? table->string : std::string();
+            // By its name alone: a party's never gets to the social thread, which would send it to Steam.
+            if (name.empty() ? chat_.On() : chat_.Named(name)) return p.brain->OnPhone(message);
+        }
+        if (type == "sync") p.chatTold.clear();
         if (Social::Handles(type) || type == "sync")
             social_->Post([message, party = type == "local.start" ? PartyOf(m) : Party{}](Social& s) { s.OnPhone(message, party); });
         if (!Social::Handles(type)) p.brain->OnPhone(message);
@@ -1286,7 +1345,15 @@ private:
                 SetConnected(false);
                 break;
             case Event::Kind::Social:
+                if (e.channel.rfind(R"({"type":"chat",)", 0) == 0) {
+                    lobbyChat_ = e.channel;
+                    if (ChatOn()) break;   // the party's is the one the phone has
+                }
                 Own().Send(e.channel);
+                break;
+            case Event::Kind::Lobby:
+                inLobby_ = e.started;
+                OwnerChat();   // before anything of the other one
                 break;
             case Event::Kind::Local:
                 OnNews(e.local);
@@ -1491,7 +1558,11 @@ private:
     uint64_t seatsAt_ = 0, guestsLineAt_ = 0, saveAt_ = 0;   // saveAt_: guests.bin is written then, 0: it is up to date
     bool seatsNow_ = false;
 
-    bool socialHere_ = false, guestsPlay_ = false;
+    bool socialHere_ = false, guestsPlay_ = false, guestsIn_ = false;
+    PartyChat chat_;
+    bool inLobby_ = false;         // the game is, or in its match
+    bool ownerHasParty_ = false;   // the last `chat` the owner's phone was sent is the party's
+    std::string lobbyChat_;        // the last one of the social thread
     bool startWanted_ = false;   // by the social thread: told when it fails
     uint64_t powerNext_ = 0;
     bool have_ = false, running_ = true, justPaired_ = false, restartNeeded_ = false;

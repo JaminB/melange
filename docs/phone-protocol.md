@@ -1418,7 +1418,9 @@ second at most:
   like, -1 for none.
 - `deal`, `pick` and who sits out are what the owner's phone said last with `table.deal`. `map` and `mode` are **titles** here,
   the PC's own, `""` for a surprise map and the standard kind; the computer's strength is not said. `n` counts the deals: it
-  changes with the cards, and then nobody has a wish any more. A new `pick` or `out` with the same cards is no new deal.
+  changes with the cards, and then nobody has a wish any more. The same cards in the same
+  order are no new deal, whatever else is new: `pick`, `out`, or the `opponents` of a card, which change when somebody comes or goes.
+  `n` and the wishes stay then, and a wish that was on its way counts. Another `map`, `mode`, `worms`, number of cards or order is a new deal.
 - `state` is `starting` from an accepted `local.start` until its match is on or the start has failed, else `open`. `match` goes
   with `starting` and says what is being started, whether it was one of the cards or not.
 - `party` is there while a door is open, so that a guest can bring somebody.

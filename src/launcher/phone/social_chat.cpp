@@ -11,8 +11,6 @@ namespace jm = melange::jsonmini;
 namespace {
 const std::string kChatAad = "melange-chat-v1|";
 constexpr size_t kMaxCard = 1000;          // friends.send
-constexpr uint64_t kRateMs = 10000;        // at most kRateCount messages from one sender in this long
-constexpr size_t kRateCount = 5;
 constexpr uint64_t kAnswerGapMs = 5000;    // one answer to a friend's hi in this long
 constexpr uint64_t kHiAgainMs = 15000;     // a hi not answered is sent again this much later
 constexpr int kHiTries = 4;                // this many times in all (a friend whose Melange has no Table talk)
@@ -93,6 +91,29 @@ ChatTextIs CleanChatText(const std::string& in, std::string* out) {
     return ChatTextIs::Ok;
 }
 
+std::string ReadChat(const json::Value& m, ChatItem* out) {
+    out->k = Str(m, "k", 8);
+    if (out->k == "line") {
+        out->l = Str(m, "l", 24);
+        return LineId(out->l) ? "" : "bad_request";
+    }
+    if (out->k != "text") return "bad_request";
+    const ChatTextIs is = CleanChatText(Str(m, "x", 4096), &out->x);
+    return is == ChatTextIs::Ok ? "" : is == ChatTextIs::TooLong ? "too_long" : "bad_request";
+}
+
+std::string ChatMessage(const std::string& table, int peers, const std::deque<ChatItem>& items) {
+    jm::Arr list;
+    for (const ChatItem& i : items) {
+        jm::Obj o;
+        o.UInt("n", i.n).Int("from", i.from).Int("seat", i.seat).Str("name", i.name).Str("k", i.k);
+        if (i.k == "line") o.Str("l", i.l);
+        else o.Str("x", i.x);
+        list.Raw(o.End());
+    }
+    return jm::Obj().Str("type", "chat").Str("table", table).Int("peers", peers).Raw("items", list.End()).End();
+}
+
 // The same on every PC at the table, as each lists its own player first: the host 0, then the others in the order of
 // their ids.
 int Social::Seat(const std::string& sid) const {
@@ -111,17 +132,13 @@ int Social::Seat(const std::string& sid) const {
 bool Social::ChatPeer(const Friend& f) const { return f.Linked() && chatPeers_.count(f.sid) && Seat(f.sid) >= 0; }
 
 bool Social::ChatRate(const std::string& who) {
-    const uint64_t now = Now();
-    auto& times = chatRate_[who];
-    while (!times.empty() && now - times.front() >= kRateMs) times.pop_front();
     // Received ones get one more: packets sent just over 10 s apart can arrive just under.
-    if (times.size() >= kRateCount + (who.empty() ? 0 : 1)) return false;
-    times.push_back(now);
-    return true;
+    return chatRate_[who].Take(Now(), kChatRateCount + (who.empty() ? 0 : 1));
 }
 
-void Social::ChatAdd(int from, int seat, const std::string& name, const std::string& k, const std::string& l, const std::string& x) {
-    chatItems_.push_back({++chatN_, from, seat, name, k, l, x});
+void Social::ChatAdd(int from, int seat, const std::string& name, ChatItem said) {
+    said.n = ++chatN_, said.from = from, said.seat = seat, said.name = name;
+    chatItems_.push_back(std::move(said));
     while (chatItems_.size() > kChatItems) chatItems_.pop_front();
 }
 
@@ -166,15 +183,8 @@ void Social::OnChat(const std::string& from, const json::Value& c) {
     const uint64_t n = static_cast<uint64_t>(nv->number);
     auto& seen = chatIn_[from];
     if (seen.count(sid) && n <= seen[sid]) return;   // a replay
-    std::string l, x;
-    if (k == "line") {
-        l = Str(m, "l", 24);
-        if (!LineId(l)) return;
-    } else if (k == "text") {
-        if (CleanChatText(Str(m, "x", 4 * kChatBytes), &x) != ChatTextIs::Ok) return;
-    } else if (k != "hi") {
-        return;
-    }
+    ChatItem said;
+    if (k != "hi" && !ReadChat(m, &said).empty()) return;
     if (k != "hi" && !ChatRate(from)) return;
     if (!seen.count(sid) && seen.size() >= 16)   // the helper restarted many times: forget its oldest run
         seen.erase(std::min_element(seen.begin(), seen.end(), [](const auto& a, const auto& b) { return a.second < b.second; }));
@@ -189,24 +199,14 @@ void Social::OnChat(const std::string& from, const json::Value& c) {
             SendChat(*f, "hi", {}, {}, true);
         }
     } else {
-        ChatAdd(f->id, Seat(from), f->name, k, l, x);
+        ChatAdd(f->id, Seat(from), f->name, std::move(said));
     }
     PublishChat(false);
 }
 
 std::string Social::ChatSend(const json::Value& m) {
-    const std::string k = Str(m, "k", 8);
-    std::string l, x;
-    if (k == "line") {
-        l = Str(m, "l", 24);
-        if (!LineId(l)) return "bad_request";
-    } else if (k == "text") {
-        const ChatTextIs is = CleanChatText(Str(m, "x", 4096), &x);
-        if (is == ChatTextIs::TooLong) return "too_long";
-        if (is != ChatTextIs::Ok) return "bad_request";
-    } else {
-        return "bad_request";
-    }
+    ChatItem said;
+    if (const std::string code = ReadChat(m, &said); !code.empty()) return code;
     // Said at another table (the phone was away while the player moved on): not said at this one.
     if (const std::string table = Str(m, "table", 64); !table.empty() && table != TableName()) return "moved";
     std::vector<const Friend*> to;
@@ -216,12 +216,12 @@ std::string Social::ChatSend(const json::Value& m) {
     if (to.empty()) return "nobody";
     if (!ChatRate("")) return "rate";
     int sent = 0;
-    for (const Friend* f : to) sent += SendChat(*f, k.c_str(), l, x, false);
+    for (const Friend* f : to) sent += SendChat(*f, said.k.c_str(), said.l, said.x, false);
     if (!sent) return "rate";   // Steam's own limit (4 at once, then one in 2 s), or it could not send
     int self = -1;
     for (const Member& mb : members_)
         if (mb.self) self = Seat(mb.sid);
-    ChatAdd(0, self, {}, k, l, x);
+    ChatAdd(0, self, {}, std::move(said));
     return "ok";
 }
 
@@ -252,19 +252,14 @@ void Social::ChatTick() {
 }
 
 void Social::PublishChat(bool force) {
+    if (const bool in = InLobby() || AtTable(); in != lobbyTold_) {
+        lobbyTold_ = in;
+        if (io_.lobby) io_.lobby(in);
+    }
     int peers = 0;
     if (on_ && AtTable())
         for (const Friend& f : friends_) peers += ChatPeer(f);
-    jm::Arr items;
-    for (const ChatItem& i : chatItems_) {
-        jm::Obj o;
-        o.UInt("n", i.n).Int("from", i.from).Int("seat", i.seat).Str("name", i.name).Str("k", i.k);
-        if (i.k == "line") o.Str("l", i.l);
-        else o.Str("x", i.x);
-        items.Raw(o.End());
-    }
-    const std::string table = TableName();
-    const std::string chat = jm::Obj().Str("type", "chat").Str("table", table).Int("peers", peers).Raw("items", items.End()).End();
+    const std::string chat = ChatMessage(TableName(), peers, chatItems_);
     if (force || chat != chatMsg_) {
         chatMsg_ = chat;
         io_.phone(chat);
