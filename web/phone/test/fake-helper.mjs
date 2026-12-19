@@ -405,7 +405,7 @@ export async function startTable({ relay, appUrl, log = () => {}, actMs = 1200, 
       if (inLobby()) ack(false, "nobody"); else chatSend(OWNER, m, ack);
     }
     else if (m.type === "seat.invite") {
-      if (m.id !== asked) { asked = m.id; setTimeout(() => void open(ack), t.slowMs); }   // sent again until it is acked: one code for each ask
+      if (m.id !== asked) { asked = m.id; setTimeout(async () => { await t.held; void open(ack); }, t.slowMs); }   // sent again until it is acked: one code for each ask
     }
     else if (m.type === "seat.cancel") { cancel(); ack(true); t.owner.push(seats()); }
     else if (m.type === "seat.remove") {

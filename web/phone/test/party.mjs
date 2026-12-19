@@ -104,11 +104,14 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
         c.width = c.height = 480;
         const x = c.getContext("2d");
         x.drawImage(img, 0, 0, 480, 480);
-        ok([...x.getImageData(0, 0, 480, 480).data]);
+        // As one string: a list of a million numbers holds up this whole process, and every other scene in it, for a second.
+        const data = x.getImageData(0, 0, 480, 480).data, parts = [];
+        for (let i = 0; i < data.length; i += 8192) parts.push(String.fromCharCode(...data.subarray(i, i + 8192)));
+        ok(btoa(parts.join("")));
       };
       img.src = `data:image/svg+xml,${encodeURIComponent(svg.outerHTML)}`;
     }), within);
-    return jsQR(new Uint8ClampedArray(pixels), 480, 480)?.data ?? "";
+    return jsQR(new Uint8ClampedArray(Buffer.from(pixels, "base64")), 480, 480)?.data ?? "";
   };
   const knock = (t, name, patch = {}) => {
     const g = ghost(name, patch);
@@ -509,6 +512,7 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
     await until(() => ann.evaluate(() => !!document.querySelector('[data-screen="party"]')), "the party");
     check("door: no card in the first seconds without a name", !(await ann.has("[data-knock]")));
     await ann.evaluate(() => { window.later = 21_000; });
+    t.tell();   // the page's own timer still has the real 20 s to go
     await ann.see("[data-knock]");
     check("door: after a while there is, without one", /Somebody is at the door!/.test(await ann.text("[data-knock]")));
     await ann.shot("21-knock-without-a-name");
@@ -556,12 +560,14 @@ export async function partyTests({ browser, relay, dist, shots, chatShots = shot
   // ---------------------------------------------------------------- what can go wrong with the code and the link
   const trouble = () => scene("trouble", async (now) => {
     const t = await table();
-    t.slowMs = 1500;
+    let code;
+    t.held = new Promise((r) => (code = r));   // it comes when it has been seen that it is awaited
     const ann = now(await party(t));
     await ann.see('[data-code="coming"]');
     check("code: while it is fetched", /Getting a code…/.test(await ann.text(".code-box")));
     await ann.shot("25-getting-a-code");
-    t.slowMs = 0;
+    t.held = null;
+    code();
     await ann.see(".small-code .qr");
     const push = t.owner.push;
     const twist = (change) => { t.owner.push = (m) => push(m.type === "seats" ? change(m) : m); t.tell(); };
