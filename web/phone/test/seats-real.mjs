@@ -11,6 +11,7 @@ import { chromium } from "playwright-core";
 import { startRelay } from "../../../relay/test/start.mjs";
 import { serve } from "./fake-helper.mjs";
 import { startFakeOasis } from "./fake-oasis.mjs";
+import { tapChannel } from "./frames.mjs";
 
 const [dist, port, exe, shots = "web/phone/test/out/seats-real"] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -64,19 +65,8 @@ const stopHelper = async () => {
 
 // ---------------------------------------------------------------- the phones
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
-/** Keeps what the page decrypts, and lets the test put its own words in place of the app's next ping: what a changed
- *  app could send over that phone's link, with that phone's keys. */
-const tapChannel = () => {
-  if (!crypto.subtle) return;   // about:blank
-  const s = crypto.subtle, decrypt = s.decrypt.bind(s), encrypt = s.encrypt.bind(s);
-  const ours = (a) => a?.additionalData?.length === 1 && a.additionalData[0] === 2;   // the secure channel's frames
-  window.__say = [];
-  s.decrypt = async (a, k, d) => {
-    const plain = await decrypt(a, k, d);
-    if (ours(a)) window.__frame(new TextDecoder().decode(plain));
-    return plain;
-  };
-  s.encrypt = (a, k, d) => encrypt(a, k, ours(a) && window.__say.length && new TextDecoder().decode(d).startsWith('{"type":"ping"') ? new TextEncoder().encode(window.__say.shift()) : d);
+/** Beside tapChannel: what is shared. */
+const keepShared = () => {
   window.shared = [];
   navigator.share = async (what) => void window.shared.push(what);
 };
@@ -87,6 +77,7 @@ async function newPhone(who, url) {
   const p = { who, context, frames: [], team: null, gone: false };
   await context.exposeFunction("__frame", (text) => void p.frames.push(JSON.parse(text)));
   await context.addInitScript(tapChannel);
+  await context.addInitScript(keepShared);
   const page = (p.page = await context.newPage());
   page.on("pageerror", (e) => errors.push(`${who}: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error") errors.push(`${who}: ${m.text()}`); });
@@ -432,12 +423,7 @@ try {
   leo.gone = true;
 
   // -------- the table, and the code on the host's phone beside the one for the PC's own screen
-  // Who comes in may change how many opponents the cards have, and then they are dealt again: the tap is for what lies there then.
-  const dealt = async () => {
-    for (let n = null, at = 0; n === null || Date.now() - at < 1200; await sleep(100)) { const t = kim.last("table"); if (t && t.n !== n && t.deal.length) [n, at] = [t.n, Date.now()]; }
-  };
   const likes = async () => {
-    await dealt();
     await kim.see('[data-action="wish-1"]');
     await kim.tap('[data-action="wish-1"]');
     await zoe.see('[data-action="wish-1"] .way-votes[data-votes="1"]');
@@ -476,6 +462,7 @@ try {
   await leo.tap('[data-action="join-yes"]');
   await leo.see('[data-screen="door"][data-state="no"]', 60_000);
   check("restart: who was sent away stays away", zoe.last("seats").party.knocks.length === 0 && zoe.last("seats").list.length === 1);
+  check("restart: the table takes wishes again", await likes());
 
   // -------- they talk: the host and two guests, with somebody at the door
   const TALK = '[data-card="table-talk"]';
@@ -490,6 +477,8 @@ try {
   await zoe.see(TALK);
   await write(zoe, "only Kim is here");
   await heard(kim, "Host", "only Kim is here");
+  const wishes = () => { const me = kim.last("table").people.find((x) => x.you), s = zoe.last("seats").list.find((x) => x.label === "Kim"); return [kim.last("table").n, me.wish, me.ready, s.wish, s.ready].join(" "); };
+  const dealWas = kim.last("table").n;
   const nia = await add("Nia", await invite(zoe));
   await nia.see('[data-screen="name"]');
   await nia.page.locator(".name-input").fill("Nia");
@@ -502,6 +491,10 @@ try {
   await olaf.tap('[data-action="name-ok"]');
   await olaf.see('[data-screen="door"][data-state="waiting"]');
   await until(() => [zoe, kim, nia].every((p) => p.last("chat")?.peers === 2) && zoe.last("seats").list.some((s) => s.label === "Nia"), "three in the chat");
+  await until(() => kim.last("table").people.length === 3 && nia.last("table")?.deal.length === 3, "the table with Nia at it");
+  await sleep(1500);   // for what the host's phone makes of it
+  check("table: somebody else comes in: the same deal, and Kim's wish and Ready stay", wishes() === `${dealWas} 1 true 1 true` && nia.last("table").n === dealWas && (await kim.has('[data-action="wish-1"][aria-pressed="true"]'))
+    && (await zoe.has('[data-action="wish-1"] .way-votes[data-votes="1"]')), `${dealWas}: ${wishes()}`);
   check("chat: who comes in later is told nothing from before", !nia.frames.some((m) => m.type === "chat" && m.items.length) && !(await nia.has(`${TALK} li`)));
   await write(zoe, "welcome both");
   for (const p of [kim, nia]) await heard(p, "Host", "welcome both");
@@ -548,7 +541,7 @@ try {
   await zoe.tap('[data-knock] [data-action="not-them"]:not([disabled])');
   await olaf.see('[data-screen="visit-over"]');
   olaf.gone = true;
-  check("restart: the table takes wishes again", await likes());
+  check("table: and it stays when she goes", wishes() === `${dealWas} 1 true 1 true`, wishes());
 
   // -------- and they play
   await zoe.tap('[data-action="wish-1"]');
@@ -558,9 +551,19 @@ try {
   started(zoe, kim);
   const go = game.local.starts.at(-1);
   check("start: the picked card, for the two of them", go.people.join() === ",Kim" && go.worms === card1.worms && go.opponents === card1.opponents, JSON.stringify([go, card1]));
+  await kim.see(TALK);
+  await write(kim, "good luck, Host");
+  await heard(kim, "you", "good luck, Host");
+  await kim.page.locator(TALK).scrollIntoViewIfNeeded();
+  await kim.page.screenshot({ path: join(shots, "10-kim-chat-in-the-match.png") });
   t = await play(zoe);
   check("start: the host's turn", t.order.team === 0 && t.result.team === 0, JSON.stringify(t.order));
   game.nextTurn();
+  await zoe.see(TALK);
+  check("chat: in the match, what was said during the host's turn is there after it", await heard(zoe, "Kim", "good luck, Host"));
+  await zoe.leave('[data-juice="reveal"]');   // the level lies over it for a moment
+  await zoe.page.locator(TALK).scrollIntoViewIfNeeded();
+  await zoe.page.screenshot({ path: join(shots, "11-host-chat-in-the-match.png") });
   t = await play(kim);
   check("start: and that of the one who came by the link", t.order.team === 1 && t.result.team === 1, JSON.stringify(t.order));
 
@@ -579,7 +582,7 @@ try {
     }
   }
   check("frames: a guest has only the party's chat, and none at the door", kinds.has("chat") && strays.length === 0, strays.slice(0, 3).join(" | "));
-  check("the PC's log names nobody, holds no link and nothing that was said", !/Sam|Kim|Leo|Nia|Olaf|Player 3|&s=|&j=/.test(pcLog()) && !spoken.test(pcLog()) && !/said in the match|let me in/.test(pcLog()));
+  check("the PC's log names nobody, holds no link and nothing that was said", !/Sam|Kim|Leo|Nia|Olaf|Player 3|&s=|&j=/.test(pcLog()) && !spoken.test(pcLog()) && !/said in the match|let me in|good luck/.test(pcLog()));
   check("no script or console errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   check("run", false, String(e.stack ?? e).split("\n").slice(0, 6).join(" | "));
