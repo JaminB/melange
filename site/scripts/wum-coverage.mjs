@@ -49,6 +49,8 @@ const HAND_MAP = {
   'src/lua/wum_render.cpp:kDraw': 'draw',
   // wum.rules.presets, a nested namespace (three-level names are outside this check).
   'src/lua/wum_rules.cpp:kPresets': null,
+  // wum.game's reads (Melange 0.21) are registered into the table wum_core.cpp passes in.
+  'src/lua/wum_game_reads.cpp:kFns': 'game',
 };
 
 async function walk(dir, exts) {
