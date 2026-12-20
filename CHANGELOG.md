@@ -92,6 +92,7 @@
 - `wum.seats`: the seats of the match, an idle player's seat for the computer (`take`) and back again (`reclaim`).
   docs/developer-guide.md "Seat takeover".
 - Teams 5 to 8 are taken over too.
+- A match of two goes on when one player leaves: the computer plays the missing player's teams on the other's machine.
 
 ### HUD bars for teams 5 to 8 (t8-hud)
 
