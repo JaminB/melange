@@ -4,6 +4,15 @@
 
 Melange fixes long-standing multiplayer bugs and lets you install mods: new weapons, graphics effects, shaders, scripts and tools. It works with the Steam version of the game (build #1077) and switches itself off on any other build.
 
+New in 0.21:
+
+- **[Play with your phone](#play-with-your-phone).** Up to four people play at one PC, each from their own phone. Friends need no game, no app and no account.
+- **[Computer teams](#computer-teams)** with characters of their own, as allies or opponents, at home and online, in matches of up to eight teams.
+- **[Set up a match on one page](#set-up-a-match).** What you play, who plays, Start.
+- **A match goes on when somebody leaves**: a computer can take over their team.
+
+![Four phones: the start page with Phone party and Network game, a turn being planned on the map, the live picture of somebody else's turn, and the match report](docs/images/phone/phones.png)
+
 ![Melange.exe's Home page: the game folder, the loader, the installed Melange and the plugins that are on, with Launch game at the top](docs/images/launcher/home.png)
 
 ## Install Melange
@@ -51,31 +60,64 @@ Good to know:
 
 ## Play with your phone
 
-Your phone can play a team of its own: pick where your worm goes and what it fires, then solve a chess puzzle. The better your move, the better your worm plays that turn. There is no account and nothing to set up.
+Your phone plays a team of its own: pick where your worm goes and what it fires, then solve a chess puzzle. The better your move, the better your worm aims that turn. There is no account and no app to install.
 
 You need the Mentat plugin, switched on, and a phone on the internet. It doesn't have to be on the same Wi-Fi as your PC.
 
-1. In Melange on your PC, open **Connect phone** and press the **Connect phone** button. A square code appears.
+1. In Melange on your PC, open **Play with your phone** and press **Connect phone**. A square code appears.
 2. Point your phone's camera at the code and open the link.
    - **iPhone or iPad:** the page first shows how to add Melange to your Home Screen. Do that, open Melange from the Home Screen, and scan the same code again from there.
-3. Tap **Play a local match** on your phone. It starts the game if it is closed, and a match of your own team against the computer. **Change the match** picks the opponents, the map and the kind of match.
-4. On your turn, choose where to go and what to fire, then play your chess move.
+3. On your phone, choose how you play:
 
-You can also set a match up on the PC, with the Landsraad plugin: press **F8**, open **Teams** and turn on **Play my own team from my phone**. To play with friends, host a game from your phone.
+| | Who needs the game | Good for |
+| --- | --- | --- |
+| **Phone party** | Only you. Your PC runs the game. | Up to four people, in the room or far away, or just you against the computer. |
+| **Network game** | Everybody, each on their own PC. | Up to four PCs, between Steam friends. |
+
+4. Pick one of the matches it deals you, or **More choices** for the opponents, worms, map and kind of match. **Start the match** starts the game on your PC too.
+
+![The Play with your phone page in Melange.exe, with the Connect phone button and the two ways to play](docs/images/launcher/phone.png)
 
 You only connect once. Next time, open Melange on your phone and it finds your PC by itself. A small Melange helper starts with Windows so you don't have to open Melange first; **Forget phone** stops that.
 
-**Watch the game on your phone.** Once a move is locked in, your phone can show the game live, without sound. Turn it on once: on the PC, open **Connect phone**, press **Allow** and answer **Yes** to Windows (an account that isn't an administrator is asked for an administrator's password). Until you do, the phone shows the map. Put the phone on the same Wi-Fi as your PC.
+**Invite people.** In a phone party, let them scan the code on your phone or on the PC's screen, or press **Send a link**. One link works for a whole group chat: each person who opens it knocks, and you decide who comes in. In a network game, the link has your friend's PC join your lobby.
+
+**Your turn has three steps.**
+
+1. **Walk.** Tap the map to set up to three stops, or stay put.
+2. **Shoot.** A weapon and a target are picked for you. Change them if you like.
+3. **Brain.** Find the best chess move you can. It sets how well your worm plays.
+
+While others play you can watch, plan your next turn, guess how the shot ends and talk to the table.
+
+**Watch the game on your phone.** Once a move is locked in, your phone can show the game live, without sound. Turn it on once: on the PC, open **Play with your phone**, press **Allow** and answer **Yes** to Windows (an account that isn't an administrator is asked for an administrator's password). Until you do, the phone shows the map. Put the phone on the same Wi-Fi as your PC.
 
 **Good to know**
 
-- The code works for one phone, once, for five minutes. Don't show it on a stream, in a screen share or in a screenshot: whoever scans it first gets the team.
+- The code that connects your phone works for one phone, once, for five minutes. Don't show it on a stream, in a screen share or in a screenshot: whoever scans it first gets the team.
 - If someone else may have seen your code, or you give the phone away, press **Forget phone** and connect again. That makes the old code and the old phone useless.
+- Guests can only play their own team. They are gone when you remove them, close the party or press **Forget phone**.
 - If your phone says it can't find your PC, check that Melange is installed and your PC is awake and online. If Melange asks you to close the game and start it again, do that.
-- What goes over the internet is scrambled so that only your PC and your phone can read it, including the worm and team names in your match.
+- What goes over the internet is scrambled so that only your PC and the phones in your game can read it, including the worm and team names in your match.
 - **Allow** adds one Windows Firewall rule, `Melange phone video`: incoming UDP, for `Melange.exe` only, from your local network only. It applies on public networks too, because Windows often calls home Wi-Fi public. **Turn off**, or uninstalling Melange, removes it (Windows asks again).
 - The video goes encrypted from your PC straight to your phone, never through Melange's relay, and shows only the game's window. To find a path, your PC and phone each ask Cloudflare's STUN server for their public address.
 - Connecting a phone switches on **Oasis**, Melange's local control panel, because the phone helper uses it to talk to the game. It only answers programs on your own PC. **Forget phone**, or uninstalling Melange, puts your Oasis settings back the way they were (from the next time the game starts). So does a code that no phone used: it runs out, or you close Melange.
+
+## Set up a match
+
+With the Landsraad plugin, press **F8** in the main menu, in game set-up or in a lobby. One page shows what you play, who plays and **Start match**:
+
+- **The match:** pick a kind of match or one you saved, the map, the rules and the weapons.
+- **Who's playing:** add people at the same PC, people on a phone, or computer players, and put teams on one side.
+- **Ask Claude:** describe the match you want and look at the proposal before you use it. This needs Claude Code or an API key.
+
+In a lobby the host sets the match up and everybody sees it.
+
+## Computer teams
+
+With the Mentat plugin, teams can be played by the computer, as allies or opponents, from Easy to Hard. They use the same controls as a person, see only what a person could see, and each has a character: a careful one hides, a greedy one goes for crates, an angry one takes risks. A match holds up to eight teams on at most four sides.
+
+Online, everybody needs the plugin. A match can also let a computer take over: when somebody leaves or stops playing, it plays their team so the match goes on. Matches with computer teams don't count towards the game's stats and achievements.
 
 ## Uninstall
 

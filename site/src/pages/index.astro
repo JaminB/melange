@@ -76,7 +76,7 @@ const features = [
 	frontmatter={{
 		title: 'Download Melange',
 		description:
-			'Download Melange, the open-source modding framework for Worms Ultimate Mayhem: multiplayer fixes, a plugin store, graphics tools and a Lua API.',
+			'Download Melange, the open-source modding framework for Worms Ultimate Mayhem: play from your phone, multiplayer fixes, a plugin store, graphics tools and a Lua API.',
 		template: 'splash',
 		hero: { title: 'Melange' },
 		tableOfContents: false,
@@ -98,7 +98,7 @@ const features = [
 					<h1 class="mel-hero__title mel-outlined" id="_top">Mod it. Map it. Play it.</h1>
 					<p class="mel-hero__lede">Melange is an open-source modding framework for Worms Ultimate Mayhem.</p>
 					<p class="mel-hero__sub mel-hide-sm">
-						Multiplayer fixes, a plugin store, a map editor, replays and a web panel, all loaded by one drop-in ASI.
+						Play from your phone, computer teams, multiplayer fixes, a plugin store, a map editor and replays, all loaded by one drop-in ASI.
 					</p>
 				</div>
 
@@ -199,6 +199,26 @@ const features = [
 						))
 					}
 				</ul>
+			</div>
+		</section>
+
+		<section class="mel-section" aria-labelledby="phone-title">
+			<div class="mel-wrap">
+				<h2 class="mel-section__title mel-display" id="phone-title">Play with your phone</h2>
+				<p class="mel-section__lede">
+					One PC runs the game and up to four people play, each from their own phone. Tap where your worm goes, pick a
+					weapon, and solve a chess puzzle to earn its aim. <a href={doc('play-with-your-phone')}>How it works</a>
+				</p>
+				<figure class="mel-shot">
+					<img
+						src={`${BASE}/images/phone/phones.png`}
+						width="1988"
+						height="1056"
+						loading="lazy"
+						decoding="async"
+						alt="Four phones: the start page with Phone party and Network game, a turn being planned on the map, the live picture of somebody else's turn, and the match report"
+					/>
+				</figure>
 			</div>
 		</section>
 

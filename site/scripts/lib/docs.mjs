@@ -26,6 +26,9 @@ export const README_SECTIONS = {
 	'install-melange': 'install',
 	fullscreen: 'fullscreen',
 	'install-a-mod': 'install-a-mod',
+	'play-with-your-phone': 'play-with-your-phone',
+	'set-up-a-match': 'set-up-a-match',
+	'computer-teams': 'computer-teams',
 	uninstall: 'uninstall',
 	'reporting-a-bug': 'reporting-a-bug',
 	'for-developers': null, // landing page "For modders" strip + sidebar
