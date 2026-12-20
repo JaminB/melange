@@ -79,7 +79,7 @@ both), so a drawing also works as an icon file:
 - **Stamps and stickers**: the turn's award is a rubber stamp on the postcard; trophies are die-cut stickers (a white
   edge, a slight tilt).
 - **The high-striker** reveals the level: the puck climbs while a shell's fuse burns beside it, then the shell goes off
-  as a burst that says how well it went (FIZZLE, PLINK!, THUD!, BANG!, KA-BOOM!, MEGA BOOM!).
+  as a burst that says how well it went (OOPS! KA-BOOM!, FIZZLE, PLINK!, THUD!, BANG!, KA-BOOM!, MEGA BOOM!).
 - **The fuse clock**: the turn's clock is a ring that burns down, a spark riding the end of what is left.
 
 `Picture` composes them per screen: `shell`, `fuse` (starting, thinking), `dud` (closed, waiting for the PC), `boom`,
@@ -96,7 +96,7 @@ maskable safe zone); the notification badge is the burst with the shell cut out,
 
 On the map (`web/phone/src/ui/MapToken.tsx`) each worm is a token, readable sixteen at a time on a phone:
 
-- its team's shape in its team's colour, ink outlined (team 0 circle, 1 diamond, 2 square, 3 triangle, so colour is
+- its team's shape in its team's colour, ink outlined (team 0 circle, 1 diamond, 2 square, 3 triangle, and again from the circle for teams 4 to 7, so colour is
   never the only clue); the player's own team has a thicker outline and a white dot in the middle;
 - a white pointer on its edge for the way it last went (the player's worm points at its target);
 - the worm whose turn it is drawn last, on a slowly turning yellow starburst, with an orange arrow bobbing above it;

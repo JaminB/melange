@@ -2,7 +2,7 @@
 
 `pt` drives real game instances on the test machine: it leases them, deploys a build and a plugin set, launches the
 game, walks the menus, plays turns, takes evidence and kills the match before it ends. It lives in
-`tools/playtest/` on the `playtest` branch. Every command prints exactly one JSON object on stdout (logs go to stderr),
+`tools/playtest/`. Every command prints exactly one JSON object on stdout (logs go to stderr),
 so a script reads the last line of the output.
 
 This page is for agents (and people) who write game tests. It covers the rules, the commands, the instances, and a
@@ -11,10 +11,10 @@ scenario template. The design record is `validation.md` in the batch plan; this 
 ## Calling it
 
 Call the harness of the shared worktree by absolute path, never a copy in your own feature worktree, so every agent
-runs the same code:
+runs the same code (`<work>` on this page is the folder that holds the worktrees and the instances):
 
 ```sh
-PT=C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/pt.mjs
+PT=<work>/melange-wt-playtest/tools/playtest/pt.mjs
 node $PT status
 ```
 
@@ -55,7 +55,7 @@ These are not style advice. Each one comes from a run that went wrong.
 
 ## Instances and pools
 
-The instances are game copies under `C:\Users\Jamin\Desktop\WUMFix\testenv\<X>`.
+The instances are game copies under `<work>\WUMFix\testenv\<X>`.
 
 | Pool | Instances | LocalNet ports | Oasis ports | Use |
 |---|---|---|---|---|
@@ -106,12 +106,12 @@ make that explicit. Use guards for every run that does not need those events. Th
 ### Build and deploy
 
 ```sh
-node $PT build --worktree C:/Users/Jamin/Desktop/melange-wt-<x> --out va-<name> --timeout 540
+node $PT build --worktree <work>/melange-wt-<x> --out va-<name> --timeout 540
 node $PT deploy --lease <id> --build <wt>/dist-va-<name> [--profile net|solo] \
   [--mods id=<mod folder or worktree>,...] [--only id,id] [--exempt id,...] [--ini Sec.Key=Value]... [--secret Sec.Key=env:VAR]...
 ```
 
-- `pt build` runs the worktree's `build.ps1 -PrivateDir C:/Users/Jamin/Desktop/melange-private -Out va-<name>` and
+- `pt build` runs the worktree's `build.ps1 -PrivateDir <work>/melange-private -Out va-<name>` and
   refuses an asi without the markers a test instance needs (the CMakeLists version, LocalNet, Automation, TestIso,
   SaveSandbox). A build takes 4 to 15 minutes on a loaded box. On a timeout, run the same command again: the build
   resumes where it stopped. Set `_MSPDBSRV_ENDPOINT_` to a unique value when another build may be running (C1902 "PDB
@@ -230,10 +230,10 @@ turns):
 ```sh
 #!/bin/bash
 # <task>: <what this proves>. usage: scenario.sh <tag>
-PT=C:/Users/Jamin/Desktop/melange-wt-playtest/tools/playtest/pt.mjs
-BUILD=C:/Users/Jamin/Desktop/melange-wt-<x>/dist-va-<name>
-PROBE=C:/Users/Jamin/Desktop/melange-private/testmods/va-probe
-KIT=C:/Users/Jamin/Desktop/melange-private/testmods/va-kit
+PT=<work>/melange-wt-playtest/tools/playtest/pt.mjs
+BUILD=<work>/melange-wt-<x>/dist-va-<name>
+PROBE=<work>/melange-private/testmods/va-probe
+KIT=<work>/melange-private/testmods/va-kit
 FOLD="C:/Program Files (x86)/Steam/steamapps/common/WormsXHD/Mods/foldspace"
 j() { node -e "const s=require('fs').readFileSync(0,'utf8').trim().split('\n').pop();const j=JSON.parse(s);console.log(eval(process.argv[1]))" "$1"; }
 
@@ -265,7 +265,7 @@ node $PT grab --lease $L --inst A --label end; node $PT grab --lease $L --inst B
 node $PT video --lease $L --inst A --label turn5 --seconds 10
 D=$(node $PT desync --lease $L --turns 3 | j "j.verdict")
 # ... the feature's own checks: pt logs --grep, pt lua, the probe's state ...
-node $PT collect --lease $L --scenario <task> --worktree C:/Users/Jamin/Desktop/melange-wt-<x>
+node $PT collect --lease $L --scenario <task> --worktree <work>/melange-wt-<x>
 
 # 6. release, then the verdict (it picks up the lease's end and the guardian's findings)
 node $PT release --id $L; trap - EXIT
@@ -383,7 +383,7 @@ Evidence goes to `--ev <dir>` (or `GTAI_EV`), one folder per part and `--tag`.
 - `local` (W, the Local Game menu): the same in-lobby prompt sequence without a peer.
 - `api` (W): tries to hide Claude Code from the game (`Path` without `.local\bin`, `USERPROFILE` set to an empty
   folder for that launch) so that `[AI] Backend=auto` picks the API. On this box that did not work (the game still
-  found `C:\Users\Jamin\.local\bin\claude.exe`; cause unknown), so the scenario then sets `[AI] Backend=api` live and
+  found `%USERPROFILE%\.local\bin\claude.exe`; cause unknown), so the scenario then sets `[AI] Backend=api` live and
   goes on: `[AI] DevApiBase` pointing at a Messages API replay inside the scenario (private builds only), a dummy key
   from the environment (`pt deploy --secret`), then an invalid key against the real API (the `auth` error, no crash).
   It also checks that `ini.get` shows `********`, that no `sk-ant` or `dpapi:` text is in the game's logs, events, a
@@ -591,6 +591,15 @@ Run on the release-0.21.0 head after every core merge; a fix to core re-runs it.
 - Known flaky checks (they fail on 0.20 as well): `sandtide-clock --run net` `water-at-roundtime`, `clock-lines-identical`, `clock-debit-vs-probe` (timing at a turn edge); `w32-net-pair` `fired-turns` and `contentHash`; `lw-net-pair caldera`; the `w32-local` `rec` phase.
 - A pair or quad run waits for its lease with the longest lease timeout; `lw-net-quad` and `w32-net-quad` need the Landsraad version their header names (1.1 and 1.2), a newer `--landsraad` gives false FAILs.
 
+### Other 0.21 scenarios
+
+Each file's header has its usage and checks.
+
+- `t8-offline.mjs`: matches of 5 to 8 teams, offline (turn order, HUD, address space).
+- `core-nav.mjs`, `core-reads.mjs`: `wum.game.nav()`, and `wum.game.sweep` and the other world reads.
+- `calib-stock.mjs`, `calib-profile.mjs`: the game's own CPU levels measured as the reference for Mentat's.
+- `re-arsenal.mjs`: every stock panel item used once, recorded.
+
 ## Mentat (AI teams)
 
 `scenarios/mentat-lib.mjs` (with `mentat-stats.mjs`) holds what the AI-team tests share; `scenarios/aiwatch.mjs`
@@ -603,8 +612,7 @@ field it cannot see on a build is null, with the reason in the row's `nulls`.
   with one solo lease per match. Each comma item is one worker; `A|B` takes whichever of the two is free. Run the same
   command again to resume: set-ups marked `done` in `<dir>/done.jsonl` are skipped. Do not list X: the menu route fails
   there (it boots to the title screen).
-- **Recordings**: a bench records into the instance's own `Melange
-eplays-va` folder, with the retention limits raised,
+- **Recordings**: a bench records into the instance's own `Melange\replays-va` folder, with the retention limits raised,
   and moves each file to `runs/<lease>/recordings` with an `index.json`. The user's replay folder is never touched.
 - **Collectors**: `hookCensus` / `diffCensus` (installed hooks of a Melange.log) and `addressSpace` /
   `peersAddressSpace` (the free-memory lines).
@@ -621,8 +629,8 @@ eplays-va` folder, with the retention limits raised,
   `n2` (two allied Mentats, `LEVELS=a,b`), `n3` (the owner's raw posts, keys, mouse and panel during its AI turns, recorded),
   `n10` (n2 with Kanly, Holo and CHOAM on), `n11` (the owner's Mentat silent for its AI turns `FALL=2,5`: the stock clone plays),
   `gate` (`GATE=a|b|c`: a 0.20 joiner, a joiner without Mentat, a joiner with another Mentat version; the start must be held).
-  `UNFOCUS=1` puts another window over the owner. `stage` builds the test mod set (the Mentat copy has its range lowered while the
-  0.21 build reports 0.20.0). The test mod `va-frametime` (generated) logs the wall time between frames per phase (`ownai` = a
+  `UNFOCUS=1` puts another window over the owner. `stage` builds the test mod set (the Mentat copy has its range lowered to
+  `>=0.20.0`). The test mod `va-frametime` (generated) logs the wall time between frames per phase (`ownai` = a
   turn of an AI team this machine plays) and every frame over 150 ms with its turn; `analyze <dir>` gives frame percentiles,
   the planning-window split of big frames, `[watch]` throttle pauses, `[pilot] lock:` drops, fallback lines and the `melange.turn`
   flags (`mine`, `ai`, `pilot`). Run one pair run at a time: a second game launch on the box stalls the others for seconds.

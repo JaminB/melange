@@ -141,7 +141,7 @@ handlers side-effect-light: they run under the same per-call instruction budget 
 (`[SimBridge] InstrPerCall`), and a handler that faults three times is disabled for the rest of the match.
 
 To read or change a clone's own fields during the match's `Init` (once, before the first turn), use the
-existing `wum.sim.weapon(name):get(field)` / `:set(field, value)` from the README's Sim scripts table, by the
+existing `wum.sim.weapon(name):get(field)` / `:set(field, value)` from the [Sim scripts](developer-guide.md#sim-scripts) table, by the
 clone's `name`. `set` takes f32, i32, u32, u16, u8, bool and string fields (so counts such as `NumBomblets` and
 delays such as `LaunchDelay` can be changed); a u16 field takes 0 to 65535 and a u32 field 0 to 16777216, because
 the sim's Lua numbers are float32 and can't name every larger integer, so a u32 above that is refused (Lua itself
@@ -371,7 +371,8 @@ This build is honest about a few gaps rather than silently doing less than it sa
 
 - **`tick` carries no position.** The engine evaluates a flying payload's position on demand from data this
   build couldn't turn into a live `x, y, z` every tick; only the `explosion` event has a position. If you need
-  a projectile's position mid-flight, you don't have one yet.
+  a projectile's position mid-flight, a sim script doesn't have one yet. A client script can read live projectiles
+  with `wum.game.entities` ([World reads](lua-api.md#world-reads-melange-021), Melange 0.21), for display only.
 - **No `damage` event.** A clone's explosion damage happens *inside* the same engine call that posts the
   explosion, which is good for determinism but means it can't be cleanly separated as its own event yet.
 - **Custom meshes are partly verified.** The `meshes` field and a held mod mesh work in game; a mod mesh as a

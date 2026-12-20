@@ -63,8 +63,8 @@ A map's spawn mode is either:
   missing, which a third or fourth team needs. **More than four worms per team:** in a match of at most two teams the
   markers of teams 3 and 4 are free, so a team's worms 5 to 8 start on them: team 1's fifth to eighth worm on `WORM8`..`WORM11`,
   team 2's on `WORM12`..`WORM15`. Only markers the map has are used (the setup lists them), so put them next to the
-  team's own four for a team of eight; a worm without a marker starts at random. A match of three or four teams holds at
-  most 16 worms in all and keeps four per team on their own markers, as before.
+  team's own four for a team of eight; a worm without a marker starts at random. A match of three or four teams
+  holds at most 16 worms in all (32 with Melange 0.20's 32 worm slots) and keeps four per team on their own markers, as before.
   **Eight worms per team (Melange 0.20):** a map with all 32 markers (`WORM0`..`WORM31`) gives each team eight: team 1's worms
   on `WORM0`..`WORM7`, team 2's on `WORM8`..`WORM15`, team 3's on `WORM16`..`WORM23` and team 4's on `WORM24`..`WORM31`
   (`WORM<8 x team + place>`), for 4 teams x 8 worms. Such a map does not use the spare-marker rule above; a map with
@@ -436,13 +436,14 @@ the folder.
 The Test match is the Quick Game: a human team against a computer team. A test tool can ask for other teams
 (`level.test {teams}`, erg-mcp's `test {teams}`): two to four human teams, as the Quick Game's 2-4 player starts make
 (`level.test` alone also takes five to eight, Melange 0.21),
-or a human team then a computer team, each with one to eight worms (Melange 0.19+; sixteen worms at most in all: a
-larger sum is cut, the largest team dropping by one and ties going to the highest team, so 8/8/8 plays 6/5/5; the
+or a human team then a computer team, each with one to eight worms (Melange 0.19+; sixteen worms at most in all, or 32
+with `slots: 32`, Melange 0.20, which erg-mcp asks for when the sum is over 16: a
+larger sum is cut, the largest team dropping by one and ties going to the highest team, so 8/8/8 plays 6/5/5 with sixteen; the
 answer's `plannedWorms` and the log show it). The worm counts go through the same code as a rules document's worms per
 team (`teams`): they are written into the match's set-up before the level script deals the worms, worms 7 and 8 are
 added to the teams, and the counts are put back when the match ends. A test of four human teams of two plays eight
 worms, and with knots by team each team starts on its own markers; a team of more than four takes the markers of
-the unused team (`teams` mode with two teams) or the level's own `WORMn` knots (`knots` mode, up to sixteen).
+the unused team (`teams` mode with two teams) or the level's own `WORMn` knots (`knots` mode, up to 32).
 
 `spawns: "safe"` (`level.test {spawns}`, erg-mcp's `test {spawns}`) runs the core spawn solver on the Test match: every
 worm that stands somewhere invalid (water, inside a wall, a drop, too close to another worm or a mine) is moved to the

@@ -35,7 +35,7 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `permissions.filesystem` | `none` (default), `own-folder` (read) or `own-folder-write`, for Melange-mediated file helpers. Never raw Lua `io`. |
 | `permissions.network` | Reserved. Accepted and ignored (with a log warning); the Store rejects `true`. Network access is the top-level [`network`](#network-public-data-sources) block. |
 | `network` | Melange 0.18.0: `{"sources": [...]}`, the registry sources a `client-only` mod fetches public data from through `wum.net`. The player consents per mod first. See [`network`](#network-public-data-sources). |
-| `permissions.rules` | Melange 0.18: `none` (default) or `edit`. `edit` lets the mod's Lua change the host's rules draft (`wum.rules.setDraft`), only while it hosts or plays offline. Shown on the Mods page. See [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). |
+| `permissions.rules` | Melange 0.18: `none` (default) or `edit`. `edit` lets the mod's Lua change the host's rules draft (`wum.rules.setDraft`), only while it hosts or plays offline, and, from Melange 0.21, start a local match with it (`wum.rules.start`). Shown on the Mods page. See [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). |
 | `permissions.modSettings` | Melange 0.18: `true` lets the mod read and change other mods' **player** settings (`wum.config.getFor/setFor`). Shown on the Mods page. |
 | `entry.client` | Path, relative to the mod folder, loaded into the always-on Sandbox VM (Lua 5.4). |
 | `entry.sim` | Path registered into the match's Lua VM at match start (Lua 5.0 dialect, float numbers). Requires `kind: "content"`. |

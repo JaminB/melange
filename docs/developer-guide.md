@@ -8,11 +8,19 @@ How Melange works for mod and module authors: settings, logs, the SDK, and each 
 | Lua API (`wum.*`) | [lua-api.md](lua-api.md) |
 | Weapon clones | [weapons.md](weapons.md) |
 | Oasis web app | [oasis.md](oasis.md) |
+| MCP tools | [mcp.md](mcp.md) |
+| Match rules (`wum.rules`) | [rules.md](rules.md) |
 | Local content importers | [importers.md](importers.md) |
 | Replays and desync detection | [wormsign.md](wormsign.md) |
 | Map editor (Erg) | [erg.md](erg.md) |
 | `xomtool` | [xomtool.md](xomtool.md) |
 | Frame capture format | [capture-format.md](capture-format.md) |
+| Phone companion: protocol, hosting | [phone-protocol.md](phone-protocol.md), [phone-deploy.md](phone-deploy.md) |
+| Look of the phone and desktop apps | [theme.md](theme.md) |
+| Playtest harness | [playtest.md](playtest.md) |
+| Engine notes: 8 teams, 32 worms, world reads | [teams8-re.md](teams8-re.md), [w32-re.md](w32-re.md), [world-reads-re.md](world-reads-re.md) |
+| Engine notes: turn input and every weapon's controls | [re/pilot-input.md](re/pilot-input.md), [re/arsenal.md](re/arsenal.md) and the `hands-*.md` files beside them |
+| Engine notes: AI teams in matches of two to four machines | [re/multipeer.md](re/multipeer.md) |
 
 ## Configuration
 
@@ -62,7 +70,8 @@ Every module has its own section in `Melange.ini`, and `Enabled=0` turns a modul
 | `Update` | on (`CheckInGame=1`) | At most once a day, about 10 s after the game starts and off the main thread, asks GitHub for the latest Melange release and shows a toast when it is newer ("it installs the next time you open Melange.exe"). Downloads nothing; the time of the last check is in `Documents\Melange\update-check.json`. `Melange.exe`'s *Settings › Updates › Check for updates automatically* writes `CheckInGame` ([Updates](#updates)) |
 | `Rules` | on | Melange 0.18: match rules agreed in the lobby and applied at every match start (game style fields, weapons, mods' match settings; Melange 0.19: worms per team, 1 to 8 each and at most 16 per match, with safe spawns), the host's draft in `Dir` (default `Documents\Melange\rules`) ([rules.md](rules.md)) |
 | `NetFeeds` | on | Melange 0.18: public data fetched by core for `client-only` mods that declare `network.sources`, after the player's consent ([Network feeds](#network-feeds)) |
-| `AI` | on (`Backend=auto`) | Melange 0.18: the in-game AI prompt (`wum.ai`) on the player's own Claude Code or API key, for the mods in `ToolMods` (default `landsraad`); `Backend=off` turns it off ([mcp.md](mcp.md)) |
+| `AI` | on (`Backend=auto`) | Melange 0.18: the in-game AI prompt (`wum.ai`) on the player's own Claude Code or API key, for the mods in `ToolMods` (default `landsraad`); `Backend=off` turns it off ([mcp.md](mcp.md)). Melange 0.21: the host's paired phone may use it too, `Phone=0` refuses that |
+| `T8Hud` | on | Melange 0.21: HUD bars for teams 5 to 8 and an all-teams results overlay; draws nothing in a match of 4 teams or fewer; build #1077 only ([teams8-re.md](teams8-re.md)) |
 | `Testing` | off (`Enabled=0`) | Melange 0.18: `Enabled=1` lists the core `test_*` MCP tools for test harnesses ([mcp.md](mcp.md#core-test-tools-testing-enabled1)) |
 
 ![The "Smooth 60" item in the overlay's Game menu (captured before 0.4, when it read "Smooth 60 (toggle)"; it now has a check mark while on)](images/overlay/smooth60-menu-item.png)
@@ -1006,7 +1015,7 @@ allocates one table. Call the methods with `:` (`w:pos()`); `w.pos()` raises:
 | `:vel()` | `vx, vy, vz` in world units per millisecond |
 | `:alive()` | `true` while the worm is active, has health above 0 and is not dying or drowning (physics states 7 and 8) |
 | `:active()` | The container's active flag alone |
-| `:team()` | The team slot (0 to 3), then the worm's position in its team |
+| `:team()` | The team slot (0 to 3; up to 7 in a match of more than 4 teams), then the worm's position in its team |
 | `:health()` | Health points |
 | `:state()` | The physics state: 0 standing, 1 jump, 2 flying, 3 sliding, 4 vaulting, 5 weapon override (rope, jetpack, ...), 6 passive, 7 dying, 8 drowning |
 | `:yaw()`, `:weapon()`, `:name()` | The facing angle (radians about +Y), the selected weapon index (`kNames` order, -1 for none), the worm's name |
@@ -1493,7 +1502,8 @@ You need:
 `Melange.exe` is a small Windows app that manages your Melange installation. It locates your game, validates the build, installs or updates Melange and plugins, and lets you launch the game.
 
 - **First run:** guides you through setup (find game, verify build, install Melange and suggested plugins).
-- **Home:** shows status cards for your game, loader, Melange and plugins, with actions like Launch, Repair or Update. A downloaded update shows *Restart to update* here (and on every page).
+- **Home:** one large card says the game is ready (*Launch game*) or names the one thing to fix; smaller cards below cover the game, Melange (its loader is under the details), your phone and the plugins. A downloaded update shows *Restart to update* here (and on every page).
+- **Play with your phone:** *Connect phone* shows a QR code that works once, for five minutes; afterwards the page has *Connect a different phone* and *Forget phone*, and *Allow* / *Turn off* for the live picture ([phone-protocol.md](phone-protocol.md)).
 - **Plugins:** enable/disable installed plugins and configure their settings. Local plugins are hidden until *Show local plugins* is on; notices say which plugins the [compatibility sweep](spice.md#compatibility-sweep) set aside, updated or removed.
 - **Store:** browse and install plugins from the plugin store.
 - **Settings:** change your game folder, switch fullscreen and pick the window size ([Display](#display)), check for updates (and switch automatic checks off), manage backups, edit plugin defaults, uninstall, or *Restore vanilla*.
@@ -1512,6 +1522,10 @@ Command line:
 - `Melange.exe --game <dir>` — use this game folder (does not overwrite the saved one without your confirmation).
 - `Melange.exe --browser` — no WebView2 window, open the default browser instead (accessible only from `127.0.0.1`).
 - `Melange.exe --serve` — headless server for testing, prints the launch URL to stdout. It does not look for updates by itself.
+- `Melange.exe --mcp` — MCP server on stdin/stdout ([mcp.md](mcp.md)).
+- `Melange.exe --phone` — the paired phone's background helper, without a window; the launcher starts it, and it starts with Windows while a phone is paired.
+
+For a Steam copy, *Launch game* also presses Play once in the game's own launcher (`src/launcher/play.h`); one you opened yourself is left alone.
 
 ### Display
 
@@ -1657,7 +1671,7 @@ To build a release offline, without signing:
 ```
 
 This builds with `build.ps1` and no `-PrivateDir`, so no out-of-tree modules are compiled in, then refuses to
-continue if the CMake cache has a private dir, if `dist\melange.asi` contains a private-module marker, or if any
+continue if the CMake cache has a private dir, `MELANGE_PHONE_DIRECT` off or `MELANGE_PHONE_TEST_HOOKS` on, if `dist\melange.asi` contains a private-module marker, or if any
 text file staged for the zip contains a local `C:\Users` path. The zip has `melange.asi`, the default
 `Melange.ini`, `dinput8.dll` (Ultimate ASI Loader) and its licence in `THIRD_PARTY.md`, `Melange.exe`,
 `tools\xomtool.exe`, the sample `Mods\`, `LICENSE`, `THIRD_PARTY.md` and an `INSTALL.txt` mirroring the README's
@@ -1668,7 +1682,7 @@ update manifest `out\melange-<version>.json` that must be attached to the releas
 ### Documentation site
 
 `site\` is an Astro Starlight site, published to <https://jaminb.github.io/melange/> by
-`.github/workflows/pages.yml` on every push to `main` and as the last job of `release.yml`. `docs\*.md`, `README.md`
+`.github/workflows/pages.yml` on every push to `main` and after a tag's `release.yml` run succeeds. `docs\*.md`, `README.md`
 and `CODE_SIGNING.md` stay the source of truth: the site's prebuild syncs them (and renders the docs of every tag from
 `v0.8.0` on, the `*.schema.json` references and the changelog from GitHub Releases) into gitignored folders, so edit
 the docs here, never under `site\`. The site is the one place npm runs, only in that workflow, and nothing it

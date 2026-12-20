@@ -138,6 +138,8 @@ Match recordings list the fixes that ran in their header (`fixes`), and a record
 
 **Switch:** `[NetSession] DeadPeerForfeit=0` (set it to `1` to turn it on). Leave it off unless you want to try it.
 
+To let the computer play on for a player who leaves, use a rules document with `teams.takeover.on` (Melange 0.21; see [AI teams](rules.md#ai-teams)).
+
 ## Warning: game files differ
 
 This one is a warning, not a fix. Third-party mods that replace game files or turn off the game's file check (MMP, Renewation HD, a `Data2` folder) can make a match go out of sync with no sign of why. Each Melange player shares a short fingerprint of their game program and game data files with the lobby. When another Melange player's fingerprint differs from yours, the lobby shows "Game files differ between players: this match may desync" with what differs. It never stops a match from starting, and players without Melange are not checked.

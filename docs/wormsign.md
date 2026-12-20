@@ -39,6 +39,9 @@ stays 1 and 0.19 and 0.20 peers compare. A detail record holds up to 32 worms (`
 version is 2; a recording lists `teams-8` in its `HEAD`, so Melange 0.20 and a machine without the 8-team tables refuse it. With
 4 or fewer teams the hash is exactly 0.20's and its version stays 1.
 
+**Known limitation (Melange 0.21).** With [seat takeover](developer-guide.md#seat-takeover) on, a replay of a match in which a player
+left in its own turn is not exact from there on: the end the machines agreed for that turn is not in the recording.
+
 **Known limitation (Melange 0.18).** A LocalNet recording that ran an agreed online sim fix (`FixDrumFuse`) cannot be
 replayed: arming it is refused with the fixes named, and replaying it offline is not planned for this
 release. To check a LocalNet match, compare the two peers' recordings with `python tools/wsr/wsr.py diff a.wsr b.wsr`.

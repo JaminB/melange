@@ -57,10 +57,10 @@ Any other top-level key is an error.
 - `slots` (Melange 0.20) is 16 (the default) or 32: the worm slots of the match, so four teams of 8 can play. Any other value
   is `enum` at `teams.slots`. `slots: 16` resolves to absent, so a document with it hashes exactly as in 0.19; only
   `slots: 32` is kept, and the canonical member is then `{"slots":32,"spawns":..,"worms":[..]}`.
-- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots`); a bad number is `range` (`min`, `max` given) at `teams.worms` or
+- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots` and, from Melange 0.21, `ai`, `max`, `sides`, `takeover`: see [AI teams](#ai-teams)); a bad number is `range` (`min`, `max` given) at `teams.worms` or
   `teams.worms[i]`; a bad `spawns` is `enum`.
 - **At most 16 worms play in a match, or 32 with `slots: 32`** (the engine's worm slots; every count is 1..8 and there are
-  4 teams). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
+  4 teams, or up to 8 with `max: 8`). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
   highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4 (with `slots: 32`: 8/8/8 stays 8/8/8 and 8/8/8/8 stays 8/8/8/8). 8/8 and 8/3/3/2 are not changed. The
   count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
   document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
@@ -84,7 +84,7 @@ Any other top-level key is an error.
   `teams` is byte-for-byte what 0.18 resolved.
 
 The resolved form of the member is `{"spawns": "safe"|"engine", "worms": [a, b, c, d]}`; `worms` is left out when no
-entry is set.
+entry is set. The members Melange 0.21 adds are under [AI teams](#ai-teams).
 
 **Applying the teams** (Melange 0.19, `src/teams/`; the method is in docs/teams-re.md). At every match VM creation,
 right after the scheme apply (on every machine, and in a Wormsign replay of a recording with rules):
@@ -464,7 +464,8 @@ reach the same registry, draft and presets folder from outside the game. `rules.
 The rules of a match are one resolved document, **frozen** before the match starts:
 
 - **Offline** (no net session), at the local `WXMsg.StartGame`: the document of a match the phone starts (`local.start`,
-  docs/oasis.md "Local matches"; for that start only, source `phone`), else the one armed by `rules.test`, else the draft
+  docs/oasis.md "Local matches"; for that start only, source `phone`) or a mod starts with the draft (`wum.rules.start`, Melange
+  0.21; for that start only, source `draft`, whatever the switch says), else the one armed by `rules.test`, else the draft
   while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted) and the start is a
   match between teams. Missions, challenges and the tutorials come by the same message (`Story`, `Challenge`, `Tutorial`, then
   `NOW` with that name in `GameOver.GameType`) and always keep their own rules. Nothing is
@@ -587,7 +588,7 @@ lobby is left. If a machine's match VM is created before it saw the agreement po
 
 **The applied check.** After each match VM's apply, every machine writes `mlg.rules.applied` with the hash it applied
 (`-` for none) and the scheme fnv of `GM.SchemeData` read back. With a `teams` member (0.19) a fourth field holds the
-teams fnv (64-bit FNV-1a over the team count, the four final worm counts and the spawn solver's digest), and the value
+teams fnv (64-bit FNV-1a over the team count, the final worm counts (four, or one per team with more than 4 teams) and the spawn solver's digest), and the value
 is written once the set-up and the solver's first pass have run, still inside the window; without one the value is
 byte for byte 0.18's. The host compares every member's value with its own for up to 60 s:
 
