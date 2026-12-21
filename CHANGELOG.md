@@ -185,6 +185,12 @@
   session.
 
 
+### Known issues
+
+- Now and then the game stops responding while it starts up, as a plugin's 3D models load (Kindjal's, in our tests: about 3
+  starts in 100). Close it and start it again. Once a match runs, this has not been seen.
+- The PC shows a phone player's team by the game's team name (Team Blue), not the player's name.
+
 ## 0.20.0
 
 32 worms (4 teams x 8)
