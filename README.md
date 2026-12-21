@@ -13,7 +13,7 @@ New in 0.21:
 
 ![Four phones: the start page with Phone party and Network game, a turn being planned on the map, the live picture of somebody else's turn, and the match report](docs/images/phone/phones.png)
 
-![Melange.exe's Home page: the game folder, the loader, the installed Melange and the plugins that are on, with Launch game at the top](docs/images/launcher/home.png)
+![Melange.exe's Home page: Ready to play! with Launch game, then cards for the game, Melange, your phone and the plugins that are on](docs/images/launcher/home.png)
 
 ## Install Melange
 
