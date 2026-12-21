@@ -242,6 +242,57 @@ void Teams(const Registry& reg) {
     fs::remove_all(fs::path(dir).parent_path(), ec);
 }
 
+// Melange 0.21: diff and explain cover teams.max, sides, ai and takeover.
+void Roster(Registry reg) {
+    AiCatalog c;
+    c.mod = "mentat", c.version = "1.0.0";
+    c.decl.levels = {{1, "CPU 1"}, {2, "CPU 2"}, {3, "CPU 3"}, {4, "CPU 4"}, {5, "CPU 5"}, {6, "God"}};
+    for (const char* id : {"fremen", "reaver"}) {
+        AiPersonaDecl p;
+        p.id = id, p.label = id;
+        c.decl.personas.push_back(p);
+    }
+    reg.ai.push_back(c);
+    const std::string kStd = R"({"format":"melange-rules-1","mode":"vanilla/FE.Scheme.Standard")";
+    const Resolved v = Res(reg, kStd + "}");
+    const Resolved r = Res(reg, kStd + R"(,"teams":{"max":8,"sides":[["ST:dbba0"],["ST:dbba1"]],"ai":[)"
+                                       R"({"name":"House Varkesh","owner":"ST:dbba0","level":3,"persona":"fremen","seed":917253,"worms":4,"side":1},)"
+                                       R"({"name":"House Morvane","owner":"ST:dbba1","level":6,"persona":"reaver","seed":55120,"worms":4,"side":2}],)"
+                                       R"("takeover":{"on":true}}})");
+    Check(!r.canonical.empty(), "the roster resolves");
+    std::vector<Change> ch;
+    std::string why;
+    const std::string want =
+        "teams.spawns:\"engine\">\"safe\";teams.max:4>8;teams.sides.1:>[\"ST:dbba0\"];teams.sides.2:>[\"ST:dbba1\"];"
+        "teams.ai.1.name:>\"House Varkesh\";teams.ai.1.level:>3;teams.ai.1.persona:>\"fremen\";teams.ai.1.worms:>4;teams.ai.1.side:>1;"
+        "teams.ai.1.owner:>\"ST:dbba0\";teams.ai.1.seed:>917253;teams.ai.1.brain:>\"mentat\";"
+        "teams.ai.2.name:>\"House Morvane\";teams.ai.2.level:>6;teams.ai.2.persona:>\"reaver\";teams.ai.2.worms:>4;teams.ai.2.side:>2;"
+        "teams.ai.2.owner:>\"ST:dbba1\";teams.ai.2.seed:>55120;teams.ai.2.brain:>\"mentat\";"
+        "teams.takeover.on:false>true;teams.takeover.level:>3;teams.takeover.afkTurns:>2;";
+    Check(DiffResolved(v.canonical, r.canonical, &ch, &why) && Join(ch) == want, "the roster diff: " + Join(ch));
+    Check(!ch.empty() && ch[4].kind == "teams" && ch[4].key == "ai.1.name" && ch[4].field == "name" && ch[4].path == "teams.ai.1.name",
+          "an AI change's key, field and path");
+    const Resolved r2 = Res(reg, kStd + R"(,"teams":{"max":8,"sides":[["ST:dbba0"],["ST:dbba1"]],"ai":[)"
+                                        R"({"name":"House Varkesh","owner":"ST:dbba0","level":4,"persona":"fremen","seed":917253,"worms":4,"side":1}],)"
+                                        R"("takeover":{"on":true,"afkTurns":3}}})");
+    Check(DiffResolved(r.canonical, r2.canonical, &ch, &why) &&
+              Join(ch) == "teams.ai.1.level:3>4;teams.ai.2.name:\"House Morvane\">;teams.ai.2.level:6>;teams.ai.2.persona:\"reaver\">;"
+                          "teams.ai.2.worms:4>;teams.ai.2.side:2>;teams.ai.2.owner:\"ST:dbba1\">;teams.ai.2.seed:55120>;"
+                          "teams.ai.2.brain:\"mentat\">;teams.takeover.afkTurns:2>3;",
+          "only what changed, a removed AI team: " + Join(ch));
+    Check(DiffResolved(r.canonical, r.canonical, &ch, &why) && ch.empty(), "a roster against itself: no change");
+    const std::string x = ExplainResolved(r.canonical, "", reg);
+    const std::string wantX =
+        "Teams:\n- Safe spawns on\n- Up to 8 teams\n- Side 1: ST:dbba0 (was none)\n- Side 2: ST:dbba1 (was none)\n"
+        "- AI team 1: name House Varkesh (was unset), level 3 (was unset), persona fremen (was unset), worms 4 (was unset), side 1 (was unset), "
+        "owner ST:dbba0 (was unset), seed 917253 (was unset), brain mentat (was unset)\n"
+        "- AI team 2: name House Morvane (was unset), level 6 (God) (was unset), persona reaver (was unset), worms 4 (was unset), side 2 (was unset), "
+        "owner ST:dbba1 (was unset), seed 55120 (was unset), brain mentat (was unset)\n"
+        "- Seat takeover on\n- Seat takeover level 3 (was unset)\n- Seat takeover after 2 idle turns (was unset)\n";
+    Check(x.find(wantX) != std::string::npos, "explain the roster: " + x);
+    Check(ExplainResolved(r.canonical, "", reg) == x, "explain with a roster is stable");
+}
+
 void Presets(const Registry& reg) {
     Check(presets::Slug("My Friday Rules!") == "my-friday-rules", "slug of a name");
     Check(presets::Slug("  --A__b  ") == "a-b", "slug trims and joins");
@@ -339,6 +390,7 @@ int main(int argc, char** argv) {
     Settings(reg);
     Presets(reg);
     Teams(reg);
+    Roster(reg);
     printf("rules_api_selftest: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

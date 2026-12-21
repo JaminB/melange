@@ -63,7 +63,7 @@ std::string ContributorKey(const std::string& headJson) {
     return KeyOf(v.Get("contributors"));
 }
 
-bool IsCoreFeature(const std::string& name) { return name == "teams-1" || name == "worms-32"; }
+bool IsCoreFeature(const std::string& name) { return name == "teams-1" || name == "worms-32" || name == "teams-8"; }
 
 bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     *out = Recording{};
@@ -124,6 +124,15 @@ bool LoadRecording(const wsr::Reader& r, Recording* out, std::string* err) {
     if (!out->setup.empty() && json::Parse(out->setup, &head, &je) && head.IsObject()) {
         out->rules = Str(head, "rules");
         out->rulesHash = Str(head, "rulesHash");
+        if (const json::Value* ro = head.Get("roster"); ro && ro->IsObject()) {
+            const json::Value *st = ro->Get("stock"), *on = ro->Get("only");
+            out->rosterStock = st && st->type == json::Type::Bool && st->boolean;
+            out->rosterOnly = on && on->type == json::Type::Bool && on->boolean;
+            const json::Value* sa = ro->Get("start");
+            out->rosterStart = sa && sa->IsNumber() ? static_cast<int>(sa->number) : -1;
+            const json::Value* ke = ro->Get("keep");
+            out->rosterKeep = ke && ke->IsNumber() ? static_cast<int>(ke->number) : -1;
+        }
     }
     std::stable_sort(out->inputs.begin(), out->inputs.end(),
                      [](const rec::Input& a, const rec::Input& b) { return a.callT < b.callT; });
@@ -161,6 +170,9 @@ std::string ArmRefusal(const Recording& rec, const ArmEnv& env) {
     // A 32-slot match (core feature "worms-32", Melange 0.20) needs the 32-worm engine layer to replay.
     if (!env.w32Ready && std::find(rec.features.begin(), rec.features.end(), "worms-32") != rec.features.end())
         return "recorded with 32 worm slots, and this machine can't hold 32 worms";
+    // A match with more than 4 teams (core feature "teams-8", Melange 0.21) needs the 8-team engine layer.
+    if (!env.t8Ready && std::find(rec.features.begin(), rec.features.end(), "teams-8") != rec.features.end())
+        return "recorded with more than 4 teams, and this machine can't hold them";
     // Match rules change the scheme the match plays; a build that cannot apply them would replay another match.
     if (!rec.rulesHash.empty() && !env.rulesAvailable)
         return "recorded with match rules (" + rec.rulesHash.substr(0, 16) +

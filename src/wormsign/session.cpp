@@ -16,6 +16,7 @@
 #include "wormsign/contrib.h"
 #include "wormsign/detail.h"
 #include "wormsign/fpu.h"
+#include "wormsign/hash_engine.h"
 #include "wormsign/ring.h"
 
 namespace melange::wormsign {
@@ -179,6 +180,7 @@ void Begin() {
     g_ring.Reset();
     contrib::ResetSession();
     detail::Reset();
+    BeginEngine();
     g_tick = 0;
     g_ticks = 0;
     g_inputs = 0;

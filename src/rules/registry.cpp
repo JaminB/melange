@@ -196,9 +196,10 @@ Registry BuildRegistry(std::vector<Style> styles, const std::vector<ModInput>& m
     }
 
     for (const ModInput& in : mods) {
-        reg.mods.push_back({in.id, in.name, in.version, in.enabled, in.matchSettings});
+        reg.mods.push_back({in.id, in.name, in.version, in.enabled, in.matchSettings, in.aiHints});
         if (in.enabled)
             for (const Clone& c : in.clones) reg.clones.push_back(c);
+        if (in.enabled && in.hasAi) reg.ai.push_back({in.id, in.version, in.ai});
     }
     return reg;
 }
@@ -234,6 +235,13 @@ std::vector<std::string> Describe(const Registry& reg) {
             for (const SettingDecl& s : m.matchSettings) line += " " + s.key + "=" + LitJson(s.def);
             out.push_back(line + (m.enabled ? "" : " [off]"));
         }
+    for (const AiCatalog& c : reg.ai) {
+        std::string line = c.mod + " " + c.version + " aiCatalog: levels";
+        for (const AiLevelDecl& l : c.decl.levels) line += " " + std::to_string(l.level);
+        line += "; personas";
+        for (const AiPersonaDecl& p : c.decl.personas) line += " " + p.id + (p.hidden ? "(hidden)" : "");
+        out.push_back(line);
+    }
     return out;
 }
 

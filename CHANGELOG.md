@@ -1,12 +1,195 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
+
+### Lobby control (companion-lobby)
+
+- `lobby.status`, `lobby.host`, `lobby.join`, `lobby.leave`, `lobby.ready`, `lobby.start` and `friends.list` over Oasis:
+  host and join network games without touching the game's window. docs/oasis.md "Lobby control".
+- `friends.send` and the channel `friends.msg`: short messages between Steam friends over Steam P2P, friends only, for
+  the phone's invites.
+
+### Start a local match from a mod
+
+- `wum.rules.start`, `wum.rules.startStatus` and `wum.rules.maps`: a mod with `permissions.rules` starts a local match with the
+  draft, one to four people and its computer teams, on a map of choice. Landsraad's **Start match** uses it. docs/lua-api.md.
+- The game's demo no longer starts behind a mod's open panel, where it took the mouse cursor away.
+- A match or lobby asked for just as the game's demo loads no longer crashes the game: the demo is ended once it plays.
+
+### Phone companion: several phones at one PC
+
+- The phone helper lets up to three guests play a local match at your PC, each from their own phone and each with a team of
+  their own (docs/phone-protocol.md section 15). A guest comes in with a code from your phone, can do nothing but play their
+  own turns, and is gone when you remove them, forget your phone or connect a different one.
+- **Connect phone** on the PC says who else is connected.
+- A guest sees the game's picture only while a local match is on, and a slow line or a flood of messages from one phone does not
+  slow down the others.
+
+### Phone companion: an order ends in a shot
+
+- With a Mentat that finds shots, the weapon list shows what each weapon can do: clear shots first, then those your worm walks
+  for, and grey what can hit nobody. Choosing a weapon and a target leads to an attack: the worm walks closer if need be, and only
+  if that fails uses another weapon or goes for another target. The card after the turn says what was changed and why.
+- Grey now means that no place was left to shoot from. What the search could not settle in its time says "may not reach" and can
+  still be chosen.
+- Ending a match from the phone only ever ends that match, and a paused one says to close the pause menu first. A short break in
+  the connection while a match loads is no longer reported as "a match is already on", and Play is also pressed after a game
+  update.
+- When Steam thinks the game is already running and so does not start it, the phone says so after half a minute instead of
+  waiting three minutes.
+
+### Phone companion: live video
+
+- Releases now include the direct connection between PC and phone, and with it live video of the game window on the
+  phone (docs/phone-protocol.md sections 8 and 9). Turn it on once with **Allow** under **Connect phone** on the PC:
+  Windows asks for administrator permission to add one firewall rule, `Melange phone video`. Until then, and away from
+  the home network when no direct path can be made, the phone shows the map.
+
+### Phone companion: the game from the phone, lobbies and invites
+
+- The paired phone can start and restart the game, host a lobby, invite Steam friends who use the companion, and join
+  theirs (docs/phone-protocol.md sections 10 and 11).
+- A player who hosts or joins from the phone plays their own team from it, with nothing to set up on the PC
+  (`teams.ai[i].seat`, docs/rules.md "AI teams").
+- **Play a local match** from the phone: one tap starts a match of your own team, played from the phone, against one to three
+  computer teams. Opponents, how tough they are, worms per team, map (installed map packs too) and kind of match can be
+  changed and are remembered; "Same again" after a match. The game is started first when it is closed. Your Landsraad draft,
+  its "Use these rules" switch and the game's own set-up are neither needed nor changed. Modes with one clock per team for
+  the whole match are left out, with the reason. `local.options`, `local.status`, `local.start` and `local.end` over Oasis
+  (docs/phone-protocol.md section 14, docs/oasis.md "Local matches").
+- Several phones at one PC: `local.start` takes `people`, one to four teams each played from a phone of its own, with or without
+  computer teams, and `local.options` says `peopleMax` (docs/phone-protocol.md section 15).
+- Starting the game from the phone, and **Launch** in Melange, now also press **Play** in the game's own launcher, which
+  used to wait for a click on the PC. Its settings are kept, and a launcher you opened yourself is left alone. If Play can't
+  be pressed, the phone says "Press Play on your PC".
+- Table talk: linked friends at the same table, in the lobby and through the match, send each other quick lines (one
+  tap) and short text, PC to PC over `friends.send`, sealed with the link's key; the relay never sees it and nothing is
+  kept beyond the table. Hidden while the player is ordering, with a count on the banner. Mute for the match, Block,
+  and a switch for everything, quick lines only or off (docs/phone-protocol.md section 11, "Table talk").
+
+- Setting up the lobby with AI: when the host's PC has Landsraad and Claude, the host's phone offers it in the lobby. Say what
+  match you want, follow the steps, then use, decline, change or undo what is proposed. A proposal from an assistant
+  connected to the game over MCP gets the same card. The phone and Landsraad's AI tab show one state. `[AI] Phone=0` turns
+  it off (docs/phone-protocol.md section 13).
+- `wum.web.phoneMethod`: a mod's Oasis method that only the paired phone can call, and whose tap can count as the click
+  `wum.ai.ask` needs. `wum.ai.status().phone`.
+
+- Weapon icons: every weapon on the phone shows its panel picture and in-game name, mods' clones and replacements
+  included, read from the player's own game at run time and kept on the phone (`weapons.icons` over Oasis,
+  docs/phone-protocol.md section 12). No game or mod art ships with Melange.
+
+### An untouched first turn takes pilot input (fix-first-turn)
+
+- `wum.pilot` answered `"paused"` for a whole first turn when nobody touched the game: the input service keeps a cached pause
+  flag (`[svc]+0xe9`) that the engine recomputes only when the service handles an input event, and it is left at 1 by the
+  loading. The pilot now asks the engine to recompute it (0x504920) when the sim itself is not paused, so a computer team's
+  first turn, a Mentat or a phone's, plays at once. docs/re/pilot-input.md "The stale pause flag".
+
+### Seat takeover (core-takeover)
+
+- With `teams.takeover.on`, a player who leaves an online match no longer surrenders: the host's machine plays that player's teams on,
+  in lockstep, also when the player left in its own turn or was the host.
+- `wum.seats`: the seats of the match, an idle player's seat for the computer (`take`) and back again (`reclaim`).
+  docs/developer-guide.md "Seat takeover".
+- Teams 5 to 8 are taken over too.
+- A match of two goes on when one player leaves: the computer plays the missing player's teams on the other's machine.
+
+### HUD bars for teams 5 to 8 (t8-hud)
+
+- In a match of more than 4 teams Melange draws a bar for each of teams 5 to 8 under the game's own four (name, worms alive, a
+  health bar in the alliance's colour), and when the match ends a results list of every team next to the game's own results
+  screen (which lists teams 1 to 4). A match with 4 or fewer teams draws nothing. docs/teams8-re.md "HUD and results".
+
+### Teams 5 to 8 for mods and Wormsign (t8-state)
+
+- `wum.game.teams()`, `wum.game.turn()`, Oasis `state.get` and the SDK's `gamestate::Snapshot` know teams 5 to 8. The snapshot's
+  0.20 layout is kept and the new fields come after it (use `TeamTotal()` and `TeamAt(i)`).
+- Wormsign hashes every team of a match with more than 4 (hash version 2); its recordings carry `teams-8`, which an older
+  Melange refuses. With 4 or fewer teams the hash is 0.20's. docs/teams8-re.md "State layer".
+
+### Playing AI teams (core-pilot)
+
+- `wum.pilot`: a client mod plays the AI teams its machine owns through a player's own inputs: pick a weapon, aim, walk, jump
+  and fire, timed in sim ticks. Refused outside such a turn and in a match without AI teams.
+- In an AI team's turn the machine that plays it ignores its person's keys, mouse, pads and weapon panel; menus and chat work.
+- `wum.pilot` also sets a fuse, picks the worm, sets off and steers walkers and flyers, and works the rope, the jetpack, the
+  parachute and the other utilities, with `sequence` for keys at exact ticks. `wum.game.utility()` reads the one in use.
+- `wum.testing()`: whether `[Testing] Enabled=1`. docs/lua-api.md.
+
+### Aiming the cursor items and the Girder (core-pilot-cursor)
+
+- `wum.pilot.target{x, y, z[, dir]}` turns the held item's target to a point by the inputs a player uses on the view (the blimp
+  view, the camera keys, the aim mouse), as a closed loop on the live cursor: Airstrike, Super Airstrike (with its drops), Concrete
+  Donkey, Fatkins, Alien Abduction, the Homing Missile's lock and launch, the Sniper Rifle and Binoculars. A strike's heading is
+  turned to `dir`. Refused: `not-a-cursor-item`, `out-of-bounds`, and while it runs `hidden`, `no-target`, `time`.
+- `wum.pilot.girder{pos, angle}` steers the Girder's ghost to a point and sets one down. WUM has one angle (0), so any other
+  `angle` is answered with it and reported. Refused: `not-a-girder`, `reach`, `water`, `ceiling`, `limit`; `blocked`, `overlap`.
+  docs/lua-api.md, docs/re/hands-cursor.md, docs/re/hands-girder.md.
+
+### Teams 5 to 8 (t8-init)
+
+- Online, the turns of teams 5 to 8 belong to the machine of their owner, and a leaving owner's team 5 to 8 is surrendered like
+  any other. docs/teams8-re.md "Net layer".
+- A rules document with `teams.max` 8 plays up to 8 teams in at most 4 alliances: the roster's AI teams past the fourth are
+  set up with the others. Destruction, Statue Defend, Survivor and Fort levels take 4 and are refused with a reason.
+  `level.test` takes up to 8 teams. docs/teams8-re.md "Init layer".
+- The results side for teams 5 to 8: no ranked points past team 4, and an award's text colour. A private build has a probe
+  (`[T8Probe] Enabled=1`) for a team index past its array.
+
+### Dropped players (core-netfix)
+
+- Fixed: in a match of three or more, a player leaving while a desync report about them was pending crashed the
+  others. The report's bundle is now written before the player is taken off the list, and still describes them.
+- `[NetSession] DeadPeerForfeit=1` (off by default) never applied: it looked at the wrong address. What it does now is in
+  docs/multiplayer-fixes.md.
+
+### AI-team facts and the stock fallback (core-aiteam)
+
+- `wum.sim.cpu(team)`: a team's level, persona, owner, inputs this turn and idle turns, equal on every machine.
+- `wum.game.turn()`, `melange.turn` and `wum.game.teams()`: an AI team's turn is `ai` and not `mine` on every machine, with
+  `pilot` on the one that plays it and `fallback` when the game's own AI does.
+- An AI team whose turn ran out without an input is played by the game's own AI from its next turn, in lockstep, until its
+  machine says it is alive again (`Melange.PilotAlive`). AIParams are put back at the match end.
+- Every hook is there only in a match with a roster. docs/developer-guide.md "AI teams".
+
+### AI teams in the match (core-inject)
+
+- A rules document's AI teams (up to team 4) are written into the match's start data on every machine, as human-flagged
+  teams of their owner's player, with the persona's names, voice and look, and the alliances of `sides`. The start data
+  is put back when the match ends. Recordings and the applied report hold the roster only when there is one. docs/rules.md.
+- Test only: `[CpuTest] StockRoster` and `RosterOnly` (docs/developer-guide.md "Roster test modes"), verb `teams.ai`.
+
+### No stats or save from AI matches (core-nostats)
+
+- A match with AI teams, with `teams.max` 8 or with a seat the AI took over writes no save, saved stats, achievements or
+  leaderboard records. The hooks are live only for such a match and 10 s after it. docs/rules.md "No stats or save".
+
+### World reads for client scripts (core-reads)
+
+- `wum.game.sweep(p, v, a[, maxMs])` and `wum.game.sweepBatch(list)`: the game's own parabola-against-land sweep
+  (the stock AI's), read only: its scratch state is saved and restored around every call, 512 sweeps per frame.
+  Proven side-effect free: a match recorded with 100k extra sweeps replays clean without them, and a LocalNet pair ran
+  20k on each peer with pt desync PASS.
+- `wum.game.entities([kinds[, viewer]])`: mines, barrels, crates, sentry guns, projectiles, walkers and flyers with live
+  positions (the engine's own payload models, at the current sim time) and the flight terms of a parabolic payload.
+  Crate contents only while the reading team's Crate Spy is active; never a mine's fuse or dud state.
+- `wum.game.ammo(team[, viewer])`: the reading team's or an allied team's inventory; any other team is refused.
+- `wum.game.var(name)` (a closed allow-list), `wum.game.weapon(name):get(field)` (read only),
+  `wum.game.match().wind`, `wum.game.teams()[i].alliance`, and the worm rows' `state`, `physicsState`, `anchored`,
+  `moveScale` and `poisoned`. docs/lua-api.md "World reads".
 
 ### Rendering
 
 - Fixed: after the game replaced its OpenGL context, the GLSL shader replacements kept using the old context's programs,
   textures and framebuffer, and the engine logged `PCPostProcess.cpp ... GL ERROR` every frame for the rest of the
   session.
+
+
+### Known issues
+
+- Now and then the game stops responding while it starts up, as a plugin's 3D models load (Kindjal's, in our tests: about 3
+  starts in 100). Close it and start it again. Once a match runs, this has not been seen.
+- The PC shows a phone player's team by the game's team name (Team Blue), not the player's name.
 
 ## 0.20.0
 

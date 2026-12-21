@@ -59,6 +59,7 @@ SteamIo g_io;
 Core g_core(&g_io);
 bool g_installed = false;
 Hooks g_hooks;
+std::map<ChannelId, void (*)(const Delivery&)> g_coreHandlers;
 std::atomic<bool> g_dirty{true};
 uint64_t g_oversized = 0;
 
@@ -182,9 +183,12 @@ void OnFrame() {
     g_core.Tick(now);
     WritePresence(now);
     for (const PeerChange& c : g_core.TakePeerChanges())
-        if (g_hooks.peer && g_channels.count(c.ch)) g_hooks.peer(c);
-    for (const Delivery& d : g_core.TakeDeliveries())
-        if (g_hooks.message && g_channels.count(d.ch)) g_hooks.message(d);
+        if (g_hooks.peer && g_channels.count(c.ch) && !g_coreHandlers.count(c.ch)) g_hooks.peer(c);
+    for (const Delivery& d : g_core.TakeDeliveries()) {
+        const auto own = g_coreHandlers.find(d.ch);
+        if (own != g_coreHandlers.end()) own->second(d);
+        else if (g_hooks.message && g_channels.count(d.ch)) g_hooks.message(d);
+    }
 }
 
 // ---------------------------------------------------------------- Melange/Peers panel
@@ -304,6 +308,7 @@ void Close(ChannelId ch) {
     const std::string mod = it->second;
     g_core.Close(ch);
     g_channels.erase(it);
+    g_coreHandlers.erase(ch);
     PublishAdvert();
     auto p = g_presence.find(mod);
     if (p != g_presence.end() && !p->second.value.empty()) {
@@ -345,4 +350,8 @@ std::string Presence(ChannelId ch, uint64_t member) {
 }
 
 void SetHooks(const Hooks& h) { g_hooks = h; }
+
+void SetCoreHandler(ChannelId ch, void (*fn)(const Delivery& d)) {
+    if (fn && g_channels.count(ch)) g_coreHandlers[ch] = fn;
+}
 }  // namespace melange::peerbus

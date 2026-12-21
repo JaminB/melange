@@ -23,6 +23,12 @@ int Slots();
 uint32_t PatchSetFnv();
 // Installs the storage layer at ASI start (idempotent; w32.cpp only: the self-tests link w32_state.cpp and never call it).
 void Install();
+// The Rm release 0x50b1f0 (cdecl, at shutdown) is hooked by this layer (S): `fn` runs first, then the layer's own
+// release, then the original. Other layers that keep Rm handles (teams/t8) register here instead of hooking the same
+// function again. ReleaseHooked() is false when the layer is not installed (they then hook it themselves).
+using ReleaseFn = void (*)();
+void SetBeforeRelease(ReleaseFn fn);
+bool ReleaseHooked();
 // Selftests only: forces Ready() and Mode().
 void ForTestsForce(bool ready, int mode);
 

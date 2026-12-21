@@ -1,9 +1,11 @@
 #include "rules/lobby_wire.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
+#include "rules/teams_plan.h"
 #include "tools/json_read.h"
 
 namespace melange::rules::wire {
@@ -116,6 +118,177 @@ std::string SlotsGate(std::string_view canonical, bool w32Ready) {
     return s && s->IsInteger() && s->number == 32 ? kW32Unavailable : "";
 }
 
+std::string PlayerKey(uint64_t steamId) {
+    char buf[16];
+    snprintf(buf, sizeof buf, "ST:%x", static_cast<unsigned>(steamId & 0xffffffffu));
+    return buf;
+}
+
+std::string RosterGate(std::string_view canonical, const Registry& reg, const RosterCaps& caps, std::string* why) {
+    auto fail = [&](const char* code, const std::string& text) {
+        if (why) *why = text;
+        return std::string(code);
+    };
+    if (canonical.find("\"teams\"") == std::string_view::npos) return "";
+    json::Value v;
+    json::Error e;
+    if (!json::Parse(std::string(canonical), &v, &e) || !v.IsObject()) return "";
+    const json::Value* tv = v.Get("teams");
+    TeamsSpec t;
+    std::vector<Problem> problems;
+    if (!tv || !ParseTeams(*tv, &t, &problems) || !t.HasRoster()) return "";   // a bad member is the validation's to report
+    if (t.NeedsBrain()) {
+        if (!caps.aiReady) return fail(kAiUnavailable, "this machine can't run AI teams (no AI-team layer)");
+        std::vector<std::string> brains;
+        for (const AiEntry& a : t.ai) brains.push_back(a.Brain());
+        if (t.takeover.on) brains.push_back(kDefaultBrain);
+        const json::Value* deps = v.Get("deps");
+        for (const std::string& b : brains) {
+            const AiCatalog* c = reg.FindAi(b);
+            if (!c) return fail(kAiUnavailable, "this machine can't run AI teams (" + b + " is not enabled here)");
+            const json::Value* dv = deps && deps->IsObject() ? deps->Get(b) : nullptr;
+            if (dv && (!dv->IsString() || dv->string != c->version))
+                return fail(kAiUnavailable, "this machine can't run AI teams (" + b + " " + (dv->IsString() ? dv->string : std::string("?")) +
+                                                " in the rules, " + c->version + " here)");
+        }
+    }
+    if (t.max == 8 && !caps.teams8Ready) return fail(kTeams8Unavailable, "this machine can't hold more than 4 teams");
+    if (!caps.online) return "";
+    for (size_t i = 0; i < t.ai.size(); ++i) {
+        const AiEntry& a = t.ai[i];
+        if (a.owner.empty()) return fail(kAiOwner, "AI team " + std::to_string(i + 1) + " (" + a.name + ") has no owner");
+        if (std::find(caps.members.begin(), caps.members.end(), a.owner) == caps.members.end())
+            return fail(kAiOwner, "AI team " + std::to_string(i + 1) + " (" + a.name + "): its owner " + a.owner + " is not in the lobby");
+        if (a.seat && !caps.me.empty() && a.owner == caps.me && !caps.phone)
+            return fail(kSeatRefused, "this player's own team is given to a phone, and they don't play from one");
+    }
+    const size_t humans = caps.members.size(), added = ExtraAiTeams(t.ai), teams = humans + added;
+    if (teams > static_cast<size_t>(t.max))
+        return fail("too_many_teams", std::to_string(humans) + " players and " + std::to_string(added) + " AI teams are more than " +
+                                          std::to_string(t.max) + " teams");
+    if (teams > 4) {
+        size_t sides = t.sides.size(), own = 0;
+        std::vector<int> extra;
+        for (const AiEntry& a : t.ai) {
+            if (a.seat) continue;
+            if (!a.side) ++own;
+            else if (a.side > static_cast<int>(t.sides.size()) && std::find(extra.begin(), extra.end(), a.side) == extra.end()) extra.push_back(a.side);
+        }
+        for (const std::string& m : caps.members) {
+            bool listed = false;
+            for (const auto& s : t.sides) listed = listed || std::find(s.begin(), s.end(), m) != s.end();
+            if (!listed) ++own;
+        }
+        sides += extra.size() + own;
+        if (sides > static_cast<size_t>(kMaxSides))
+            return fail("too_many_sides", std::to_string(sides) + " sides with " + std::to_string(teams) + " teams; at most 4");
+    }
+    return "";
+}
+
+namespace {
+constexpr const char* kPhonePersona = "companion";
+constexpr int kPhoneTurnMs = 120000, kPhoneLevel = 1, kPhoneWorms = 4;   // the worms of a seat are its team's own
+
+json::Value Text(std::string_view s) {
+    json::Value v;
+    v.type = json::Type::String;
+    v.string.assign(s);
+    return v;
+}
+json::Value Number(double n) {
+    json::Value v;
+    v.type = json::Type::Number;
+    v.number = n;
+    return v;
+}
+// The member `key` of the object `o`, made (of `type`) when absent or of another type.
+json::Value& Slot(json::Value& o, std::string_view key, json::Type type) {
+    for (auto& [k, v] : o.members)
+        if (k == key) {
+            if (v.type != type) v = json::Value{}, v.type = type;
+            return v;
+        }
+    o.members.emplace_back(std::string(key), json::Value{});
+    o.members.back().second.type = type;
+    return o.members.back().second;
+}
+void Drop(json::Value& o, std::string_view key) {
+    std::erase_if(o.members, [&](const auto& m) { return m.first == key; });
+}
+int TurnTimeOf(const std::string& canonical) {
+    json::Value v;
+    json::Error e;
+    if (!json::Parse(canonical, &v, &e)) return -1;
+    const json::Value* s = v.Get("scheme");
+    const json::Value* t = s ? s->Get("TurnTime") : nullptr;
+    return t && t->IsNumber() ? static_cast<int>(t->number) : -1;
+}
+}  // namespace
+
+bool ComposePhone(std::string_view base, std::string_view baseMode, const std::vector<std::string>& phones, const Registry& reg,
+                  Resolved* out, std::string* why) {
+    auto fail = [&](const std::string& text) {
+        if (why) *why = text;
+        return false;
+    };
+    const AiCatalog* mentat = reg.FindAi(kDefaultBrain);
+    if (!mentat || !mentat->FindPersona(kPhonePersona)) return fail("this machine's Mentat does not play from a phone");
+
+    json::Value plain;
+    plain.type = json::Type::Object;
+    plain.members.emplace_back("format", Text(kFormat));
+    plain.members.emplace_back("mode", Text(baseMode));
+    json::Value doc;
+    json::Error e;
+    Resolved r;
+    if (base.empty() || !json::Parse(std::string(base), &doc, &e) || !doc.IsObject() || !Validate(doc, reg, &r).empty()) doc = plain;
+    // a resolved document lists what it depends on: Mentat, for the entries added here
+    if (const json::Value* m = doc.Get("resolved"); m && reg.FindMod(mentat->mod))
+        Slot(Slot(doc, "deps", json::Type::Object), mentat->mod, json::Type::String).string = reg.FindMod(mentat->mod)->version;
+
+    json::Value& teams = Slot(doc, "teams", json::Type::Object);
+    json::Value& ai = Slot(teams, "ai", json::Type::Array);
+    int n = 0;
+    for (const std::string& key : phones) {
+        ++n;
+        const bool has = std::any_of(ai.items.begin(), ai.items.end(), [&](const json::Value& a) {
+            const json::Value* p = a.Get("persona");
+            const json::Value* o = a.Get("owner");
+            return p && p->IsString() && p->string == kPhonePersona && o && o->IsString() && o->string == key;
+        });
+        if (has) continue;   // the owner set one up by hand
+        uint32_t seed = 2166136261u;
+        for (const char c : key) seed = (seed ^ static_cast<uint8_t>(c)) * 16777619u;
+        json::Value a;
+        a.type = json::Type::Object;
+        a.members.emplace_back("level", Number(kPhoneLevel));
+        a.members.emplace_back("name", Text("Phone " + std::to_string(n)));
+        a.members.emplace_back("owner", Text(key));
+        a.members.emplace_back("persona", Text(kPhonePersona));
+        json::Value seat;
+        seat.type = json::Type::Bool;
+        seat.boolean = true;
+        a.members.emplace_back("seat", seat);
+        a.members.emplace_back("seed", Number(static_cast<double>(seed & kMaxAiSeed)));
+        a.members.emplace_back("worms", Number(kPhoneWorms));
+        ai.items.push_back(std::move(a));
+    }
+    if (ai.items.empty()) Drop(teams, "ai");
+    const auto problems = Validate(doc, reg, &r);
+    if (!problems.empty()) return fail(problems.front().path + ": " + problems.front().message);
+
+    if (const int turn = TurnTimeOf(r.canonical); turn >= 0 && turn < kPhoneTurnMs) {
+        json::Value longer = doc;
+        json::Value& t = Slot(Slot(longer, "scheme", json::Type::Object), "TurnTime", json::Type::Number);
+        t.number = kPhoneTurnMs;
+        Resolved with;
+        if (Validate(longer, reg, &with).empty()) r = with;   // else the mode pins the turn: the phone gets what there is
+    }
+    *out = std::move(r);
+    return true;
+}
+
 Ack ParseAck(std::string_view v) {
     Ack a;
     const auto p = SplitSemi(v);
@@ -216,6 +389,22 @@ HoldVerdict EvaluateHold(const std::string& hash16, bool pending, const std::vec
     v.hold = !v.lines.empty();
     for (const auto& l : v.lines) v.why += (v.why.empty() ? "" : "; ") + l;
     return v;
+}
+
+void HoldForLevel(HoldVerdict* v, std::string_view canonical, int players, int levelType) {
+    if (canonical.find("\"ai\":[") == std::string_view::npos) return;
+    json::Value d;
+    json::Error e;
+    if (!json::Parse(std::string(canonical), &d, &e) || !d.IsObject()) return;
+    const json::Value* tv = d.Get("teams");
+    TeamsSpec t;
+    std::vector<Problem> problems;
+    if (!tv || !ParseTeams(*tv, &t, &problems)) return;
+    const char* no = teams::LevelRefusal(levelType, players + static_cast<int>(ExtraAiTeams(t.ai)));
+    if (!no) return;
+    v->hold = true;
+    v->lines.push_back(no);
+    v->why += (v->why.empty() ? "" : "; ") + std::string(no);
 }
 
 HoldVerdict HoldNow(const std::string& wantHash, const std::string& pubHash, const HoldVerdict& polled) {

@@ -174,6 +174,43 @@ function preflight(cfg, cand, sys) {
   return null;
 }
 
+// ---------------------------------------------------------------- waiting list
+// First come, first served: without it a request for 2 or more instances, which needs them free at the same moment,
+// starves (2026-12-08: a pair waited over 4 h), and the fastest poller wins every one-instance hand-over. A request that
+// finds its instances busy leaves a ticket in <state>/waiting and keeps its age while it polls; tryAcquire stays off
+// the pools an older ticket of another agent asks for. A ticket not refreshed for TICKET_MS is ignored.
+export const TICKET_MS = 60000;
+const ticketKey = (req) => crypto.createHash("sha1").update(`${req.agent}|${req.purpose}`).digest("hex").slice(0, 16); // one request; its alternatives differ below
+const ticketFile = (cfg, req) => `${cfg.state}/waiting/${ticketKey(req)}-${req.mode}${(req.insts || []).join("")}.json`;
+const usable = (t, now) => t && t !== "bad" && now - t.seen < TICKET_MS;
+
+export function refreshTicket(cfg, req, now = Date.now()) {
+  if (!req.agent) return;
+  const f = ticketFile(cfg, req);
+  const old = readJson(f);
+  const pools = [...new Set(candidates(cfg, req.mode, req.insts || []).flatMap((c) => c.pools))];
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  try { writeJson(f, { agent: req.agent, mode: req.mode, pools, since: usable(old, now) ? old.since : now, seen: now }); } catch { /* best effort */ }
+}
+/** Forget the request and its alternatives (the same agent and purpose on other instances). */
+export function dropTicket(cfg, req) {
+  if (!req.agent) return;
+  let names; try { names = fs.readdirSync(`${cfg.state}/waiting`); } catch { return; }
+  for (const n of names) if (n.startsWith(`${ticketKey(req)}-`) && n.endsWith(".json")) unlink(`${cfg.state}/waiting/${n}`);
+}
+
+/** The agent whose older request goes before `req` on one of cand's pools, or null. */
+export function waitingAhead(cfg, req, cand, now = Date.now()) {
+  let names; try { names = fs.readdirSync(`${cfg.state}/waiting`).filter((n) => n.endsWith(".json")); } catch { return null; }
+  const mine = req.agent ? readJson(ticketFile(cfg, req)) : null;
+  const since = usable(mine, now) ? mine.since : now;
+  for (const n of names) {
+    const t = readJson(`${cfg.state}/waiting/${n}`);
+    if (usable(t, now) && t.agent !== req.agent && t.since < since && t.pools.some((p) => cand.pools.includes(p))) return t.agent;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- acquire
 /** One all-or-nothing attempt. req: {mode, insts, agent, purpose, maxMinutes|maxSeconds, hooks, guards, allowSix, crashAfter(test only)} */
 export function tryAcquire(cfg, req, sys = realSys) {
@@ -186,6 +223,8 @@ export function tryAcquire(cfg, req, sys = realSys) {
   let busy = false;
   for (const cand of cands) {
     if (cand.insts.length !== need && req.mode !== "inst") continue;
+    const ahead = waitingAhead(cfg, req, cand);
+    if (ahead) { busy = true; reasons.push(`${cand.insts.join("+")}: kept for ${ahead}, which asked first`); continue; }
     const id = newId();
     const content = (kind) => ({ leaseId: id, kind, pid: me.pid, start: me.start, at: new Date().toISOString() });
     const taken = [];
@@ -228,8 +267,10 @@ export function tryAcquire(cfg, req, sys = realSys) {
       restore: snapshot(cfg, id, cand.insts), hooks: req.hooks || [], guards: req.guards || {}, state: "leased", endReason: null,
     };
     claimFile(leaseFile(cfg, id), lease);
+    dropTicket(cfg, req);
     return { ok: true, lease };
   }
+  if (busy) refreshTicket(cfg, req); // a caller that gives up and retries within TICKET_MS keeps its place
   return { ok: false, error: busy ? "busy" : "refused", reasons };
 }
 
@@ -428,7 +469,8 @@ export function endLease(cfg, id, reason, sys = realSys, { fallback = null } = {
     const after = gamesOf(cfg, lease, sys); // a launch that passed its ending check just before the claim
     if (after.length) { left = killAll(after); restored = restoreAll(cfg, lease, sys, touch); touch(); } // it wrote its ini at launch: restore again
     const verdict = guardVerdict(cfg, lease, restored, sys);
-    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...killed])], killedAt, survivors: left.map((g) => g.pid), restored, ...verdict };
+    const det = readJson(`${D.runs}/${id}/detached.json`); // peers ended on purpose by `pt kill` (lib/peerkill.mjs)
+    const ended = { ...lease, state: "ended", endReason: reason, ended: new Date().toISOString(), killed: [...new Set([...(lease.guardKilled || []), ...killed])], killedAt, survivors: left.map((g) => g.pid), restored, ...(det && det !== "bad" ? { detached: det } : {}), ...verdict };
     writeJson(`${D.ended}/${id}.json`, ended);
     sweepLease(cfg, id);
     unlink(leaseFile(cfg, id));

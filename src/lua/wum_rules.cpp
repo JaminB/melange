@@ -23,6 +23,8 @@
 #include "rules/presets.h"
 #include "rules/registry.h"
 #include "rules/report.h"
+#include "rules/roster_caps.h"
+#include "levels/engine.h"
 #include "rules/teams_plan.h"
 
 namespace melange::sandbox {
@@ -294,14 +296,57 @@ int RulesRegistry(lua_State* L) {
         lua_setfield(L, -2, "match");
         PushPlayerSettings(L, me.id);
         lua_setfield(L, -2, "player");
+        if (!me.ai.empty()) {   // Melange 0.21: the spice.json "ai" block, a fresh copy per call (read-only to the mod)
+            PushDoc(L, me.ai);
+            lua_setfield(L, -2, "ai");
+        }
         lua_rawseti(L, -2, ++i);
     }
     lua_setfield(L, -2, "mods");
 
-    lua_createtable(L, 0, 6);   // teams: the limits of the worms-per-team member
+    // ai (Melange 0.21): the enabled brain mods' catalogues (spice.json "aiCatalog").
+    lua_createtable(L, static_cast<int>(reg->ai.size()), 0);
+    i = 0;
+    for (const R::AiCatalog& c : reg->ai) {
+        lua_createtable(L, 0, 4);
+        SetS(L, "mod", c.mod);
+        SetS(L, "version", c.version);
+        lua_createtable(L, static_cast<int>(c.decl.levels.size()), 0);
+        for (size_t k = 0; k < c.decl.levels.size(); ++k) {
+            lua_createtable(L, 0, 3);
+            SetI(L, "level", c.decl.levels[k].level);
+            SetS(L, "label", c.decl.levels[k].label);
+            SetB(L, "god", c.decl.levels[k].level == R::kAiMaxLevel);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+        }
+        lua_setfield(L, -2, "levels");
+        lua_createtable(L, static_cast<int>(c.decl.personas.size()), 0);
+        for (size_t k = 0; k < c.decl.personas.size(); ++k) {
+            const R::AiPersonaDecl& pd = c.decl.personas[k];
+            lua_createtable(L, 0, 7);
+            SetS(L, "id", pd.id);
+            SetS(L, "label", pd.label);
+            if (!pd.speech.empty()) SetS(L, "speech", pd.speech);
+            PushStrings(L, pd.teamNames);
+            lua_setfield(L, -2, "teamNames");
+            PushStrings(L, pd.wormNames);
+            lua_setfield(L, -2, "wormNames");
+            lua_createtable(L, 0, static_cast<int>(pd.cosmetics.size()));
+            for (const auto& kv : pd.cosmetics) SetS(L, kv.first.c_str(), kv.second);
+            lua_setfield(L, -2, "cosmetics");
+            SetB(L, "hidden", pd.hidden);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+        }
+        lua_setfield(L, -2, "personas");
+        lua_rawseti(L, -2, ++i);
+    }
+    lua_setfield(L, -2, "ai");
+
+    lua_createtable(L, 0, 9);   // teams: the limits of the worms-per-team member and the roster's
     SetI(L, "maxPerTeam", melange::teams::kMaxPerTeam);
     SetI(L, "maxTotal", melange::teams::kMaxTotal);
-    SetI(L, "maxTeams", melange::teams::kMaxTeams);
+    SetI(L, "maxTeams", R::roster::MaxTeams());   // 0.21: 8 with the 8-team layer, else 4
+    SetB(L, "aiReady", R::roster::AiLayerReady());   // 0.21: the AI-team layer is installed here
     SetI(L, "maxSlots", melange::teams::kMaxSlots);   // 0.20: the cap with teams.slots 32 (maxTotal stays the default cap)
     {
         lua_createtable(L, 2, 0);   // slots: the values of the key
@@ -320,16 +365,19 @@ int RulesRegistry(lua_State* L) {
     return 1;
 }
 
-// teamPlan(docOrTeams, nTeams[, lobbyCounts]) -> {counts, requested, clamped, total, cap} | nil, "invalid", problems.
-// docOrTeams is a rules document (table or JSON text; its "teams" member, if any) or a teams table itself. The same
-// teams::Plan the match apply uses, so a preview shows what will play (including the cap: 16, or 32 with the document's teams.slots).
+// teamPlan(docOrTeams, nTeams[, lobbyCounts]) -> {counts, requested, clamped, total, cap, humans, ai} | nil, "invalid", problems.
+// docOrTeams is a rules document (table or JSON text; its "teams" member, if any) or a teams table itself. nTeams is the
+// human teams (1..8); the document's teams.ai entries start after them with their own worms (Melange 0.21), at most 8
+// teams in all and at most teams.max (4 unless max 8). The same teams::Plan the match apply uses, so a preview shows what
+// will play (including the cap: 16, or 32 with the document's teams.slots). `refused` (only then set): why the level picked on
+// this machine can't be played with that many teams (Fort, Statue Defend, Destruction and Survivor take 4).
 int RulesTeamPlan(lua_State* L) {
     Caller(L);
     const lua_Integer n = luaL_checkinteger(L, 2);
     if (n < 1 || n > melange::teams::kMaxTeams) luaL_error(L, "nTeams must be 1 to %d", melange::teams::kMaxTeams);
-    int lobby[4] = {0, 0, 0, 0};
+    int lobby[melange::teams::kMaxTeams] = {};
     if (lua_istable(L, 3))
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < melange::teams::kMaxTeams; ++i) {
             lua_rawgeti(L, 3, i + 1);
             if (lua_isinteger(L, -1)) lobby[i] = static_cast<int>(lua_tointeger(L, -1));
             lua_pop(L, 1);
@@ -361,12 +409,30 @@ int RulesTeamPlan(lua_State* L) {
         PushProblems(L, problems);
         return 3;
     }
-    const melange::teams::PlanResult r = melange::teams::Plan(t.worms, lobby, static_cast<int>(n), t.slots);
-    lua_createtable(L, 0, 5);
+    // a `seat` entry plays one of the humans' teams, so it adds none
+    const int humans = static_cast<int>(n), nai = static_cast<int>(R::ExtraAiTeams(t.ai)), total = humans + nai;
+    if (total > t.max || total > melange::teams::kMaxTeams) {
+        lua_pushnil(L);
+        lua_pushstring(L, "invalid");
+        std::vector<R::Problem> p = {{"teams.ai", "too_many_teams",
+                                      std::to_string(humans) + " human team(s) and " + std::to_string(nai) + " AI team(s) are more than teams.max (" +
+                                          std::to_string(t.max) + ")",
+                                      false, 0, 0, {}}};
+        PushProblems(L, p);
+        return 3;
+    }
+    // Start order: the humans (the document's worms entries 1..4, then the lobby's counts), then the AI teams.
+    int worms[melange::teams::kMaxTeams] = {};
+    for (int i = 0; i < humans && i < 4; ++i) worms[i] = t.worms[i];
+    int at = humans;
+    for (const R::AiEntry& a : t.ai)
+        if (!a.seat) worms[at++] = a.worms;
+    const melange::teams::PlanResult r = melange::teams::Plan(worms, lobby, total, t.slots);
+    lua_createtable(L, 0, 7);
     for (const char* key : {"counts", "requested"}) {
         const int* a = key[0] == 'c' ? r.counts : r.requested;
-        lua_createtable(L, static_cast<int>(n), 0);
-        for (int i = 0; i < n; ++i) {
+        lua_createtable(L, total, 0);
+        for (int i = 0; i < total; ++i) {
             lua_pushinteger(L, a[i]);
             lua_rawseti(L, -2, i + 1);
         }
@@ -375,6 +441,15 @@ int RulesTeamPlan(lua_State* L) {
     SetB(L, "clamped", r.clamped);
     SetI(L, "total", r.total);
     SetI(L, "cap", t.slots);
+    SetI(L, "humans", humans);
+    SetI(L, "ai", nai);
+    melange::levels::engine::Details d;
+    const std::string level = melange::levels::engine::CurrentLevelKey();
+    if (!level.empty() && melange::levels::engine::LevelDetails(level.c_str(), &d))
+        if (const char* no = melange::teams::LevelRefusal(d.levelType, total)) {
+            lua_pushstring(L, no);
+            lua_setfield(L, -2, "refused");
+        }
     return 1;
 }
 

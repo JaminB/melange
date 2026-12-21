@@ -1,6 +1,6 @@
 // The detached watchdog (`pt watchdog <leaseId>`), spawned by `pt lease`. Survives the agent's turn ending.
 // Every 2 s: heartbeat; finds the leased instances' WormsMayhem.exe by ExecutablePath; kills by pid at the deadline;
-// a pair dies together; records endReason; runs the restore hook (ini/cfg/save + lease hooks) through endLease.
+// a pair dies together (unless one peer was ended on purpose by `pt kill`); records endReason; runs the restore hook (ini/cfg/save + lease hooks) through endLease.
 // lib/guards.mjs (default export async (lease, ctx) => {kill, reason} | null) holds the match guards; the tick is 1 s so a
 // guard (water, worms, results) fires within about 2 s of the probe line that shows it. A guard kill is written into the
 // lease record (guardFired, guardState) before the teardown, so the ended record names the guard that fired.
@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import realSys from "./sys.mjs";
 import { readJson, writeJson, leaseFile, endLease, gamesOf, filterGames, sleep, dirs } from "./lease.mjs";
+import { detachedPids } from "./peerkill.mjs";
 
 async function loadGuards() {
   try { return (await import("./guards.mjs")).default; } catch { return null; }
@@ -93,7 +94,12 @@ export async function runWatchdog(cfg, id, sys = realSys, { tickMs = 1000 } = {}
 
     const live = [...tracked.values()].filter((t) => !t.dead);
     const dead = [...tracked.values()].filter((t) => t.dead);
-    if (dead.length && live.length && (rec.insts || []).length > 1) return finish("peer-exit"); // a lone survivor would reach results
+    // a lone survivor would reach results; a peer ended on purpose by `pt kill` (lib/peerkill.mjs, its pids recorded in
+    // <run>/detached.json before the kill) is not a peer exit: the others run on under the lease and its guards
+    if (dead.length && live.length && (rec.insts || []).length > 1) {
+      const det = dead.length ? detachedPids(cfg, id) : new Set();
+      if (dead.some((t) => !det.has(t.pid))) return finish("peer-exit");
+    }
     if (tracked.size && !live.length) {
       exitedAt ||= now;
       if (now - exitedAt >= cfg.exitGraceSec * 1000) return finish("game-exited");

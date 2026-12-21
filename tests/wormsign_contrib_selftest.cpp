@@ -394,13 +394,15 @@ void TestDetail(int fuzzSeconds) {
     dt::DetailRec big = Random(r, 1, 16, 64);
     big.teams[2] = {2, 1, 5};
     big.teams[3] = {3, 0, 6};
-    Expect(Packed(big).size() == dt::kMaxPacked - 16 * (1 + dt::kWormBytes), "largest 16-worm record");
+    Expect(Packed(big).size() == dt::kMaxPacked - 16 * (1 + dt::kWormBytes) - 4 * 6, "largest 16-worm record");
     {
         std::mt19937 r2(5);
         dt::DetailRec big32 = Random(r2, 1, 32, 64);
         big32.teams[2] = {2, 1, 5};
         big32.teams[3] = {3, 0, 6};
-        Expect(Packed(big32).size() == dt::kMaxPacked, "largest record (32 worms) is kMaxPacked");
+        Expect(Packed(big32).size() == dt::kMaxPacked - 4 * 6, "largest 4-team record (32 worms): 0.20's size");
+        for (uint8_t i = 4; i < 8; ++i) big32.teams[i] = {i, 1, 7};
+        Expect(Packed(big32).size() == dt::kMaxPacked, "largest record (32 worms, 8 teams) is kMaxPacked");
     }
     uint8_t small[16];
     Expect(dt::Pack(a, small, sizeof small) == 0, "pack refuses a short buffer");
@@ -632,6 +634,61 @@ void TestHashWorms() {
            "more than 32 slots is 32");
 }
 
+// The teams component (Melange 0.21). 4 teams: the loop of release 0.20.0 (hash_engine.cpp:171-178), copied here, over a table
+// of 8 containers; 8 teams: all of them, and the detail record carries them.
+void TestHashTeams() {
+    constexpr uintptr_t kVt = 0x874e40;
+    static uint8_t containers[8][0x78];
+    static uintptr_t inner[8][8], handle[8][2], table[8];
+    std::mt19937 r(7);
+    for (int i = 0; i < 8; ++i) {
+        for (auto& b : containers[i]) b = static_cast<uint8_t>(r());
+        memcpy(containers[i], &kVt, 4);
+        inner[i][7] = reinterpret_cast<uintptr_t>(containers[i]);
+        handle[i][1] = reinterpret_cast<uintptr_t>(inner[i]);
+        table[i] = reinterpret_cast<uintptr_t>(handle[i]);
+    }
+    const uintptr_t t = reinterpret_cast<uintptr_t>(table);
+    auto v020 = [&] {
+        uint64_t hteam = ws::kFnvBasis;
+        for (int i = 0; i < 4; ++i) {
+            if (!table[i]) continue;
+            const uint8_t active = containers[i][0x68];
+            uint32_t score;
+            memcpy(&score, containers[i] + 0x48, 4);
+            hteam = ws::FnvV(score, ws::FnvV(active, ws::FnvV(i, hteam)));
+        }
+        return hteam;
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass) table[2] = 0;   // an empty slot is skipped
+        dt::DetailRec rec;
+        dt::Clear(&rec);
+        const uint64_t h = ws::HashTeams(t, kVt, 4, &rec);
+        uint64_t c[ws::kEngineComps] = {};
+        dt::Recompute(rec, c);
+        Expect(h == v020() && h == c[ws::kTeams], "4 teams: the teams component is Melange 0.20's");
+        Expect(rec.teams[4].slot == dt::kNoTeam && Packed(rec)[21] == 4 - pass, "4 teams: none past the fourth in the record");
+    }
+    table[2] = reinterpret_cast<uintptr_t>(handle[2]);
+    dt::DetailRec rec, back;
+    dt::Clear(&rec);
+    const uint64_t h8 = ws::HashTeams(t, kVt, 8, &rec);
+    uint64_t c[ws::kEngineComps] = {};
+    dt::Recompute(rec, c);
+    const auto packed = Packed(rec);
+    Expect(h8 != v020() && h8 == c[ws::kTeams] && rec.teams[7].slot == 7, "8 teams: every one hashed and recorded");
+    Expect(dt::Unpack(packed.data(), packed.size(), &back) && Packed(back) == packed && packed[21] == 8, "8 teams: pack and unpack");
+    back.teams[6].score ^= 1;
+    Expect(dt::Diff(rec, back).find("team[6].score ") == 0, "8 teams: a diff names team 6");
+    auto bad = packed;
+    bad[21] = 9;
+    Expect(!dt::Unpack(bad.data(), bad.size(), &back), "9 teams are refused");
+    containers[6][0x48] ^= 1;
+    Expect(ws::HashTeams(t, kVt, 8, nullptr) != h8 && ws::HashTeams(t, kVt, 4, nullptr) == v020(), "team 7's score counts with 8 only");
+    Expect(ws::HashTeams(t, kVt, 99, nullptr) == ws::HashTeams(t, kVt, 8, nullptr), "more than 8 teams is 8");
+}
+
 // ------------------------------------------------------------------ FPU watch
 void TestFpu() {
     namespace fp = melange::wormsign::fpu;
@@ -673,6 +730,7 @@ int main(int argc, char** argv) {
     TestDetail(fuzz);
     TestDetailGolden();
     TestHashWorms();
+    TestHashTeams();
     TestFpu();
     printf("wormsign_contrib_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

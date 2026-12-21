@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -13,6 +14,7 @@
 
 #include "game/state/gamestate_internal.h"
 #include "game/state/gamestate_json.h"
+#include "game/state/reads.h"
 #include "game/state/turn_logic.h"
 #include "teams/w32/w32.h"
 #include "oasis/state_params.h"
@@ -22,7 +24,15 @@ using namespace melange;
 namespace gs = melange::gamestate;
 namespace d = melange::gamestate::detail;
 
+namespace v020 {   // gamestate_v020_reader.cpp: release 0.20.0's header
+size_t SnapshotSize();
+std::string Read(const void* snapshot);
+}
+
 namespace {
+namespace GS = melange::gamestate;
+#include "gamestate_describe.inc"
+
 int g_fail = 0, g_pass = 0;
 
 void Expect(bool ok, const std::string& what) {
@@ -382,6 +392,75 @@ d::Layout MakeWorld32() {
     return l;
 }
 
+// Melange 0.21: 8 teams, and what a reader built against release 0.20.0's header sees (gamestate_v020_reader.cpp).
+void TestSnapshot8() {
+    d::Layout l = MakeWorld32();
+    Block& th = New(32);
+    l.teamHandles = th.At();
+    for (int slot = 0; slot < 8; ++slot) {
+        Block& c = Container(th.At(), slot, l.teamVt, 0x78);
+        c.Put<uintptr_t>(0x14, Str(("Team " + std::to_string(slot)).c_str()));
+        c.Put<uintptr_t>(0x18, Str(("ST:" + std::to_string(slot)).c_str()));
+        c.Put<uintptr_t>(0x20, Str("voclassi"));
+        c.Put<uint8_t>(0x68, 1);
+        c.Put<uint8_t>(0x6a, static_cast<uint8_t>(slot + 1));
+        c.Put<uint8_t>(0x6c, static_cast<uint8_t>(slot % 4));
+        c.Put<uint8_t>(0x6f, static_cast<uint8_t>(slot + 2));
+        c.Put<uint8_t>(0x73, slot == 6);
+        c.Put<uint32_t>(0x48, 100u + slot);
+    }
+    g_resources = {{"Wind.Speed", Descriptor(kFloat, "Wind.Speed", 4.5e-5f)},
+                   {"Land.Theme", Descriptor(kString, "Land.Theme", Str("ARABIAN"))},
+                   {"Land.MinBounds", Descriptor(kVector, "Land.MinBounds", kLandLo, sizeof kLandLo)},
+                   {"Land.MaxBounds", Descriptor(kVector, "Land.MaxBounds", kLandHi, sizeof kLandHi)}};
+    melange::teams::w32::ForTestsForce(true, 32);
+    g_ints = {{"CurrentTeamIndex", 6}, {"ActiveWormIndex", 27}};
+    gs::Snapshot s4{}, s8{};
+    s4.frame = s8.frame = 77;
+    const d::MatchInfo mi{true, true, true, 3, 9};
+    d::FillSnapshot(l, kEngine, mi, &s4);   // the 4-team table
+    Expect(s4.teamCount == 4 && s4.moreTeamCount == 0 && s4.TeamTotal() == 4 && s4.match.currentTeam == -1, "4 entries: teams 5..8 never read");
+    l.teams = 8;
+    d::FillSnapshot(l, kEngine, mi, &s8);
+    Expect(s8.version == gs::kSnapshotVersion && s8.teamCount == 4 && s8.moreTeamCount == 4 && s8.TeamTotal() == 8, "8 teams");
+    Expect(s8.match.currentTeam == 6, "8 teams: a turn of team 7");
+    for (int i = 0; i < 8; ++i)
+        Expect(s8.TeamAt(i).slot == i && s8.TeamAt(i).name == "Team " + std::to_string(i) && s8.teamMore[i].owner == "ST:" + std::to_string(i) &&
+                   s8.teamMore[i].crateSpy == (i == 6) && s8.TeamAt(i).score == 100 + i,
+               "8 teams: team " + std::to_string(i));
+    json::Value v;
+    Expect(ValidJson(gs::wire::SnapshotJson(s8, true), &v) && v.Get("teams") && v.Get("teams")->items.size() == 8 &&
+               v.Get("teams")->items[7].Get("slot")->number == 7,
+           "8 teams: the snapshot JSON lists 8");
+    namespace rd = melange::gamestate::reads;
+    const char* keys[] = {"ST:6"};
+    const char* why = nullptr;
+    rd::ApplyOwners(&s8, keys, 1);
+    Expect(s8.TeamAt(6).local && !s8.TeamAt(2).local && rd::ResolveViewer(s8, -1, &why) == 6, "8 teams: team 7 is the viewer by its owner");
+    Expect(rd::MayRead(s8, 6, 2, &why) && !rd::MayRead(s8, 6, 5, &why) && rd::CrateSpyOn(s8, 6) && !rd::CrateSpyOn(s8, 2), "8 teams: alliances and crate spy");
+    const gs::Snapshot empty{};
+    d::Layout gap = l;
+    Block& tg = New(32);
+    gap.teamHandles = tg.At();
+    memcpy(reinterpret_cast<void*>(tg.At()), reinterpret_cast<void*>(th.At()), 32);
+    memset(reinterpret_cast<void*>(tg.At() + 4), 0, 4);
+    gs::Snapshot sg{};
+    d::FillSnapshot(gap, kEngine, mi, &sg);
+    Expect(sg.teamCount == 3 && sg.TeamTotal() == 7 && sg.TeamAt(3).slot == 4 && std::string(sg.teamMore[3].owner) == "ST:4" &&
+               sg.TeamAt(1).slot == 2 && std::string(sg.teamMore[1].owner) == "ST:2",
+           "an empty slot: the lists stay in step");
+
+    // The 0.20 reader on 0.21's bytes.
+    Expect(offsetof(gs::Snapshot, version) == v020::SnapshotSize(), "the 0.21 fields start right after 0.20's snapshot");
+    const gs::Snapshot* const all[] = {&s4, &s8, &empty};
+    for (const gs::Snapshot* s : all) {
+        const std::string want = DescribeSnapshot(*s);
+        Expect(v020::Read(s) == want, "a 0.20 reader reads the same: " + v020::Read(s) + " / " + want);
+    }
+    Expect(v020::Read(&s8).find("teams 4") != std::string::npos && v020::Read(&s8).find("worms 32") != std::string::npos, "a 0.20 reader sees teams 1..4");
+    melange::teams::w32::ForTestsForce(false, 16);
+}
+
 void TestSnapshotGolden() {
     namespace w32 = melange::teams::w32;
     const d::Layout l = MakeWorld32();
@@ -591,7 +670,8 @@ void TestEntities() {
     const std::string few = gs::wire::EntitiesJson(out, 6, gs::wire::KindBit(gs::EntityKind::Crate) | gs::wire::KindBit(gs::EntityKind::Worm));
     Expect(ValidJson(few, &v) && v.items.size() == 2, "entities JSON filtered by kind");
     Expect(v.items.size() == 2 && v.items[0].Get("kind")->string == "Worm" && v.items[0].Get("pos")->IsObject(), "entity JSON members");
-    Expect(ValidJson(gs::wire::EntityJson(out[3]), &v) && v.Get("pos")->IsNull(), "entity without a position");
+    Expect(ValidJson(gs::wire::EntityJson(out[3]), &v) && v.Get("pos")->IsNull() && !v.Get("at"), "entity without a position");
+    Expect(ValidJson(gs::wire::EntityJson(out[1]), &v) && v.Get("at") && v.Get("at")->IsObject(), "a shell says where it is now");
 }
 
 void TestParams() {
@@ -815,6 +895,30 @@ void TestTurn() {
     offIn.team = 0;
     offIn.teamLocal = true;
     Expect(off.Update(offIn).mine, "offline uses the team");
+    // Melange 0.21: the turn of a roster AI team or a taken seat.
+    offIn.computer = offIn.pilotHere = true;
+    v = off.Update(offIn);
+    Expect(v.ai && !v.mine && v.pilot && !v.fallback, "a computer team's turn offline");
+    gs::TurnTracker c;
+    gs::TurnInput ci;
+    ci.inMatch = ci.online = ci.computer = ci.pilotHere = ci.fallback = true;
+    ci.team = 2;
+    ci.current = Local::Yes;
+    v = c.Update(ci);
+    Expect(v.ai && !v.mine && v.pilot && v.fallback, "online, on the machine that plays it");
+    ci.team = -1;
+    ci.computer = ci.pilotHere = ci.fallback = false;
+    ci.current = Local::Unknown;
+    v = c.Update(ci);
+    Expect(!v.mine && !v.ai && !v.pilot, "mine does not flash in the gap after it");
+    ci.team = 0;
+    ci.current = Local::Yes;
+    Expect(c.Update(ci).mine, "my own turn after it");
+    ci.team = 3;
+    ci.computer = true;
+    ci.current = Local::No;
+    v = c.Update(ci);
+    Expect(v.ai && !v.mine && !v.pilot, "another machine plays it");
 
     // melange.ui reports three of the five flags.
     gs::UiView a, b;
@@ -832,14 +936,221 @@ void TestTurn() {
 }
 }  // namespace
 
+// 0.21: payload kinematics (the engine's own GetPosition models) and the crate content id.
+void TestKinematics() {
+    World w = MakeWorld();
+    const uintptr_t vtPara = FakeClass(".?AVParabolicPayloadLogicEntity@@", {".?AVPayloadLogicEntity@@"});
+    const uintptr_t vtWalk = FakeClass(".?AVWalkingPayloadLogicEntity@@", {".?AVPayloadLogicEntity@@"});
+    const uintptr_t vtFly = FakeClass(".?AVFlyingPayloadLogicEntity@@", {".?AVPayloadLogicEntity@@"});
+    const uintptr_t vtCrate = FakeClass(".?AVCrateLogicEntity@@", {".?AVLogicEntity@@"});
+    // slot 9 (+0x24) of each vtable: the getter that names the model
+    reinterpret_cast<uintptr_t*>(vtPara)[9] = 0x575d10;
+    reinterpret_cast<uintptr_t*>(vtWalk)[9] = 0x591d40;
+    reinterpret_cast<uintptr_t*>(vtFly)[9] = 0x57df40;
+    auto obj = [&](uintptr_t vt) -> Block& {
+        Block& b = New(0x200);
+        b.Put<uintptr_t>(0, vt);
+        b.Put<uintptr_t>(0xc4, Descriptor(kString, "kWeaponSheep", 0));
+        return b;
+    };
+    const float p0[3] = {100.f, 200.f, 300.f}, v0[3] = {0.5f, 0.25f, -0.5f}, a[3] = {0.f, -0.00025f, 0.0001f};
+    Block& para = obj(vtPara);
+    memcpy(&para.bytes[0x28], p0, 12);
+    memcpy(&para.bytes[0x34], v0, 12);
+    memcpy(&para.bytes[0x40], a, 12);
+    para.Put<uint32_t>(0x1a0, 1000);
+    Block& walk = obj(vtWalk);
+    memcpy(&walk.bytes[0x28], p0, 12);
+    memcpy(&walk.bytes[0x34], v0, 12);
+    walk.Put<uint32_t>(0x180, 1500);
+    Block& fly = obj(vtFly);
+    memcpy(&fly.bytes[0x28], p0, 12);
+    memcpy(&fly.bytes[0x34], v0, 12);
+    Block& crate = obj(vtCrate);
+    crate.Put<int32_t>(0x28, 9);
+    Block& early = obj(vtPara);  // t0 after the clock: dt clamps at 0
+    memcpy(&early.bytes[0x28], p0, 12);
+    memcpy(&early.bytes[0x34], v0, 12);
+    memcpy(&early.bytes[0x40], a, 12);
+    early.Put<uint32_t>(0x1a0, 9000);
+
+    constexpr uint16_t cap = 8;
+    Block& entries = New(cap * 0x24);
+    uintptr_t objs[] = {para.At(), walk.At(), fly.At(), crate.At(), early.At()};
+    for (uint16_t i = 0; i < 5; ++i) {
+        entries.Put<uintptr_t>(static_cast<size_t>(i + 1) * 0x24 + 0xc, objs[i]);
+        entries.Put<uint32_t>(static_cast<size_t>(i + 1) * 0x24 + 0x14, static_cast<uint32_t>(i + 1) | 1u << 12);
+    }
+    Block& tbl = New(0x18);
+    tbl.Put<uintptr_t>(0, entries.At());
+    tbl.Put<uint16_t>(0x16, cap);
+    Block& tm = New(0x40);
+    tm.Put<uintptr_t>(0x1c, tbl.At());
+    tm.Put<uint32_t>(0x38, 3000);  // the sim clock
+    Block& global = New(4);
+    global.Put<uintptr_t>(0, tm.At());
+    w.layout.taskManager = global.At();
+    Expect(d::SimClock(w.layout) == 3000, "sim clock from the task manager +0x38");
+
+    gs::Entity out[8] = {};
+    const int n = d::WalkEntities(w.layout, out, 8);
+    Expect(n == 5, "five entities");
+    const gs::Entity& P = out[0];
+    const float dt = 2000.f, h = 0.5f * dt * dt;
+    Expect(P.motion == gs::Entity::Motion::Parabolic && P.t0 == 1000 && P.a.y == -0.00025f, "parabolic model and terms");
+    Expect(std::fabs(P.livePos.x - (100.f + 0.5f * dt)) < 1e-3f && std::fabs(P.livePos.y - (200.f + 0.25f * dt - 0.00025f * h)) < 1e-2f &&
+               std::fabs(P.livePos.z - (300.f - 0.5f * dt + 0.0001f * h)) < 1e-2f,
+           "parabolic live position = p0 + v0 dt + a dt^2/2");
+    Expect(std::fabs(P.liveVel.y - (0.25f - 0.00025f * dt)) < 1e-5f, "parabolic live velocity = v0 + a dt");
+    Expect(P.pos.x == 100.f && P.vel.y == 0.25f, "pos/vel keep their 0.20 meaning (the stored values)");
+    const gs::Entity& W = out[1];
+    Expect(W.motion == gs::Entity::Motion::Linear && W.t0 == 1500 && std::fabs(W.livePos.x - (100.f + 0.5f * 1500.f)) < 1e-3f &&
+               W.liveVel.z == -0.5f,
+           "walking live position = p0 + v dt");
+    const gs::Entity& F = out[2];
+    Expect(F.motion == gs::Entity::Motion::Raw && F.livePos.y == 200.f && F.liveVel.x == 0.5f, "flying: the stored values");
+    Expect(out[3].kind == gs::EntityKind::Crate && out[3].contents == 9, "crate content id at +0x28");
+    Expect(out[0].contents == -1, "no contents for a payload");
+    Expect(out[4].livePos.x == 100.f && out[4].liveVel.y == 0.25f, "a model whose t0 is ahead of the clock gives p0/v0");
+}
+
+// 0.21: the pure rules of the client world reads (game/state/reads.h).
+void TestReads() {
+    namespace rd = gs::reads;
+    for (const char* ok : {"Gravity", "Gravity.Slow", "Low.Gravity.Multiplier", "Tweaks.MaxPowerUpTime", "Wind.MaxSpeed"})
+        Expect(rd::VarAllowed(ok), std::string("var allowed: ") + ok);
+    for (const char* no : {"gravity", "Gravity ", "Mine.DudProbability", "Mine.MaxFuse", "Mine.MinFuse", "Crate.Contents",
+                           "Inventory0.WeaponDelays", "Wind.Speed", "", "RandomSeed", "Worm.FallDamageRatio2"})
+        Expect(!rd::VarAllowed(no), std::string("var refused: '") + no + "'");
+    Expect(!rd::VarAllowed(nullptr), "var refused: null");
+    const char* const* list = nullptr;
+    Expect(rd::VarAllowList(&list) == 5 && rd::ExtraVarAllowList(&list) == 1 && rd::VarAllowed(list[0]), "5 vars and the fall-damage ratio");
+
+    for (const char* ok : {"kWeaponBazooka", "kUtilityJetpack", "kWeaponGraveSpade"})
+        Expect(rd::WeaponNameAllowed(ok), std::string("weapon allowed: ") + ok);
+    for (const char* no : {"Inventory.Team1", "Inventory.Worm3", "GM.SchemeData", "Team.Data0", "", "kweaponBazooka"})
+        Expect(!rd::WeaponNameAllowed(no), std::string("weapon refused: '") + no + "'");
+    {
+        int n = 0;
+        for (int id = -1; id < 0x60; ++id) n += rd::PanelItem(id);
+        Expect(n == 43 && rd::PanelItem(1) && rd::PanelItem(29) && rd::PanelItem(34) && rd::PanelItem(47), "43 panel items");
+        for (int no : {0, 30, 31, 32, 33, 48, 59, 66, 67, 68}) Expect(!rd::PanelItem(no), "not a panel item");
+    }
+    {
+        const gs::Vec3 z{0.f, 0.f, 0.f}, g{0.f, -0.0002f, 0.f};
+        const int drop = rd::SeaWindowMs({0.f, 95.f, 0.f}, z, g, 0.f, 10000);
+        Expect(drop == 1000 || drop == 1001, "sea window: a drop of 100 at 2e-4 is 1000 ms, rounded up");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, 0.1f, 0.f}, g, 0.f, 10000) == 1619, "sea window: thrown up");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, -0.5f, 0.f}, z, 0.f, 10000) == 200, "sea window: no gravity");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, 0.5f, 0.f}, z, 0.f, 10000) == 10000, "sea window: never falls");
+        Expect(rd::SeaWindowMs({0.f, -50.f, 0.f}, z, g, 0.f, 10000) == 10000, "sea window: below the sea");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, z, g, 0.f, 500) == 500, "sea window: capped");
+        Expect(rd::SeaWindowMs({0.f, 95.f, 0.f}, {0.f, -0.5f, 0.f}, {0.f, 0.0002f, 0.f}, 0.f, 10000) == 209,
+               "sea window: upward acceleration, the first crossing");
+    }
+    Expect(!rd::WeaponNameAllowed(nullptr), "weapon refused: null");
+    {
+        // online the engine's local flag is 0 for every team: the owner key decides
+        gs::Snapshot o{};
+        o.teamCount = 3;
+        for (int i = 0; i < 3; ++i) o.teams[i].slot = o.teams[i].alliance = static_cast<uint8_t>(i);
+        strcpy(o.teamMore[0].owner, "ST:dbba1");
+        strcpy(o.teamMore[1].owner, "ST:DBBA0");
+        o.match.currentTeam = -1;
+        const char* keys[] = {"ST:dbba0"};
+        const char* w = nullptr;
+        rd::ApplyOwners(&o, keys, 1);
+        Expect(!o.teams[0].local && o.teams[1].local && !o.teams[2].local, "owners: only my key's team is local");
+        Expect(rd::ResolveViewer(o, -1, &w) == 1, "owners: the viewer is my team");
+        Expect(rd::ResolveViewer(o, 0, &w) == -1 && std::string(w) == "not-local", "owners: not the other player's");
+        rd::ApplyOwners(&o, keys, 0);
+        Expect(rd::ResolveViewer(o, -1, &w) == -1, "owners: no key, no viewer");
+        // a hot seat: both teams are local, the opponent is refused during my turn; a CPU team never reads
+        o.teams[0].local = o.teams[1].local = true;
+        o.match.currentTeam = 0;
+        Expect(rd::ResolveViewer(o, 1, &w) == -1 && std::string(w) == "not-your-turn", "hot seat: not the opponent");
+        o.teams[1].alliance = 0;
+        Expect(rd::ResolveViewer(o, 1, &w) == 1, "hot seat: an ally is fine");
+        o.teams[1].ai = true;
+        Expect(rd::ResolveViewer(o, 1, &w) == -1 && std::string(w) == "not-local", "a stock CPU team is never the viewer");
+    }
+    gs::Snapshot s{};
+    s.match.inMatch = true;
+    s.match.currentTeam = 1;
+    s.teamCount = 4;
+    for (int i = 0; i < 4; ++i) s.teams[i] = {}, s.teams[i].slot = static_cast<uint8_t>(i);
+    s.teams[0].alliance = 0, s.teams[1].alliance = 1, s.teams[2].alliance = 0, s.teams[3].alliance = 2;
+    s.teams[0].local = true;
+    const char* why = nullptr;
+    Expect(rd::ResolveViewer(s, -1, &why) == 0, "default viewer: the only local team");
+    Expect(rd::ResolveViewer(s, 1, &why) == -1 && std::string(why) == "not-local", "an enemy as viewer: not-local");
+    Expect(rd::ResolveViewer(s, 9, &why) == -1 && std::string(why) == "no-team", "a missing viewer: no-team");
+    s.teams[1].local = true;
+    Expect(rd::ResolveViewer(s, -1, &why) == 1, "default viewer: the current team when it is local");
+    s.match.currentTeam = 3;
+    Expect(rd::ResolveViewer(s, -1, &why) == -1 && std::string(why) == "no-viewer", "two local teams, neither current");
+    Expect(rd::MayRead(s, 0, 0, &why) && rd::MayRead(s, 0, 2, &why), "own and allied may be read");
+    Expect(!rd::MayRead(s, 0, 1, &why) && std::string(why) == "not-allied", "enemy refused");
+    Expect(!rd::MayRead(s, 0, 3, &why) && !rd::MayRead(s, 2, 1, &why), "every other alliance refused");
+    Expect(!rd::MayRead(s, 0, 7, &why) && std::string(why) == "no-team", "missing team refused");
+    Expect(!rd::CrateSpyOn(s, 0), "no crate spy by default");
+    s.teamMore[1].crateSpy = true;
+    Expect(!rd::CrateSpyOn(s, 0) && rd::CrateSpyOn(s, 1) && !rd::CrateSpyOn(s, -1), "crate spy is the viewer's own");
+
+    auto ent = [](gs::EntityKind k, const char* type, const char* label) {
+        gs::Entity e{};
+        e.kind = k;
+        strcpy(e.type, type);
+        strcpy(e.label, label);
+        return e;
+    };
+    Expect(rd::KindOf(ent(gs::EntityKind::Projectile, "ParabolicPayloadLogicEntity", "Landmine")) == rd::Kind::Mine, "mine");
+    Expect(rd::KindOf(ent(gs::EntityKind::Projectile, "WalkingPayloadLogicEntity", "OldWoman")) == rd::Kind::Walker, "walker");
+    Expect(rd::KindOf(ent(gs::EntityKind::Projectile, "JumpingPayloadLogicEntity", "Sheep")) == rd::Kind::Walker, "hopper");
+    Expect(rd::KindOf(ent(gs::EntityKind::Projectile, "FlyingPayloadLogicEntity", "SuperSheep")) == rd::Kind::Flyer, "flyer");
+    Expect(rd::KindOf(ent(gs::EntityKind::Projectile, "HomingPayloadLogicEntity", "HomingMissile")) == rd::Kind::Flyer, "homing");
+    Expect(rd::KindOf(ent(gs::EntityKind::Projectile, "ParabolicPayloadLogicEntity", "Bazooka")) == rd::Kind::Projectile, "shell");
+    Expect(rd::KindOf(ent(gs::EntityKind::Other, "NewSentryGunLogicEntity", "")) == rd::Kind::Sentry, "sentry");
+    Expect(rd::KindOf(ent(gs::EntityKind::Other, "TimerLogicEntity", "")) == rd::Kind::None, "other");
+    Expect(rd::KindOf(ent(gs::EntityKind::Worm, "WXWormLogicEntity", "")) == rd::Kind::None, "worms are not entities here");
+    Expect(rd::KindFromName("walker") == rd::Kind::Walker && rd::KindFromName("worm") == rd::Kind::None &&
+               std::string(rd::KindName(rd::Kind::Sentry)) == "sentry",
+           "kind names");
+
+    Expect(rd::FuelShown(7500) == 15 && rd::FuelShown(6000) == 12 && rd::FuelShown(5700) == 11 && rd::FuelShown(0) == 0, "the jetpack's number");
+
+    rd::MoveTracker t;
+    const gs::Vec3 fwd{0.f, 0.3f, 0.2f}, back{0.f, 0.3f, -0.2f}, still{0.f, 0.f, 0.f};
+    // yaw 0 faces +z
+    ExpectEq(rd::MoveName(t.Update(3, 0, still, 0.f, rd::Utility::None)), "walking", "ambulatory");
+    ExpectEq(rd::MoveName(t.Update(3, 1, still, 0.f, rd::Utility::None)), "jumping", "take-off");
+    ExpectEq(rd::MoveName(t.Update(3, 2, fwd, 0.f, rd::Utility::None)), "jumping", "a jump goes along the facing");
+    ExpectEq(rd::MoveName(t.Update(3, 2, {0.f, -0.3f, 0.2f}, 0.f, rd::Utility::None)), "jumping", "still the jump, coming down");
+    t.Update(3, 0, still, 0.f, rd::Utility::None);
+    t.Update(3, 1, still, 0.f, rd::Utility::None);
+    ExpectEq(rd::MoveName(t.Update(3, 2, back, 0.f, rd::Utility::None)), "backflipping", "a backflip goes against the facing");
+    t.Update(3, 0, still, 0.f, rd::Utility::None);
+    ExpectEq(rd::MoveName(t.Update(3, 2, back, 0.f, rd::Utility::None)), "falling", "ballistic without a take-off: falling");
+    ExpectEq(rd::MoveName(t.Update(3, 3, back, 0.f, rd::Utility::None)), "sliding", "sliding");
+    ExpectEq(rd::MoveName(t.Update(3, 5, still, 0.f, rd::Utility::Rope)), "roping", "rope");
+    ExpectEq(rd::MoveName(t.Update(3, 2, still, 0.f, rd::Utility::Jetpack)), "jetpacking", "jetpack");
+    ExpectEq(rd::MoveName(t.Update(3, 2, still, 0.f, rd::Utility::Parachute)), "parachuting", "parachute");
+    ExpectEq(rd::MoveName(t.Update(3, 8, still, 0.f, rd::Utility::None)), "drowning", "drowning");
+    Expect(rd::UtilityOfType("NinjaRopeUtilityLogicEntity") == rd::Utility::Rope &&
+               rd::UtilityOfType("JetpackUtilityLogicEntity") == rd::Utility::Jetpack &&
+               rd::UtilityOfType("ParachuteLogicEntity") == rd::Utility::Parachute && rd::UtilityOfType("X") == rd::Utility::None,
+           "utility classes");
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     const std::pair<const char*, void (*)()> tests[] = {{"text", TestText},         {"snapshot", TestSnapshot},
-                                                         {"golden", TestSnapshotGolden},
+                                                         {"teams8", TestSnapshot8}, {"golden", TestSnapshotGolden},
                                                          {"vars", TestVars},         {"rtti", TestRtti},
                                                          {"entities", TestEntities}, {"params", TestParams},
                                                          {"landray", TestLandRay},
-                                                         {"turn", TestTurn}};
+                                                         {"turn", TestTurn},
+                                                         {"kinematics", TestKinematics}, {"reads", TestReads}};
     for (const auto& [name, fn] : tests) {
         const int before = g_fail;
         fn();

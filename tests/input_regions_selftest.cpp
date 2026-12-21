@@ -341,6 +341,21 @@ void TestCore() {
     Expect(!modinput::CurrentPointer().on, "core: no region under the frontend cursor, nothing drawn");
     Expect(modinput::Region("a", 1, "panel", 400, 400, 600, 600, 2, Shape::IBeam) == Result::Ok, "core: fe region");
     {
+        const uint64_t before = modinput::TakenAt();
+        host::now += 50;
+        Expect(!modinput::RouteMouse(WM_LBUTTONDOWN, 0, 0) && !modinput::RouteMouse(WM_LBUTTONUP, 0, 0) &&
+                   modinput::TakenAt() == host::now && before != host::now,
+               "core: a click on a mod's control is remembered as input");
+        host::now += 50;
+        host::x = 10;
+        Expect(modinput::RouteMouse(WM_LBUTTONDOWN, 0, 0) && modinput::RouteMouse(WM_LBUTTONUP, 0, 0) && modinput::TakenAt() == host::now - 50,
+               "core: a click beside it is the game's");
+        host::x = 500;
+        modinput::Focus("a", true);
+        Expect(!modinput::RouteKey(WM_KEYDOWN, 'A', 0x1E << 16) && modinput::TakenAt() == host::now, "core: so is a key while focused");
+        modinput::Focus("a", false);
+    }
+    {
         const modinput::PointerView v = modinput::CurrentPointer();
         Expect(v.on && v.frontend && v.shape == Shape::IBeam && v.owner == "a" && v.x == 500,
                "core: the frontend cursor over a region is drawn with the region's shape");

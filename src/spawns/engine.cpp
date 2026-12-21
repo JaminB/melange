@@ -188,9 +188,9 @@ public:
     }
 
     // RAND SPAWN VOLUME (research-spawns 2): the team container's byte +0x6c picks one of 10 boxes; an unset entry
-    // is the whole land, which is no clip.
+    // is the whole land, which is no clip. Teams 4..7 (an 8-team match) have none: the whole map.
     bool SpawnBox(int team, Box* out) override {
-        if (team < 0 || team > 3) return false;
+        if (team < 0 || team >= kBoxTeams) return false;
         const uintptr_t h = Rd<uintptr_t>(kTeamHandles + 4 * static_cast<uintptr_t>(team));
         const uintptr_t inner = h ? Rd<uintptr_t>(h + 4) : 0;
         const uintptr_t c = inner ? Rd<uintptr_t>(inner + 0x1c) : 0;

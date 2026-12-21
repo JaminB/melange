@@ -31,7 +31,8 @@ void OnVmClosed();
 // frozen rules document's teams member (the Test wins, logged; the two are never mixed). One-shot: the VM's creation
 // consumes it; null (or Fail/Disarm of the Test) clears it. worms 0 = the lobby's count.
 struct TestSpec {
-    int worms[kMaxTeams] = {0, 0, 0, 0};
+    int teams = 0;               // 5..8: teams past the four of the start data (the 8-team tables are asked for); 0: the start data's
+    int worms[kMaxTeams] = {};
     bool safeSpawns = false;
     int slots = 16;              // 16 or 32 (level.test slots); the plan cap and the w32 mode of this VM
     uint32_t skipPass1 = 0;      // spawnsDebug.skipPass1 slot mask (slots 0..cap-1; handed to spawns::SetDebugSkip at this VM)
@@ -44,7 +45,7 @@ struct Policy {
     bool hasTeams = false;       // the applied document has a teams member
     int slots = 16;              // the plan cap and the w32 mode this VM runs with (32 only when w32 is ready)
     bool safeSpawns = false;     // spawns "safe": the solver is armed
-    int n = 0;                   // NumberOfTeams
+    int n = 0;                   // the teams that start (NumberOfTeams, plus teams 5..8)
     int counts[kMaxTeams] = {};  // the final counts (what plays)
     bool wrap = false;           // melangeInitialise ran in place of Initialise for this VM
     uint32_t vm = 0;             // lua50::ContextSerial() of the VM
@@ -80,5 +81,39 @@ bool RecordingFeature();         // this match VM plays with teams
 // 0.20: a match that runs with 32 worm slots lists this core feature too (an older Melange refuses the recording).
 constexpr const char* kRecordingFeature32 = "worms-32";
 bool RecordingFeature32();       // this match VM plays with 32 slots (the w32 mode when the VM was created)
+// 0.21: a match with more than 4 teams lists this one too.
+constexpr const char* kRecordingFeature8 = "teams-8";
+bool RecordingFeature8();        // this match VM plays with more than 4 teams
+
+// The roster of this match VM (Melange 0.21; docs/rules.md "AI teams"): the document has ai, sides, max or takeover. Set
+// at the VM's creation, the same on every machine.
+struct RosterSlot {
+    bool ai = false;             // a roster AI team; else a human (or a frontend CPU) team
+    std::string name, player;    // the team name and Ti_Player, the key of the machine that owns its turns
+    int worms = 0, alliance = 0;
+    int level = 0;               // 1..6 for an AI team, 0 otherwise
+    std::string persona, brain;  // AI teams
+    int64_t seed = 0;
+};
+struct Roster {
+    bool has = false;            // the applied document has a roster
+    bool ok = false;             // the start data was written (else the match plays as the frontend set it up)
+    bool stock = false, only = false;   // the [CpuTest] modes this match runs with (offline, test only)
+    int start = -1;              // [CpuTest] StartAlly (with RosterOnly), -1 without
+    int keep = -1;               // only the frontend's first `keep` teams play (a match started from the phone), -1 for all
+    int n = 0;
+    RosterSlot slots[kMaxTeams];
+    std::string error;           // why it is not ok ("" when it is)
+    std::string fnv16;           // the roster's fold alone (the teams fnv folds the same bytes)
+};
+Roster CurrentRoster();
+// The roster as the Wormsign setup capture holds it, "" without one (a recording without a roster keeps 0.20's bytes).
+std::string RosterJson();
+// A replay is armed: the test modes its recording was made with, used in place of [CpuTest] while the replay's rules are
+// the frozen ones.
+void SetReplayRosterModes(bool stock, bool only, int start, int keep = -1);
+// [CpuTest] StockRoster=1 with [Testing] Enabled=1: the rules accept a roster without its brain mod on this machine (the
+// lobby's ack gate does not; the mode acts offline only).
+bool StockRosterWaiver();
 
 }  // namespace melange::teams

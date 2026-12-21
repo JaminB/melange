@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <float.h>
 #include <mutex>
@@ -20,6 +21,7 @@
 #include "melange/bus.h"
 #include "melange/gamestate.h"
 #include "melange/sim.h"
+#include "teams/t8/t8.h"
 
 namespace melange::gamestate {
 namespace {
@@ -27,7 +29,7 @@ using detail::Rd;
 constexpr uintptr_t kXomRoot = 0x966d98, kDrmIid = 0x888288, kDrmVt = 0x8887cc, kGetInt = 0x50b790;
 // The worm handle table at 0x95b4a8 grows in place to 32 entries (into 0x95b4e8, up to the team table) in a 32-slot
 // match (Melange 0.20); the readers walk Slots() of it, so a 16-slot match never reads past entry 15.
-constexpr detail::Layout kLayout{0x95b4a8, 0x95b528, 0x8747d4, 0x874e40, 0x96d030};
+constexpr detail::Layout kLayout{0x95b4a8, teams::t8::kGameTeamTable, 0x8747d4, 0x874e40, 0x96d030};
 
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_online{false};
@@ -241,7 +243,9 @@ bool Read(Snapshot* out) {
     TrackMatch();
     Snapshot s;
     s.frame = frame;
-    detail::FillSnapshot(kLayout, kEngine, Info(), &s);
+    detail::Layout l = kLayout;
+    l.teamHandles = teams::t8::TeamTable(&l.teams);   // moved, with 8 entries, in an 8-team match
+    detail::FillSnapshot(l, kEngine, Info(), &s);
     g_cache = s;
     g_cacheFrame = frame;
     g_cacheOk = true;
@@ -365,21 +369,36 @@ using SweepFn = void(__cdecl*)(const float* origin, const float* step, const flo
 using NormalFn = const float*(__cdecl*)();
 
 // The raw engine calls; no C++ objects with destructors here (SEH).
-bool CallSweep(const float* origin, const float* step, int ticks, int* hitTick, float* hitTime, float* normal, uint16_t* frame,
-               uint16_t* aux) {
-    static const float kZero[3] = {0.f, 0.f, 0.f};
+struct RawOut {
+    int32_t tick;
+    float time, normal[3], point[3];
+    uint16_t frame, aux;
+    uint8_t inside;
+};
+constexpr uintptr_t kHitPoint = 0x952d4c, kStartInside = 0x952c32;  // inside the saved block 0x952c28..0x952d70
+bool CallSweep(const float* origin, const float* step, const float* accel, int ticks, bool wantNormal, RawOut* o) {
+    int* hitTick = &o->tick;
+    float* hitTime = &o->time;
+    float* normal = o->normal;
+    uint16_t* frame = &o->frame;
+    uint16_t* aux = &o->aux;
     __try {
         *reinterpret_cast<volatile uint8_t*>(kFilter) = 0;  // no frame filter (some sim callers set it around a sweep)
-        reinterpret_cast<SweepFn>(kSweep)(origin, step, kZero, ticks, 1, 0, 0);
+        reinterpret_cast<SweepFn>(kSweep)(origin, step, accel, ticks, 1, 0, 0);
         *hitTick = *reinterpret_cast<const volatile int32_t*>(kHitTick);
         *hitTime = *reinterpret_cast<const volatile float*>(kHitTime);
         if (*hitTick != ticks + 1) {
-            const float* n = reinterpret_cast<NormalFn>(kLandNormal)();
-            normal[0] = n[0], normal[1] = n[1], normal[2] = n[2];
+            const volatile float* hp = reinterpret_cast<const volatile float*>(kHitPoint);
+            o->point[0] = hp[0], o->point[1] = hp[1], o->point[2] = hp[2];
+            o->inside = *reinterpret_cast<const volatile uint8_t*>(kStartInside);
             // the frame the sweep hit, as the payload's land collision records it (0x574fe7: +0x190 from 0x952ce8, +0x18c
             // from 0x952c64), read before the globals go back
             *frame = *reinterpret_cast<const volatile uint16_t*>(kHitFrame);
             *aux = *reinterpret_cast<const volatile uint16_t*>(kHitAux);
+        }
+        if (*hitTick != ticks + 1 && wantNormal) {
+            const float* n = reinterpret_cast<NormalFn>(kLandNormal)();
+            normal[0] = n[0], normal[1] = n[1], normal[2] = n[2];
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -387,7 +406,8 @@ bool CallSweep(const float* origin, const float* step, int ticks, int* hitTick, 
     }
 }
 
-bool EngineSweep(const Vec3& origin, const Vec3& step, int ticks, detail::RawLandHit* out) {
+// One engine sweep with every global it writes saved and put back. False: it could not run (layout, fault).
+bool GuardedSweep(const Vec3& origin, const Vec3& step, const Vec3& accel, int ticks, bool wantNormal, RawOut* r) {
     const uintptr_t land = Rd<uintptr_t>(kLandscape), hm = Rd<uintptr_t>(kHeightmap);
     if (land) {
         const uintptr_t b = Rd<uintptr_t>(kFrames), e = Rd<uintptr_t>(kFrames + 4);
@@ -402,13 +422,11 @@ bool EngineSweep(const Vec3& origin, const Vec3& step, int ticks, detail::RawLan
         off += s.n;
     }
     if (land && !detail::Copy(land + kMaskAt, mask, kMaskBytes)) return false;
-    const float o[3] = {origin.x, origin.y, origin.z}, st[3] = {step.x, step.y, step.z};
-    int32_t tick = ticks + 1;
-    float time = 0.f, n[3] = {0.f, 0.f, 0.f};
-    uint16_t frame = 0xffff, aux = 0;
+    const float o[3] = {origin.x, origin.y, origin.z}, st[3] = {step.x, step.y, step.z}, ac[3] = {accel.x, accel.y, accel.z};
+    *r = RawOut{ticks + 1, 0.f, {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0xffff, 0, 0};
     unsigned int x87 = 0, sse = 0, unused = 0;
     __control87_2(0, 0, &x87, &sse);
-    const bool ran = CallSweep(o, st, ticks, &tick, &time, n, &frame, &aux);
+    const bool ran = CallSweep(o, st, ac, ticks, wantNormal, r);
     if (!ran) {  // a fault mid-sweep can leave values on the x87 stack: empty it, keep the game's control words
         constexpr unsigned int kAll = _MCW_DN | _MCW_EM | _MCW_IC | _MCW_RC | _MCW_PC;
         _fpreset();
@@ -424,15 +442,34 @@ bool EngineSweep(const Vec3& origin, const Vec3& step, int ticks, detail::RawLan
     if (land) restored &= Poke(land + kMaskAt, mask, kMaskBytes);
     if (!ran || !restored) {
         g_landFaulted = true;
-        LOG_WARN("[gamestate] the land sweep faulted (%s): wum.game.landRay is off for this session",
+        LOG_WARN("[gamestate] the land sweep faulted (%s): wum.game.landRay and wum.game.sweep are off for this session",
                  ran ? "restoring its globals" : "in the engine");
         return false;
     }
-    *out = detail::RawLandHit{tick != ticks + 1, time, Vec3{n[0], n[1], n[2]}, frame, aux};
     return true;
 }
 
+bool EngineSweep(const Vec3& origin, const Vec3& step, int ticks, detail::RawLandHit* out) {
+    RawOut r{};
+    if (!GuardedSweep(origin, step, Vec3{0.f, 0.f, 0.f}, ticks, true, &r)) return false;
+    *out = detail::RawLandHit{r.tick != ticks + 1, r.time, Vec3{r.normal[0], r.normal[1], r.normal[2]}, r.frame, r.aux};
+    return true;
+}
+
+detail::FrameBudget g_sweepBudget;
+uint32_t g_sweepCalls = 0, g_sweepHits = 0;
+uint64_t g_sweepTicks = 0, g_sweepMaxTicks = 0;
+
 void LogRayStats() {
+    if (g_sweepCalls) {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        const double us = 1e6 / static_cast<double>(f.QuadPart);
+        LOG_INFO("[gamestate] sweep: %u calls this match (%u hits), %.1f us average, %.1f us max", g_sweepCalls, g_sweepHits,
+                 static_cast<double>(g_sweepTicks) * us / g_sweepCalls, static_cast<double>(g_sweepMaxTicks) * us);
+        g_sweepCalls = g_sweepHits = 0;
+        g_sweepTicks = g_sweepMaxTicks = 0;
+    }
     if (!g_rayCalls) return;
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
@@ -464,6 +501,38 @@ LandRayResult LandRaySim(const Vec3& a, const Vec3& b, LandHit* out) {
     if (!out || !detail::InWorld(a) || !detail::InWorld(b)) return LandRayResult::Invalid;
     if (!Available() || !MainThread() || !LandCheck() || g_landFaulted) return LandRayResult::Unavailable;
     return detail::SegmentLandRay(&EngineSweep, a, b, out);
+}
+
+LandRayResult Sweep(const Vec3& p, const Vec3& v, const Vec3& a, int maxMs, SweepHit* out) {
+    if (!out || !detail::InWorld(p) || !detail::InWorld(v) || !detail::InWorld(a) || maxMs < 1 || maxMs > kSweepMaxMs)
+        return LandRayResult::Invalid;
+    *out = SweepHit{false, 0.f, Vec3{0.f, 0.f, 0.f}, -1, false};
+    if (!Available() || !MainThread() || !LandCheck() || g_landFaulted) return LandRayResult::Unavailable;
+    if (!sim::InMatch()) return LandRayResult::Unavailable;
+    if (!g_sweepBudget.Take(events::FrameCount(), kSweepsPerFrame)) return LandRayResult::Budget;
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    RawOut r{};
+    const bool ok = GuardedSweep(p, v, a, maxMs, false, &r);
+    QueryPerformanceCounter(&t1);
+    const uint64_t dt = static_cast<uint64_t>(t1.QuadPart - t0.QuadPart);
+    ++g_sweepCalls;
+    g_sweepTicks += dt;
+    g_sweepMaxTicks = (std::max)(g_sweepMaxTicks, dt);
+    if (!ok) return LandRayResult::Unavailable;
+    // The engine reports maxMs + 1 when nothing was hit (0x466f97), and a hit up to one step past the end.
+    if (r.tick == maxMs + 1 || !std::isfinite(r.time) || r.time > static_cast<float>(maxMs)) return LandRayResult::Miss;
+    const Vec3 hp{r.point[0], r.point[1], r.point[2]};
+    if (!detail::InWorld(hp)) return LandRayResult::Miss;
+    ++g_sweepHits;
+    *out = SweepHit{true, r.time > 0.f ? r.time : 0.f, hp, r.frame == 0xffff ? int16_t(-1) : static_cast<int16_t>(r.frame),
+                    r.inside != 0};
+    return LandRayResult::Hit;
+}
+
+uint32_t SimTimeMs() {
+    if (!Available() || !MainThread() || !sim::InMatch()) return 0;
+    return detail::SimClock(kLayout);
 }
 
 int EntitiesSim(Entity* out, int max) {

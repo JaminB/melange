@@ -20,6 +20,7 @@ struct Cover {
 float g_hotX = 0, g_hotY = 0;  // the pointer texture's hotspot
 std::vector<Cover> g_covers;  // media pictures drawn at the screen stage in frame g_coverFrame
 uint64_t g_coverFrame = 0;
+uint64_t g_takenAt = 0;
 
 bool Ready() { return g_haveHost && g_host.allowed(); }
 
@@ -38,6 +39,7 @@ void EndPointerNow(const char* why) {
 }
 
 void Apply(ModInput::Out& o) {
+    if (!o.toGame && !o.events.empty()) g_takenAt = g_host.nowMs();
     for (const ModEvent& e : o.events) g_host.post(e.mod, ModEventName(e.kind), ModEventJson(e));
     for (const auto& [mod, consent] : o.marks) input::gesture::Mark(mod.c_str(), consent);
     if (o.endPointer) EndPointerNow(o.endWhy);
@@ -124,6 +126,7 @@ void Forget(const std::string& mod) {
 }
 
 bool OwnsMouse() { return !g_in.PointerOwner().empty(); }
+uint64_t TakenAt() { return g_takenAt; }
 bool OwnsKeyboard() { return !g_in.FocusOwner().empty(); }
 bool SuppressBareFKeys() { return OwnsKeyboard(); }
 

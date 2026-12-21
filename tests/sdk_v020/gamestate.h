@@ -1,0 +1,91 @@
+#pragma once
+#include <cstdint>
+// Read-only game state: worms, teams, match values, entities and the game's data variables (build #1077).
+namespace melange::gamestate {
+bool Available();                     // the #1077 prologue checks passed (vtables, addresses)
+struct Vec3 { float x, y, z; };       // world units, +Y up
+
+struct Worm {
+    uint8_t slot, team, posInTeam;
+    bool active;
+    bool alive;                       // active and not dead
+    uint16_t health;
+    uint8_t physicsState;
+    int16_t weapon;                   // -1 if none
+    Vec3 pos;
+    Vec3 vel;                         // the engine's value: world units per millisecond of game time (x1000 = per s)
+    float yaw;                        // facing angle, radians about +Y, unwrapped; facing = (sin, 0, cos)
+    char name[32];
+    float aim;                        // aim pitch, radians (container +0xd0; 0.16)
+    char voice[33];                   // speech bank (the worm's SfxBankName, +0xb4), e.g. "voclassi"; "" if unreadable (0.17)
+};
+struct Team {
+    uint8_t slot, colour, alliance, roundsWon;
+    bool active, ai, local;
+    int32_t score;
+    char name[32];
+    char voice[33];                   // speech bank (SfxBankName, container +0x20), e.g. "voclassi"; "" if unreadable (0.17)
+};
+struct Match {
+    bool inMatch, online;
+    int32_t currentTeam, activeWorm;  // -1 = none
+    int32_t turnMs, turnMsLeft, roundMs, roundMsLeft;
+    float windSpeed, windDir, waterLevel;
+    uint32_t turnsStarted;            // counted from GameLogic.Turn.Started
+    bool suddenDeath;                 // latched from Comment.SuddenDeath (stdvs StartSuddenDeath) or GameLogic.ActivateSuddenDeath
+    char theme[32];
+    bool haveLand;                    // landMin/landMax were read
+    Vec3 landMin, landMax;            // Land.MinBounds / Land.MaxBounds: the landscape's bounding box
+};
+struct Snapshot {
+    uint64_t frame; uint32_t matchSerial;
+    Match match;
+    Team teams[4]; uint8_t teamCount;
+    Worm worms[32]; uint8_t wormCount;  // only slots with a valid container; slots 0..Slots()-1 (32 since Melange 0.20)
+};
+// The worm slots this match uses: 16, or 32 when the agreed rules say teams.slots 32 (Melange 0.20; teams::w32::Slots()).
+int Slots();
+bool Read(Snapshot* out);             // main thread; fault-guarded; false when !Available(); one read per frame
+bool Latest(Snapshot* out);           // any thread: a copy of the last snapshot taken (at most StateHz)
+void Want(uint32_t hz);               // ask for periodic snapshots (max over callers, 0..10); main thread;
+                                      // a request lasts 1-2 s, so renew it at least once a second
+
+enum class EntityKind : uint8_t { Worm, Projectile, Crate, Barrel, Other };
+struct Entity {
+    uint32_t handle;                  // index | serial << 12
+    uintptr_t object, vtable;
+    EntityKind kind;
+    bool hasPos; Vec3 pos, vel;
+    char type[48];                    // RTTI class name or "vtbl:0x..."
+    char label[32];                   // weapon name for projectiles, worm name, ...
+};
+int Entities(Entity* out, int max);   // main thread; in a match only; returns the total
+
+enum class VarType : uint8_t { Int, Uint, Float, Vector, String, Container, StringTable, Color, Undefined };
+struct Var { char name[64]; VarType type; char value[96]; };  // value formatted as JSON text
+int Vars(Var* out, int max, const char* prefix = nullptr);    // main thread; not re-entrant
+bool Var1(const char* name, Var* out);                        // one named value; main thread
+
+// Read-only raw view for the inspector: fault-guarded copy of up to 4096 bytes. False on fault.
+bool Peek(uintptr_t addr, void* out, uint32_t n);
+
+// The game's own land collision along the segment a->b: the straight sweep its camera ray cast uses, over the landscape's
+// voxel frames and the heightmap surround (not water, worms or objects). Main thread. The engine's query globals are
+// saved and restored around the call, so the simulation never sees it. Miss outside a match.
+enum class LandRayResult : uint8_t { Hit, Miss, Unavailable, Budget, Invalid };
+struct LandHit {
+    float t;                          // 0..1 along a->b
+    Vec3 normal;                      // unit; the land's outward surface normal at the hit
+    uint16_t frame;                   // the land frame hit (the engine's index into its frame list), 0xffff: the heightmap
+    uint16_t aux;                     // the sweep's second word about the hit (what the engine keeps beside the frame)
+};
+constexpr int kLandRaysPerFrame = 256;       // all callers together; more in one frame: Budget
+constexpr float kLandRayMaxLength = 4096.f;  // a longer segment is searched over its first 4096 units only
+LandRayResult LandRay(const Vec3& a, const Vec3& b, LandHit* out);  // Invalid: a non-finite coordinate
+// The same sweep for deterministic sim-side callers (the spawn solver, inside the match VM's Initialise and its sim
+// ticks): no frame budget (the caller counts its own) and no in-match test. It reads only the land frames and the
+// heightmap and puts the engine's query globals back, so the simulation never sees it (docs/teams-re.md Q7). Main thread.
+LandRayResult LandRaySim(const Vec3& a, const Vec3& b, LandHit* out);
+// Entities without the in-match test, for the same callers (the mines and drums exist inside Initialise). Main thread.
+int EntitiesSim(Entity* out, int max);
+}

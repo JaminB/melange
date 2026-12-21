@@ -21,7 +21,12 @@ Settings g_settings;
 std::wstring g_gameDir;
 std::vector<std::wstring> g_protect;
 std::vector<std::wstring> g_deleteOnExit;
-std::mutex g_tx;
+TxMutex g_tx;
+constexpr wchar_t kTxEvent[] = L"Local\\Melange-Writing-Game-Folder";
+HANDLE TxEvent() {
+    static const HANDLE e = CreateEventW(nullptr, TRUE, FALSE, kTxEvent);
+    return e;
+}
 std::atomic<HWND> g_hwnd{nullptr};
 std::atomic<bool> g_webview{false};
 oasis::ChannelId g_channel = 0;
@@ -161,7 +166,28 @@ std::string CachedGate() {
     return g_gate;
 }
 
-std::mutex& Tx() { return g_tx; }
+void TxMutex::lock() {
+    m_.lock();
+    if (HANDLE e = TxEvent()) SetEvent(e);
+}
+bool TxMutex::try_lock() {
+    if (!m_.try_lock()) return false;
+    if (HANDLE e = TxEvent()) SetEvent(e);
+    return true;
+}
+void TxMutex::unlock() {
+    if (HANDLE e = TxEvent()) ResetEvent(e);
+    m_.unlock();
+}
+TxMutex& Tx() { return g_tx; }
+
+bool TxHeldAnywhere() {
+    HANDLE e = OpenEventW(SYNCHRONIZE, FALSE, kTxEvent);
+    if (!e) return false;
+    const bool held = WaitForSingleObject(e, 0) == WAIT_OBJECT_0;
+    CloseHandle(e);
+    return held;
+}
 
 std::string StatusJson() {
     setup::Status s = setup::Inspect(MakeContext());

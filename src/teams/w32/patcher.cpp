@@ -143,6 +143,20 @@ uintptr_t Patcher::FieldAddr(size_t set, int8_t cave, uint32_t field, uint8_t of
     return reinterpret_cast<uintptr_t>(caveMem_[set][static_cast<size_t>(cave)]) + off;
 }
 
+uint32_t Patcher::BytesFnv(bool live) const {
+    Fnv1a f;
+    for (const auto& s : sets_)
+        for (size_t i = 0; i < s.nChecks; ++i) {
+            const auto& c = s.checks[i];
+            uint8_t got[kW32MaxOrig] = {};
+            if (!live) std::memcpy(got, c.orig, c.n);
+            else if (!m_->Read(c.addr, got, c.n)) return 0;
+            f.U32(c.addr);
+            f.Bytes(got, c.n);
+        }
+    return f.h;
+}
+
 uint8_t* Patcher::CaveAddr(size_t set, size_t cave) const {
     return set < caveMem_.size() && cave < caveMem_[set].size() ? caveMem_[set][cave] : nullptr;
 }

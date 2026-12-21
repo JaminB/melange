@@ -3,7 +3,7 @@
 A mod's `entry.client` script (from its `spice.json`) runs in Melange's Lua 5.4 VM, the Sandbox. This page lists everything a
 client script can use. The offline self-test (`sandbox_selftest`) fails if a `wum.*` function is missing from this page.
 
-Sim scripts (`entry.sim`) run in the game's own Lua 5.0 match VM and have a different API (`wum.sim.*`); they are not covered here. They are documented in the [developer guide](developer-guide.md#sim-scripts), including the Melange 0.11
+Sim scripts (`entry.sim`) run in the game's own Lua 5.0 match VM and have a different API (`wum.sim.*`); apart from Melange 0.21's `wum.sim.hints` and `wum.sim.note` ([AI hints and notes](#ai-hints-and-notes)) and `wum.sim.cpu` ([AI teams](#ai-teams)), they are not covered here. They are documented in the [developer guide](developer-guide.md#sim-scripts), including the Melange 0.11
 additions `wum.sim.worm(slot)` (worm state and the anchor), `wum.sim.worms()`, `wum.sim.land()` (and, Melange 0.20, `wum.sim.slots()`) and the turn-start hold
 `wum.sim.holdTurn(ticks)`, `wum.sim.releaseTurn()` and `wum.sim.turnHold()`, and the turn and round counters
 `wum.sim.turn()` and `wum.sim.round()` and the rising-water helper `wum.sim.waterSchedule{...}`, and the Melange 0.16
@@ -99,7 +99,10 @@ Names:
     held the next turn start with `wum.sim.holdTurn` (`ticks` is the hold's length, or at the end the ticks held;
     `tick` the sim tick; `roundMsLeft` the round clock, which does not run during the hold). See the developer guide's
     [sim scripts](developer-guide.md#the-turn-start-hold).
-  - `melange.turn` `{index, team, worm, mine, ai, online}`: a turn started (after the game state snapshot of that
+  - `melange.note` `{mod, key, seq, value}` (Melange 0.21): a sim mod changed a note with `wum.sim.note`; `value` is
+    absent when the key was cleared. Sent in call order, the same on every machine. See
+    [AI hints and notes](#ai-hints-and-notes).
+  - `melange.turn` `{index, team, worm, mine, ai, online[, pilot, fallback]}`: a turn started (after the game state snapshot of that
     frame); see `wum.game.turn()`. `melange.ui` `{weaponPanel, pause, readyIntro}`: one of `wum.game.ui()`'s flags
     changed. (Melange 0.12)
   - `melange.lobby.enter` `{isHost}`, `melange.lobby.leave`, `melange.lobby.members`, `melange.lobby.owner`
@@ -113,6 +116,8 @@ Names:
     `registerClaude`, `requestKey`). (Melange 0.18)
   - Events that C++ modules post with `melange::lua::PostEvent` (to every listener) or `melange::lua::PostEventTo`
     (to one mod's listeners, Melange 0.12).
+  - `melange.pilot` `{type, ...}` (Melange 0.21): how a [`wum.pilot`](#wumpilot) call ended.
+  - `melange.seats` `{type, ...}` (Melange 0.21): a seat was taken over or given back, see [`wum.seats`](#wumseats).
 - **Mod events:** `mod.<id>.<name>` from `wum.events.emit`.
 
 ## `wum.timers`
@@ -172,15 +177,23 @@ Read-only game state.
 | `wum.game.scene()` | `"boot"`, `"menu"`, `"loading"` or `"match"`. |
 | `wum.game.inMatch()` | A match (including the attract demo) is running. |
 | `wum.game.online()` | A net session exists: the online lobby, its loading screens, the match and its results (Melange 0.12; before 0.12 it was true only once the online match was running). |
-| `wum.game.turn()` | `{index, team, worm, ai, mine, phase}`: `index` = turns started in this match, counted from 1 as `sim.turnStarted`'s `turn` is (before Melange 0.13 a first turn that started in the frame the match's VM appeared was missed, so `index` ran one behind for the whole match); `team` = the current team's index and `worm` = the active worm's index, both absent between turns; `ai` = the current team is computer-controlled; `mine` = the current turn is played on this machine (online: the turn owner's player is local, kept across the gap between turns; offline: the team is local and not AI); `phase` = `"intro"` (the hot-seat timer), `"play"`, `"retreat"`, `"settle"` or `"none"`. The fields after `index` are Melange 0.12. |
+| `wum.game.turn()` | `{index, team, worm, ai, mine, phase}`: `index` = turns started in this match, counted from 1 as `sim.turnStarted`'s `turn` is (before Melange 0.13 a first turn that started in the frame the match's VM appeared was missed, so `index` ran one behind for the whole match); `team` = the current team's index and `worm` = the active worm's index, both absent between turns; `ai` = the current team is computer-controlled; `mine` = the current turn is played on this machine (online: the turn owner's player is local, kept across the gap between turns; offline: the team is local and not AI); `phase` = `"intro"` (the hot-seat timer), `"play"`, `"retreat"`, `"settle"` or `"none"`. The fields after `index` are Melange 0.12. In the turn of an [AI team](#ai-teams) (Melange 0.21) `ai` is `true` and `mine` is `false` on every machine, and two more fields may be there: `pilot = true` on the machine that plays the turn, `fallback = true` when the game's own AI plays it. |
 | `wum.game.ui()` | `{weaponPanel, pause, readyIntro, feCursor, attract}` booleans: the weapon panel is open, a pause menu or popup is up, the "Ready?" turn intro shows, the frontend's own menu cursor is active, the attract demo runs. `nil` on an unrecognised build. Changes are also sent as `melange.ui`. (Melange 0.12) |
 | `wum.game.tick()` | Simulation ticks (50 per second) since the match started, when the sim bridge is running; otherwise 0. |
-| `wum.game.worms()` | The worms of the current match, an array of `{slot, team, name, health, alive, pos={x,y,z}, vel={x,y,z}, yaw, weapon}` (`vel` is the engine's own velocity in world units per second: the game keeps it per millisecond of game time and Melange multiplies by 1000; it is the worm's physics velocity, so it is about zero while the worm stands or walks and large while it flies, falls or is knocked back; `weapon` is the weapon id, absent when none; `yaw` is the facing angle in radians about +Y, the facing direction is `(sin yaw, 0, cos yaw)`, it is not wrapped to a range and it spins while a worm is thrown; `aim` (Melange 0.16) is the aim pitch in radians, the angle an aimed weapon fires at; `clone` (Melange 0.16) is the name of the weapon clone the active worm holds, for example `"kWeaponGraveSpade"`, with `weapon` its base's id, and absent for a vanilla weapon; `voice` (Melange 0.17) is the speech bank the game speaks the worm with, such as `"voclassi"`, for `wum.audio.voice`, absent when it could not be read). Empty outside a match; `nil, "unavailable"` on an unrecognised game build or with `[GameState] Enabled=0`. It lists the worms of slots 0 to `wum.game.slots() - 1`: up to 16, or up to 32 in a 32-slot match (Melange 0.20). |
-| `wum.game.teams()` | The teams of the current match, an array of `{slot, name, active, ai, local, voice}`; empty outside a match, `nil, "unavailable"` as above. `voice` (Melange 0.17) is the team's speech bank, such as `"voclassi"`, for `wum.audio.voice`; it is absent when it could not be read (in build #1077 the team's own field is empty during a match, so the worms' `voice` is the one to use). |
+| `wum.game.worms()` | The worms of the current match, an array of `{slot, team, name, health, alive, pos={x,y,z}, vel={x,y,z}, yaw, weapon}` (`vel` is the engine's own velocity in world units per second: the game keeps it per millisecond of game time and Melange multiplies by 1000; it is the worm's physics velocity, so it is about zero while the worm stands or walks and large while it flies, falls or is knocked back; `weapon` is the weapon id, absent when none; `yaw` is the facing angle in radians about +Y, the facing direction is `(sin yaw, 0, cos yaw)`, it is not wrapped to a range and it spins while a worm is thrown; `aim` (Melange 0.16) is the aim pitch in radians, the angle an aimed weapon fires at; `clone` (Melange 0.16) is the name of the weapon clone the active worm holds, for example `"kWeaponGraveSpade"`, with `weapon` its base's id, and absent for a vanilla weapon; `voice` (Melange 0.17) is the speech bank the game speaks the worm with, such as `"voclassi"`, for `wum.audio.voice`, absent when it could not be read). Empty outside a match; `nil, "unavailable"` on an unrecognised game build or with `[GameState] Enabled=0`. It lists the worms of slots 0 to `wum.game.slots() - 1`: up to 16, or up to 32 in a 32-slot match (Melange 0.20). Melange 0.21 adds `state`, `physicsState`, `anchored`, `moveScale` and `poisoned`; see [world reads](#world-reads-melange-021). |
+| `wum.game.teams()` | The teams of the current match, an array of `{slot, name, active, ai, local, voice, pilot, alliance}` (`ai` is also `true` for a roster AI team or a seat the computer took, Melange 0.21); empty outside a match, `nil, "unavailable"` as above. `voice` (Melange 0.17) is the team's speech bank, such as `"voclassi"`, for `wum.audio.voice`; it is absent when it could not be read (in build #1077 the team's own field is empty during a match, so the worms' `voice` is the one to use). `alliance` (Melange 0.21) is the team's allied group: teams with the same number play on one side. In a match with more than 4 teams (Melange 0.21) the list has up to 8, with `slot` 0 to 7. |
 | `wum.game.activeWorm()` | The slot of the worm whose turn it is, or `nil`. |
 | `wum.game.slots()` | The worm slots of the current match: `16`, or `32` when the agreed rules say `teams.slots: 32` (four teams of eight; see [rules.md](rules.md)). Slots run from 0 to `slots() - 1`; `wum.game.worms()`, `wum.game.turn().worm` and `wum.game.activeWorm()` use the same slots. Melange 0.20; on an older core use `(wum.game.slots and wum.game.slots()) or 16`. |
 | `wum.game.theme()` | The level theme of the current match as the game names it (for example `"SPACE"`), or `nil` outside a match. |
 | `wum.game.match()` | The current match's clocks and levels, or `nil` outside a match (and on an unrecognised build or with `[GameState] Enabled=0`). See [below](#wumgamematch). |
+| `wum.game.notes([mod])` | Melange 0.21: the latest note per key that sim mods published with `wum.sim.note` in this match. With a mod id: `{key = value, ...}` for that mod; without: `{mod = {key = value, ...}, ...}`. A fresh copy per call; empty outside a match and before any note. See [AI hints and notes](#ai-hints-and-notes). |
+| `wum.game.nav()` | (Melange 0.21) The places a worm can stand and the moves between them, as `{cell, nodes, links}`. See [below](#wumgamenav). |
+| `wum.game.var(name)` | (Melange 0.21) One game data value from a closed allow-list. See [world reads](#world-reads-melange-021). |
+| `wum.game.sweep(p, v, a[, maxMs])` | (Melange 0.21) The game's own parabola-against-land sweep: where and when `p + v t + a t^2 / 2` first meets the land. See [world reads](#world-reads-melange-021). |
+| `wum.game.sweepBatch(list[, maxMs])` | (Melange 0.21) Many sweeps in one call. See [world reads](#world-reads-melange-021). |
+| `wum.game.entities([kinds[, viewer]])` | (Melange 0.21) Mines, barrels, crates, sentry guns, projectiles, walkers and flyers with live positions. See [world reads](#world-reads-melange-021). |
+| `wum.game.ammo(team[, viewer])` | (Melange 0.21) The inventory of the reading team or a team of its alliance; any other team is refused. See [world reads](#world-reads-melange-021). |
+| `wum.game.weapon(name)` | (Melange 0.21) A read-only view of a weapon container: `wum.game.weapon(name):get(field)`. See [world reads](#world-reads-melange-021). |
 | `wum.game.landRay(x0, y0, z0, x1, y1, z1)` | Casts the segment from `(x0, y0, z0)` to `(x1, y1, z1)` against the land with the game's own collision code. On a hit it returns `t, nx, ny, nz`: `t` from 0 to 1 along the segment (the point is `p0 + t * (p1 - p0)`) and the unit outward surface normal there. A miss returns `nil`. See below for the details and the other results. |
 
 **`wum.game.landRay` in detail.** It runs the straight sweep the game's camera uses for its own ray casts, against the
@@ -204,6 +217,38 @@ and restored around the call, so a ray never changes the match, online or offlin
 Check for the function before using it, since older Melange versions do not have it: `if wum.game.landRay then ... end`.
 Melange logs the number of rays and their average and longest time at the end of each match.
 
+### `wum.game.nav`
+
+`wum.game.nav()` (Melange 0.21) returns a graph of the places a worm can stand in this match and the moves between them, for
+a script that plans routes. It comes from the game's own AI path grid, which the game builds in every match, with or without
+CPU teams; Melange puts each point on the land and checks each move with the land sweep. It is read only and never
+changes a match, online or offline. Detect it with `if wum.game.nav then ... end`.
+
+The graph is built once per match, when a script first asks, with about 2 ms of work per frame. Until it is ready the call
+returns `nil, "building", progress` (`progress` from 0 to 1): call again next frame. It also returns `nil, "not-in-match"`, and
+`nil, "unavailable"` (an unrecognised build, `[GameState] Enabled=0`, or a level with no path grid). Afterwards every call
+in that match returns the same table, the calling mod's own copy:
+
+| Field | Meaning |
+|---|---|
+| `cell` | The distance between neighbouring points, in world units (about 19 to 34, by map size). |
+| `nodes` | An array of `{x, y, z, flags}`: a worm's feet on the land. `flags` is the sum of 1 (on a surface over other ground) and 2 (steeper than 50 degrees). |
+| `links` | An array of `{a, b, kind, cost}`: from `nodes[a]` to `nodes[b]`, with `cost` the estimated milliseconds. |
+
+| `kind` | The move |
+|---|---|
+| `"walk"` | A walk along the ground. Listed once, goes both ways. |
+| `"drop"` | A walk off an edge and a fall from `a` to `b`, without fall damage. |
+| `"jump"` | A forward jump from `a` towards `b`. |
+| `"backflip"` | A backflip from `a` that lands at `b`: the worm stands with its back to `b`. |
+
+Jumps and backflips are listed only where a short walk does not lead, and only without fall damage. A landing is within
+three quarters of a `cell` of `b`, so a script should work out its own landing before it jumps. The arcs are checked against
+the land along the worm's centre line.
+
+The graph does not know about water, worms, mines or other objects, and it does not follow later craters and girders: compare
+a point's `y` with `wum.game.match().waterLevel`, and check a route that crosses changed ground with `wum.game.landRay`.
+
 ### `wum.game.match`
 
 `wum.game.match()` returns a table read from the game's own data, from the same snapshot as `wum.game.worms()` (read
@@ -217,6 +262,7 @@ once per frame), or `nil` outside a match. Detect it with `if wum.game.match the
 | `suddenDeath` | `true` once sudden death started in this match: the versus script sends `Comment.SuddenDeath` when the round clock runs out (`GameLogic.ActivateSuddenDeath` counts too, for scripts that send it). |
 | `turnsStarted` | Turns started in this match (`GameLogic.Turn.Started`). |
 | `landMin`, `landMax` | `{x, y, z}`: the landscape's bounding box (`Land.MinBounds`, `Land.MaxBounds`). Absent until the level has reported a valid box. |
+| `wind` | (Melange 0.21) `{speed, dir}`: the exact wind, `Wind.Speed` (an acceleration in world units per ms², up to `Wind.MaxSpeed`) and `Wind.Direction` (radians). The wind pushes a payload by `speed * (cos dir, 0, sin dir)`. The HUD shows it, so every player may use it. |
 
 The land box is the game's own. `landMin.y` is the lowest point of the land, which is usually under the water (-76 and
 -61 on the two quick-match maps tried, with the water at 0), and `landMin.x`/`z` can sit at the arena's edge rather
@@ -225,6 +271,45 @@ than at the land (-1500 on both). `roundMs` is the round's full length from the 
 
 These are this machine's values, for display. A client script must not feed them into anything that has to match
 between players; sim scripts read deterministic state through `wum.sim`.
+
+### World reads (Melange 0.21)
+
+These reads give a client script, such as a computer player's brain, what a player at the screen can see: the land,
+the wind, the objects on the map and the reading team's own inventory. They are read only. They never write game
+memory, post a message or draw from the simulation's random numbers, so calling them cannot change a match or split
+an online one (the sweep is proven side-effect free in replays and on LocalNet).
+
+**Honesty.** No read returns what a human at that seat could not know: crate contents only while the reading team's
+own Crate Spy is active, never a mine's fuse or whether it is a dud, never the inventory of a team outside the reading
+team's alliance. Those reads do not exist.
+
+**The reading team ("viewer").** `entities` and `ammo` take an optional `viewer`, the slot of a team this machine plays
+(its team row says `local`). Without it, the viewer is the current turn's team when this machine plays it, else this
+machine's only team. Online, a team is yours when its owner is a player on this machine (the team row's `local` is
+false for every team online; a computer's team whose turns this machine plays also has `pilot = true`, on any turn). A `viewer` this machine does not play, or a stock CPU team, is refused with
+`nil, "not-local"`; while one of this machine's teams plays, a viewer outside its alliance is refused with
+`nil, "not-your-turn"`, so a hot-seat script cannot read as the opponent; with two local teams and neither playing now,
+name it or get `nil, "no-viewer"`.
+
+| Name | Description |
+|---|---|
+| `wum.game.var(name)` | A number (or `{x, y, z}` for a vector) for one of: `Gravity`, `Gravity.Slow` (units per ms², the gravity of payloads whose weapon has `IsLowGravity`), `Low.Gravity.Multiplier` (1, or the low-gravity value while that effect is on), `Tweaks.MaxPowerUpTime` (the charge time in ms), `Wind.MaxSpeed` and `Worm.FallDamageRatio` (a landing at `vn` units per ms along the surface normal, below -0.3, costs `floor((-0.3 - vn) * ratio) + 1` health). Any other name returns `nil, "not-allowed"`; an allowed name that cannot be read now (outside a match) returns `nil, "unavailable"`. |
+| `wum.game.sweep(p, v, a[, maxMs])` | `p`, `v`, `a` are `{x, y, z}` (or `{x, y, z}` as an array) in the engine's units: world units, units per ms, units per ms². `maxMs` is 1 to 10000; leave it out for a shell: the sweep then runs until the path falls to the sea, as the game's own does. (The sweep's step length depends on `maxMs`. With another value it can catch a corner of the land that the shell flies past, or the reverse; for a fused payload pass the smaller of the fuse and the time to the sea.) Returns `{t, x, y, z, frame, inside}` for the first land contact (`t` in ms after the start, the point, the land frame hit or `-1` for the heightmap surround, `inside` when the start point was already inside land), or `nil` when no land is met within `maxMs`. It sees the land as the game's payloads do (the voxel frames with their craters, the heightmap), never worms, crates or barrels. Errors: `nil, "budget"` (more than 512 sweeps in one frame, all mods together), `nil, "unavailable"` (outside a match, an unrecognised build). A bad argument raises an error. |
+| `wum.game.sweepBatch(list[, maxMs])` | `list` is up to 512 `{p = , v = , a = [, maxMs = ]}` items. Returns `results, done[, why]`: `results[i]` is the hit table or `false` (no land), `done` how many ran; it stops at the first refusal (the frame budget), with its reason as `why`. |
+| `wum.game.entities([kinds[, viewer]])` | An array of the match's objects, each `{kind, handle, type, label, pos, vel}`: `kind` is `"mine"`, `"barrel"`, `"crate"`, `"sentry"`, `"projectile"`, `"walker"` (Sheep, Old Woman and the other walking or hopping payloads) or `"flyer"` (Super Sheep, homing payloads); `kinds` picks one kind name or a list of them (default all; worms are in `wum.game.worms()`). `type` is the engine's class and `label` a payload's weapon (`"Bazooka"`, `"Landmine"`, `"Sheep"`). `pos` and `vel` (units per second) are LIVE: a payload's position is computed every frame the way the engine computes it at the current sim time. A payload also has `motion`: `"parabolic"` (with `p0`, `v0`, `a`, `t0`: the flight `p0 + v0 dt + a dt^2 / 2` in engine units from sim time `t0` ms, ready for `wum.game.sweep`), `"linear"` (a walker's straight leg: `p0`, `v0`, `t0`), or `"raw"` (the stored values, updated by the engine as it flies). A crate has `contents` (the item's resource name) only while the viewer's Crate Spy is active. The array's `now` field is the sim time (ms) the live values are for. `nil, "not-in-match"` outside a match. |
+| `wum.game.ammo(team[, viewer])` | `{[name] = count}` for every item the panel can hold, by resource name (`kWeaponBazooka`; a clone under its own name with its base's count): `-1` unlimited, `0` none or not yet available (a weapon delay), else the count, exactly what that team's weapon panel shows. `team` is a team slot (`wum.game.teams()[i].slot`). Only the viewer's own team or a team of its alliance; any other returns `nil, "not-allied"` (and `nil, "no-team"`, `"no-worm"`, `"unavailable"`). |
+| `wum.game.weapon(name)` | `{name, get}` for a weapon or utility container (a name starting `kWeapon` or `kUtility`: `"kWeaponBazooka"`, a clone's name), or `nil, "unknown weapon"`. `w:get(field)` reads a field by its schema name (the same names as `wum.sim.weapon`), for example `WormDamageMagnitude` or `IsLowGravity`; `nil, "unknown field"` (or `"unsupported"`) when it cannot. There is no `set`. |
+| `wum.game.utility()` | The Ninja Rope, Jetpack or Parachute the active worm has out, as its player sees it, or `nil`: `{kind, worm, active}`. `kind` is `"rope"`, `"jetpack"` or `"parachute"`; `active`: it carries the worm now. A rope: `hook` (`"idle"`, `"flying"`, `"land"`, `"object"`), `shots` (left; `-1` unlimited) and, attached, `anchor` (the point the worm hangs from), `length` (to it), `angle` (radians from straight down), `spin` (its change per tick) and `bends` (corners the rope goes round). A jetpack: `fuel`, the number over the worm (15 at the start). |
+
+The worm rows of `wum.game.worms()` gain:
+
+| Field | Meaning |
+|---|---|
+| `state` | `"walking"` (on its feet, standing or walking), `"jumping"`, `"backflipping"`, `"falling"`, `"sliding"`, `"vaulting"`, `"roping"`, `"jetpacking"`, `"parachuting"`, `"override"`, `"passive"`, `"dying"`, `"drowning"` or `"unknown"`. The engine has one ballistic state for jumps, backflips and falls; Melange tells them apart by how the worm left the ground (a take-off along its facing, against it, or none), so read `worms()` every frame while it matters. Roping, jetpacking and parachuting are the active worm using that utility. |
+| `physicsState` | The engine's own state number (0 on its feet, 1 take-off, 2 ballistic, 3 sliding, 4 vaulting, 5 override, 6 passive, 7 death throes, 8 drowning). |
+| `anchored` | A sim script anchored the worm (`worm:anchor`). |
+| `moveScale` | `{walk, jump}`: the worm's move scales from `worm:moveScale` (1 = normal). |
+| `poisoned` | The worm is poisoned. |
 
 ## `wum.ui`
 
@@ -765,6 +850,7 @@ Lets a client mod push its own data into [Oasis](oasis.md) and add a panel to it
 |---|---|
 | `wum.web.channel(name)` | Registers `mod.<id>.<name>` and returns `ch`. `ch:publish(tbl)` sends one JSON value to every subscriber (a no-op when nobody is subscribed); `ch:subscribers()` is the current subscriber count. Removed automatically on hot reload or disable. |
 | `wum.web.method(name, fn)` | Registers `mod.<id>.<name>` as an RPC method. `fn(params)` gets the call's parameters as a table and must return a table (or raise, which the caller sees as an error); it runs on the main thread under the same instruction budget as any other callback, so a runaway `fn` is stopped and the call fails, it does not hang the page. |
+| `wum.web.phoneMethod(name, fn[, opts])` | Melange 0.21. Like `method`, for a call that changes something and may come only from the player's paired phone ([docs/phone-protocol.md](phone-protocol.md) section 13): a call from any other Oasis client is refused (-32000) before `fn` runs, and every call with `[Oasis] ReadOnly=1` (-32003). With `opts.ask = true` the player's tap also counts as the click of **one** `wum.ai.ask` made by this mod before `fn` returns; it counts for nothing else, cannot be kept for later, and with `[AI] Phone=0` the call is refused. Melange's phone helper calls only the methods it was built to know (today Landsraad's `ai.*`). Detect it with `if wum.web.phoneMethod then`. |
 | `wum.web.panel{title=, entry="web/index.html"}` | Serves the folder containing `entry` (so its assets travel with it) in a sandboxed iframe at `/ext/<id>/`, listed in the page's tab bar. One panel per mod. Removed on hot reload or disable, which also closes its channels. |
 | `wum.web.tool(name, fn)` | Melange 0.18. Binds `fn(args, ctx)` to an MCP tool the mod declared in its `mcp/tools.json` (spice.json `"mcp": {"tools": "mcp/tools.json"}`, [docs/mcp.md](mcp.md)); returns a handle. A name the manifest does not declare raises (the error lists the declared ones). `args` is the arguments table, already checked against the tool's `inputSchema`; `ctx = {client = "mcp"|"ai", caller = "external"|"lobby-prompt", job = <id or nil>}`. Return a table (sent as `structuredContent` and as JSON text), a string (text), or `nil, message` / `error(message)` (an `isError` result the model sees). Runs on the main thread under the instruction budget, like `wum.web.method`; a Lua error is an answer, not a fault. Handlers are revoked on hot reload and disable. If the mod's `tools.json` is invalid the mod still loads, its tools stay off (the Mods page says why) and this call does nothing. |
 
@@ -805,7 +891,7 @@ returns `false, "unavailable"` or `nil`).
 | `wum.input.hover()` | The id of this mod's topmost region under the cursor, or `nil`. |
 | `wum.input.pointer(on[, opts])` | Pointer mode for a match: the game stops re-centring the mouse and gets no mouse input, and Melange draws a cursor (`opts.cursor` = a texture of this mod, or the default arrow; `opts.hot = {x = px, y = px}` is the texture pixel of its tip, default the top-left corner). The keyboard still reaches the game. `opts.release`: `"click-outside"` (default; a click outside every region of this mod ends it and is not passed on) or `"manual"`. It also ends on `pointer(false)`, Esc (consumed), the overlay taking input, the end of the match, focus loss, unload, and when a turn of this machine's player starts. On exit the cursor goes back to the centre and the game sees no mouse jump. Returns `true`, or `false, "busy"` / `false, "unavailable"` (outside a match). |
 | `wum.input.pointerActive()` | `true` while this mod's pointer mode is on. |
-| `wum.input.focus(on)` | Keyboard focus for a text box of this mod: keys and characters go to this mod (`melange.input.key`, `melange.input.char`, `melange.input.paste`) and not to the game. Hotkeys with Ctrl, Shift or Alt still work; bare F-key hotkeys do not while focused. Ends on `focus(false)`, Esc (delivered first), the overlay taking input, focus loss or unload. Returns `true` or `false, "busy"`. |
+| `wum.input.focus(on)` | Keyboard focus for a text box of this mod: keys and characters go to this mod (`melange.input.key`, `melange.input.char`, `melange.input.paste`) and not to the game. Hotkeys with Ctrl, Shift or Alt still work; bare F-key hotkeys do not while focused. Ends on `focus(false)`, Esc (delivered first), the overlay taking input, focus loss or unload. While a mod has the focus in the menus, the game's idle demo does not start, and one that is running ends; a click on a mod's region counts as input for that too (Melange 0.21). Returns `true` or `false, "busy"`. |
 
 Priority: the overlay first, then the mod with focus or pointer mode, then regions (the most recently loaded mod
 first), then the game. Events, delivered at the next frame to the mod that owns the region, focus or pointer only:
@@ -909,7 +995,7 @@ the Holo plugin. Everything runs on this machine for presentation only: it is no
 part of the content handshake, and nothing about it reaches the match or Wormsign. Detect it with
 `if wum.media then ... end`; a mod that needs it declares `"melange": {"range": ">=0.12.0"}`.
 
-The decoder runs in a separate 64-bit process, `holo-media.exe`, from the **media pack**: a download of about 95 MB
+The decoder runs in a separate 64-bit process, `holo-media.exe`, from the **media pack**: a download of about 84 MB
 from Melange's own GitHub releases, installed once per machine into `Documents\Melange\media` and shared by every mod.
 Melange checks every file of it against hashes compiled into `melange.asi`, and the helper's signature, before each
 start. Nothing is downloaded until the user clicks the mod's download button (see `wum.media.install`). YouTube items
@@ -1139,13 +1225,13 @@ a public build always talks to `api.anthropic.com`.
 
 Settings (`[AI]`, read at every ask): `Model` (default `claude-opus-5-5`; `claude-sonnet-5-5` is faster and cheaper),
 `Effort` (`low`, `medium` (default), `high`, `xhigh`, `max`), `MaxTurns` (model turns per job, default 24, at most 100),
-`MaxBudgetUSD` (the job stops at this cost, default 1.00), `TimeoutSec` (default 240), `ClaudePath`, `ToolMods`,
+`MaxBudgetUSD` (the job stops at this cost, default 1.00), `TimeoutSec` (default 240), `ClaudePath`, `ToolMods`, `Phone` (default 1: the host's paired phone may use it; 0: not),
 `ApiKey` (secret: written only by Melange's own key entry; `ini.get` shows `********`).
 
 | Name | Description |
 |---|---|
-| `wum.ai.status()` | `{backend, reason, model, claude = {found, checking, version, path}, apiKey, busy, oasis}`. `backend` is `"claude-code"`, `"api"` or `"none"`; with `"none"`, `reason` is `"checking"` (the search for Claude Code is still running: ask again in a second), `"no-claude"` (no Claude Code and no API key), `"no-key"` (`[AI] Backend=api` without a key), `"off"` or `"unavailable"` (the module did not start). The first call starts the search. `model` is `[AI] Model`. `apiKey` is `"set"` or `"unset"` and never the key. `busy` is `true` while a job runs on this PC (in this game or another). `oasis` is `true` while Oasis runs (a job starts it). Works in the console too. |
-| `wum.ai.ask(opts)` | Starts a job. `opts.prompt` (string, 1..4000 bytes): the player's request. `opts.system` (string, at most 16 KB): the mod's domain instructions, appended to Melange's fixed preamble. `opts.tools`: a list of MCP tool names (`"landsraad_get_rules"`) or prefixes ending in `_` or `*` (`"landsraad_"`) the job may call; default: this mod's own tools. Tools of mods outside `[AI] ToolMods` are never allowed. `opts.maxTurns`: 1..100, never more than `[AI] MaxTurns`. Wrong types raise. It must be called within 2 seconds of a click Melange delivered to this mod (the same rule as `wum.media.install`), which it uses up. Returns the job id (an integer), or `nil, reason`: `"invalid"` (an empty prompt, a bad tool name or maxTurns), `"too-long"`, `"in-match"` (a match, its loading or its results: never during play), `"not-host"` (in a lobby this PC does not own), `"no-backend"` (`[AI] Backend=off`, or neither Claude Code nor an API key), `"no-key"` (`[AI] Backend=api` without a key), `"busy"` (a job runs on this PC), `"gesture"` (no click in the last 2 seconds) or `"unavailable"`. Allowed in the menus (local game setup) and in a lobby this PC hosts. |
+| `wum.ai.status()` | `{backend, reason, model, claude = {found, checking, version, path}, apiKey, busy, oasis, phone}`. `backend` is `"claude-code"`, `"api"` or `"none"`; with `"none"`, `reason` is `"checking"` (the search for Claude Code is still running: ask again in a second), `"no-claude"` (no Claude Code and no API key), `"no-key"` (`[AI] Backend=api` without a key), `"off"` or `"unavailable"` (the module did not start). The first call starts the search. `model` is `[AI] Model`. `apiKey` is `"set"` or `"unset"` and never the key. `busy` is `true` while a job runs on this PC (in this game or another). `oasis` is `true` while Oasis runs (a job starts it). `phone` (Melange 0.21) is `true` when the player's paired phone may use this: `[AI] Phone` is on and Oasis is not read-only. Works in the console too. |
+| `wum.ai.ask(opts)` | Starts a job. `opts.prompt` (string, 1..4000 bytes): the player's request. `opts.system` (string, at most 16 KB): the mod's domain instructions, appended to Melange's fixed preamble. `opts.tools`: a list of MCP tool names (`"landsraad_get_rules"`) or prefixes ending in `_` or `*` (`"landsraad_"`) the job may call; default: this mod's own tools. Tools of mods outside `[AI] ToolMods` are never allowed. `opts.maxTurns`: 1..100, never more than `[AI] MaxTurns`. Wrong types raise. It must be called within 2 seconds of a click Melange delivered to this mod (the same rule as `wum.media.install`), which it uses up, or inside a `wum.web.phoneMethod` with `ask = true`, where the tap on the player's paired phone is that click. Returns the job id (an integer), or `nil, reason`: `"invalid"` (an empty prompt, a bad tool name or maxTurns), `"too-long"`, `"in-match"` (a match, its loading or its results: never during play), `"not-host"` (in a lobby this PC does not own), `"no-backend"` (`[AI] Backend=off`, or neither Claude Code nor an API key), `"no-key"` (`[AI] Backend=api` without a key), `"busy"` (a job runs on this PC), `"gesture"` (no click in the last 2 seconds) or `"unavailable"`. Allowed in the menus (local game setup) and in a lobby this PC hosts. |
 | `wum.ai.cancel(job)` | Stops this mod's running job: claude and everything it started are ended (or the API request in flight is closed), and the job's `error` event says `"cancelled"`. Returns `true`, or `false` when that job is not running. |
 | `wum.ai.connectInfo()` | For a "Connect Claude Code" sheet: `{command, melangeExe, claudeFound, checking, claudeVersion, registered}`. `command` is the line that registers this game's Melange.exe as an MCP server in the player's Claude Code (`claude mcp add --scope user melange -- "<game>\Melange.exe" --mcp`; it holds no token). `registered` is `true` or `false` once `claude mcp get melange` answered (it runs once per session, in the background), `nil` before. `melangeExe` is `nil` when Melange.exe is not next to melange.asi. |
 | `wum.ai.registerClaude()` | Runs that `claude mcp add` line for the player. Needs a click, which it uses up. Returns `true` (the answer comes as a `melange.ai` event `{type = "register", ok, message}`), or `nil, reason`: `"gesture"`, `"no-claude"`, `"no-exe"`, `"busy"` (one is running) or `"unavailable"`. |
@@ -1232,19 +1318,22 @@ is not built), `io`, `not-in-lobby`, `not-found`, `exists`, `full`, `bad-name`, 
 
 | Name | Description |
 |---|---|
-| `wum.rules.registry()` | `{modes, fields, mods, teams}`. `teams`: `{maxPerTeam = 8, maxTotal = 16, maxSlots = 32, maxTeams = 4, slots = {16, 32}, spawns = {"safe", "engine"}}` (`maxTotal` is the default cap; `slots` lists the `teams.slots` values). `modes`: `{id, title, blurb, scheme, mod, kind ("vanilla", "scheme" or "declared"), hasCard, card?, available, why?, featured = {{field, label?}}, lock = {field = value}, requires, settings, presets = {{id, label, values}}}`. `fields`: the game style catalog, `{name, type ("int", "bool", "enum", "strenum"), min, max, step, unit, group, label, help, earlyRead, editable, options?}`. `mods`: `{id, name, version, enabled, match, player}` with the mod's match settings and its (loaded) player settings. A setting is `{key, type ("int", "bool", "enum"), default, min, max, step, unit?, options?, labels?, label, help?, group?, when?}`. `nil, "not-ready"` before the registry exists. |
+| `wum.rules.registry()` | `{modes, fields, mods, teams, ai}`. `teams`: `{maxPerTeam = 8, maxTotal = 16, maxSlots = 32, maxTeams, aiReady, slots = {16, 32}, spawns = {"safe", "engine"}}` (`maxTotal` is the default cap; `slots` lists the `teams.slots` values; Melange 0.21: `maxTeams` is 8 when this machine's 8-team layer is in place, else 4, and `aiReady` is true when its AI-team layer is: the roster's ack gate, [rules.md "AI teams"](rules.md#ai-teams)). `ai` (0.21): the enabled brain mods' catalogues ([spice.md "aiCatalog"](spice.md#aicatalog-ai-levels-and-personas-melange-021)), each `{mod, version, levels = {{level, label, god}}, personas = {{id, label, speech?, teamNames, wormNames, cosmetics = {look = asset}, hidden}}}`. `modes`: `{id, title, blurb, scheme, mod, kind ("vanilla", "scheme" or "declared"), hasCard, card?, available, why?, featured = {{field, label?}}, lock = {field = value}, requires, settings, presets = {{id, label, values}}}`. `fields`: the game style catalog, `{name, type ("int", "bool", "enum", "strenum"), min, max, step, unit, group, label, help, earlyRead, editable, options?}`. `mods`: `{id, name, version, enabled, match, player, ai?}` with the mod's match settings and its (loaded) player settings, and (Melange 0.21) its `spice.json` `ai` block as a table, absent when it has none or the block was dropped ([AI hints and notes](#ai-hints-and-notes)). A setting is `{key, type ("int", "bool", "enum"), default, min, max, step, unit?, options?, labels?, label, help?, group?, when?}`. `nil, "not-ready"` before the registry exists. |
 | `wum.rules.draft()` | `doc, rev`: the host's working document (`nil` when there is none) and its revision, which every accepted change raises by one. |
 | `wum.rules.setDraft(doc[, {baseRev = n}])` | Validates `doc` and stores it as the draft: `true, rev, hash16`. With `baseRev`, the write is refused when the draft moved meanwhile: `false, "conflict", {rev = current}`; without it the last writer wins. `false, "invalid", problems` for a bad document, `false, "not-host"` for a joiner. In a lobby the owner's draft is published to the other players while "use these rules" is on (`wum.rules.active`). Needs `permissions.rules`. |
 | `wum.rules.validate(doc)` | `true, {}, resolved, hash16` or `false, problems`. No side effects. |
 | `wum.rules.resolve(doc)` | `resolved, hash16, canonicalText`, or `nil, "invalid", problems`. The resolved document holds every value (rules.md, "The resolved form"). |
-| `wum.rules.diff(a[, b])` | `changes, count`, or `nil, "invalid", problems`. The values that differ going from `a` to `b` (without `b`: from `a`'s mode defaults to `a`), as `{kind ("mode", "scheme", "weapon", "teams", "setting"), path, key, mod?, field?, from, to}` in a fixed order (the mode, the game style fields, the weapons, the teams (`worms.1` to `worms.4`, then `spawns`; a team's `worms` is `nil` when the lobby's count stays, and an absent `spawns` is `"engine"`), then each mod's settings); an absent value is `nil`. |
+| `wum.rules.diff(a[, b])` | `changes, count`, or `nil, "invalid", problems`. The values that differ going from `a` to `b` (without `b`: from `a`'s mode defaults to `a`), as `{kind ("mode", "scheme", "weapon", "teams", "setting"), path, key, mod?, field?, from, to}` in a fixed order (the mode, the game style fields, the weapons, the teams (`worms.1` to `worms.4`, then `spawns` and `slots`; a team's `worms` is `nil` when the lobby's count stays, and an absent `spawns` is `"engine"`; Melange 0.21 adds `max`, `sides.N`, `ai.N.<field>` with `field` set to the AI field, and `takeover.on` / `level` / `afkTurns`: [rules.md "AI teams"](rules.md#ai-teams)), then each mod's settings); an absent value is `nil`. |
 | `wum.rules.explain(doc)` | A plain-text description, or `nil, "invalid", problems`: the mode, the number of changes from its defaults, and each change with its old value, in ASCII and a fixed order. The same document gives the same bytes on every machine, so a lobby can show it to everyone alike. |
-| `wum.rules.teamPlan(docOrTeams, nTeams[, lobbyCounts])` | `{counts, requested, clamped, total, cap}`, or `nil, "invalid", problems`. What a match with `nTeams` (1 to 4) teams will play for the worms-per-team member: `docOrTeams` is a rules document (table or JSON text, its `teams` member), or the `teams` table itself. `requested` holds the asked-for counts (0 entries filled from `lobbyCounts`, a list of up to four numbers; 1 when there is none), `counts` the result after the cap, which is 16, or 32 when the document's `teams.slots` is 32 (8/8/8 gives 6/5/5 and 8/8/8/8 gives 4/4/4/4 at 16; both stay as asked at 32), `cap` that cap (16 or 32), `clamped` whether the cap changed anything. The same `teams::Plan` the match uses. Raises for `nTeams` outside 1 to 4. |
-| `wum.rules.active([on])` | The local "use these rules" switch (not saved; off at launch): offline a match freezes the draft while it is on, and in a lobby the owner publishes the draft while it is on. With an argument it sets the switch (needs `permissions.rules`); always returns the value. |
+| `wum.rules.teamPlan(docOrTeams, nTeams[, lobbyCounts])` | `{counts, requested, clamped, total, cap, humans, ai}`, or `nil, "invalid", problems`. What a match with `nTeams` (1 to 8) human teams will play for the worms-per-team member: `docOrTeams` is a rules document (table or JSON text, its `teams` member), or the `teams` table itself. Melange 0.21: the document's `teams.ai` entries start after the humans with their own `worms` (`humans` and `ai` give the two counts; `counts` and `requested` list all of them in start order), and humans plus AI teams over `teams.max` (4 unless `max` is 8) is `nil, "invalid"` with a `too_many_teams` problem. `requested` holds the asked-for counts (0 entries filled from `lobbyCounts`, a list of up to eight numbers; 1 when there is none), `counts` the result after the cap, which is 16, or 32 when the document's `teams.slots` is 32 (8/8/8 gives 6/5/5 and 8/8/8/8 gives 4/4/4/4 at 16; both stay as asked at 32; 2 humans x 8 + 3 AI x 6 gives 7/7/6/6/6 at 32: ties go to the highest team number, so AI teams give first), `cap` that cap (16 or 32), `clamped` whether the cap changed anything. `refused` (Melange 0.21, only when so) is the reason the level picked on this machine cannot be played with that many teams (Destruction, Statue Defend, Survivor and Fort take 4). The same `teams::Plan` the match uses. Raises for `nTeams` outside 1 to 8. |
+| `wum.rules.active([on])` | The local "use these rules" switch (not saved; off at launch): offline a match between teams freezes the draft while it is on (missions, challenges and the tutorials never do), and in a lobby the owner publishes the draft while it is on. With an argument it sets the switch (needs `permissions.rules`); always returns the value. |
 | `wum.rules.isActive()` | The switch, read only. |
+| `wum.rules.start({humans = n[, map = id]})` | Melange 0.21: starts a local match with the draft from the menus, without the game's own set-up screens and whatever the switch says. `humans` (1 to 4) teams are played by people on this PC, the player's own first team first; the draft's `teams.ai` teams follow (a `seat` entry plays one of the people's). `map` is an id of `maps()`; without it, one at random. `true`, or `false, code, why` with `why` in plain words: `in_match`, `online`, `in_lobby` (it never ends or leaves one), `busy`, `no_rules`, `not_valid`, `no_teams`, `too_many_teams`, `bad_map`. Accepted is not on yet: watch `startStatus()`. The game's own set-up is as it was afterwards. Call it only for something the player pressed. Needs `permissions.rules`. |
+| `wum.rules.startStatus()` | Melange 0.21: `{can, pending, error, detail, seq}`. `can` is `""` when `start` could go ahead now, else a code (also `wrong_menu` while the menus load). `pending` while a start is under way; then `error` is `""`, or `not_started`, `timeout`, `bad_map`, `in_lobby`, `in_match`. `seq` goes up by one for every accepted start, the phone's included. |
+| `wum.rules.maps()` | Melange 0.21: `{{id, title, mod}, ...}` by title: the multiplayer maps `start` can play, installed map packs' (`mod`) too. |
 | `wum.rules.lobby()` | The lobby's agreement: `{inLobby, owner, hash16, mode, modeTitle, changes?, doc?, ourAck, pending, holding, why, heldFrames, status, mismatches, members = {{id, name, self, owner, ack, applied}}}`. `ack` is `ok`, `err:<code>`, `none`, `vanilla`, `old` or `off`. `owner` says whether this player is the lobby owner; `holding` and `why` say whether and why the owner's start is held; `status` is the owner's `""`, `"drafting"` or `"proposed"`. Every player reads the owner's document here, read only. |
 | `wum.rules.setStatus(status)` | The owner's lobby status, `"drafting"`, `"proposed"`, or `""` / `nil` to clear, which the other players' lobby shows: `true`, `false, "not-host"`, `false, "not-in-lobby"` or `false, "invalid", message`. Needs `permissions.rules`. |
-| `wum.rules.match()` | The frozen document of the match (read only), its `hash16`, and its source (`"lobby"`, `"draft"` or `"test"`); `nil` when no rules are frozen. |
+| `wum.rules.match()` | The frozen document of the match (read only), its `hash16`, and its source (`"lobby"`, `"draft"`, `"test"`, `"phone"` for a match started from the phone, or `"replay"`); `nil` when no rules are frozen. |
 | `wum.rules.setting(key)` | The calling mod's match setting: the frozen value, else the declared default (an int is a Lua integer); `nil, "undeclared"` when the mod declares no such setting. For HUDs; the sim reads `wum.sim.setting`. |
 | `wum.rules.schema()` | The JSON Schema (draft 2020-12) of the authoring form for this machine's registry, as text. |
 | `wum.rules.frontendScheme()` | The game style key the vanilla menu has picked (`FE.Scheme.Standard`), or `nil`. |
@@ -1264,6 +1353,234 @@ or the Oasis RPC); `{type = "external", source, rev}` after an Oasis `rules.set`
 status changed; `{type = "hold", holding, why}` when the owner's start hold changed; `{type = "applied", ok, hash16, mode,
 round}` after each match VM got its rules; and `{type = "mismatch", count}` when the host found a machine that applied
 something else. The state is checked a few times a second while some mod listens; the first check only records it.
+
+## AI hints and notes
+
+Melange 0.21. How a computer player learns what a plugin's weapons and mechanics do. Two channels, both read-only to
+the AI:
+
+- **Hints** are static: a plugin's `spice.json` [`ai` block](spice.md#ai-hints-for-computer-players). Client mods read
+  it as `wum.rules.registry().mods[i].ai`; sim mods read it with `wum.sim.hints`.
+- **Notes** are live facts a plugin's sim publishes during a match ("team 0 used the execution", "the sand line is at
+  y = 12"). The sim writes them with `wum.sim.note`; client mods read them with `wum.game.notes` and the `melange.note`
+  event.
+
+[weapons.md](weapons.md#the-ai-contract) says how an AI combines these with what it reads from the weapons themselves.
+
+### `wum.sim.hints`
+
+Sim side (Lua 5.0). `wum.sim.hints([mod])` returns a fresh table copy of the content mod `mod`'s `ai` block (the
+calling mod's own without an argument), or `nil` when that mod has no block or is not in the session's content set. The
+blocks are frozen at the match's first `hints` call, so every machine reads the same: `spice.json` is inside the
+content hash, so peers that play together have the same blocks. Numbers arrive as the VM's floats. A non-string `mod`
+raises. Check `if wum.sim.hints then` on an older core.
+
+### `wum.sim.note`
+
+Sim side (Lua 5.0). `wum.sim.note(key, value)` publishes `value` under `key` for client mods. It is presentation
+only, like `wum.sim.announce`: every machine runs the sim, so every client sees the same notes in the same order, and
+nothing the match reads changes.
+
+- `key`: 1 to 48 of `A-Z a-z 0-9 _ . -`, not starting with `.` or `-`; anything else raises. A note is named
+  `"<mod>.<key>"` elsewhere (an `ai` block's `note` fields).
+- `value`: a table, string, number or boolean, at most 1024 bytes as JSON; `nil` clears the key. A table whose keys are
+  exactly 1..n becomes an array, any other table an object (number keys become strings); nested at most 8 deep. A value
+  it cannot carry (a function, a boolean key, a key clash such as `1` and `"1"`, a string that is not UTF-8, over 1 KB)
+  returns `nil, reason`.
+- The latest value per key wins. A mod has at most 64 keys at once (a new key past that returns `nil, reason`; clear one
+  with `nil` to free a slot).
+- Returns `true`. A call that changes nothing (the same value again, clearing a key that is not set) is accepted and
+  sends no event.
+- **Determinism.** The call only reads the value (no allocation in the match VM, no table write, no random draw) and
+  keeps the note outside the VM, so the Wormsign hashes, the replay and the match are byte for byte the same with or
+  without it. Do not branch sim logic on whether a note was accepted unless every machine would decide alike (they do:
+  the limits depend only on the calls).
+- Notes are kept for the match and forgotten when its Lua VM closes.
+
+### `wum.game.notes` and `melange.note`
+
+Client side (Lua 5.4). `wum.game.notes(mod)` returns `{key = value}` for one mod, `wum.game.notes()` every mod's,
+`{mod = {key = value}}`. Every change also arrives as the event `melange.note` `{mod, key, seq, value}`, in the order
+the sim made the changes: `seq` counts the match's changes from 1 and is the same on every machine; `value` is absent
+when the key was cleared. Events are delivered at the next frame, like every other event; `wum.game.notes` already has
+the change.
+
+```lua
+-- sim (kindjal): who has used the execution
+wum.sim.note("execUsed", {t0 = true})
+-- client (an AI plugin)
+wum.events.on("melange.note", function(e)
+  if e.mod == "kindjal" and e.key == "execUsed" then used = e.value or {} end
+end)
+local spade = wum.game.notes("kindjal").execUsed
+```
+
+## AI teams
+
+Melange 0.21. A match whose rules document has AI teams ([rules.md](rules.md)) plays them as human teams of their owner's
+machine. What every machine knows about them:
+
+- **Client side:** `wum.game.turn()`, the `melange.turn` event and `wum.game.teams()` (above). For a roster AI team or a
+  seat the computer took, `ai` is `true` and `mine` is `false` everywhere. `pilot = true` is present only on the machine
+  that plays the turn and `fallback = true` only in a turn the game's own AI plays. Without a roster nothing changes.
+- **Sim side (Lua 5.0):** `wum.sim.cpu(team)`, with the team's index as `wum.game.teams()[i].slot` has it (0-based). It
+  returns `nil, reason` in a match without a roster (`"no roster"`), for a team that does not play (`"no team"`) and for
+  a `team` that is not a number. Otherwise a handle with these methods. Every value is a fact of the sim, equal on every
+  machine at the same tick, and covered by the Wormsign contributor `melange.cpu`:
+
+| Method | Value |
+|---|---|
+| `isRoster()` | An AI team of the rules document. |
+| `taken()` | A human seat the computer plays. |
+| `level()` | 1 to 6; 0 for a human team. |
+| `persona()`, `seed()` | The document's persona id (`""` for a human team) and seed. |
+| `owner()` | The player key the team belongs to, such as `"ST:dbba0"`; `""` offline. |
+| `player()` | The key of the player whose machine plays the team now: the owner's, unless the seat was taken. |
+| `inputs()` | The gameplay inputs applied in the team's current (or last) turn. |
+| `idleTurns()` | The team's own turns in a row that the turn timer ended without an input. |
+| `fallback()` | The game's own AI plays the team's turns now. |
+
+What counts as an input and when the fallback starts and ends: [developer-guide.md](developer-guide.md#ai-teams).
+
+```lua
+-- sim: how long has this team done nothing?
+local c = wum.sim.cpu and wum.sim.cpu(2)
+if c and c:isRoster() and c:idleTurns() > 0 then ... end
+```
+
+## `wum.pilot`
+
+Melange 0.21, client side. Plays the turns of the [AI teams](#ai-teams) this machine owns, by a player's own inputs: every
+machine gets them as it gets a person's. A call is refused unless this machine may act now, and posting stops by itself at
+the turn's end. Nothing moves the camera. Time is counted in sim ticks (20 ms), so a slow frame does not change a shot.
+
+| Call | |
+|---|---|
+| `wum.pilot.available()` | `true`, or `false, why` (below). |
+| `wum.pilot.ready()` | Ends the hot-seat countdown at the turn's start. `true`, or `nil, why`. |
+| `wum.pilot.select(weapon)` | Takes a weapon from the panel: its name (`"kWeaponBazooka"`, a clone's name; `"Bazooka"` does too), its id or a clone's vid. Also refused: `unknown-weapon`, `no-ammo`, `busy`. |
+| `wum.pilot.aim{pitch=[, yaw=, tol=]}` | Aims an aimed weapon at `pitch` radians (-1.57 to 1.57, as `wum.game.worms()`'s `aim`), within `tol` (0.0015). |
+| `wum.pilot.face{yaw=[, pitch=, tol=]}` | Turns the worm to `yaw` radians (as `wum.game.worms()`'s `yaw`). Walking sets the facing again. |
+| `wum.pilot.hold(inputs, ticks)` | Holds an input, or a list of them, for `ticks` (1 to 3000). Returns the call's id and the ticks it gets: a hold ends 0.2 s before the turn's time does (`time` when none is left). Inputs: `MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `TurnLeft`, `TurnRight`, `AimUp`, `AimDown`, `FireUtil` and [those of the utilities and walkers](#utilities-walkers-and-flyers). A backflip is two taps: `JumpBack` for 3 ticks and, when that has ended, again. Moves are relative to the camera. |
+| `wum.pilot.fire{holdTicks=}` or `fire{full=true}` | Holds fire for exactly that many ticks (1 to 1000), or to full power. Refused when the turn has no time for all of it (`time`) or a shot is being made (`busy`). |
+| `wum.pilot.skip()` | Uses Skip Go, or the Prod without one. |
+| `wum.pilot.fuse(n)` | Sets the fuse of the held weapon to 1 to 5 seconds. The worm keeps it for its other fuse weapons and later turns. Refused: `no-fuse` (the weapon has none), `busy`. |
+| `wum.pilot.herd(n)` | The same for the number the held weapon launches, 1 to 5. No stock weapon has one (`no-herd`); never more than the ammo (`no-ammo`). |
+| `wum.pilot.bounce("hi" or "lo")` | `true` for `"lo"`. `nil, "no-bounce"` for `"hi"`: the game has only the low bounce. |
+| `wum.pilot.selectWorm(slot)` | In the worm-select mode (`status().choosing`): makes another living worm of the team the active one. Refused: `no-select`, `bad-worm`, `busy`. Ends with `not-taken` when the game does not switch. |
+| `wum.pilot.detonate()` | The second press of a shot that walks or flies: sets off a Sheep, an Old Woman or a Starburst; a Super Sheep takes off at the first and drops at the next. Refused: `gone` (nothing is out), `no-effect` (a Scouser), `fuse` (a Starburst younger than 3.5 s), `water`, `busy`, `time`. |
+| `wum.pilot.sequence(steps)` | Plays keys at exact ticks: up to 64 steps `{input, at = , ticks = }`, each pressed `at` ticks after the start and let go `ticks` later (all by tick 3000). `Fire` is an input here too. Refused: `busy` (another sequence, or a key that is held), `time` (the turn has no time for all of it). |
+| `wum.pilot.cancel()` | Gives every call up and lets go of the keys. `true` when there was one. |
+| `wum.pilot.signal(name[, text])` | Sends a control signal, in lockstep: `"Melange.PilotAlive"` with the team's index as text (see [developer-guide.md](developer-guide.md#ai-teams)). It goes out in any turn this machine owns, a person's too; else it waits for the next one. `true, "sent"` or `true, "queued"`, or `nil, why`. |
+| `wum.pilot.status()` | `{busy, firing, held, queued, choosing, fuse, herd}`: `choosing` is true in the worm-select mode, `fuse` and `herd` are the active worm's (in an AI turn this machine plays); `held` lists the inputs that are down, `queued` counts the signals that wait. |
+| `wum.pilot.target{x=, y=, z=[, dir={x=, z=}][, tol=][, ytol=][, commit=][, bombs=][, eye=]}` | Turns the held item's target to the point (world units). The item is taken first with `select`. See [below](#target-and-girder). |
+| `wum.pilot.girder{pos={x=, y=, z=}[, angle=][, tol=]}` | Steers the Girder's ghost to the point and sets it down. Returns the id, then `true` when `angle` was answered with the one allowed angle. See [below](#target-and-girder). |
+
+`select`, `aim`, `face`, `hold`, `fire`, `skip`, `fuse`, `herd`, `selectWorm`, `detonate` and `sequence` return an id, or `nil, why`; a bad argument raises. How a call ended
+comes as the event `melange.pilot` `{type = "call", id, call, ok, why, ticks}`: `ticks` is the length a hold or shot had
+(`why` is absent when `ok`; else one of the reasons below, `replaced`, `cancelled`, `time`, `not-taken`, `no-effect`,
+`timeout`, `gone`, `turn-ended`, `input-off`, ...). `{type = "signal", name, text, ok}`: a queued signal was sent.
+
+Why not, first match: `no-roster` (a match without AI teams), `replay`, `paused` (a
+[turn-start hold](developer-guide.md#the-turn-start-hold)), `not-owner` (not an AI team's turn, or another machine plays
+it), `paused` (the game or the network), `fallback` (the game's own AI plays the turn), `menu` (one is open here), `phase` (the countdown, the settle; in the
+retreat, and in the settle while a walker or flyer lives, only `aim`, `face`, `hold`, `fire`, `detonate` and `sequence` are
+allowed).
+
+### Utilities, walkers and flyers
+
+Take the item with `select`. [docs/re](re/) has the models (`hands-rope.md`, `hands-flight.md`, `hands-walkers.md`).
+
+| Item | Inputs |
+|---|---|
+| Ninja Rope | `FireUtil` for 3 ticks fires the hook along the aim; hanging, the same lets go, and in the air fires again. While it hangs: `RopeShorten`, `RopeLengthen`, `RopeForward`, `RopeBackward` (swings the way the worm faces, and back). `wum.game.utility()` tells where it hangs. |
+| Jetpack | Hold `FireUtil` for thrust. `MoveForward` leans it forward and keeps the speed, `MoveLeft` and `MoveRight` turn, `JetForward` leans without keeping the speed. |
+| Parachute | `FireUtil` in the air opens it, and closes it again; it opens by itself in a long fall. The moves turn it. |
+| Sheep, Old Woman | `fire{holdTicks=3}`, then `detonate()`. An Old Woman (and a Scouser) is steered by `MoveLeft`, `MoveRight` and `Jump`. |
+| Super Sheep, Starburst | `fire{holdTicks=3}`, for the Super Sheep `detonate()` to take off; then `FlyLeft`, `FlyRight`, `FlyClimb`, `FlyDive`. A long turn also banks and dives: steer in short holds. |
+| Change Worm | `fire{holdTicks=6}`, then `selectWorm` once `status().choosing`. |
+| Icarus Potion (Redbull) | `fire{holdTicks=6}` to drink; 2.5 s later `Jump`, and `Jump` again in the air for each flap. |
+| Bubble Trouble, Skip Go, Surrender | `fire{holdTicks=6}`. |
+
+The `Rope` inputs need a rope that hangs and the `Fly` inputs something that flies: `hold` is refused (`gone`) without it, and
+ends when it goes.
+
+In an AI team's turn (a fallback one too) the machine that plays it takes none of its person's own game inputs: keys, mouse,
+pads and the weapon panel. The pause menu and chat still work.
+
+```lua
+wum.events.on("melange.turn", function(t)
+  if t.pilot then wum.timers.after(2, wum.pilot.ready) end
+end)
+local id, why = wum.pilot.select("kWeaponBazooka")
+wum.events.on("melange.pilot", function(e)
+  if e.id == id and e.ok then wum.pilot.aim{pitch = 0.6} end
+end)
+```
+
+### `target` and `girder`
+
+Both are closed loops on what the game shows, run by the posted inputs a player uses; every machine gets them as it gets a person's.
+Nothing is sent that a person could not send. They return an id at once (`nil, why` when refused) and end as `melange.pilot`
+`{type = "call", id, call = "target" or "girder", ok, why, ticks, x, y, z, err}`: `x, y, z` is where the cursor or the ghost ended,
+`err` its distance from the point (x-z for a cursor, radians for a scope, 3D for a girder); `girder` adds `angleSnapped` and `steps`.
+
+`target` works on the item the active worm holds (`not-a-cursor-item` when it is none of the ones below). The first call after
+`select` goes into the blimp view and turns it top-down (about 3.5 s); a second point of the same item reuses that. The view is zoomed in
+only when its step is too coarse for `tol`.
+
+| Item | What `target` does | With `commit = true` |
+|---|---|---|
+| Airstrike, Concrete Donkey, Fatkins, Alien Abduction (and a Weapon Factory design that is one) | steers the view's centre to the point; `dir` turns the strike's heading (Airstrike only; the plane crosses from screen right to left) | one fire press; `x, y, z` is the committed `Payload.Target` |
+| Homing Missile | the same | fire (the lock), leave the view, hold fire (the launch) |
+| Super Airstrike | the same | fire, then the drops: `bombs` (1 to 3, default 1) of them, centred on the point, each when the plane is over it |
+| Sniper Rifle | turns the worm's yaw and aim to the point from its eye (`eye` units above its position, default 15), to `tol` radians (0.004); the gun's wobble, which the crosshair shows, is aimed out | one fire press |
+| Binoculars | holds first person, turns, as above | one fire press, then first person is let go |
+
+Without `commit` the call ends when the cursor (or the aim) is on the point, so the caller can look first. `tol` is the x-z miss
+in units (default 3); a camera whose step is coarser settles where it can, up to about 2.5 times `tol`, and `err` says how near. `ytol`
+(default 80, 0 for any) is how far above or below `y` the cursor may settle: a roof over the point is `hidden`. Refused at the call:
+`out-of-bounds` (more than 4500 from the origin), `busy`, and the gate's reasons. Ending: `no-target` (the cursor shows no point), `hidden`,
+`no-effect`, `no-converge`, `unreachable-angle` (a scope point over 1.5 radians up or down), `no-plane`, `time` (not enough turn left for the keys),
+`timeout` (50 s), `cancelled`.
+
+`girder` needs the Girder taken (`select("kUtilityGirder")`) and moves its ghost by the kit's own keys, one step of 6 units at a time,
+re-measuring the move axes as the camera follows. The ghost may be 300 units from the worm on each axis; the pose lands on the step
+grid, so a point is reached within half a step on each axis (up to 5.2 units in 3D, usually 1 to 4). Refused at the call: `not-a-girder`, `reach`,
+`water` (the box would touch the water), `ceiling`, `limit` (45 girders are down), `busy`. Ending: `blocked` (land or a wall stops
+the ghost), `overlap` (the game refused the place: the box touches land or an object), `off-grid` (the nearest grid point is farther than
+`tol`, default 5.5), `no-kit`, `time`, `timeout` (30 s). On a failure the kit stays up: call `girder`
+again, or `select` another item to put it away. WUM has no Bridge Kit and
+only the angle 0: any `angle` is answered with it. The game lets a team place one girder a turn; a second `select` is refused with
+`no-ammo`. See [re/hands-girder.md](re/hands-girder.md) and [re/hands-cursor.md](re/hands-cursor.md).
+
+`wum.testing()` is `true` when `Melange.ini` has `[Testing] Enabled=1`.
+
+## `wum.seats`
+
+Melange 0.21, client side. The seats of a match whose rules let the computer take them over (`teams.takeover.on`); how that
+works is in [developer-guide.md](developer-guide.md#seat-takeover). A team whose player leaves goes to the host's machine by
+itself. A mod decides about players who are there but do nothing, and gives them a way back.
+
+| Call | |
+|---|---|
+| `wum.seats.list()` | `{host, holding, level, afkTurns, seats}`, or `nil, "off"` in a match without takeover. `host`: this machine is the lobby's host. `holding`: the match waits while the machines agree on the end of a turn whose player left. `level` and `afkTurns` are the document's. `seats` lists the teams that play (below). |
+| `wum.seats.take(team)` | The host only: the computer plays a person's `team`, on that person's machine, from the end of the current turn. `true`, or `nil, why`: `off`, `no-team`, `not-host`, `not-human`. Core asks until it happened. |
+| `wum.seats.reclaim(team)` | This machine's person wants its seat back. `true, "sent"` (at the end of this turn), `true, "queued"` (another machine's turn: it is sent in this machine's next turn, at whose end it applies), or `nil, why`: `off`, `no-team`, `not-yours` (or a reason of `wum.pilot.signal`). |
+
+A seat is `{team, owner, player, level, idleTurns, computer, roster, taken, here, gone, taking, returning, reclaimable}`: the first
+five as [`wum.sim.cpu`](#ai-teams) has them; `computer`: an AI team or a taken seat; `here`: its player is this machine's; `gone`: its
+player left; `taking`, `returning`: an order for it waits; `reclaimable`: `reclaim` is for this machine to call.
+
+The event `melange.seats` `{type, team, player}` tells what happened: `gone` (a `player` left, not in its turn), `holding` (one left
+in its turn), then for each team `taken` (a person's seat), `moved` (the computer's team, to another machine) or `returned`.
+
+```lua
+local s = wum.seats.list()
+for _, x in ipairs(s and s.host and s.seats or {}) do
+  if not x.computer and x.idleTurns >= s.afkTurns then wum.seats.take(x.team) end
+end
+```
 
 ## `wum.wormsign`
 

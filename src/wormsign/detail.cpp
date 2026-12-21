@@ -233,7 +233,7 @@ bool Unpack(const uint8_t* p, size_t n, DetailRec* r) {
         in.Get(r->worms[i].bytes, kWormBytes);
     }
     const uint8_t tc = in.V<uint8_t>();
-    if (tc > 4) return false;
+    if (tc > kMaxTeams) return false;
     for (int i = 0; i < tc; ++i) {
         TeamDetail& t = r->teams[i];
         t.slot = in.V<uint8_t>();
@@ -434,7 +434,7 @@ std::string Diff(const DetailRec& a, const DetailRec& b) {
             }
         }
     }
-    for (uint8_t slot = 0; slot < 4; ++slot) {
+    for (uint8_t slot = 0; slot < kMaxTeams; ++slot) {
         const TeamDetail *ta = nullptr, *tb = nullptr;
         for (auto& t : a.teams)
             if (t.slot == slot) ta = &t;

@@ -19,6 +19,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include "rules/phone_icons.h"
 #include "rules/weapon_rows.h"
 #include "xom/image.h"
 #include "xom/xom.h"
@@ -209,6 +210,81 @@ void Atlas() {
     Check(uv[0] == 112.f / 768 && uv[1] == 112.f / 768 && uv[2] == 176.f / 768 && uv[3] == 176.f / 768, "SlotUv");
 }
 
+// The phone's weapon icons (src/rules/phone_icons.*): what each weapon shows, the PNGs and the replies.
+void PhoneIcons() {
+    namespace ph = melange::rules::phone;
+    auto solid = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+        std::vector<uint8_t> px(64 * 64 * 4);
+        for (size_t i = 0; i < px.size(); i += 4) px[i] = r, px[i + 1] = g, px[i + 2] = b, px[i + 3] = a;
+        return px;
+    };
+    auto art = [&](uint8_t r, uint8_t g) {
+        ph::Art a;
+        Check(ph::Encode(solid(r, g, 0, 255), &a), "Encode");
+        return a;
+    };
+    const ph::Art one = art(1, 0);
+    Check(one.png.size() > 24 && one.png.compare(1, 3, "PNG") == 0 && one.png[19] == 64 && one.png[23] == 64 &&
+              one.hash.size() == ph::kHashChars && one.hash == art(1, 0).hash && one.hash != art(2, 0).hash,
+          "a 64x64 PNG named by its content");
+    ph::Art none;
+    Check(!ph::Encode(std::vector<uint8_t>(12), &none), "Encode refuses another size");
+
+    auto under = solid(0, 0, 200, 255);
+    ph::Blend(&under, solid(200, 0, 0, 128));
+    Check(under[0] == 100 && under[2] == 100 && under[3] == 255, "Blend is source-over and stays opaque");
+
+    const auto rows = BuildWeaponRows({});
+    ph::ArtSet set;
+    const Weapon* baz = WeaponByContainer("kWeaponBazooka");
+    const Weapon* bat = WeaponByContainer("kWeaponBaseballBat");
+    set.slots[IconSlot(VanillaIconCode(baz->cell))] = art(10, 0);
+    set.slots[IconSlot(VanillaIconCode(bat->cell))] = art(11, 0);
+    set.reskins["kWeaponBazooka"] = art(20, 0);
+    set.clones["kWeaponAcidSpitter"] = art(30, 0);
+    auto item = [](const std::vector<ph::Item>& items, const char* id) -> const ph::Item* {
+        for (const auto& i : items)
+            if (i.id == id) return &i;
+        return nullptr;
+    };
+    const auto off = ph::List(rows, set, {});
+    Check(off.size() == 58 && item(off, "kWeaponBazooka")->hash == set.slots[IconSlot(VanillaIconCode(baz->cell))].hash &&
+              item(off, "kWeaponBazooka")->name == "Bazooka",
+          "nothing live: the game's own pictures and names, whatever the mods declare");
+    ph::LiveState live;
+    live.renames["kWeaponBazooka"] = "Ripper";
+    live.reskins = {"kWeaponBazooka", "kWeaponBaseballBat"};   // the bat's replacement did not decode
+    live.clones = {{"kWeaponAcidSpitter", "Acid Spitter", "kWeaponBazooka", true},
+                   {"kWeaponNoIcon", "", "kWeaponBazooka", false}};
+    const auto on = ph::List(rows, set, live);
+    Check(on.size() == 60 && item(on, "kWeaponBazooka")->name == "Ripper" && item(on, "kWeaponBazooka")->hash == set.reskins["kWeaponBazooka"].hash,
+          "a live reskin and rename are what the panel shows");
+    Check(item(on, "kWeaponBaseballBat")->hash == set.slots[IconSlot(VanillaIconCode(bat->cell))].hash,
+          "a replacement with no picture leaves the game's own");
+    Check(item(on, "kWeaponAcidSpitter")->name == "Acid Spitter" && item(on, "kWeaponAcidSpitter")->hash == set.clones["kWeaponAcidSpitter"].hash,
+          "a clone has its own title and picture");
+    Check(item(on, "kWeaponNoIcon")->name == "Ripper" && item(on, "kWeaponNoIcon")->hash == set.reskins["kWeaponBazooka"].hash,
+          "a clone without them shows its base's, as armed");
+    Check(item(on, "kWeaponGrenade")->hash.empty(), "no picture: no hash");
+
+    std::vector<std::string> want;
+    melange::json::Value v;
+    melange::json::Error e;
+    auto parse = [&](const std::string& text) { return melange::json::Parse(text, &v, &e) && ph::ParseWant(v, &want); };
+    Check(parse("[\"" + one.hash + "\"]") && want.size() == 1, "ParseWant takes a hash");
+    Check(!parse("[\"../x\"]") && !parse("[1]") && !parse("{}") && !parse("[\"" + std::string(32, 'G') + "\"]"), "ParseWant refuses anything else");
+    std::string many = "[";
+    for (int i = 0; i < 17; ++i) many += (i ? "," : "") + std::string("\"") + one.hash + "\"";
+    Check(!parse(many + "]"), "ParseWant: at most 16");
+    Check(ph::Base64("") == "" && ph::Base64("f") == "Zg==" && ph::Base64("fo") == "Zm8=" && ph::Base64("foobar") == "Zm9vYmFy", "Base64");
+    const std::string icons = ph::IconsJson(true, set, {set.clones["kWeaponAcidSpitter"].hash, std::string(32, '0')});
+    Check(melange::json::Parse(icons, &v, &e) && v.Get("icons")->items.size() == 1 &&
+              v.Get("icons")->items[0].Get("png")->string == ph::Base64(set.clones["kWeaponAcidSpitter"].png),
+          "IconsJson: the wanted pictures it has");
+    const std::string list = ph::ListJson(false, on);
+    Check(melange::json::Parse(list, &v, &e) && !v.Get("ready")->boolean && v.Get("weapons")->items.size() == 60, "ListJson");
+}
+
 std::vector<uint8_t> ReadAll(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -267,6 +343,7 @@ int main(int argc, char** argv) {
     InitialsTests();
     Rows();
     Atlas();
+    PhoneIcons();
     GameAtlas(game, png);
     std::printf("\n%d passed, %d failed, %d skipped\n", g_pass, g_fail, g_skip);
     return g_fail == 0 ? 0 : 1;

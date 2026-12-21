@@ -33,6 +33,8 @@
 #include "wormsign/rngtap.h"
 #include "wormsign/session.h"
 #include "rules/apply.h"
+#include "teams/apply.h"
+#include "teams/t8/t8.h"
 #include "teams/w32/w32.h"
 #include "wormsign/setup.h"
 
@@ -455,6 +457,7 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     env.inMatch = session::Open();
     env.rulesAvailable = melange::rules::ApplyReady();
     env.w32Ready = melange::teams::w32::Ready();
+    env.t8Ready = melange::teams::t8::Ready();
     why = ArmRefusal(*rec, env);
     if (!why.empty()) return refuse(why);
 
@@ -466,7 +469,8 @@ bool Arm(const wchar_t* path, char* err, size_t errLen) {
     melange::rules::UnfreezeReplay();
     if (!rec->rulesHash.empty() && !melange::rules::FreezeReplay(rec->rules, rec->rulesHash, &why))
         return refuse("recorded with match rules (" + rec->rulesHash.substr(0, 16) + ") that cannot be applied here: " + why);
-    const bool sameEngine = rec->engineHash == static_cast<int>(kEngineHashVersion);
+    melange::teams::SetReplayRosterModes(rec->rosterStock, rec->rosterOnly, rec->rosterStart, rec->rosterKeep);
+    const bool sameEngine = rec->engineHash == static_cast<int>(kEngineHashVersion) || rec->engineHash == static_cast<int>(kEngineHashVersion8);
     g_note.clear();
     if (!sameEngine) g_note = "recorded with engine hash v" + std::to_string(rec->engineHash) + ": ticks are not compared";
     if (!rec->complete) g_note += std::string(g_note.empty() ? "" : "; ") + "the recording is incomplete";

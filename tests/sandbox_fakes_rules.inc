@@ -60,3 +60,20 @@ bool SetStatus(std::string_view status, std::string* why) {
 }
 }  // namespace lobby
 }  // namespace rules
+
+namespace fake_local {
+inline int g_humans = 0;                        // what StartDraft was asked
+inline std::string g_map, g_refuse, g_can;
+inline melange::local::Status g_status;
+}  // namespace fake_local
+namespace local {
+std::string StartDraft(int humans, const std::string& map, std::string* why) {
+    fake_local::g_humans = humans;
+    fake_local::g_map = map;
+    if (!fake_local::g_refuse.empty() && why) *why = "because";
+    return fake_local::g_refuse;
+}
+std::string CanStart() { return fake_local::g_can; }
+Status Read() { return fake_local::g_status; }
+std::vector<Map> Maps() { return {{"Multi.One", "One", false}, {"pack:two", "Two", true}}; }
+}  // namespace local

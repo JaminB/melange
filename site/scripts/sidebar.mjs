@@ -4,7 +4,7 @@
 //
 // GROUPS is the information architecture for the latest docs (from ia-melange.md). Slugs are the
 // files scripts/sync-docs.mjs writes into src/content/docs/<slug>.md (docs/<name>.md -> <name>,
-// README.md's sections -> install, fullscreen, install-a-mod, uninstall, reporting-a-bug,
+// README.md's sections -> install, fullscreen, install-a-mod, play-with-your-phone, set-up-a-match, computer-teams, uninstall, reporting-a-bug,
 // CODE_SIGNING.md -> code-signing), plus changelog (releases.mjs) and reference/schema/* (schemas.mjs).
 //
 // The sidebar is built from what exists on disk when the config loads (run the prebuild first):
@@ -27,6 +27,9 @@ export const GROUPS = [
 		items: [
 			{ slug: 'install', label: 'Install Melange' },
 			{ slug: 'install-a-mod', label: 'Install a mod' },
+			{ slug: 'play-with-your-phone', label: 'Play with your phone' },
+			{ slug: 'set-up-a-match', label: 'Set up a match' },
+			{ slug: 'computer-teams', label: 'Computer teams' },
 			{ slug: 'multiplayer-fixes', label: 'Multiplayer fixes' },
 			{ slug: 'fullscreen', label: 'Fullscreen' },
 			{ slug: 'reporting-a-bug', label: 'Report a bug' },
@@ -64,6 +67,14 @@ export const GROUPS = [
 			{ slug: 'developer-guide', label: 'Developer guide' },
 			{ slug: 'capture-format', label: 'GL capture format' },
 			{ slug: 'media-helper', label: 'Media helper' },
+			{ slug: 'theme', label: 'Theme' },
+			{ slug: 'phone-protocol', label: 'Phone protocol' },
+			{ slug: 'phone-deploy', label: 'Phone app and relay' },
+			{ slug: 'playtest', label: 'Playtest harness' },
+			{ slug: 'teams-re', label: 'RE notes: teams' },
+			{ slug: 'teams8-re', label: 'RE notes: eight teams' },
+			{ slug: 'w32-re', label: 'RE notes: 32 worms' },
+			{ slug: 'world-reads-re', label: 'RE notes: world reads' },
 			{ slug: 'gravespade-re-carve', label: 'RE notes: carving land' },
 			{ slug: 'gravespade-re-worm', label: 'RE notes: kills and poses' },
 			{ slug: 'gravespade-re-input', label: 'RE notes: melee input' },

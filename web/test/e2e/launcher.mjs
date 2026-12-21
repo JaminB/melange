@@ -100,6 +100,7 @@ async function foundInstallRecommended(browser) {
 
     await attempt("ready: finishes into the main app", async () => {
       check("ready: names the install path", /installed in/.test((await page.locator("main").textContent()) ?? ""));
+      await page.waitForTimeout(1500);   // past the card's fade and the confetti burst
       await shot(page, "06-ready");
       await page.locator('[data-action="open-melange"]').click();
       await page.waitForSelector(".la", { timeout: 10000 });
@@ -255,7 +256,18 @@ async function installedHome(browser) {
     await attempt("installed-home: skips the wizard and offers Restore from Settings", async () => {
       await page.waitForSelector(".la", { timeout: 10000 });
       check("home: no wizard shown when firstRun is false", (await page.locator(".lw").count()) === 0);
+      await page.waitForSelector('[data-card="phone"]', { timeout: 10000 });
       await shot(page, "17-home-installed");
+      const home = (await page.locator('[data-page="home"]').innerText()) ?? "";
+      check("home: no version or path shown until details are opened", !/\d+\.\d+\.\d+|[A-Z]:\\|#1077/.test(home), home.replace(/\s+/g, " "));
+      check("home: one hero card, and the header names the phone", (await page.locator("[data-hero]").count()) === 1
+        && /Phone connected/.test((await page.locator("[data-phone-pill]").textContent()) ?? ""));
+      await page.locator('[data-more="game"] summary').click();
+      check("home: the game's details hold its build and path", /#1077[\s\S]*WormsMayhem/.test(await page.locator('[data-card="game"]').innerText()));
+      await page.locator('[data-page-tab="phone"]').click();
+      await page.waitForSelector('[data-page="phone"]', { timeout: 10000 });
+      await shot(page, "17b-phone");
+      await page.locator('[data-page-tab="home"]').click();
       await page.locator('[data-page-tab="settings"]').click();
       await page.waitForSelector("[data-backup]", { timeout: 10000 });
       await shot(page, "18-settings-backups");

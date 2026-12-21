@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,9 @@ extern "C" {
 }
 
 #include "teams/core.h"
+#include "teams/nostats.h"
+#include "teams/cpu/state.h"
+#include "teams/roster.h"
 #include "teams/w32/w32.h"
 
 namespace t = melange::teams;
@@ -87,7 +91,7 @@ bool SwapNo(bool, void*) {
 t::Spec Worms(std::vector<int> w, bool safe = false) {
     t::Spec s;
     s.has = true;
-    for (size_t i = 0; i < w.size() && i < 4; ++i) s.worms[i] = w[i];
+    for (size_t i = 0; i < w.size() && i < 8; ++i) s.worms[i] = w[i];
     s.safeSpawns = safe;
     return s;
 }
@@ -323,6 +327,12 @@ void TestFnv() {
         for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0x11223344u >> (8 * i)));
         Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u) == h, "slots 32 folds the slots byte and the patch-set fnv (u32 LE)");
         Expect(t::TeamsFnv(2, c, 0, 32, 1) != t::TeamsFnv(2, c, 0, 32, 2) && t::TeamsFnv(2, c, 0, 32, 1) != a, "a different patch set or slots changes the fnv");
+        // 0.21: a teams8Fnv of 0 (4 or fewer teams) adds nothing; a non-zero one folds the byte 8 and the fnv (u32 LE)
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u, 0) == h && t::TeamsFnv(2, c, 0, 16, 0, 0) == a, "teams8Fnv 0 keeps the 0.20 bytes");
+        byte(8);
+        for (int i = 0; i < 4; ++i) byte(static_cast<uint8_t>(0xa1b2c3d4u >> (8 * i)));
+        Expect(t::TeamsFnv(2, c, 0, 32, 0x11223344u, 0xa1b2c3d4u) == h, "teams8Fnv folds the byte 8 and the fnv after the slots part");
+        Expect(t::TeamsFnv(2, c, 0, 16, 0, 1) != a && t::TeamsFnv(2, c, 0, 16, 0, 1) != t::TeamsFnv(2, c, 0, 16, 0, 2), "a different 8-team set changes the fnv");
     }
     Expect(t::Hex16(a).size() == 16 && t::Hex16(0) == "0000000000000000" && t::Hex16(0xabcull) == "0000000000000abc", "hex16");
 }
@@ -334,8 +344,22 @@ struct Calls {
 };
 Calls g_calls;
 
+std::vector<t::TeamBlock> g_extra;   // teams 5.. of a TestTeams8 run
+
 int LuaHook(lua_State* L) {
     const char* op = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+    if (!std::strcmp(op, "extra")) {
+        const int i = lua_isnumber(L, 2) ? static_cast<int>(lua_tonumber(L, 2)) : 0;
+        if (i == 0) {
+            lua_pushnumber(L, static_cast<float>(g_extra.size()));
+            return 1;
+        }
+        const t::SetupArg x = t::TeamSetupArg(g_extra[static_cast<size_t>(i) - 1], static_cast<int>(lua_tonumber(L, 3)));
+        if (x.kind == t::SetupArg::Text) lua_pushstring(L, x.text.c_str());
+        else if (x.kind == t::SetupArg::Number) lua_pushnumber(L, static_cast<float>(x.number));
+        else lua_pushboolean(L, x.number);
+        return 1;
+    }
     if (!std::strcmp(op, "name")) {
         ++g_calls.names;
         const int k = static_cast<int>(lua_tonumber(L, 2));
@@ -824,6 +848,565 @@ void TestW32Lua() {
         lua_close(L);
     }
 }
+// ---------------------------------------------------------------- teams 5..8 (Melange 0.21)
+// Containers by name; lib_SetupMultiplayerTeam notes its 20 arguments.
+constexpr char kT8Base[] = R"LUA(
+cont = {}
+for i = 0, 7 do
+  cont['Team.Data0' .. i] = {Active = true, AlliedGroup = i, Surrendered = false, Name = 'old' .. i}
+  cont['Inventory.Team0' .. i] = {x = 'old'}
+  cont['TeamPersist.Data0' .. i] = {x = 'old'}
+end
+cont['Team.Data.T8Blank'] = {AlliedGroup = 3, Name = ''}
+cont['Inventory.Team.T8Blank'] = {x = 'blank'}
+cont['TeamPersist.Data.T8Blank'] = {x = 'blank'}
+cont['Inventory.WeaponDelays.Default'] = {x = 'delays'}
+round = 0
+function GetData(n) if n == 'GameOver.RoundNumber' then return round end end
+function QueryContainer(n) return cont[n] end
+function EditContainer(n) return n, cont[n] end
+function CloseContainer(l) end
+function CopyContainer(src, dst)
+  local t = {}
+  for k, v in pairs(cont[src]) do t[k] = v end
+  cont[dst] = t
+end
+setups = {}
+WormIndex = 0
+TeamIndex = 0
+function lib_SetupMultiplayerWorm(n, s, e) WormIndex = WormIndex + 1 end
+function lib_GetWormContainerName(i) return i end
+function lib_SetupMultiplayerTeam(TeamName, PlayerName, NumWorms, W1, W2, W3, W4, W5, W6, Skill, Grave, Flag, Speech, IsLocal, AlliedGroup, Handicap, Hat, Glasses, Tash, Gloves)
+  local lock, team = EditContainer(lib_GetTeamContainerName(TeamIndex))
+  team.Active = true
+  team.Name = TeamName
+  team.AlliedGroup = AlliedGroup
+  table.insert(setups, TeamName .. ',' .. PlayerName .. ',' .. NumWorms .. ',' .. W1 .. ',' .. W6 .. ',' .. Skill .. ',' .. Grave .. ',' .. Flag .. ',' .. Speech .. ',' .. tostring(IsLocal) .. ',' .. AlliedGroup .. ',' .. Handicap .. ',' .. Hat .. ',' .. Glasses .. ',' .. Tash .. ',' .. Gloves)
+  for i = 1, NumWorms do WormIndex = WormIndex + 1 end
+  TeamIndex = TeamIndex + 1
+end
+function lib_GetTeamContainerName(i) return 'Team.Data0' .. i end
+function lib_SetupMultiplayerWormsAndTeams()
+  for i = 1, 4 do lib_SetupMultiplayerTeam('H' .. i, 'p', 2, '', '', '', '', '', '', 0, 0, '', '', true, i - 1, 0, '', '', '', '') end
+end
+origAllRef = lib_SetupMultiplayerWormsAndTeams
+function Initialise()
+  for t = 0, 3 do lib_SetupTeamWeaponDelays(t, 'Inventory.WeaponDelays.Default') end
+  lib_SetupMultiplayerWormsAndTeams()
+end
+)LUA";
+
+std::string RunT8(int extra, int worms, const std::string& pre, const std::string& scenario) {
+    g_extra.clear();
+    for (int i = 0; i < extra; ++i) {
+        t::TeamBlock b;
+        const std::string n = std::to_string(i + 5);
+        b.str[t::kIsName] = "Team" + n;
+        b.str[t::kIsPlayer] = "ST:" + n;
+        b.str[t::kIsW1] = "w1";
+        b.str[t::kIsW6] = "w6";
+        b.str[t::kIsFlag] = "fl";
+        b.str[t::kIsSpeech] = "sp";
+        b.str[t::kIsHat] = "ha";
+        b.str[t::kIsGlasses] = "gs";
+        b.str[t::kIsTash] = "ta";
+        b.str[t::kIsGloves] = "gl";
+        b.num[t::kInWorms] = worms;
+        b.num[t::kInSkill] = 2;
+        b.num[t::kInGrave] = 5;
+        b.num[t::kInAlly] = i;
+        b.num[t::kInHandicap] = 1;
+        b.isLocal = 1;
+        g_extra.push_back(b);
+    }
+    lua_State* L = lua_open();
+    luaopen_base(L);
+    luaopen_table(L);
+    lua_register(L, t::kHookName, &LuaHook);
+    std::string err, out;
+    if (!Do(L, t::WrapChunk(worms > 6, false, true), "=melangeTeams", &err) || !Do(L, std::string(kT8Base) + pre + "\nmelangeInitialise()\n" + scenario, "=t8case", &err))
+        out = "ERR:" + err;
+    else {
+        lua_getglobal(L, "out");
+        out = lua_isstring(L, -1) ? lua_tostring(L, -1) : "(nil)";
+    }
+    lua_close(L);
+    return out;
+}
+
+void TestTeams8() {
+    const std::string list = "out = '' .. WormIndex for i = 0, 7 do local c = cont['Team.Data0' .. i] out = out .. ' ' .. c.Name .. ':' .. c.AlliedGroup .. "
+                             "(c.Active and 'A' or '-') .. (c.Surrendered and 'S' or '-') end\n";
+    Expect(RunT8(2, 3, "", list) == "14 H1:0A- H2:1A- H3:2A- H4:3A- Team5:0A- Team6:1A- :0-S :0-S", "6 teams: two set up, two unused: " + RunT8(2, 3, "", list));
+    Expect(RunT8(0, 3, "", list) == "8 H1:0A- H2:1A- H3:2A- H4:3A- :0-S :0-S :0-S :0-S", "mode 8 with 4 teams: the unused four are reset: " + RunT8(0, 3, "", list));
+    Expect(RunT8(4, 8, "", list).rfind("40 H1", 0) == 0, "8 worms: teams 5..8 go through the wrap for worms 7 and 8: " + RunT8(4, 8, "", list));
+    Expect(RunT8(1, 3, "", "out = setups[5]\n") == "Team5,ST:5,3,w1,w6,2,5,fl,sp,true,0,1,ha,gs,ta,gl", "the 20 arguments, in order: " + RunT8(1, 3, "", "out = setups[5]\n"));
+    Expect(RunT8(1, 3, "", "out = lib_GetTeamContainerName(7) .. ' ' .. lib_GetTeamInventoryName(4) .. ' ' .. lib_GetTeamName(4) .. ' [' .. lib_GetTeamName(8) .. lib_GetTeamName(-1) .. ']'\n") ==
+               "Team.Data07 Inventory.Team04 Team5 []", "the name helpers know 8 teams");
+    Expect(RunT8(1, 3, "", "out = '' for i = 0, 7 do out = out .. (cont['Inventory' .. i .. '.WeaponDelays'].x == 'delays' and 1 or 0) end\n") == "11111111", "every team's weapon delays are set");
+    const std::string persist = "out = cont['TeamPersist.Data06'].x .. ' ' .. cont['Inventory.Team06'].x .. ' ' .. cont['TeamPersist.Data02'].x\n";
+    Expect(RunT8(1, 3, "", persist) == "blank blank old" && RunT8(1, 3, "round = 1", persist) == "old blank old", "the persistent data is reset in round 1 only");
+    Expect(RunT8(1, 3, "", "out = lib_SetupMultiplayerWormsAndTeams == origAllRef and 'back' or 'kept'\n") == "back", "the set-up wrap is put back");
+    Expect(t::WrapChunk(true, true).find("t8done") == std::string::npos, "without the 8-team tables the chunk has none of it");
+    // the counts
+    Fake f;
+    f.Frontend(4, {4, 4, 4, 4});
+    t::Machine m(&f);
+    t::Spec s = Worms({8, 8, 8, 8, 6, 5}, true);
+    s.slots = 32;
+    s.teams8 = true;
+    s.extra = 2;
+    t::VmResult r = m.Apply(f.Base(), s, &SwapOk, nullptr);
+    const t::PlanResult p = t::Plan(s.worms, nullptr, 6, 32);
+    bool same = r.ok && r.n == 6 && r.plan.clamped;
+    for (int i = 0; i < 8; ++i) same = same && r.counts[i] == p.counts[i];
+    Expect(same && f.Counts() == "6/6/5/5" && f.Get(t::kTeamsAt) == 4 && p.total == 32, "6 teams planned over 32 slots, NumberOfTeams stays 4: " + f.Counts());
+    m.Restore();
+    Expect(f.Counts() == "4/4/4/4", "restored");
+    r = m.Apply(f.Base(), s, &SwapNo, nullptr);
+    Expect(!r.ok && r.error.find("set-up wrap") != std::string::npos && f.Counts() == "4/4/4/4", "without the wrap an 8-team match is refused: nothing written");
+    f.Frontend(3, {4, 4, 4});
+    r = m.Apply(f.Base(), s, &SwapOk, nullptr);
+    Expect(r.ok && r.n == 3, "no team 5 without a team 4");
+    const int c[8] = {4, 4, 4, 4, 3, 2, 0, 0}, d[8] = {4, 4, 4, 4, 3, 1, 0, 0};
+    Expect(t::TeamsFnv(6, c, 0) != t::TeamsFnv(6, d, 0) && t::TeamsFnv(4, c, 0) == t::TeamsFnv(4, d, 0), "counts 5..8 are folded with that many teams only");
+    for (int type : {1, 2, 3, 11}) Expect(t::LevelRefusal(type, 5) && !t::LevelRefusal(type, 4), "level type " + std::to_string(type) + " takes 4 teams");
+    Expect(!t::LevelRefusal(0, 8) && !t::LevelRefusal(-1, 8), "a normal level takes 8");
+}
+
+// ---------------------------------------------------------------- the roster (Melange 0.21)
+// Two people online as begin-game leaves them; `joiner` gives the unused blocks the junk a joiner's hold (probe V2).
+t::InitImage Start(int n, bool joiner = false) {
+    t::InitImage g;
+    g.n = n;
+    for (int i = 0; i < 4; ++i) {
+        t::TeamBlock& b = g.t[i];
+        g.allyTeam[i] = i < n ? i : -1;
+        b.num[t::kInAlly] = i;
+        b.num[t::kInFirst] = i < n ? 2 : -1;
+        if (i < n) {
+            b.str[t::kIsName] = "Team" + std::to_string(i);
+            b.str[t::kIsPlayer] = "ST:dbba" + std::to_string(i);
+            b.str[t::kIsSpeech] = "vo" + std::to_string(i);
+            b.str[t::kIsFlag] = "Flag" + std::to_string(i);
+            b.str[t::kIsHat] = "Hat" + std::to_string(i);
+            b.num[t::kInWorms] = 4;
+            b.num[t::kInHandicap] = 1;
+            b.custom = static_cast<uintptr_t>(0x100 + i);
+        } else if (joiner) {
+            b.str[t::kIsName] = "TeamName3";
+            b.isLocal = 1;
+            b.num[t::kInSkill] = 4;
+            b.custom = 0x777;
+        }
+    }
+    return g;
+}
+t::RosterAi Ai(const char* name, const char* owner, int level = 3, int side = 0, int worms = 4) {
+    t::RosterAi a;
+    a.name = name;
+    a.owner = owner;
+    a.level = level;
+    a.side = side;
+    a.worms = worms;
+    a.speech = "vopersona";
+    a.cosmetics = {{"hat", "HatP"}, {"grave", "3"}};
+    a.wormNames[0] = "Osk";
+    return a;
+}
+t::RosterSpec Doc(std::vector<t::RosterAi> ai, std::vector<std::vector<std::string>> sides = {}) {
+    t::RosterSpec s;
+    s.has = true;
+    s.ai = std::move(ai);
+    s.sides = std::move(sides);
+    return s;
+}
+std::string Allies(const t::InitImage& g) {
+    std::string s;
+    for (int i = 0; i < g.n; ++i) s += std::to_string(g.t[i].num[t::kInAlly]);
+    s += " start " + std::to_string(g.allyToStart) + " q";
+    for (int a : g.allyTeam) s += " " + std::to_string(a);
+    return s;
+}
+
+void TestRoster() {
+    t::RosterOptions net;
+    net.online = true;
+    {   // 2 people + 2 AI teams: after the people in roster order, human-flagged, their owners' keys
+        const auto spec = Doc({Ai("One", "ST:dbba1"), Ai("Two", "ST:dbba0", 6, 0, 8)});
+        const auto r = t::ComposeRoster(Start(2), spec, net);
+        Expect(r.errors.empty() && r.img.n == 4 && r.humans == 2 && r.ai[1] == -1 && r.ai[2] == 0 && r.ai[3] == 1, "two AI teams follow the people");
+        const t::TeamBlock& b = r.img.t[2];
+        Expect(b.str[t::kIsName] == "One" && b.str[t::kIsPlayer] == "ST:dbba1" && b.num[t::kInSkill] == 0 && b.num[t::kInFirst] == 0 &&
+                   b.num[t::kInHandicap] == 0 && b.custom == 0x101,
+               "the block is the owner's, human-flagged");
+        Expect(b.str[t::kIsSpeech] == "vopersona" && b.str[t::kIsHat] == "HatP" && b.str[t::kIsGloves].empty() && b.str[t::kIsFlag] == "Flag1" &&
+                   b.num[t::kInGrave] == 3,
+               "the persona's look and voice");
+        Expect(b.str[t::kIsW1] == "Osk" && b.str[t::kIsW2] == "Worm 2", "the worm names");
+        Expect(r.worms[0] == 0 && r.worms[2] == 4 && r.worms[3] == 8, "the counts to plan with");
+        Expect(Allies(r.img) == "0123 start 0 q 0 1 2 3", "each on a side of its own: " + Allies(r.img));
+        Expect(r.img.t[0] == Start(2).t[0] && r.img.t[1] == Start(2).t[1], "the people's blocks are unchanged");
+        // probe V2: peers whose unused blocks differ get the same start data
+        Expect(t::ComposeRoster(Start(2, true), spec, net).img == r.img, "the joiner's unused blocks leave nothing behind");
+        // a test key on one online machine changes nothing
+        t::RosterOptions bad = net;
+        bad.stock = bad.only = true;
+        Expect(t::ComposeRoster(Start(2), spec, bad).img == r.img, "StockRoster and RosterOnly do nothing online");
+    }
+    {   // seats: the AI plays its owner's own team; nothing of the start data changes
+        t::RosterAi one = Ai("Phone 1", "ST:dbba0", 1), two = Ai("Phone 2", "ST:dbba1", 1);
+        one.seat = two.seat = true;
+        const auto g = Start(2);
+        auto r = t::ComposeRoster(g, Doc({one, two}), net);
+        Expect(r.errors.empty() && r.img == g && r.humans == 2 && r.ai[0] >= 0 && r.ai[1] >= 0 && r.ai[0] != r.ai[1] && r.ai[2] == -1,
+               "two seats: the people's own teams, unchanged");
+        Expect(r.ai[0] == (g.t[0].str[t::kIsPlayer] == "ST:dbba0" ? 0 : 1), "each by its owner");
+        r = t::ComposeRoster(g, Doc({one, Ai("Two", "ST:dbba1")}), net);
+        Expect(r.errors.empty() && r.img.n == 3 && r.ai[2] == 1 && r.img.t[0] == g.t[0], "a seat beside an added AI team");
+        // offline, no owners: the k-th seat is the k-th team, whoever else plays
+        t::RosterAi seats[4] = {Ai("A", "", 1), Ai("B", "", 1), Ai("C", "", 1), Ai("D", "", 1)};
+        for (t::RosterAi& s : seats) s.seat = true;
+        for (int people = 1; people <= 4; ++people)
+            for (int cpus = 0; cpus + people <= 4; ++cpus) {
+                std::vector<t::RosterAi> ai(seats, seats + people);
+                for (int i = 0; i < cpus; ++i) ai.push_back(Ai("Cpu", "", 3));
+                t::RosterOptions keep;
+                keep.keep = people;
+                const auto h = Start(people);
+                r = t::ComposeRoster(h, Doc(ai), keep);
+                bool ok = r.errors.empty() && r.humans == people && r.img.n == people + cpus;
+                for (int i = 0; i < 4; ++i) ok = ok && r.ai[i] == (i < people + cpus ? i : -1);
+                for (int i = 0; i < people; ++i) ok = ok && r.img.t[i] == h.t[i];
+                for (int i = 0; i < r.img.n; ++i)
+                    for (int k = 0; k < i; ++k) ok = ok && r.img.t[i].num[t::kInAlly] != r.img.t[k].num[t::kInAlly];
+                Expect(ok, "seats without owners, in slot order");
+            }
+        t::RosterAi gone = Ai("Phone", "ST:ffff", 1);
+        gone.seat = true;
+        Expect(!t::ComposeRoster(g, Doc({gone}), net).errors.empty(), "a seat whose owner has no team is an error");
+    }
+    {   // sides: each person with an AI ally; T2 first in the list
+        auto s = Doc({Ai("One", "ST:dbba0", 3, 1), Ai("Two", "ST:dbba1", 3, 2)}, {{"ST:dbba1"}, {"ST:dbba0"}});
+        auto r = t::ComposeRoster(Start(2), s, net);
+        Expect(Allies(r.img) == "0110 start 0 q 0 1 -1 -1", "sides by player key, numbered in start order: " + Allies(r.img));
+        // the people together against one AI team: the stale AllyTeam1 (coopstale) is fixed
+        r = t::ComposeRoster(Start(2), Doc({Ai("One", "ST:dbba0", 3, 2)}, {{"ST:dbba0", "ST:dbba1"}}), net);
+        Expect(Allies(r.img) == "001 start 0 q 0 2 -1 -1", "people together: " + Allies(r.img));
+        auto g = Start(2);
+        g.allyToStart = 1;
+        g.allyTeam[0] = 1;
+        r = t::ComposeRoster(g, Doc({}, {{"ST:dbba0", "ST:dbba1"}}), net);
+        Expect(Allies(r.img) == "00 start 0 q 1 -1 -1 -1", "sides alone; a valid AllyTeam is kept, an empty start alliance moves on: " + Allies(r.img));
+        s = Doc({Ai("One", "", 3, 1)}, {{"2"}});
+        s.sidesNumeric = true;
+        r = t::ComposeRoster(Start(2), s, {});
+        Expect(Allies(r.img) == "011 start 0 q 0 1 -1 -1", "offline sides by team number: " + Allies(r.img));
+        g = Start(2);
+        g.t[1].num[t::kInAlly] = 0;   // the frontend allied both people
+        g.allyTeam[1] = -1;
+        r = t::ComposeRoster(g, Doc({Ai("One", "")}), {});
+        Expect(Allies(r.img) == "001 start 0 q 0 2 -1 -1", "no sides: the frontend's alliances stay: " + Allies(r.img));
+        r = t::ComposeRoster(Start(2), Doc({Ai("One", "", 3, 2), Ai("Two", "", 3, 2)}), {});
+        Expect(Allies(r.img) == "0122 start 0 q 0 1 2 -1", "two AI teams on one side: " + Allies(r.img));
+    }
+    {   // left out: no owner in the match, no slot
+        auto r = t::ComposeRoster(Start(2), Doc({Ai("One", "ST:gone"), Ai("Two", "ST:dbba0")}), net);
+        Expect(r.errors.size() == 1 && r.img.n == 3 && r.ai[2] == 1 && r.img.t[2].str[t::kIsName] == "Two", "an owner who left: that team only is left out");
+        r = t::ComposeRoster(Start(3), Doc({Ai("One", "ST:dbba0"), Ai("Two", "ST:dbba0")}), net);
+        Expect(r.errors.size() == 1 && r.img.n == 4, "a fifth team is reported, not written");
+    }
+    {   // the 8-team tables: up to 8 teams, at most 4 alliances
+        t::RosterOptions o = net;
+        o.maxTeams = 8;
+        auto r = t::ComposeRoster(Start(2), Doc({Ai("A", "ST:dbba0", 3, 3), Ai("B", "ST:dbba1", 3, 3), Ai("C", "ST:dbba0", 3, 4), Ai("D", "ST:dbba1", 3, 4)}), o);
+        Expect(r.errors.empty() && r.img.n == 6 && r.ai[5] == 3 && r.worms[5] == 4 && r.img.t[5].str[t::kIsPlayer] == "ST:dbba1", "2 people + 4 AI teams");
+        Expect(Allies(r.img) == "012233 start 0 q 0 1 2 4", "6 teams, 4 alliances: " + Allies(r.img));
+        r = t::ComposeRoster(Start(2), Doc({Ai("A", "ST:dbba0"), Ai("B", "ST:dbba0"), Ai("C", "ST:dbba0"), Ai("D", "ST:dbba0", 3, 1)},
+                                           {{"ST:dbba0"}, {"ST:dbba1"}}), o);
+        Expect(r.errors.size() == 1 && r.errors[0].find("AI team 3 (C): no alliance is free") == 0 && r.img.n == 5 && r.ai[4] == 3 && r.img.t[4].str[t::kIsName] == "D",
+               "a fifth alliance: that team only is left out");
+        Expect(Allies(r.img) == "01230 start 0 q 0 1 2 3", "the others keep theirs: " + Allies(r.img));
+        std::vector<t::RosterAi> many;
+        for (int i = 0; i < 7; ++i) many.push_back(Ai("X", "ST:dbba0", 3, 3));
+        r = t::ComposeRoster(Start(2), Doc(many), o);
+        Expect(r.img.n == 8 && r.errors.size() == 1, "a ninth team is reported");
+        auto g = Start(4);
+        t::GrowTeams(&g, 7);
+        Expect(g.n == 7 && g.t[6].num[t::kInAlly] == 2 && g.t[6].str[t::kIsName] == "Team2 II" && Allies(g) == "0123012 start 0 q 0 1 2 3", "a Test's 7 teams: " + Allies(g));
+        const int c[8] = {4, 4, 4, 4, 4, 4, 4, 4}, l[8] = {}, l2[8] = {0, 0, 0, 0, 0, 0, 1, 0};
+        Expect(t::FoldRoster(1, 7, g, c, l) != t::FoldRoster(1, 7, g, c, l2), "team 7 is folded");
+    }
+    {   // offline: local owner (not a frontend CPU team), the test modes
+        auto g = Start(2);
+        g.t[0].num[t::kInSkill] = 2;
+        auto r = t::ComposeRoster(g, Doc({Ai("One", "")}), {});
+        Expect(r.errors.empty() && r.img.t[2].str[t::kIsPlayer] == "ST:dbba1" && r.img.t[2].num[t::kInSkill] == 0, "offline the first human-played team's player owns it");
+        t::RosterOptions o;
+        o.stock = true;
+        r = t::ComposeRoster(Start(2), Doc({Ai("One", "", 4), Ai("Two", "", 6)}), o);
+        Expect(r.img.t[2].num[t::kInSkill] == 4 && r.img.t[3].num[t::kInSkill] == 5 && r.img.t[0].num[t::kInSkill] == 0, "StockRoster: Skill is the level, God 5");
+        o = {};
+        o.only = true;
+        auto spec = Doc({Ai("One", "", 4, 0, 2), Ai("Two", "", 6, 0, 3)});
+        spec.worms[0] = 7;
+        r = t::ComposeRoster(Start(2), spec, o);
+        Expect(r.img.n == 2 && r.humans == 0 && r.ai[0] == 0 && r.img.t[0].str[t::kIsName] == "One" && r.worms[0] == 2 && r.worms[1] == 3, "RosterOnly: the roster's teams only");
+        Expect(Allies(r.img) == "01 start 0 q 0 1 -1 -1", "RosterOnly alliances: " + Allies(r.img));
+        // A match the phone starts (rules/local_match.h): the Quick Game's computer team goes, the player's is the phone's.
+        auto quick = Start(2);
+        quick.t[1].num[t::kInSkill] = 2;
+        auto phone = Ai("Phone", "");
+        phone.seat = true;
+        auto local = Doc({phone, Ai("One", ""), Ai("Two", ""), Ai("Three", "")});
+        t::RosterOptions keep;
+        keep.keep = 1;
+        for (size_t n = 1; n <= 3; ++n) {
+            auto d = local;
+            d.ai.resize(n + 1);
+            r = t::ComposeRoster(quick, d, keep);
+            bool ok = r.errors.empty() && r.img.n == static_cast<int>(n) + 1 && r.humans == 1 && r.ai[0] == 0 && r.img.t[0] == quick.t[0];
+            for (size_t i = 1; i <= n; ++i) ok = ok && r.ai[i] == static_cast<int>(i) && r.img.t[i].num[t::kInSkill] == 0 && r.img.t[i].num[t::kInAlly] == static_cast<int>(i);
+            Expect(ok, "keep 1: the player's own team and " + std::to_string(n) + " opponent(s): " + Allies(r.img));
+        }
+        keep.online = true;
+        Expect(t::ComposeRoster(quick, Doc({}, {{"x"}}), keep).img.n == 2, "keep does nothing online");
+        spec.ai.clear();
+        Expect(t::ComposeRoster(Start(2), spec, o).img == Start(2), "max or takeover alone (and RosterOnly without AI teams) change nothing");
+    }
+    {   // names and the fnv
+        std::vector<std::string> pool = {"a", "b", "c", "d", "e", "f", "g", "h"}, used, used2;
+        std::string n1[6], n2[6], n3[6];
+        t::PickNames(pool, 7, &used, n1, 6);
+        t::PickNames(pool, 7, &used2, n2, 6);
+        bool same = true, distinct = true, fresh = true;
+        for (int i = 0; i < 6; ++i) {
+            same = same && n1[i] == n2[i];
+            for (int k = 0; k < i; ++k) distinct = distinct && n1[i] != n1[k];
+        }
+        Expect(same && distinct, "the same seed gives the same six names");
+        t::PickNames(pool, 8, &used, n3, 6);
+        for (int k = 0; k < 6; ++k) fresh = fresh && n3[0] != n1[k] && n3[1] != n1[k];
+        Expect(fresh, "names another team has are used last");
+        std::string e[2];
+        t::PickNames({}, 1, &used, e, 2);
+        Expect(e[0].empty() && e[1].empty(), "an empty pool");
+        auto g = t::ComposeRoster(Start(2), Doc({Ai("One", "ST:dbba0")}), net).img;
+        int c[4] = {4, 4, 4, 0}, l[4] = {0, 0, 3, 0};
+        const uint64_t h = t::FoldRoster(1, 3, g, c, l);
+        auto g2 = g;
+        g2.t[2].str[t::kIsPlayer] = "ST:dbba1";
+        auto g3 = g;
+        g3.t[2].num[t::kInAlly] = 0;
+        int c2[4] = {4, 4, 3, 0}, l2[4] = {0, 0, 4, 0};
+        Expect(h != t::FoldRoster(1, 3, g2, c, l) && h != t::FoldRoster(1, 3, g3, c, l) && h != t::FoldRoster(1, 3, g, c2, l) &&
+                   h != t::FoldRoster(1, 3, g, c, l2) && h != t::FoldRoster(1, 2, g, c, l) && h != 1 && h == t::FoldRoster(1, 3, g, c, l),
+               "the roster fnv counts players, alliances, worms, levels and teams");
+    }
+}
+
+// GameInitData with strings kept aside (an XString field holds a pointer, so its dword is not a number here).
+struct FakeInit final : t::InitMem {
+    alignas(4) uint8_t buf[0x190] = {};
+    std::map<uint32_t, std::string> str;
+    std::map<uintptr_t, int> refs;
+    uintptr_t Base() const { return reinterpret_cast<uintptr_t>(buf); }
+    bool Read32(uintptr_t a, int32_t* v) override { return std::memcpy(v, reinterpret_cast<const void*>(a), 4), true; }
+    bool Write32(uintptr_t a, int32_t v) override { return std::memcpy(reinterpret_cast<void*>(a), &v, 4), true; }
+    bool Read8(uintptr_t a, uint8_t* v) override { return *v = *reinterpret_cast<uint8_t*>(a), true; }
+    bool Write8(uintptr_t a, uint8_t v) override { return *reinterpret_cast<uint8_t*>(a) = v, true; }
+    bool ReadStr(uintptr_t a, std::string* s) override { return *s = str[static_cast<uint32_t>(a - Base())], true; }
+    bool WriteStr(uintptr_t a, const std::string& s) override { return str[static_cast<uint32_t>(a - Base())] = s, true; }
+    void AddRef(uintptr_t o) override { ++refs[o]; }
+    void Release(uintptr_t o) override { --refs[o]; }
+};
+
+void TestRosterMemory() {
+    FakeInit f;
+    const t::InitImage blank{}, start = Start(2, true);
+    for (int i = 0; i < 4; ++i) f.refs[start.t[i].custom] += 0;
+    t::WriteInit(&f, f.Base(), blank, start);   // the frontend's own data (each custom weapon: one reference, the field's)
+    t::InitImage in;
+    Expect(t::ReadInit(&f, f.Base(), &in) && in == start, "the image reads back (no two fields share an offset)");
+    const auto refs0 = f.refs;
+    const auto r = t::ComposeRoster(in, Doc({Ai("One", "ST:dbba1"), Ai("Two", "ST:dbba0")}, {{"ST:dbba0", "ST:dbba1"}}), {});
+    Expect(t::WriteInit(&f, f.Base(), in, r.img) && t::ReadInit(&f, f.Base(), &in) && in == r.img, "the roster is written");
+    int32_t v = 0;
+    f.Read32(f.Base() + 0x14, &v);
+    Expect(v == 4 && f.str[0x14c] == "Two" && f.str[0xf4] == "One", "where the engine reads it");
+    Expect(f.refs[0x777] == refs0.at(0x777), "the replaced references stay alive for the restore");
+    const auto x = t::RestoreInit(&f, f.Base(), start, r.img);
+    Expect(x.kept == 0 && x.restored > 0 && t::ReadInit(&f, f.Base(), &in) && in == start && f.refs == refs0, "everything and every reference goes back");
+    {   // 6 teams: GameInitData holds 4 of them and goes back whole
+        t::RosterOptions o;
+        o.maxTeams = 8;
+        const auto six = t::ComposeRoster(start, Doc({Ai("A", "", 3, 3), Ai("B", "", 3, 3), Ai("C", "", 3, 4), Ai("D", "", 3, 4)}), o);
+        Expect(six.img.n == 6 && t::WriteInit(&f, f.Base(), start, six.img) && f.Read32(f.Base() + 0x14, &v) && v == 4, "NumberOfTeams is 4 of 6");
+        const auto z = t::RestoreInit(&f, f.Base(), start, six.img);
+        Expect(z.kept == 0 && t::ReadInit(&f, f.Base(), &in) && in == start && f.refs == refs0, "a 6-team start goes back");
+    }
+    // the frontend changed two fields since: they are left, the rest goes back
+    t::WriteInit(&f, f.Base(), start, r.img);
+    auto moved = r.img;
+    moved.t[2].str[t::kIsName] = "Frontend";
+    moved.n = 3;
+    t::WriteInit(&f, f.Base(), r.img, moved);
+    const auto y = t::RestoreInit(&f, f.Base(), start, r.img);
+    t::ReadInit(&f, f.Base(), &in);
+    Expect(y.kept == 2 && in.n == 3 && in.t[2].str[t::kIsName] == "Frontend" && in.t[3] == start.t[3], "the frontend's later values are kept");
+}
+
+void TestNoStats() {
+    using melange::teams::nostats::Doc;
+    namespace ns = melange::teams::nostats;
+    Expect(!ns::Armed(Doc{}) && !ns::Skips(Doc{}, true), "no stats: a document without ai, max 8 or takeover touches nothing");
+    Expect(ns::Armed(Doc{true, false, false}) && ns::Skips(Doc{true, false, false}, false), "no stats: AI teams");
+    Expect(ns::Armed(Doc{false, true, false}) && ns::Skips(Doc{false, true, false}, false), "no stats: max 8");
+    Expect(ns::Armed(Doc{false, false, true}) && !ns::Skips(Doc{false, false, true}, false) && ns::Skips(Doc{false, false, true}, true),
+           "no stats: takeover only once one happened");
+}
+
+// ---------------------------------------------------------------- AI teams: inputs, idle turns, the stock fallback
+namespace c = melange::teams::cpu;
+
+struct Cpu {
+    c::State s;
+    bool engineAi[c::kTeams] = {};
+    Cpu() {   // two human teams, then an AI team of each player; seat 4 is a frontend CPU team
+        const char* key[] = {"A", "B", "A", "B", "A"};
+        for (int i = 0; i < 5; ++i) s.t[i].owner = s.t[i].player = key[i];
+        s.t[2].roster = s.t[3].roster = true;
+        s.t[2].level = 3;
+        s.t[3].level = 6;
+        engineAi[4] = true;
+    }
+    c::Flip Start(int team) {
+        const c::Flip f = s.OnActivate(team, engineAi[team]);
+        if (f != c::Flip::None) engineAi[team] = f == c::Flip::On;
+        s.OnTurnStarted();
+        return f;
+    }
+    c::TurnEnd End(bool timer) {
+        if (timer) s.OnTimedOut();
+        s.OnInputDisabled();
+        s.OnInput();   // a late message is not this turn's input
+        return s.OnTurnEnded();
+    }
+    c::Flip Dead(int team) {
+        const c::Flip f = Start(team);
+        End(true);
+        return f;
+    }
+};
+
+void TestCpu() {
+    using c::Alive;
+    using c::Flip;
+    Cpu x;
+    Expect(x.s.Current() == -1 && x.s.OnTurnEnded().team == -1, "cpu: no turn yet");
+    x.Start(0);
+    x.s.OnInput();
+    x.s.OnInput();
+    auto e = x.End(true);
+    Expect(e.team == 0 && e.inputs == 2 && !e.dead && e.idleTurns == 0 && x.s.Turn() == 1, "cpu: a human turn with inputs");
+    x.Dead(0);
+    e = (x.Start(0), x.End(true));
+    Expect(e.dead && e.idleTurns == 2 && !e.newlyMarked && !x.s.t[0].marked, "cpu: a human team's idle turns count, never a fallback");
+    e = (x.Start(0), x.End(false));
+    Expect(!e.dead && e.idleTurns == 2, "cpu: a turn that damage ended leaves the count");
+    x.Start(0);
+    x.s.OnInput();
+    Expect(x.End(false).idleTurns == 0, "cpu: one input starts it again");
+
+    // dead -> fallback at the next own turn, until PilotAlive
+    e = (x.Start(2), x.End(false));
+    Expect(!e.dead && !x.s.t[2].marked, "cpu: a roster turn ended early without input is not dead");
+    e = (x.Start(2), x.End(true));
+    Expect(e.dead && e.newlyMarked && x.s.t[2].marked && !x.s.FallbackTurn(2), "cpu: a dead roster turn marks the team, no more");
+    Expect(x.Start(1) == Flip::None, "cpu: another team's turn");
+    Expect(x.s.OnPilotAlive(2) == Alive::NotOwner && x.s.t[2].marked, "cpu: another player's turn cannot say it is alive");
+    x.End(false);
+    Expect(x.s.OnActivate(2, false) == Flip::On && x.s.FallbackTurn(2), "cpu: the stock AI from the next own turn's Activate");
+    Expect(x.s.OnActivate(2, true) == Flip::None, "cpu: a worm change in the turn does nothing");
+    x.engineAi[2] = true;
+    x.s.OnTurnStarted();
+    x.s.OnInput();
+    Expect(x.s.OnActivate(2, true) == Flip::None, "cpu: nor after the start");
+    Expect(x.s.OnPilotAlive(2) == Alive::Returning && x.s.FallbackTurn(2), "cpu: alive in the fallback turn: not in mid-turn");
+    e = x.End(true);
+    Expect(!e.dead && e.stock && e.inputs == 0 && e.idleTurns == 1, "cpu: a fallback turn counts nothing");
+    x.Dead(1);
+    Expect(x.Start(2) == Flip::Off && !x.s.FallbackTurn(2), "cpu: its pilot plays at the following own turn");
+    x.s.OnInput();
+    e = x.End(false);
+    Expect(e.inputs == 1 && e.idleTurns == 0 && !x.s.t[2].marked, "cpu: and its inputs count again");
+
+    // the fallback stays without a word; alive before the flip cancels it
+    x.Dead(3);
+    x.Start(1);
+    Expect(x.s.OnPilotAlive(3) == Alive::Cancelled && x.s.OnPilotAlive(3) == Alive::Ignored, "cpu: alive before the switch cancels it");
+    x.End(false);
+    Expect(x.Dead(3) == Flip::None && x.Dead(3) == Flip::On && x.Dead(3) == Flip::None && x.s.FallbackTurn(3), "cpu: else it stays");
+    x.Start(1);
+    Expect(x.s.OnPilotAlive(3) == Alive::Returning, "cpu: alive in the owner's human turn");
+    x.End(false);
+    Expect(x.Dead(3) == Flip::Off && x.s.t[3].marked && x.Dead(3) == Flip::On, "cpu: dead again: fallback again");
+
+    Cpu off;   // offline: no player keys
+    for (auto& y : off.s.t) y.owner = y.player = "";
+    off.Dead(2);
+    off.Start(0);
+    Expect(off.s.OnPilotAlive(2) == Alive::Cancelled, "cpu: offline every turn is this machine's");
+
+    // frontend CPU teams are never touched, taken seats are computer teams
+    Expect(x.Dead(4) == Flip::None && x.s.t[4].idleTurns == 0, "cpu: a frontend CPU team is the game's own");
+    x.Dead(0);
+    x.s.Take(0, 4, "fremen", 9, "B");
+    Expect(x.s.t[0].Computer() && x.s.t[0].owner == "A" && x.s.t[0].player == "B" && x.s.t[0].idleTurns == 0, "cpu: a taken seat");
+    Expect(x.Dead(0) == Flip::None && x.Start(0) == Flip::On, "cpu: a taken seat falls back too");
+    x.End(true);
+    x.Start(1);
+    Expect(x.s.OnPilotAlive(0) == Alive::Returning, "cpu: its player is who plays it now");
+    x.End(true);
+    Expect(x.Dead(0) == Flip::Off, "cpu: and comes back");
+    x.Dead(0);
+    x.s.GiveBack(0);
+    Expect(!x.s.t[0].Computer() && x.s.t[0].player == "A" && x.Start(0) == Flip::Off, "cpu: reclaimed in a fallback: the human plays");
+    x.End(false);
+    // a seat taken when the match goes on alone: the engine's own CPU flag is switched off at its Activate (gt-takeover T1)
+    {
+        Cpu y;
+        y.s.Take(0, 3, "", 0, "A");
+        y.engineAi[0] = true;
+        Expect(y.Start(0) == Flip::Off && !y.s.FallbackTurn(0) && !y.engineAi[0], "cpu: a seat the engine flagged as a CPU team is switched off");
+        y.End(true);
+        Expect(y.s.t[0].marked && y.Start(0) == Flip::On, "cpu: and a dead turn of its pilot falls back as any seat's");
+        Cpu z;
+        Expect(z.Start(4) == Flip::None && z.engineAi[4], "cpu: a frontend CPU team is still the game's own");
+    }
+    x.s.Take(2, 1, "x", 1, "B");
+    Expect(!x.s.t[2].taken, "cpu: a roster team cannot be taken");
+    Expect(c::StockLevel(6) == 5 && c::StockLevel(1) == 1 && c::StockLevel(0) == 1, "cpu: God is CPU5");
+
+    uint8_t a[c::State::kHashBytes], b[c::State::kHashBytes];
+    Cpu p, q;
+    Expect(p.s.HashBytes(a, sizeof a) == sizeof a && q.s.HashBytes(b, sizeof b) == sizeof b && !std::memcmp(a, b, sizeof a), "cpu: equal states, equal bytes");
+    p.Start(2);
+    q.Start(2);
+    p.s.OnInput();
+    p.s.HashBytes(a, sizeof a);
+    q.s.HashBytes(b, sizeof b);
+    Expect(std::memcmp(a, b, sizeof a) != 0 && p.s.HashBytes(a, 4) == 0, "cpu: one input differs");
+    size_t n = 0;
+    const c::InputName* in = c::Inputs(&n);
+    bool clean = n > 60;
+    std::map<std::string, int> seen;
+    for (size_t i = 0; i < n; ++i) {
+        const std::string s = in[i].name;
+        if (seen[s]++ || s.find("Camera") != s.npos || s.find("SomeInput") != s.npos || s.find("Melange.") == 0 || s.find("Panel.") != s.npos) clean = false;
+    }
+    Expect(clean, "cpu: the input list has no camera, signal or repeated name");
+}
 }  // namespace
 
 int main() {
@@ -833,6 +1416,11 @@ int main() {
     TestChunk();
     TestSpecialistClamp();
     TestW32Lua();
+    TestTeams8();
+    TestRoster();
+    TestRosterMemory();
+    TestNoStats();
+    TestCpu();
     printf("teams_selftest: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

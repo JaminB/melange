@@ -245,3 +245,34 @@ test("a slow teardown of a stale lease is never taken over while its process liv
   L.endLease(c, r3.lease.id, "released");
   assert.equal(resourceFiles(c).length, 0);
 });
+
+test("the waiting list: first come, first served, for one instance and for several", async () => {
+  const L = await import("../lib/lease.mjs");
+  const { env } = mkenv();
+  const { loadConfig } = await import("../lib/config.mjs");
+  const c = loadConfig(env);
+  assert.ok(c.state.includes("/pt-test-"), "never the real lease folder: " + c.state);
+  const now = Date.now();
+  const R = (agent, mode, ...insts) => ({ agent, mode, insts, purpose: "" });
+  const ahead = (req, at = now) => L.candidates(c, req.mode, req.insts).map((x) => L.waitingAhead(c, req, x, at));
+  assert.deepEqual(ahead(R("s", "inst", "C")), [null], "nobody waits");
+  L.refreshTicket(c, R("w", "inst", "W"), now - 55000);
+  L.refreshTicket(c, R("t", "inst", "A", "B", "C"), now - 50000);
+  L.refreshTicket(c, R("c", "inst", "C"), now - 40000);
+  assert.deepEqual(["A", "C", "D", "W"].map((i) => ahead(R("new", "inst", i))[0]), ["t", "t", "t", "w"]);
+  assert.deepEqual(ahead(R("new", "solo")), ["w", "t", "t", "t", "t"]);
+  assert.deepEqual(ahead(R("w", "inst", "W")), [null]);
+  assert.deepEqual(ahead(R("t", "inst", "A", "B", "C")), [null], "a younger one-instance request does not hold up the trio");
+  assert.deepEqual(ahead(R("c", "inst", "C")), ["t"]);
+  L.refreshTicket(c, R("t", "inst", "A", "B", "C"), now);
+  assert.deepEqual(ahead(R("c", "inst", "C"), now + 1), ["t"], "a refreshed ticket keeps its place");
+  assert.equal(L.tryAcquire(c, R("new", "inst", "W")).error, "busy");
+  const w = L.tryAcquire(c, R("w", "inst", "W"));
+  assert.ok(w.ok, JSON.stringify(w));
+  assert.deepEqual(ahead(R("later", "inst", "W"), Date.now() + 1), ["new"], "next in line, once the first has its lease");
+  L.refreshTicket(c, R("alt", "inst", "D"), now); L.refreshTicket(c, R("alt", "inst", "W"), now);
+  L.dropTicket(c, R("alt", "inst", "D"));
+  assert.ok(!fs.readdirSync(`${c.state}/waiting`).some((n) => L.readJson(`${c.state}/waiting/${n}`).agent === "alt"), "alternatives go together");
+  assert.deepEqual(ahead(R("later", "inst", "A"), Date.now() + L.TICKET_MS + 1000), [null], "an abandoned ticket expires");
+  L.endLease(c, w.lease.id, "released");
+});

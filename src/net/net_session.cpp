@@ -975,9 +975,11 @@ public:
         // A dead peer in a 2-player game forfeits instead of aborting with "session no longer available".
         if (Bool("DeadPeerForfeit", false)) {
             if (melange::mem::Expect(A::DeadChannelBranch, {0x0f, 0x87, 0x0b, 0x04, 0x00, 0x00})) {
-                const uint8_t jmp[] = {0xe9, 0x0c, 0x04, 0x00, 0x00, 0x90};  // jmp 0x70abf6
+                const uint8_t jmp[] = {0xe9, 0x0c, 0x04, 0x00, 0x00, 0x90};  // jmp 0x70abf8
                 melange::mem::Write(A::DeadChannelBranch, jmp, sizeof(jmp));
                 LOG_INFO("[net] DeadPeerForfeit enabled");
+            } else {
+                LOG_WARN("[net] DeadPeerForfeit: unexpected code at %08x; not installed", static_cast<unsigned>(A::DeadChannelBranch));
             }
         }
 
@@ -1073,7 +1075,11 @@ MELANGE_MODULE(NetSession);
 
 // ---------------------------------------------------------------- Melange 0.12: phase and turn ownership (net.h)
 namespace melange::wum {
+static bool g_alone = false;
+void SetAlone(bool alone) { g_alone = alone; }
+
 SessionPhase Phase() {
+    if (g_alone) return SessionPhase::None;
     switch (CurrentState()) {
         case 0: return SessionPhase::None;
         case state::Init:
@@ -1100,6 +1106,7 @@ const char* PhaseName(SessionPhase p) {
 }
 
 Tri CurrentPlayerIsLocal() {
+    if (g_alone) return Tri::Yes;
     const uintptr_t ns = NetService();
     const uintptr_t cur = ns ? CurrentPlayer(ns) : 0;
     if (!cur) return Tri::Unknown;

@@ -127,6 +127,7 @@ std::string ToJson(const Data& d) {
     jsonmini::Arr teams;
     for (const Team& t : d.teams) teams.Raw(jsonmini::Obj().Str("name", t.name).UInt("worms", t.worms).End());
     o.Raw("teams", teams.End());
+    if (!d.roster.empty()) o.Raw("roster", d.roster);   // only with a roster: other recordings keep 0.20's bytes
     return o.End();
 }
 
@@ -154,6 +155,17 @@ bool Compare(std::string_view recorded, std::string_view live, std::string* why)
             if (std::string_view(f.key) == "levelSim") *why = "level script differs";
             else *why = std::string(f.label) + ": recorded " + Show(a) + ", now " + Show(b);
             return false;
+        }
+    }
+    if (const json::Value* rr = r.Get("roster"); rr && rr->IsObject()) {
+        const json::Value* lr = l.Get("roster");
+        for (const char* k : {"stock", "only", "fnv"}) {
+            const json::Value* a = rr->Get(k);
+            const json::Value* b = lr && lr->IsObject() ? lr->Get(k) : nullptr;
+            if (a && !Same(a, b)) {
+                *why = std::string("AI roster ") + k + ": recorded " + Show(a) + ", now " + Show(b);
+                return false;
+            }
         }
     }
     const json::Value* rt = r.Get("teams");

@@ -23,11 +23,15 @@
 #include "core/game.h"
 #include "core/log.h"
 #include "input/controls.h"
+#include "levels/engine.h"
+#include "local/control.h"
 #include "lua/sandbox_core.h"
 #include "lua/sandbox_internal.h"
 #include "mcp/registry.h"
 #include "melange/draw.h"
 #include "melange/gamestate.h"
+#include "game/nav/nav.h"
+#include "game/state/reads.h"
 #include "melange/gltrace.h"
 #include "melange/graphics.h"
 #include "melange/jlog.h"
@@ -39,14 +43,17 @@
 #include "melange/shaders.h"
 #include "media/media.h"
 #include "media/pack.h"
+#include "lua/phone_tap.h"
 #include "net/peerbus.h"
 #include "net/peerbus_api.h"
 #include "render/mirage/pose.h"
 #include "mods/spice.h"
 #include "rules/apply.h"
 #include "rules/draft.h"
+#include "rules/teams_plan.h"
 #include "rules/lobby.h"
 #include "rules/registry.h"
+#include "rules/roster_caps.h"
 #include "tools/json_read.h"
 
 #include "rules_world.inc"
@@ -591,11 +598,20 @@ void Release(const void* owner) {
 #include "sandbox_fakes_draw.inc"
 #include "sandbox_fakes_audio.inc"
 #include "sandbox_fakes_game.inc"
+#include "sandbox_fakes_reads.inc"
 #include "sandbox_fakes_spotify.inc"
 #include "sandbox_fakes_net.inc"
 #include "sandbox_fakes_mcp.inc"
 #include "sandbox_fakes_ai.inc"
 #include "sandbox_fakes_rules.inc"
+namespace levels::engine {   // the level wum.rules.teamPlan looks at
+int g_fakeLevelType = -1;
+const char* CurrentLevelKey() { return g_fakeLevelType < 0 ? "" : "Multi.Fake"; }
+bool LevelDetails(const char*, Details* out) {
+    if (out) out->levelType = g_fakeLevelType;
+    return true;
+}
+}  // namespace levels::engine
 }  // namespace melange
 
 // ---------------------------------------------------------------- helpers
@@ -2027,6 +2043,7 @@ void TestOwnerEvents() {
 #include "sandbox_cases_draw.inc"
 #include "sandbox_cases_audio.inc"
 #include "sandbox_cases_game.inc"
+#include "sandbox_cases_reads.inc"
 #include "sandbox_cases_spotify.inc"
 #include "sandbox_cases_net.inc"
 #include "sandbox_cases_mcp.inc"
@@ -2086,7 +2103,7 @@ int main() {
         {"shader textures", TestShaderTextures},
         {"input", TestInput}, {"audio", TestAudio},
         {"owner events", TestOwnerEvents}, {"media", TestMedia}, {"peer", TestPeer}, {"mod input", TestModInput},
-        {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn},
+        {"draw screen", TestDrawScreen}, {"music", TestMusic}, {"game turn", TestGameTurn}, {"game notes", TestGameNotes}, {"game nav", TestGameNav}, {"world reads", TestWorldReads},
         {"spotify", TestSpotify}, {"net", TestNet}, {"rules", TestRules},
         {"mcp tools", TestMcp}, {"ai", TestAi},
         {"docs", TestDocs}};

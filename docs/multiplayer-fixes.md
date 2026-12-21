@@ -134,9 +134,11 @@ Match recordings list the fixes that ran in their header (`fixes`), and a record
 
 ## Off by default: forfeit instead of abort when the other player drops
 
-**What Melange does:** with the switch on, when the only other player in a two-player match drops, the match is meant to end with that player forfeiting instead of "This session is no longer available".
+**What Melange does:** with the switch on, when the only other player in a two-player match drops, they surrender before the online session closes. If it was their turn, their team is lost and the match ends at once. If it was your turn, nothing changes: the game closes the session a moment later anyway ("This session is no longer available"). Before 0.21.0 the switch did nothing.
 
-**Switch:** `[NetSession] DeadPeerForfeit=0` (set it to `1` to turn it on). Beyond that, how it behaves is not documented; leave it off unless you want to try it.
+**Switch:** `[NetSession] DeadPeerForfeit=0` (set it to `1` to turn it on). Leave it off unless you want to try it.
+
+To let the computer play on for a player who leaves, use a rules document with `teams.takeover.on` (Melange 0.21; see [AI teams](rules.md#ai-teams)).
 
 ## Warning: game files differ
 

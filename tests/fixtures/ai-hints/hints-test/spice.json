@@ -1,0 +1,23 @@
+{
+  "spiceVersion": 1,
+  "id": "hints-test",
+  "version": "1.0.0",
+  "name": "AI hints test",
+  "description": "Test mod for Melange 0.21's spice.json ai block, wum.sim.hints and wum.sim.note (core-hints game test).",
+  "authors": ["Melange"],
+  "melange": { "range": ">=0.20.0" },
+  "kind": "content",
+  "defaultEnabled": false,
+  "entry": { "client": "client/init.lua", "sim": "sim/main.lua" },
+  "ai": {
+    "version": 1,
+    "weapons": {
+      "kWeaponBazooka": { "roles": ["attack"], "fire": "charge", "value": { "kill": 0.75 } },
+      "kWeaponSheep": { "fire": "press-again", "note": "fire again detonates" }
+    },
+    "mechanics": [
+      { "id": "hints-test.counter", "kind": "counter", "note": "hints-test.n1", "advice": "a test counter" }
+    ],
+    "levels": { "caldera": { "hazards": [ { "kind": "test-hazard", "note": "hints-test.n2" } ] } }
+  }
+}

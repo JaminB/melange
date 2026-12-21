@@ -66,6 +66,7 @@ const MODS = {
   "va-spawns": `${DESKTOP}/melange-private-wt-w32/testmods/va-spawns`,
   "va-kit": `${DESKTOP}/melange-private/testmods/va-kit`,
 };
+for (const kv of String(A.mods || "").split(",").filter(Boolean)) { const i = kv.indexOf("="); MODS[kv.slice(0, i)] = kv.slice(i + 1); }   // gt-regression: --mods id=dir,id=dir adds mods
 const REC = { phases: PHASES, tag: TAG, inst: INST, build: BUILD, checks: {}, shots: [] };
 const check = (name, pass, detail) => {
   REC.checks[name] = { pass: !!pass, detail };
@@ -829,6 +830,66 @@ async function phaseRec() {
   check("replay: mode 32 in the replay", rl.some((l) => /\[w32\] mode 16 -> 32/.test(l)), rl.filter((l) => /\[w32\]/.test(l)).slice(0, 3));
   await shot(`${TAG}-replay`);
 }
+// gt-regression: replay a recording made by ANOTHER build (--wsr <file>, optional --digest <spawns digest>): the same
+// level.test as the `rec` phase (8/8/8/8 slots 32, 15 s turn), armed first. Passes with 0 divergences.
+async function phaseReplayOld() {
+  const wsr = String(A.wsr || "").split("\\").join("/");
+  check("replay-old: --wsr given and present", !!wsr && fs.existsSync(wsr), wsr);
+  if (!wsr) return;
+  const info = wsrInfo(wsr);
+  fs.writeFileSync(`${OUT}/${TAG}-wsr-info.txt`, info.text);
+  const ml = g.mark();
+  await g.verb(`wormsign.replay arm ${wsr}`);
+  await sleep(1500);
+  const armLines = g.melange(ml, "replay|frozen|refus", 30);
+  check("replay-old: armed (not refused)", armLines.some((x) => /replay armed/.test(x)) && !armLines.some((x) => /refus/.test(x)), armLines.slice(0, 6).join(" | ").slice(0, 400));
+  const rc = String(A.counts || "8,8,8,8").split(",").map(Number);
+  const st = await startTest(rc, { ...(A.slots === "16" ? {} : { slots: 32 }), scheme: REC_SCHEME });
+  check("replay-old: the same level.test starts", !!st.p, { slots: st.r?.slots });
+  let finLine = "", failLine = "";
+  for (let i = 0; i < 200 && !finLine && !failLine; i++) {
+    await sleep(3000);
+    const ls2 = g.melange(ml, "replay finished|replay failed|DIVERGENCE|[Dd]iverged", 20);
+    finLine = ls2.find((x) => /replay finished/.test(x)) || "";
+    failLine = ls2.find((x) => /replay failed|DIVERGENCE|[Dd]iverged/.test(x)) || "";
+  }
+  const divLine = g.melange(ml, "REPLAY DIVERGENCE", 5)[0] || "";
+  const divTick = Number((/DIVERGENCE at tick (\d+)/.exec(divLine) || [])[1]);
+  const cm = /compared (\d+), matched (\d+)/.exec(finLine);
+  REC.replayOld = { wsr, ticks: info.ticks, finLine: finLine.slice(0, 300), failLine: failLine.slice(0, 300), divLine: divLine.slice(0, 300), divTick };
+  fs.writeFileSync(`${OUT}/${TAG}-replay-lines.log`, g.melange(ml, "teams. applied|spawns. report|w32. mode|mentat|Mentat|wormsign. replay", 400).join(String.fromCharCode(10)));
+  note("replay-old", REC.replayOld);
+  const lastOnly = !!divLine && divTick === info.ticks - 1 && cm && +cm[2] === +cm[1] - 1;
+  check("replay-old: 0 divergences (compared == matched, or only the recording's last tick)", !!cm && +cm[1] > 1000 && (cm[1] === cm[2] || lastOnly), (finLine || failLine || "no finish line").slice(0, 300));
+  await shot(`${TAG}-replay-old`);
+}
+// gt-regression: a plain no-AI 4-team match (--counts, default 4,4,4,4; the 16-slot default, no plugins but the test mods)
+// for the hook census: the whole Melange.log is saved to OUT/<tag>-census.log and the Wormsign recording is kept.
+async function phaseCensus() {
+  const rc = String(A.counts || "4,4,4,4").split(",").map(Number);
+  const m0 = g.mark();
+  const { r, p } = await startTest(rc, { scheme: REC_SCHEME });
+  check("census: level.test plays", !!p, { slots: r?.slots });
+  if (!p) return;
+  const want = Number(A.recTurns || 5);
+  let t = null;
+  for (let i = 0; i < 200; i++) { t = await turnNow(); if ((t?.i ?? 0) >= want) break; await sleep(3000); }
+  check("census: turns played", (t?.i ?? 0) >= want, { turns: t?.i });
+  if (A.t8check) {   // gt-regression: the 4-team patch set is byte-identical: `teams.t8` reports the live bytes' fnv next to #1077's
+    const mt = g.mark();
+    await g.verb("teams.t8");
+    await sleep(1500);
+    const sl = g.melange(mt, "t8. status", 3)[0] || "";
+    fs.writeFileSync(`${OUT}/${TAG}-t8-status.log`, sl);
+    const js = (() => { try { return JSON.parse(sl.slice(sl.indexOf("{"))); } catch { return null; } })();
+    check("census: t8 bytesFnv == vanillaFnv in mode 4", !!js && js.bytesFnv === js.vanillaFnv && Number(js.mode) === 4, sl.slice(0, 400));
+  }
+  fs.copyFileSync(`C:/Users/Jamin/Desktop/WUMFix/testenv/${INST}/Melange/Melange.log`, `${OUT}/${TAG}-census.log`);
+  const ap = g.melange(m0, "teams. applied|.w32.|patch set|PatchSet|fnv", 100);
+  fs.writeFileSync(`${OUT}/${TAG}-census-teams-lines.log`, ap.join(String.fromCharCode(10)));
+  note("census lines", ap.slice(0, 12));
+  check("census: quit", await quitMatch(), "menu");
+}
 async function phaseRefuse() {
   const recf = String(A.from || `${OUT}/rec-last.json`);
   const rec = JSON.parse(fs.readFileSync(recf, "utf8"));
@@ -1046,7 +1107,7 @@ async function phaseResults() {
 }
 
 // ------------------------------------------------------------------------------------------------------------ main
-const RUN = { masskill: phaseMasskill, listing: phaseListing, bubble: phaseBubble, calib: phaseCalib, rotation: phaseRotation, stress: phaseStress, mixed: phaseMixed, rec: phaseRec, refuse: phaseRefuse, perf: phasePerf, rounds: phaseRounds, results: phaseResults };
+const RUN = { masskill: phaseMasskill, listing: phaseListing, bubble: phaseBubble, calib: phaseCalib, rotation: phaseRotation, stress: phaseStress, mixed: phaseMixed, rec: phaseRec, "replay-old": phaseReplayOld, census: phaseCensus, refuse: phaseRefuse, perf: phasePerf, rounds: phaseRounds, results: phaseResults };
 // `rounds` and `results` can end a match (rd2 did: a level.test Quick Game ignores Wins and ended after round 1): the
 // owner allowed one guarded results-screen run (2026-12-02), spent by gt-w32-local rd2. Both need --mayEnd now.
 if (PHASES.some((p) => p === "rounds" || p === "results") && !A.mayEnd) { console.error("rounds/results can reach the results screen: pass --mayEnd only with the owner's leave (see the header)"); process.exit(2); }

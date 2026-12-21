@@ -54,6 +54,11 @@ Next steps:
 | Add a web panel to Oasis | [oasis.md](oasis.md) |
 | Declare dependencies, settings and permissions | [spice.md](spice.md) |
 | Check a content mod stays in sync online | [wormsign.md](wormsign.md) |
+| Add a game mode or match settings | [`modes` and `matchSettings`](spice.md#modes-and-matchsettings-game-modes-and-match-settings) |
+| Read mines, crates, projectiles, ammo and flight paths (0.21) | [World reads](lua-api.md#world-reads-melange-021) |
+| Play computer teams with your own AI (0.21) | [`aiCatalog`](spice.md#aicatalog-ai-levels-and-personas-melange-021), [`wum.pilot`](lua-api.md#wumpilot), [`wum.seats`](lua-api.md#wumseats) |
+| Tell computer players how your weapons and mechanics work (0.21) | [`ai` hints](spice.md#ai-hints-for-computer-players) |
+| Start a local match from your own panel (0.21) | [`wum.rules.start`](lua-api.md#wumrules) |
 
 The samples in `dist\Mods\` (all shipped disabled) are complete examples: `hello-spice` (client Lua), `sim-sampler` (sim script), `mega-bazooka` (weapon clone), `mirage-samples` (post-FX) and `mirage-landscape` (shaders).
 
@@ -94,8 +99,6 @@ music you hold the rights to. Details are in [spice.md](spice.md#music-sudden-de
 ## A C++ module
 
 Modules need a source build (see [Building from source](developer-guide.md#building-from-source)). A module is one `.cpp` file anywhere under `src/`; the build picks it up automatically.
-
-A module is one `.cpp` file anywhere under `src/`. The build picks it up automatically.
 
 ```cpp
 #include <imgui.h>

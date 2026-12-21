@@ -155,8 +155,8 @@ bool MyTurnStarted(bool reset) {
         return false;
     }
     g_turn.pending = 0;
-    for (int i = 0; i < s.teamCount && i < 4; ++i)
-        if (s.teams[i].slot == s.match.currentTeam) return s.teams[i].local && !s.teams[i].ai;
+    for (int i = 0; i < s.TeamTotal(); ++i)
+        if (s.TeamAt(i).slot == s.match.currentTeam) return s.TeamAt(i).local && !s.TeamAt(i).ai;
     return false;
 }
 

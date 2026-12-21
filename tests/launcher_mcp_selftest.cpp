@@ -16,7 +16,7 @@
 
 #include "launcher/mcp/bridge.h"
 #include "launcher/mcp/jsonrpc.h"
-#include "launcher/mcp/ws_client.h"
+#include "launcher/oasislink/ws_client.h"
 #include "tools/json_read.h"
 
 namespace mcp = melange::launcher::mcp;

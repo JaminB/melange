@@ -528,7 +528,7 @@ void Solver::Pass1(int at, uint32_t skipMask) {
         return;
     }
     BuildStatic();
-    for (int t = 0; t < 4; ++t) {
+    for (int t = 0; t < kBoxTeams; ++t) {
         rep_.hasBox[t] = b_->SpawnBox(t, &rep_.boxes[t]);
         rep_.box = rep_.box || rep_.hasBox[t];
     }
@@ -798,7 +798,7 @@ std::string ReportJson(const Report& r, double ms) {
     Appendf(&s, "\"gridCells\":%u,\"knots\":%u,\"l4Surfaces\":%u,\"box\":%s,\"hazardReader\":%s,\"hazards\":%u,", r.gridCells, r.knots,
             r.l4Surfaces, r.box ? "true" : "false", r.hazardReader ? "true" : "false", r.hazards1b);
     s += "\"boxes\":[";
-    for (int t = 0; t < 4; ++t) {
+    for (int t = 0; t < kBoxTeams; ++t) {
         if (t) s += ',';
         if (!r.hasBox[t]) {
             s += "null";

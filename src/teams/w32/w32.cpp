@@ -41,6 +41,7 @@
 #include "core/mem.h"
 #include "melange/jlog.h"
 #include "melange/testcmd.h"
+#include "melange/wormsign.h"
 #include "teams/w32/actors.h"
 #include "teams/w32/budgets.h"
 #include "teams/w32/patcher.h"
@@ -232,7 +233,8 @@ void TraceAiStart(SafetyHookContext& c) {
     QueryPerformanceCounter(&g_trAi.t0);
     g_trAi.open = true;
     ++g_tr.aiThink;
-    LOG_INFO("[w32] trace ai: think start worm %d (team %d)", g_trAi.worm, g_trAi.team);
+    LOG_INFO("[w32] trace ai: think start worm %d (team %d) simT %u rng %08x", g_trAi.worm, g_trAi.team,
+             melange::wormsign::LogicTimeMs(), Rd<uint32_t>(0x96d034));
 }
 
 // 0x4b3da0 at 0x4b3edc: the first frame the thinking state reads finished (+0x28 was 0, now 1; retail's "AIService:
@@ -249,7 +251,8 @@ void TraceAiDone(SafetyHookContext&) {
     g_tr.aiLastWorm = g_trAi.worm;
     g_tr.aiLastMs = ms;
     g_tr.aiMaxMs = ms > g_tr.aiMaxMs ? ms : g_tr.aiMaxMs;
-    LOG_INFO("[w32] trace ai: think done worm %d (team %d) in %.1f ms", g_trAi.worm, g_trAi.team, ms);
+    LOG_INFO("[w32] trace ai: think done worm %d (team %d) in %.1f ms simT %u rng %08x", g_trAi.worm, g_trAi.team, ms,
+             melange::wormsign::LogicTimeMs(), Rd<uint32_t>(0x96d034));
 }
 
 void InstallTrace() {
@@ -335,7 +338,9 @@ void ReleaseTable(uint32_t* t) {
         }
     }
 }
+ReleaseFn g_beforeRelease = nullptr;
 void __cdecl Release() {
+    if (g_beforeRelease) g_beforeRelease();
     ReleaseTable(g_inv);
     ReleaseTable(g_aip);
     g_release.call<void>();
@@ -887,6 +892,9 @@ bool Take(uintptr_t old, T* ours, bool zeroOld) {
     return any;
 }
 }  // namespace
+
+void SetBeforeRelease(ReleaseFn fn) { g_beforeRelease = fn; }
+bool ReleaseHooked() { return g_applied && static_cast<bool>(g_release); }
 
 void Install() {
     if (g_installed) return;

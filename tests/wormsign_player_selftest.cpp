@@ -226,6 +226,15 @@ void Recordings() {
         w32.w32Ready = true;
         Expect(ArmRefusal(rf, w32).find("32 worm") == std::string::npos && ArmRefusal(rf, w32).find("sim fixes") == std::string::npos,
                "and not refused for it with the layer");
+        // Melange 0.21: "teams-8" (more than 4 teams) the same; 0.20's list refuses it as a sim fix.
+        f.head = R"({"format":1,"engineHash":2,"exeBuild":"1077","melange":"test","online":false,"fixes":["teams-1","teams-8"],)"
+                 R"("contentHash":"","contributors":[],"tickMs":20})";
+        Expect(Load(WriteWsr(f), &rf, &err) && rf.fixes.empty() && rf.features.size() == 2 && rf.engineHash == 2, "teams-8 is a core feature");
+        Expect(ArmRefusal(rf, ArmEnv{}).find("more than 4 teams") != std::string::npos, "an 8-team recording is refused without the layer");
+        ArmEnv t8;
+        t8.t8Ready = true;
+        Expect(ArmRefusal(rf, t8).find("4 teams") == std::string::npos && ArmRefusal(rf, t8).find("sim fixes") == std::string::npos,
+               "and not refused for it with the 8-team layer");
     }
     Expect(rec.seeds.size() == 4 && rec.draws.size() == 4 && rec.inputs.size() == 40, "record counts");
     Expect(rec.firstTick == 1 && rec.lastTick == 1600 && rec.TickCount() == 1595, "tick range and gap");
@@ -450,6 +459,22 @@ void Setup() {
     const std::string rec = setup::ToJson(d);
     std::string why;
     Expect(setup::Compare(rec, rec, &why) && why.empty(), "same setup");
+    {   // the AI roster (Melange 0.21): written only when there is one, and compared
+        Expect(rec.find("roster") == std::string::npos, "no roster: the setup has 0.20's bytes");
+        setup::Data a = d, b = d;
+        a.roster = R"({"fnv":"0011","stock":false,"only":false,"teams":[]})";
+        b.roster = R"({"fnv":"0012","stock":false,"only":false,"teams":[]})";
+        Expect(setup::ToJson(a).size() > rec.size() && setup::Compare(setup::ToJson(a), setup::ToJson(a), &why), "the same roster");
+        Expect(!setup::Compare(setup::ToJson(a), setup::ToJson(b), &why) && why.find("AI roster fnv") != std::string::npos, "another roster");
+        Expect(!setup::Compare(setup::ToJson(a), rec, &why), "a roster that is missing here");
+        Build m = Sample();
+        a.roster = R"({"fnv":"0011","stock":true,"only":true,"teams":[]})";
+        m.setup = setup::ToJson(a);
+        Recording r1, r2;
+        std::string err;
+        Expect(Load(WriteWsr(m), &r1, &err) && r1.rosterStock && r1.rosterOnly, "the recording's test modes are read");
+        Expect(Load(WriteWsr(Sample()), &r2, &err) && !r2.rosterStock && !r2.rosterOnly, "none without a roster");
+    }
     setup::Data e = d;
     e.landFile = "other.xan";
     Expect(!setup::Compare(rec, setup::ToJson(e), &why) && why.find("land file") != std::string::npos &&

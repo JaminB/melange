@@ -1,0 +1,241 @@
+{
+  "note": "Test keys only. Hex unless the name says B64 (base64url, unpadded). Hello frames are 0x01 + JSON: receivers parse the JSON, so key order and spacing are not part of the contract; data frames are byte exact.",
+  "static": {
+    "phone": {
+      "d": "9d46a7e3321e03acbe4593f5fe48d7f369fc0da52161616921d7709070499003",
+      "x": "9a8c7a2fcb953b115a19ff72e2084319880265af18e07f10e96bcd84b02ec97a",
+      "y": "2c3b9278662654cfd06ae2b02705d0d637562a479479c898a1db1476c4106d57",
+      "pub": "049a8c7a2fcb953b115a19ff72e2084319880265af18e07f10e96bcd84b02ec97a2c3b9278662654cfd06ae2b02705d0d637562a479479c898a1db1476c4106d57",
+      "pubB64": "BJqMei_LlTsRWhn_cuIIQxmIAmWvGOB_EOlrzYSwLsl6LDuSeGYmVM_QauKwJwXQ1jdWKkeUeciYodsUdsQQbVc"
+    },
+    "helper": {
+      "d": "3eae78209b49d761916d707b9b07d5c0b716d294d1d7abb053221bd8cbec36b0",
+      "x": "02b7f26b7978f1a2a2e136f07239ec8c640e3fbe9b8e9b012ca8e33a5900d027",
+      "y": "25545e8b5e37468e498d8c9ff0398685d8d2fd1f0cd855ba9d103ed0a28a74dd",
+      "pub": "0402b7f26b7978f1a2a2e136f07239ec8c640e3fbe9b8e9b012ca8e33a5900d02725545e8b5e37468e498d8c9ff0398685d8d2fd1f0cd855ba9d103ed0a28a74dd",
+      "pubB64": "BAK38mt5ePGiouE28HI57IxkDj--m46bASyo4zpZANAnJVRei143Ro5JjYyf8DmGhdjS_R8M2FW6nRA-0KKKdN0"
+    }
+  },
+  "pairing": {
+    "secret": "f8782e9603505afadc6dddf31c203973",
+    "secretB64": "-HgulgNQWvrcbd3zHCA5cw",
+    "room": "1a253c07d862fabf3ffc2d6c1e2f918f",
+    "roomB64": "GiU8B9hi-r8__C1sHi-Rjw",
+    "J": "d7df7f506946d6c95f6739c1e31d349d",
+    "JB64": "199_UGlG1slfZznB4x00nQ",
+    "joinHashB64": "X3-A3qQELpPunKdVz3lfHFKY0nPCKoG-LXSoTtcuzrY",
+    "H": "813efd0c619931f3cf10eda655f5b135a6c011cd540416648c31228f6cf81863",
+    "HB64": "gT79DGGZMfPPEO2mVfWxNabAEc1UBBZkjDEij2z4GGM",
+    "hostHashB64": "f1yvSnWP8QtEvs9PJqo3gDP6y69MEDcrRAA-qa1FccE",
+    "pairedJoinB64": "weuIHt0WjHj2FMqsABdVDg",
+    "link": "https://app.example/#p=1&r=GiU8B9hi-r8__C1sHi-Rjw&h=BAK38mt5ePGiouE28HI57IxkDj--m46bASyo4zpZANAnJVRei143Ro5JjYyf8DmGhdjS_R8M2FW6nRA-0KKKdN0&s=-HgulgNQWvrcbd3zHCA5cw&j=199_UGlG1slfZznB4x00nQ"
+  },
+  "sessions": [
+    {
+      "name": "first-pairing",
+      "phoneEphemeral": {
+        "d": "e060843f289e822e786f6c2b9c704d0cf60286b4535d713c78b3f0a46ab6424c",
+        "x": "d23f9490c1a53cd8fa6fca82901f1cdbdfa3327c6504b0750d1627f05d9c94d0",
+        "y": "4e9c5a184d923385b2e65b00cb92c9342afb4171adb96bf254b4fe4e3a84a907",
+        "pub": "04d23f9490c1a53cd8fa6fca82901f1cdbdfa3327c6504b0750d1627f05d9c94d04e9c5a184d923385b2e65b00cb92c9342afb4171adb96bf254b4fe4e3a84a907",
+        "pubB64": "BNI_lJDBpTzY-m_KgpAfHNvfozJ8ZQSwdQ0WJ_BdnJTQTpxaGE2SM4Wy5lsAy5LJNCr7QXGtuWvyVLT-TjqEqQc"
+      },
+      "helperEphemeral": {
+        "d": "9ebe5ec625e481835ac7e00b43607cb9d2aff8400489dcff96fa9c022e3e7ed5",
+        "x": "694e6adfcc86983d2829c7dc2ab12f1dfe771cbcdf0d3418cc8e29d7fc8c206b",
+        "y": "c7b5c141afe7dc98b0f8e687374634f7cde4793a1bd16f51978457bd7e272211",
+        "pub": "04694e6adfcc86983d2829c7dc2ab12f1dfe771cbcdf0d3418cc8e29d7fc8c206bc7b5c141afe7dc98b0f8e687374634f7cde4793a1bd16f51978457bd7e272211",
+        "pubB64": "BGlOat_Mhpg9KCnH3CqxLx3-dxy83w00GMyOKdf8jCBrx7XBQa_n3Jiw-OaHN0Y0983keTob0W9Rl4RXvX4nIhE"
+      },
+      "noncePhone": "54426f88878f57fb7d19117aacfb13ce",
+      "nonceHelper": "321f6ba5454b1a19b5f5e339ab826060",
+      "pairMac": "50bee7893a2844286c520bab955ed7c1431506f1a85aac393e4bc3c5af3d7a0f",
+      "ee": "da792a7efd9f9fa51dc6e73bf34ec1082366b0055c7fed20357937ab0a18b63f",
+      "ss": "f7d352cb5d591e2f58f8951e0c6d00631566112db5b107ff8cab32d62da026e9",
+      "hkdf": {
+        "ikm": "da792a7efd9f9fa51dc6e73bf34ec1082366b0055c7fed20357937ab0a18b63ff7d352cb5d591e2f58f8951e0c6d00631566112db5b107ff8cab32d62da026e9",
+        "salt": "54426f88878f57fb7d19117aacfb13ce321f6ba5454b1a19b5f5e339ab826060",
+        "info": "melange-phone-v1",
+        "length": 64
+      },
+      "kP2H": "2cd071e20afdedf7007444717750877b452a866c1039da71b93a33131b240ed2",
+      "kH2P": "619fc8d003a55928cf55df66652cd353081e819f3d06b85a8e30d887f1817f77",
+      "confirm": "8d3a470a3718dd0ea08c5e005d450e45bd5c906d0336042f7cbd47db8a396f50",
+      "phoneHello": {
+        "json": {
+          "v": 1,
+          "device": "BJqMei_LlTsRWhn_cuIIQxmIAmWvGOB_EOlrzYSwLsl6LDuSeGYmVM_QauKwJwXQ1jdWKkeUeciYodsUdsQQbVc",
+          "eph": "BNI_lJDBpTzY-m_KgpAfHNvfozJ8ZQSwdQ0WJ_BdnJTQTpxaGE2SM4Wy5lsAy5LJNCr7QXGtuWvyVLT-TjqEqQc",
+          "nonce": "VEJviIePV_t9GRF6rPsTzg",
+          "pair": "UL7niTooRChsUgurlV7XwUMVBvGoWqw5PkvDxa89eg8"
+        },
+        "frame": "017b2276223a312c22646576696365223a22424a714d65695f4c6c54735257686e5f6375494951786d49416d5776474f425f454f6c727a5953774c736c364c4475536547596d564d5f5161754b774a775851316a64574b6b6555656369596f64735564735151625663222c22657068223a22424e495f6c4a444270547a592d6d5f4b67704166484e76666f7a4a385a515377645130574a5f42646e4a545154707861474532534d345779356c734179354c4a4e4372375158477475577679564c542d546a7145715163222c226e6f6e6365223a2256454a7669496550565f743947524636725073547a67222c2270616972223a22554c376e69546f6f52436873556775726c56375877554d564276476f57717735506b764478613839656738227d"
+      },
+      "helperHello": {
+        "json": {
+          "v": 1,
+          "eph": "BGlOat_Mhpg9KCnH3CqxLx3-dxy83w00GMyOKdf8jCBrx7XBQa_n3Jiw-OaHN0Y0983keTob0W9Rl4RXvX4nIhE",
+          "nonce": "Mh9rpUVLGhm19eM5q4JgYA",
+          "confirm": "jTpHCjcY3Q6gjF4AXUUORb1ckG0DNgQvfL1H24o5b1A"
+        },
+        "frame": "017b2276223a312c22657068223a2242476c4f61745f4d687067394b436e48334371784c78332d6478793833773030474d794f4b6466386a4342727837584251615f6e334a69772d4f61484e3059303938336b65546f62305739526c3452587658346e496845222c226e6f6e6365223a224d6839727055564c47686d3139654d3571344a675941222c22636f6e6669726d223a226a547048436a6359335136676a4634415855554f526231636b4730444e675176664c314832346f35623141227d"
+      },
+      "frames": [
+        {
+          "dir": "p2h",
+          "counter": "1",
+          "plaintext": "{\"type\":\"sync\",\"app\":\"0.1.0\"}",
+          "iv": "000000000000000000000001",
+          "aad": "02",
+          "frame": "02000000000000000185ec8ec4a71294ad790fedfd0e203f5733b9750b167273ba4b42806219d1ef5cd38caf4a53c4ad6562384a5129"
+        },
+        {
+          "dir": "h2p",
+          "counter": "1",
+          "plaintext": "{\"type\":\"status\",\"game\":\"match\",\"controller\":true}",
+          "iv": "000000000000000000000001",
+          "aad": "02",
+          "frame": "02000000000000000100c5595b0657d5ffb787150eb15ca69820b83d5d6e09f323c109ac0cc0138a66a310b46e20abc46aac955b11878fe7982852cdb5c82e85fb4ac290bddddb95a8a7ad"
+        },
+        {
+          "dir": "p2h",
+          "counter": "2",
+          "plaintext": "{\"type\":\"order\",\"id\":\"a1b2c3\",\"turn\":\"3:7\",\"dest\":[12.5,4,-30],\"weapon\":\"Bazooka\",\"target\":5}",
+          "iv": "000000000000000000000002",
+          "aad": "02",
+          "frame": "0200000000000000022d69374b78fa87b3e25ac302661121b8cdae154ca8268031906417ce3d1c471773b5aad5e0312a53308e520c07ea6715b91692a53c91d67cc03e5ea78ebc2c4472eb6b898dbd30b5b0e62b1018ae8a00208891f0dbb547feec36c5ef5b40c56f7af3b0356c069b8528a427f75d"
+        },
+        {
+          "dir": "h2p",
+          "counter": "2",
+          "plaintext": "{\"type\":\"ack\",\"re\":\"a1b2c3\",\"ok\":true,\"code\":\"ok\",\"message\":\"Order received.\"}",
+          "iv": "000000000000000000000002",
+          "aad": "02",
+          "frame": "020000000000000002feeea72c489a4a7b335075e34c5d2add21dc941e1ea67745b0fd4e0ef7c5720d7f2dd2f8a86662f230974b40e49cc7fb61a0f9a3edca9f7fb762faf07eee4e0e2165c54d89614bf457325389b3ec020d18c2d75dcda49d0e7d9016252526"
+        }
+      ]
+    },
+    {
+      "name": "reconnect",
+      "phoneEphemeral": {
+        "d": "072ad5e5ddbe6839a4488d9f28195a3fbc11b7c60792dbf84d211d5cec1c07e1",
+        "x": "359a58f1f74b441cbb13616259109b74f4719aba7de123953ab33f9a3d499927",
+        "y": "7ad17d6376864a3185f0fe457ec0f477e36f2199a213cf5f6615b0a00c947625",
+        "pub": "04359a58f1f74b441cbb13616259109b74f4719aba7de123953ab33f9a3d4999277ad17d6376864a3185f0fe457ec0f477e36f2199a213cf5f6615b0a00c947625",
+        "pubB64": "BDWaWPH3S0QcuxNhYlkQm3T0cZq6feEjlTqzP5o9SZknetF9Y3aGSjGF8P5FfsD0d-NvIZmiE89fZhWwoAyUdiU"
+      },
+      "helperEphemeral": {
+        "d": "f487b2edb363d51f1b584c2f2dcde68b1af76f94c1c8ee3e1500c260d7713769",
+        "x": "2ed3e3060951d95b764b27cb27306e30f40d930dc212b0b898b36c591886c996",
+        "y": "9e82c078b23e525b8c97e66faf3871b012159b84461a71955135ccfb46ca8d7d",
+        "pub": "042ed3e3060951d95b764b27cb27306e30f40d930dc212b0b898b36c591886c9969e82c078b23e525b8c97e66faf3871b012159b84461a71955135ccfb46ca8d7d",
+        "pubB64": "BC7T4wYJUdlbdksnyycwbjD0DZMNwhKwuJizbFkYhsmWnoLAeLI-UluMl-ZvrzhxsBIVm4RGGnGVUTXM-0bKjX0"
+      },
+      "noncePhone": "0cb52a4bc38c9bf430440c10038f3540",
+      "nonceHelper": "f4067c4f85f81a8a36fe894659ec7cdf",
+      "pairMac": null,
+      "ee": "ed4c186e7f6ca6b082632d71d2cfbba450f487461b1dda7732f3e2f3129534c9",
+      "ss": "f7d352cb5d591e2f58f8951e0c6d00631566112db5b107ff8cab32d62da026e9",
+      "hkdf": {
+        "ikm": "ed4c186e7f6ca6b082632d71d2cfbba450f487461b1dda7732f3e2f3129534c9f7d352cb5d591e2f58f8951e0c6d00631566112db5b107ff8cab32d62da026e9",
+        "salt": "0cb52a4bc38c9bf430440c10038f3540f4067c4f85f81a8a36fe894659ec7cdf",
+        "info": "melange-phone-v1",
+        "length": 64
+      },
+      "kP2H": "84fae277be3815093de5501934c5995679e4f19984a0f0fb64216f2fa0ad70da",
+      "kH2P": "25947dba97308ee62a20465f2bb27ae7032cfcb7aaed3a048e282e6a547e896b",
+      "confirm": "2bade004c60fc5683e2bb37e81702d1ef7109654146911c66b6a433793f402fa",
+      "phoneHello": {
+        "json": {
+          "v": 1,
+          "device": "BJqMei_LlTsRWhn_cuIIQxmIAmWvGOB_EOlrzYSwLsl6LDuSeGYmVM_QauKwJwXQ1jdWKkeUeciYodsUdsQQbVc",
+          "eph": "BDWaWPH3S0QcuxNhYlkQm3T0cZq6feEjlTqzP5o9SZknetF9Y3aGSjGF8P5FfsD0d-NvIZmiE89fZhWwoAyUdiU",
+          "nonce": "DLUqS8OMm_QwRAwQA481QA"
+        },
+        "frame": "017b2276223a312c22646576696365223a22424a714d65695f4c6c54735257686e5f6375494951786d49416d5776474f425f454f6c727a5953774c736c364c4475536547596d564d5f5161754b774a775851316a64574b6b6555656369596f64735564735151625663222c22657068223a2242445761575048335330516375784e68596c6b516d335430635a71366665456a6c54717a50356f39535a6b6e6574463959336147536a47463850354666734430642d4e76495a6d69453839665a6857776f417955646955222c226e6f6e6365223a22444c557153384f4d6d5f517752417751413438315141227d"
+      },
+      "helperHello": {
+        "json": {
+          "v": 1,
+          "eph": "BC7T4wYJUdlbdksnyycwbjD0DZMNwhKwuJizbFkYhsmWnoLAeLI-UluMl-ZvrzhxsBIVm4RGGnGVUTXM-0bKjX0",
+          "nonce": "9AZ8T4X4Goo2_olGWex83w",
+          "confirm": "K63gBMYPxWg-K7N-gXAtHvcQllQUaRHGa2pDN5P0Avo"
+        },
+        "frame": "017b2276223a312c22657068223a22424337543477594a55646c62646b736e79796377626a4430445a4d4e77684b77754a697a62466b5968736d576e6f4c41654c492d556c754d6c2d5a76727a6878734249566d345247476e47565554584d2d30624b6a5830222c226e6f6e6365223a2239415a3854345834476f6f325f6f6c47576578383377222c22636f6e6669726d223a224b363367424d59507857672d4b374e2d67584174487663516c6c515561524847613270444e35503041766f227d"
+      },
+      "frames": [
+        {
+          "dir": "p2h",
+          "counter": "1",
+          "plaintext": "{\"type\":\"sync\",\"app\":\"0.1.0\"}",
+          "iv": "000000000000000000000001",
+          "aad": "02",
+          "frame": "02000000000000000189d58a4aad6d7a14b31fec32fd8f79bcce99cac4e84a7dca6b8f9b24debb85fcfe3a1af695d487896acfd858b2"
+        },
+        {
+          "dir": "h2p",
+          "counter": "1",
+          "plaintext": "{\"type\":\"ack\",\"re\":\"z\",\"ok\":false,\"code\":\"too_late\",\"message\":\"Trop tard – désolé\"}",
+          "iv": "000000000000000000000001",
+          "aad": "02",
+          "frame": "020000000000000001addbead853a4a2ed75270d120043c8e810c6308376eda7430bdedc66bd16a33755c82c28a30dd1294d137a5bd504808bcedef446a6f0ce5e3500935ec19bdf3dc4324e54e140e819f19fd9d67db94de92a3a7df65973f78fadfdf02019b7e00e81a078046cf0f0"
+        },
+        {
+          "dir": "h2p",
+          "counter": "4294967301",
+          "plaintext": "{\"type\":\"status\",\"game\":\"match\",\"controller\":true}",
+          "iv": "000000000000000100000005",
+          "aad": "02",
+          "frame": "02000000010000000579f8c83f1fe1581cef8cb88796bc3e2f9bd6405565061a596fd986b993461bd8a87e2e63888c61390b557c19bc06fbe077db78336eecc1648f0e1ad9c1c790e19609"
+        }
+      ]
+    }
+  ],
+  "reject": [
+    {
+      "session": "first-pairing",
+      "dir": "p2h",
+      "lastAccepted": "0",
+      "why": "tag changed",
+      "frame": "02000000000000000185ec8ec4a71294ad790fedfd0e203f5733b9750b167273ba4b42806219d1ef5cd38caf4a53c4ad6562384a5128"
+    },
+    {
+      "session": "first-pairing",
+      "dir": "p2h",
+      "lastAccepted": "0",
+      "why": "counter changed, so the tag no longer matches",
+      "frame": "02000000000000000985ec8ec4a71294ad790fedfd0e203f5733b9750b167273ba4b42806219d1ef5cd38caf4a53c4ad6562384a5129"
+    },
+    {
+      "session": "first-pairing",
+      "dir": "p2h",
+      "lastAccepted": "1",
+      "why": "replay: counter not above the last accepted",
+      "frame": "02000000000000000185ec8ec4a71294ad790fedfd0e203f5733b9750b167273ba4b42806219d1ef5cd38caf4a53c4ad6562384a5129"
+    },
+    {
+      "session": "first-pairing",
+      "dir": "h2p",
+      "lastAccepted": "0",
+      "why": "frame of the other direction",
+      "frame": "02000000000000000185ec8ec4a71294ad790fedfd0e203f5733b9750b167273ba4b42806219d1ef5cd38caf4a53c4ad6562384a5129"
+    }
+  ],
+  "chat": {
+    "pairKey": "f11327e7f4a64658191923e0508c6eb8c311078e5299e7495f7cfdf8cb45311c",
+    "from": "OsMykVcPgCHvT8GDZWCqZg",
+    "to": "y8h-UuPYuVam9pA2T-ZsjQ",
+    "aad": "melange-chat-v1|OsMykVcPgCHvT8GDZWCqZg|y8h-UuPYuVam9pA2T-ZsjQ",
+    "plaintext": "{\"sid\":\"c69rBQ6wPS_u6oOYTAf5NQ\",\"n\":3,\"lobby\":\"109775241234567890\",\"k\":\"text\",\"x\":\"Grüße! <b>hi</b>\"}",
+    "data": "JNgWnGJaXcn7K55lZu-XfMSDQ5kxgwXwm6Fv05tUDE1bOBeodLAxapBunlLRuCAM_qIDnLCX5DVIduVjnJSDABlsc6ZhsVHdPfqmsiv7ybrM_AqaUCe9cRQXZTb3D1pX-k8iCb_-gKnUhtsuMMe2RCMM5QaeLhUHREyXyBaaQjGI3o8",
+    "card": "{\"m\":\"melange-chat\",\"v\":1,\"box\":\"OsMykVcPgCHvT8GDZWCqZg\",\"d\":\"JNgWnGJaXcn7K55lZu-XfMSDQ5kxgwXwm6Fv05tUDE1bOBeodLAxapBunlLRuCAM_qIDnLCX5DVIduVjnJSDABlsc6ZhsVHdPfqmsiv7ybrM_AqaUCe9cRQXZTb3D1pX-k8iCb_-gKnUhtsuMMe2RCMM5QaeLhUHREyXyBaaQjGI3o8\"}",
+    "reject": [
+      {
+        "why": "turned round",
+        "from": "y8h-UuPYuVam9pA2T-ZsjQ",
+        "to": "OsMykVcPgCHvT8GDZWCqZg",
+        "data": "JNgWnGJaXcn7K55lZu-XfMSDQ5kxgwXwm6Fv05tUDE1bOBeodLAxapBunlLRuCAM_qIDnLCX5DVIduVjnJSDABlsc6ZhsVHdPfqmsiv7ybrM_AqaUCe9cRQXZTb3D1pX-k8iCb_-gKnUhtsuMMe2RCMM5QaeLhUHREyXyBaaQjGI3o8"
+      }
+    ]
+  }
+}

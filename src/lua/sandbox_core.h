@@ -195,6 +195,11 @@ struct GameState {
     // Melange 0.12: wum.game.turn() beyond index/team, and wum.game.ui() (filled by sandbox_module.cpp each frame).
     int worm = -1;
     bool ai = false, mine = false;
+    // Melange 0.21: a roster AI team's or a taken seat's turn (pilot: this machine plays it; fallback: the stock AI does), and
+    // the bit of every such team. All clear in a match without a roster.
+    bool computer = false, pilot = false, fallback = false;
+    uint32_t computerTeams = 0;
+    uint32_t pilotTeams = 0;   // of those, the ones whose turns this machine plays
     const char* phase = "none";  // "intro" | "play" | "retreat" | "settle" | "none"
     struct Ui {
         bool valid = false;  // false on an unrecognised build: wum.game.ui() is nil
@@ -214,6 +219,14 @@ struct LibRegistrar {
 void RegisterFunctions(lua_State* L, int tableIdx, const luaL_Reg* fns);
 // A colour argument as wum.draw takes it (0xRRGGBBAA, "#RRGGBB[AA]", {r, g, b[, a]}), as draw::Rgba; def for none.
 uint32_t LuaColor(lua_State* L, int idx, uint32_t def);   // wum_render.cpp
+
+// ---- wum.game.notes (Melange 0.21): the sim's notes (lua/sim/sim_notes.h), read through a provider the game sets at
+// install, so the offline self-test needs no sim. No provider: wum.game.notes() is an empty table.
+struct NoteView {
+    std::string mod, key, json;
+};
+using NotesProvider = std::vector<NoteView> (*)(const char* modOrNull);
+void SetNotesProvider(NotesProvider p);
 
 // ---- mod-facing logging (wum.log, print); jlog "mod"
 void ModLog(ModRec* m, int level, const std::string& text);  // level: 0 debug, 1 info, 2 warn, 3 error

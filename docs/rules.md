@@ -38,7 +38,7 @@ What a UI, a preset or a tool writes. Everything except `format` and `mode` is o
 | `mode` | A mode id from the registry (below): `vanilla/<style>`, `scheme/<style>` or `<mod>/<mode>`. The mode gives the base: its style's values, its locks and its match settings' defaults. |
 | `scheme` | Game style fields to change, by their `SchemeData` names ([rules-fields.md](rules-fields.md)). Bools are `true`/`false`; `AssistedShotLevel` is its string. |
 | `weapons` | Weapon entries to change, by their `SchemeData` names: `ammo` (-1 infinite, 0 absent, up to 99), `delay` (own-team turns greyed, 0-20) and `crate` (weight, 0-100). `"*"` applies first, then the named entries; `"*"` sets only `crate` on the 15 mystery entries, which take only `crate`. A weapon clone (`kWeaponAcidSpitter`) is refused: it shares its base's values ("Acid Spitter shares Bazooka's settings: edit Bazooka"). |
-| `teams` | Worms per team and the safe-spawn solver (Teams, below). |
+| `teams` | Worms per team, the safe-spawn solver (Teams, below) and, from Melange 0.21, the AI roster (AI teams, below). |
 | `mods` | `<mod id>: {<setting>: <value>}`: match settings only. Player settings never enter a rules document. |
 | `note` | Free text, at most 280 characters. Not resolved. |
 | `x-*` | Any key starting `x-` (tooling metadata) is kept in the authoring form and ignored. |
@@ -57,10 +57,10 @@ Any other top-level key is an error.
 - `slots` (Melange 0.20) is 16 (the default) or 32: the worm slots of the match, so four teams of 8 can play. Any other value
   is `enum` at `teams.slots`. `slots: 16` resolves to absent, so a document with it hashes exactly as in 0.19; only
   `slots: 32` is kept, and the canonical member is then `{"slots":32,"spawns":..,"worms":[..]}`.
-- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots`); a bad number is `range` (`min`, `max` given) at `teams.worms` or
+- Any other key is `unknown_field` at `teams.<key>` (the known ones are `worms`, `spawns`, `slots` and, from Melange 0.21, `ai`, `max`, `sides`, `takeover`: see [AI teams](#ai-teams)); a bad number is `range` (`min`, `max` given) at `teams.worms` or
   `teams.worms[i]`; a bad `spawns` is `enum`.
 - **At most 16 worms play in a match, or 32 with `slots: 32`** (the engine's worm slots; every count is 1..8 and there are
-  4 teams). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
+  4 teams, or up to 8 with `max: 8`). `teams::Plan` holds every count to 1..8 and, while the total of the teams that start is over the cap (16, or 32 with `slots: 32`), takes one worm from the largest team (ties go to the
   highest team number), never below 1: 8/8/8 plays as 6/5/5 and 8/8/8/8 as 4/4/4/4 (with `slots: 32`: 8/8/8 stays 8/8/8 and 8/8/8/8 stays 8/8/8/8). 8/8 and 8/3/3/2 are not changed. The
   count is made from the teams that actually start, so four teams of 8 with three starting is 6/5/5. The resolved
   document keeps what was asked; the cap is applied when the match starts, and `wum.rules.teamPlan` shows it beforehand.
@@ -84,7 +84,7 @@ Any other top-level key is an error.
   `teams` is byte-for-byte what 0.18 resolved.
 
 The resolved form of the member is `{"spawns": "safe"|"engine", "worms": [a, b, c, d]}`; `worms` is left out when no
-entry is set.
+entry is set. The members Melange 0.21 adds are under [AI teams](#ai-teams).
 
 **Applying the teams** (Melange 0.19, `src/teams/`; the method is in docs/teams-re.md). At every match VM creation,
 right after the scheme apply (on every machine, and in a Wormsign replay of a recording with rules):
@@ -167,6 +167,150 @@ position in team, place before and after, reason codes, ladder level, spacing, l
 digests and the watchdog's state. `spawns.move` and `spawns.unsolved` records follow each write. With
 `spawns: "engine"` the solver does nothing.
 
+## AI teams
+
+Melange 0.21 adds the roster: computer-played teams, alliances (sides), up to 8 teams, and seat takeover. The roster is
+four more members of `teams`. Core is brain-agnostic: an AI team is played by a **brain mod** (Mentat by default), a
+content mod that declares an `aiCatalog` in its spice.json ([spice.md](spice.md#aicatalog-ai-levels-and-personas-melange-021)).
+
+```json
+"teams": {
+  "worms": [8, 8, 0, 0],
+  "spawns": "safe",
+  "slots": 32,
+  "max": 8,
+  "sides": [["ST:dbba0"], ["ST:dbba1"]],
+  "ai": [
+    {"name": "House Varkesh", "owner": "ST:dbba0", "level": 3, "persona": "fremen", "seed": 917253, "worms": 4, "side": 1},
+    {"name": "House Morvane", "owner": "ST:dbba1", "level": 6, "persona": "reaver", "seed": 55120, "worms": 4, "side": 2}
+  ],
+  "takeover": {"on": true, "level": 3, "afkTurns": 2}
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `max` | The teams a match may have: 4 (the default, resolves to absent) or 8. Any other value is `enum`. 8 needs the 8-team layer on every machine. |
+| `sides` | Up to 4 sides (alliances, the game's 4 colours), each a list of 1 to 4 human players: online their player keys (`"ST:dbba0"`, the net start data's `Ti_Player`: `ST:` and the low 32 bits of the Steam id in lower-case hex), offline the frontend's team numbers 1-4. Keys and numbers are never mixed. A human on no side plays on a side of its own. A side's keys are sorted in the canonical form; the sides keep their order (side 1 is the first list). |
+| `ai` | The AI teams, in roster order: they start **after** the humans (online the humans in the game's sorted-key order, offline the frontend's order). At most 8 entries. |
+| `ai[i].name` | The team name, 1-31 bytes, required. Invented names only (the brain's name pools); never a Dune character's or house's name. |
+| `ai[i].level` | 1-6, required: 1-5 mirror the stock CPU1..CPU5, 6 is God. It must also be a level the brain's catalogue lists (`enum`). |
+| `ai[i].persona` | A persona id of the brain's `aiCatalog`, required (`enum` lists them). The persona picks the play style, the name pools, the speech bank and the cosmetics preset. |
+| `ai[i].seed` | 0 to 2^24-1, required: the team's seed (the host picks it, so the document stays concrete). |
+| `ai[i].worms` | 1-8, required: the team's worms before the cap (see "The count rule"). |
+| `ai[i].side` | 1-4, optional: the side it plays on. Absent: a side of its own. |
+| `ai[i].owner` | Optional: the player key of the lobby member whose machine plays the team. Online every AI team needs one, and it must be a member (`err:ai_owner`, below). Offline, absent means this machine. A value that is not a player key is `ai_owner`. |
+| `ai[i].brain` | Optional mod id, default `"mentat"` (which resolves to absent). |
+| `ai[i].seat` | Optional, `true`: the entry adds no team, it plays its owner's **own** team (`false` resolves to absent). The team keeps its name, worms, looks and alliance, so `name` and `worms` are not used and `side` is refused (`seat_side`). It does not count towards `max` or the sides. The lobby uses it for players on their phone (docs/phone-protocol.md section 11). Online a machine refuses a seat for its own player unless they play from the phone (`err:seat_refused`, below): nobody's team is taken from them. |
+| `takeover` | `{"on", "level", "afkTurns"}`: an AI plays a disconnected or AFK human's seat. `on` (default false), `level` 1-6 (default 3: a taken seat plays at CPU3), `afkTurns` 1-10 (default 2 idle own turns). Off resolves to absent; on is written with every default filled in. Takeover is played by the default brain, so it needs it exactly as `ai` does. |
+
+**Every new member is absent when unused**, so a document without a roster resolves, hashes and is acked exactly as in
+Melange 0.20: `ai: []`, `sides: []`, `max: 4` and `takeover` with `on` false (or `{}`) all resolve to absent, and a
+member that is otherwise a no-op (`spawns: "engine"`, no worms, no `slots: 32`, no roster) is still absent. The
+selftest holds the 0.20 hashes of a set of 0.20 documents and checks them with and without a brain mod installed
+(`tests/rules_doc_v020.inc`).
+
+**Canonical form.** `teams` members in byte order: `ai`, `max`, `sides`, `slots`, `spawns`, `takeover`, `worms`. Each AI
+entry has `brain` (only when not `"mentat"`), `level`, `name`, `owner` (when given), `persona`, `seat` (only when true), `seed`,
+`side` (when given) and `worms`. A document with `ai` or `takeover` lists its brain mod in `deps` at this machine's version.
+
+```json
+"teams":{"ai":[{"level":3,"name":"House Varkesh","owner":"ST:dbba0","persona":"fremen","seed":917253,"side":1,"worms":4},
+ {"level":6,"name":"House Morvane","owner":"ST:dbba1","persona":"reaver","seed":55120,"side":2,"worms":4}],"max":8,
+ "sides":[["ST:dbba0"],["ST:dbba1"]],"slots":32,"spawns":"safe","takeover":{"afkTurns":2,"level":3,"on":true},"worms":[8,8,0,0]}
+```
+
+**Validation codes** (paths under `teams`):
+
+| Code | When |
+|---|---|
+| `range` | `ai[i].level` outside 1-6, `seed` outside 0..2^24-1, `worms` outside 1-8, `side` outside 1-4, a `name` of 0 or more than 31 bytes, a side with 0 or more than 4 players, a team number outside 1-4, `takeover.level` outside 1-6, `takeover.afkTurns` outside 1-10 |
+| `enum` | `max` not 4 or 8; a `persona` or `level` the brain's catalogue does not list (`allowed` given) |
+| `type` | A missing required AI field, a wrong JSON type, a malformed player key in `sides`, keys and numbers mixed in `sides` |
+| `unknown_field` | An unknown key in `teams`, an AI entry or `takeover` (a 0.20 machine reports `unknown_field` at `teams.ai` and the others) |
+| `duplicate_key` | A player on two sides (or twice on one) |
+| `too_many_teams` | More than 8 AI entries; the AI teams plus the humans (the players `sides` names, at least 1) more than `max` |
+| `too_many_sides` | More than 4 sides in `sides`; more than 4 sides in use once there are more than 4 teams (each side listed, each AI `side`, one per AI team without a side, and one for the humans when `sides` is empty) |
+| `ai_owner` | `ai[i].owner` is not a player key |
+| `ai_unavailable` | `ai` or `takeover` and no enabled mod with an `aiCatalog` for the brain here; in the resolved form, the brain mod at another version than `deps` names |
+
+**The ack gate.** A member checks the roster before it validates the document, and acks its own code when it cannot
+play it. The owner's start is then held exactly as for a Melange 0.20 player, who acks the same document
+`err:unknown_field`. In this order:
+
+- `err:ai_unavailable` ("this machine can't run AI teams"): the document has `ai` or `takeover`, and this machine has no
+  AI-team layer, or a brain mod the roster names is not enabled here at the version the document's `deps` gives.
+  A **`takeover`-only document gates exactly like `ai`**: a member without the brain mod refuses it.
+- `err:teams8_unavailable` ("this machine can't hold more than 4 teams"): `max: 8` and no 8-team layer here.
+- `err:ai_owner`: an AI team has no `owner`, or its owner is not a lobby member.
+- `too_many_teams` / `too_many_sides`: the lobby's players plus the AI teams are more than `max`, or more than 4 sides
+  are in use (every player on no side counts as a side of its own) once there are more than 4 teams.
+- `err:seat_refused`: a `seat` names this machine's own player, who did not join the lobby from the phone. Only the
+  player can give their team to a phone; the owner cannot do it for them.
+
+A document with `ai` or `sides` is checked again whenever a player joins or leaves the lobby, so an owner who arrives turns
+`err:ai_owner` into `ok`.
+
+The AI-team layer and the 8-team layer each set a capability flag when they are installed (`src/rules/roster_caps.h`);
+until then a 0.21 machine acks `err:ai_unavailable` / `err:teams8_unavailable`. `wum.rules.registry().teams` shows them
+as `aiReady` and `maxTeams` (4 or 8).
+
+**The count rule** (the owner's 0.19 cut, unchanged, for every team, AI or human). `teams::Plan` covers up to 8 teams
+in start order: the humans, then the AI teams in roster order. Each count is held to 1-8; while the total is over the
+cap (16, or 32 with `slots: 32`) the largest count loses one, ties to the **highest team number**, never below 1. So in
+a tie AI teams give up worms first: 2 humans x 8 + 3 AI x 6 at cap 32 is 34, played as 7/7/6/6/6; 4 humans x 8 + 4 AI x 8
+at cap 32 is 4 each. For 4 or fewer teams the result is byte-for-byte 0.20's (the selftest compares it with a frozen copy
+of the 0.20 function over every count 0-8 of every team, with and without lobby counts, at both caps).
+`wum.rules.teamPlan(doc, nHumans[, lobbyCounts])` previews it with the document's AI teams appended.
+
+**Applying the roster** (`src/teams/roster.cpp`, `src/teams/apply.cpp`). At every match VM creation, before the counts are
+planned, on every machine and in a Wormsign replay, the AI teams are written into `GM.GameInitData` and put back when the
+VM closes (a field the frontend changed since is left alone):
+
+- **Slots.** The humans keep theirs; each AI team takes the next free one, in roster order. With `max` 8 up to 8 teams play:
+  the start data holds teams 1-4 and the set-up wrap adds teams 5-8 ([teams8-re.md](teams8-re.md) "Init layer"). With `max` 4 an
+  AI team past the fourth is logged as an ERROR and left out.
+- **Levels for 4 teams.** Destruction, Statue Defend, Survivor and Fort levels have a layout or scores for 4 teams. With more the
+  owner's start is held and the banner says why (`wum.rules.teamPlan`'s `refused` has the text); a match that starts
+  anyway plays without the AI teams, logged as an ERROR.
+- **The block** starts as a copy of the owner's own (`Ti_Player`, `Ti_IsLocal`, the special weapon and the custom-weapon
+  reference, which the engine uses unchecked), so nothing of an unused block is left: those differ between machines. Then
+  the name, the worm names (six of the persona's, drawn with the team's `seed`, no name twice while others are left), the
+  persona's speech, flag, hat, glasses, moustache, gloves and grave, `Skill` 0, `Handicap` 0 and `FirstWorm` 0. The game
+  treats it as a human team of the owner's; the owner's machine gets its turns.
+- **Owner.** Online the team whose `Ti_Player` is the entry's `owner`; without one the AI team is left out (the same on
+  every machine). Offline the first human-played team's player.
+- **Alliances.** With `sides`, alliances are numbered in start order: a side's teams share one, a team on no side has its
+  own. Without `sides` the frontend's alliances stay and each AI side (or sideless AI team) takes the lowest free one.
+  There are four: an AI team with none left is an ERROR and left out.
+  Then `AllyTeam<a>` must be a member of alliance `a` with worms (else its lowest such team, else -1), and `AllyToStart`
+  an alliance that has one: a stale value gives one team every turn ([re/multipeer.md](re/multipeer.md)).
+- **The applied report** keeps its 4-field form. With `ai`, `sides`, `max` or `takeover` the teams fnv also folds `R`, the
+  team count and per team the player key, worms, alliance and level; every other document reports 0.20's bytes.
+- **Recordings.** `SETP` has a `roster` object (`fnv`, the test modes, the teams) only for a match with a roster. A replay
+  writes the roster again from the recorded rules, and its `fnv` must be the recorded one.
+
+**No stats or save** (`src/teams/nostats.cpp`). A match whose applied document has `ai` or `max: 8` writes nothing of
+the player's: no SaveGame.xom, saved stats, achievements (or their progress) or leaderboard records. With `takeover` alone
+the match is a normal one until a seat is taken over (`nostats::MarkTakeover()`). `sides` alone changes nothing. A settings
+change made in such a match stays in memory and is saved with the game's next save after it.
+
+- The hooks are live only while the match VM of a document with `ai`, `max: 8` or `takeover` is up, through an online match's
+  results, and 10 s after; otherwise those functions are the game's own bytes. A Test has no roster and is not affected.
+- What is skipped (build #1077): the save writer 0x4d62c0 (every SaveGame.xom write), StatsCollectorService's import into
+  the saved stats 0x6107b0, TrackAchievement 0x61b260 (OnlineMatchesCompleted and the rest, and the Steam achievements),
+  the leaderboard records of `LB.WriteStats` 0x62fc30, and RankedMatchStat's per-team sums 0x633400 (an array of 4, 0x6334e7).
+  The in-memory ones matter because the menu and Quit save the same data later.
+- The log: `[cpu] stats and save hooks on ...`, `[cpu] stats skipped: ...`, `[cpu] stats and save hooks off (...)` with the
+  counts. To drive the end-of-match writers in a sandboxed test: `SendMessage('Stats.PresentAwards')` in the match VM.
+
+The log lines are `[teams] ai: ...`; the automation verb `teams.ai` logs the roster and every team field of the live start
+data. Two test-only keys change what is written: developer-guide.md "Roster test modes".
+
+**Diff and explain.** `wum.rules.diff` reports `teams.max`, `teams.sides.N` (the side's list as JSON), `teams.ai.N.<field>`
+(`name`, `level`, `persona`, `worms`, `side`, `owner`, `seed`, `brain`) and `teams.takeover.on` / `level` / `afkTurns`;
+`explain` writes one line per AI team ("- AI team 1: level 6 (God) (was 3)").
+
 ## The resolved form
 
 Core resolves the authoring form into an absolute document that holds every value, so machines never re-resolve it
@@ -183,12 +327,14 @@ against their own registry:
   written. A mode's `lock` values always win.
 - `weapons` holds all 58 entries as `[ammo, crate, delay]`. A mystery entry carries its style's own ammo and delay.
 - `teams` is present only when the member does something (see Teams): `{"spawns", "worms"}` with `worms` a 4-array,
-  and absent otherwise, so a document without it hashes as in 0.18.
+  and absent otherwise, so a document without it hashes as in 0.18. Melange 0.21's roster members (AI teams) are each
+  absent when unused, so a document without them hashes as in 0.20.
 - `schemeName` is what `GM.SchemeData.Name` becomes: the mode's style key, so `wum.sim.scheme()` keeps working.
 - `mods` holds, for the mode's own mod, every match setting it declares (all its modes' `settings` and its
   `matchSettings`), and for every other enabled mod its `matchSettings`; unset values are the declared defaults.
-- `deps` lists the mods the document uses (the mode's mod, the style's mod, `requires`, every mod in `mods`) at this
-  machine's versions. A peer with another version fails validation (`deps`).
+- `deps` lists the mods the document uses (the mode's mod, the style's mod, `requires`, every mod in `mods`, and with
+  `teams.ai` or `takeover` the brain mod) at this machine's versions. A peer with another version fails validation
+  (`deps`; for the brain mod `ai_unavailable`).
 - A resolved document is itself valid input (`"resolved": 1`, with `schemeName` and `deps` checked) and resolves to
   the same bytes.
 
@@ -224,6 +370,7 @@ against their own registry:
 | `locked` | The mode pins this game style field to another value |
 | `not_int24` | A match setting outside +-2^24 (16777216): sim numbers are float32 |
 | `deps` | (resolved form) a mod version differs from this machine's, or is missing |
+| `too_many_teams`, `too_many_sides`, `ai_owner`, `ai_unavailable`, `seat_refused` | The roster (Melange 0.21; AI teams, above) |
 
 ## The registry
 
@@ -316,8 +463,12 @@ reach the same registry, draft and presets folder from outside the game. `rules.
 
 The rules of a match are one resolved document, **frozen** before the match starts:
 
-- **Offline** (no net session), at the local `WXMsg.StartGame`: the document armed by `rules.test`, else the draft
-  while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted). Nothing is
+- **Offline** (no net session), at the local `WXMsg.StartGame`: the document of a match the phone starts (`local.start`,
+  docs/oasis.md "Local matches"; for that start only, source `phone`) or a mod starts with the draft (`wum.rules.start`, Melange
+  0.21; for that start only, source `draft`, whatever the switch says), else the one armed by `rules.test`, else the draft
+  while the local "use these rules" switch is on (`wum.rules.active`, off by default and not persisted) and the start is a
+  match between teams. Missions, challenges and the tutorials come by the same message (`Story`, `Challenge`, `Tutorial`, then
+  `NOW` with that name in `GameOver.GameType`) and always keep their own rules. Nothing is
   frozen otherwise, and the match plays the style it was given.
 - **Online**, at the lobby agreement ("The lobby agreement" below): every machine freezes the lobby's agreed document
   as the match leaves the lobby. A document frozen offline never applies to an online match.
@@ -403,7 +554,8 @@ owner publishes only on the lobby screen: an edit made during a match waits for 
 
 **Checking (every member).** When `mlg.rules` changes (polled about every 100 ms), a member reads the chunks and checks
 that the owner tag is the lobby's current owner, that the byte count matches, and that the SHA-256 of the bytes starts
-with `hash16`. It then validates the document against its own registry (modes, ranges, the `deps` versions), checks
+with `hash16`. A document with a roster passes the roster's ack gate first (AI teams, above: `ai_unavailable`,
+`teams8_unavailable`, `ai_owner`, `seat_refused`, `too_many_teams`, `too_many_sides`). It then validates the document against its own registry (modes, ranges, the `deps` versions), checks
 that it resolves to the same hash here and that it can be applied, and writes its ack. The error code is the first
 problem's code (`mode_unavailable`, `deps`, `range`...), `hash` (the bytes do not match after 4 s of retries, so not a
 read in the middle of an update), `resolve` or `apply`. Melange.log says:
@@ -436,7 +588,7 @@ lobby is left. If a machine's match VM is created before it saw the agreement po
 
 **The applied check.** After each match VM's apply, every machine writes `mlg.rules.applied` with the hash it applied
 (`-` for none) and the scheme fnv of `GM.SchemeData` read back. With a `teams` member (0.19) a fourth field holds the
-teams fnv (64-bit FNV-1a over the team count, the four final worm counts and the spawn solver's digest), and the value
+teams fnv (64-bit FNV-1a over the team count, the final worm counts (four, or one per team with more than 4 teams) and the spawn solver's digest), and the value
 is written once the set-up and the solver's first pass have run, still inside the window; without one the value is
 byte for byte 0.18's. The host compares every member's value with its own for up to 60 s:
 

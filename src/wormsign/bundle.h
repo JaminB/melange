@@ -32,6 +32,7 @@ struct Inputs {
     std::string melangeLog, jlog;            // already cut to the last two minutes
     std::string modsJson = "[]", sysinfo;
     std::string melangeVersion, exeBuild;
+    uint32_t engineHash = kEngineHashVersion;
     std::vector<uint8_t> recording;          // the match .wsr, empty when there is none
     std::string recordingName = "match.wsr";
     // Redaction, as "Save logs as": SteamIDs and IPs hashed with `salt`, user and computer names replaced.

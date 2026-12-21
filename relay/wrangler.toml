@@ -1,0 +1,24 @@
+name = "melange-relay"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-01"
+send_metrics = false
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "MAILBOX"
+class_name = "Mailbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Mailbox"]
+
+# Who the push services may contact about "your turn" notifications.
+[vars]
+VAPID_SUBJECT = "https://melange-phone.jaminb.workers.dev"

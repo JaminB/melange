@@ -59,7 +59,8 @@ void Contrib(wormsign::Hasher& h, uint32_t tick, void*) {
     if (!t.hasTeams) return;
     // The digest is set by the solver's pass 1, inside Initialise (before tick 1), and is 0 until then.
     h.Val(static_cast<uint8_t>(t.n));
-    for (int i = 0; i < teams::kMaxTeams; ++i) h.Val(static_cast<uint8_t>(t.counts[i]));
+    for (int i = 0; i < teams::kMaxTeams; ++i)
+        if (i < teams::kEngineTeams || i < t.n) h.Val(static_cast<uint8_t>(t.counts[i]));   // 4 or fewer teams: 0.20's bytes
     h.Val(teams::Applied().digest);
     // The spawn watchdog's moves (0 until it moves a worm; sim tick hook, before this read on every machine).
     h.Val(spawns::WatchDigest());

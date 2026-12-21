@@ -32,6 +32,7 @@
 #include "wormsign/divergence.h"
 #include "wormsign/enginecheck.h"
 #include "wormsign/exchange.h"
+#include "wormsign/hash_engine.h"
 #include "wormsign/library.h"
 #include "wormsign/session.h"
 
@@ -197,6 +198,7 @@ void GameEnv::Bundle(const detect::Report& r) {
     auto in = std::make_shared<bundle::Inputs>();
     in->salt = hashutil::RandomSalt();
     in->div = r.div;
+    in->engineHash = EngineHashVersion();
     memcpy(in->ours, r.ours, sizeof in->ours);
     memcpy(in->theirs, r.theirs, sizeof in->theirs);
     in->haveOurs = r.haveOurs;
@@ -408,7 +410,8 @@ void OnSessionFn(bool begin, uint32_t serial, void*) {
     if (g_contribNames) g_contribNames(&contribs);
     const mods::ContentId c = mods::LocalContent();
     g_det->SetIdentity(MELANGE_VERSION, c.vanilla || !c.hash[0] ? "v" : std::string(c.hash, 16));
-    g_det->Begin(serial, lobby::Current() ? wire::MatchKey(lobby::Owner(), lobby::Current()) : 0, std::move(contribs));
+    g_det->Begin(serial, lobby::Current() ? wire::MatchKey(lobby::Owner(), lobby::Current()) : 0, std::move(contribs),
+                 EngineHashVersion());
 }
 
 // ---------------------------------------------------------------- overlay and test verb

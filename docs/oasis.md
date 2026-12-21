@@ -29,10 +29,13 @@ Oasis is Melange's local web app: a page in your browser that talks to the runni
 | **Logs** | The live log (the `log` stream) in a virtualised table of up to 50 000 records: filter by level, category and text, pause, follow the newest, open a record as a JSON tree. The source menu opens a past session's `events.jsonl`. |
 | **Events** | Pick bus messages by name or `Prefix.*` and watch them arrive with their decoded payloads. Nothing is streamed until you pick something. The Counts view shows every message's rate from `bus.counts`. |
 | **Console** | Lua, as the overlay console: the client environment, a mod's environment or the match. Enter runs, Shift+Enter adds a line, Tab completes, Up and Down recall your history (kept in the browser). Match code follows the console's rule: refused online unless `[LuaConsole] MatchConsoleOnline=1`. |
+| **Game state** | Live worms, teams, match values and entities, with a map and an inspector ([Game state](#game-state)). Needs the game. |
 | **Mods** | Enable and disable mods (content mods take effect after a restart), see load errors, and revoke Deep Desert. **Deep Desert is never granted from the browser**: a mod waiting for consent asks in the game's overlay. |
 | **Store** | Browse the plugin store: search, categories, details with screenshots and changelogs, and install, update or remove with progress. The game does the downloading and checking; the page never contacts GitHub itself. Installs, updates and removes are refused in a lobby, a network game or a match. Needs the game. |
-| **Settings** | Every `Melange.ini` key a module declares, with its default and whether it applies live or after a restart, plus the file as raw text. Saving changes that one line in place and keeps every comment and other byte. Secret keys (`[Thumper] GrantSalt` and the keys later features register) show as `********`, are stored as DPAPI values (`dpapi:<base64>`), and `ini.set` stores one without echoing it back or logging it. `[Thumper] GrantSalt` cannot be changed, and `[Thumper] AutoGrantDeepDesert` can only be set to `0`. This hides the salt from the Settings page; it is not a defense against `RawInspect` (below), which can already read it as part of the process. |
+| **Settings** | Every `Melange.ini` key a module declares, with its default and whether it applies live or after a restart, plus the file as raw text. Saving changes that one line in place and keeps every comment and other byte. Secret keys (`[Thumper] GrantSalt`, `[AI] ApiKey`, `[NetKeys] *` and `[NetFeeds] SecContact`) show as `********`, are stored as DPAPI values (`dpapi:<base64>`), and `ini.set` stores one without echoing it back or logging it. `[Thumper] GrantSalt` cannot be changed, and `[Thumper] AutoGrantDeepDesert` can only be set to `0`. This hides the salt from the Settings page; it is not a defense against `RawInspect` (below), which can already read it as part of the process. |
 | **Erg** | The map editor: open a copy of a multiplayer level, move spawn knots and objects, place oil drums and mines, set water, theme and time of day, and save the project. Needs the level service; the 3D view (three.js) loads only when a project opens. |
+| **Replays** | The match recordings, a replay's timeline, and a viewer for desync bundles ([wormsign.md](wormsign.md)). |
+| **Capture** | Frame captures (`.mcap`): the list, and a viewer with the calls, state, textures and programs ([capture-format.md](capture-format.md)). |
 | **About** | Versions, the protocol, and the channels and methods the server offers. |
 
 Tabs can be opened side by side (the ⧉ button next to a tab, or the command palette, `Ctrl+K`). The layout and the
@@ -113,7 +116,7 @@ Melange.exe [--game <dir>] [--browser] [--serve] [--web-root <dir>]
   `mods.setEnabled` and `ini.set` are refused with `-32003`: the running game owns those files. With the game
   closed, `Melange.exe` writes them itself (`Mods\thumper-state.json`, `Melange.ini`) the same way the overlay would.
 - `--web-root <dir>` serves a folder instead of the embedded bundle (development).
-- The window is the launcher, not the Oasis shell. Its sidebar has *Oasis tools* and *Map editor (Erg)* buttons, and
+- The window is the launcher, not the Oasis shell. Its sidebar has *Play with your phone*, and under *For tinkerers* the *Oasis tools* and *Map editor (Erg)* buttons, and
   Home has a *Make a map* card: each calls `launcher.openOasis {panel?}`, which opens the server's token URL in the
   default browser, with `#/<panel>` appended when a panel id is given. On a launcher server a URL whose hash starts
   with `#/` shows the regular shell on that panel instead of the launcher, except the launcher's own `#/plugins...`
@@ -177,6 +180,9 @@ oasis::AddMethod("hello.echo", &Echo, nullptr);  // runs on the main thread, in 
 - Methods run on the main thread by default, at most 0.5 ms of them per frame; `kRpcServerThread` runs one on the
   server thread instead (it must not touch the game). A method that faults three times is disabled.
 - `kRpcMutating` methods are refused when `ReadOnly=1`.
+- `oasis::IsPhoneHelper(client)` (`src/oasis/phone_client.h`): the call comes from the phone companion's helper, a native
+  connection (the launch token, no `Origin`) whose `hello` said `"client":"melange-phone"`. A page or a panel never is; another
+  program of the same Windows user can be, and gains nothing it did not have (docs/phone-protocol.md section 13).
 
 ## Protocol (version 1)
 
@@ -192,6 +198,9 @@ headers or 16 KB of them with 431 or 413.
 | `GET /`, `/app/*` | cookie (`/app/ext.js`: none) | the app; `ETag`, `Cache-Control: no-cache`; `.gz` copies sent as-is to clients that accept gzip |
 | `GET /ws` (upgrade) | cookie + Origin, or `?k=` with no Origin | WebSocket |
 | `GET /captures/<name>.mcap` * | cookie | a capture file, `Range` supported |
+| `GET /replays/<name>.wsr\|.zip` * | cookie | a match recording or a desync bundle |
+| `GET /store/shots/*` * | cookie | store screenshots ([Store](#store)) |
+| `GET /import/previews/*` * | cookie | previews of imported maps (Melange.exe only) |
 | `GET /ext/<panel>/*` * | none (see below) | a module's or mod's web panel, sandboxed |
 | `GET /logs/<session>/<file>` * | cookie | past session logs |
 | `GET /erg/assets/<key>.glb\|.png` * | cookie | an Erg preview (a detail's mesh or a theme's material atlas); `key` only from `level.palette` or `level.load`, `ETag` = the cache key, `Cache-Control: private, max-age=86400` |
@@ -257,7 +266,11 @@ These methods are available only when Melange.exe is running (the welcome messag
 | `launcher.state` | `{}` → `LauncherState` | `LauncherState`: `{version, firstRun, gameDir \| null, theme: "system"\|"light"\|"dark", webview: bool, elevated: bool, protected: string[], resume?}`; `protected` lists folders where writes are forbidden (test safety); `resume` is the `setup.elevate` action this elevated run should pick up. |
 | `launcher.quit` ! | `{}` → `{}` | Closes Melange.exe (the button on Restore vanilla's last screen). Files Restore vanilla couldn't delete because this process uses them (its own `Melange.exe` in the game folder) are deleted once it has exited. |
 | `launcher.setTheme` ! | `{theme: "system"\|"light"\|"dark"}` → `{}` | Saves to `launcher.json` and updates the window caption's dark mode. |
-| `launcher.launch` | `{}` → `{how: "steam"\|"exe"\|"after-build", laa?}` | Starts the game via `steam://rungameid/70600` (Steam installs) or `WormsMayhem.exe` directly (GOG/other). `after-build`: map packs are built first ([erg.md](erg.md#building-map-packs-automatically)); the game then starts by itself and the `maps` channel sends `{launch: {ok, error?}}`. |
+| `launcher.launch` | `{}` → `{how: "steam"\|"exe"\|"after-build", laa?}` | Starts the game via `steam://rungameid/70600` (Steam installs) or `WormsMayhem.exe` directly (GOG/other). For a Steam copy it then presses Play once in the game's own launcher; a paired phone's helper is started too. `after-build`: map packs are built first ([erg.md](erg.md#building-map-packs-automatically)); the game then starts by itself and the `maps` channel sends `{launch: {ok, error?}}`. |
+| `launcher.openOasis` | `{panel?}` → `{}` | Opens the Oasis shell in the default browser, on `panel` when given. |
+| `launcher.phone.status` | `{}` → the helper's status | Melange 0.21. Plus `view` (`"ask"`, `"asking"`, `"allowed"`: Windows' permission for the live picture) and `viewSaid` (`""`, `"refused"`, `"failed"`). With no helper running: `{running: false, paired, message}`. |
+| `launcher.phone.connect` !, `launcher.phone.forget` ! | `{}` | *Connect phone* (the code then appears in the status) and *Forget phone*. |
+| `launcher.phone.allowView` !, `launcher.phone.stopView` ! | `{}` | *Allow* and *Turn off* for the live picture. |
 | `maps.status` | `{}` → `{enabled, active, step, of, current, waitingLaunch, packs: [{id, name, state, error?}]}` | The enabled map packs that ship source and their build state (`built`, `missing`, `stale`, `failed`, `queued`, `building`); `enabled` is `[Erg] AutoBuildMaps`. The `maps` channel pushes `{status}` on every change. |
 | `launcher.openPath` | `{what: "game"\|"logs"\|"backup"\|"export"\|"incompatible", id?, folder?}` → `{}` | Opens a folder in Explorer: the game folder, the Melange logs folder, a backup by id, or `Mods\.incompatible` (with `folder`, a sweep notice's `.incompatible\<name>`). `export` shows the zip the last `launcher.exportLogs` wrote, selected. |
 | `launcher.exportLogs` | `{reveal?: bool}` → `{path, bytes, entries, onDesktop, sessionId \| null, pid}` | Zips the last game's logs (the newest session folder, the recordings and desync bundles its pid wrote, dumps and engine logs from its time window, `launcher.log`) to the Desktop, else `Documents\Melange\exports`, with the same redaction as the in-game export, then shows it selected in Explorer unless `reveal` is false. `-32002` while another export runs. |
@@ -443,19 +456,23 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
 | Channel | Payload | Filter | Overflow |
 |---|---|---|---|
 | `state` | a snapshot: `{available, frame, matchSerial, match, teams, worms}` | `hz` 1-10 (default 5) | Coalesce |
-| `entities` | `[{handle, object, vtable, kind, type, label, pos, vel}]`; `[]` outside a match | `hz` 1-5 (default 2), `kinds` | Coalesce |
+| `entities` | `[{handle, object, vtable, kind, type, label, pos, vel, at?}]`; `[]` outside a match | `hz` 1-5 (default 2), `kinds` | Coalesce |
+| `explosions` | `[{n, pos, radius}]`: the explosions of the last second, pushed as each goes off | none | Coalesce |
 
 - `match`: `{inMatch, attract, online, currentTeam, activeWorm, turnMs, turnMsLeft, roundMs, roundMsLeft, windSpeed,
   windDir, waterLevel, turnsStarted, suddenDeath, theme}` (times in ms, `-1` for no team or worm, wind direction in
   radians). `turnsStarted` and `suddenDeath` come from the engine's message counters for this match. `attract` is true
   while the menu's attract demo runs, whose match also reports `inMatch`.
-- `teams[]`: `{slot, name, active, ai, local, colour, alliance, roundsWon, score, voice}` (`voice`, the speech bank such as `"voclassi"`, since 0.17 and only when it was read).
+- `teams[]` (up to 8 since 0.21, so `currentTeam` is 0 to 7): `{slot, name, active, ai, local, colour, alliance, roundsWon, score, voice}` (`voice`, the speech bank such as `"voclassi"`, since 0.17 and only when it was read).
 - `worms[]`: `{slot, team, posInTeam, name, active, alive, health, physicsState, weapon, pos, vel, voice}` (`voice`, the
   worm's speech bank, since 0.17 and only when it was read); positions are
   world units with +Y up, `vel` is the engine's raw value in world units per millisecond of game time (Lua's
   `wum.game.worms()` gives it per second), `weapon` is `-1` for none.
 - Outside a match `teams` and `worms` are empty. `kind` is one of `Worm`, `Projectile`, `Crate`, `Barrel`, `Other`;
-  `pos` and `vel` are `{x, y, z}` or `null` when the class's position is not known.
+  `pos` and `vel` are `{x, y, z}` or `null` when the class's position is not known. For a `Projectile`, `pos` is the
+  stored position (where the flight started, for a shell on a parabola) and `at` is where the engine has it now.
+- `explosions`: `n` counts up for as long as the game runs, so a client takes the entries it has not seen; `radius` is
+  the larger of the worm and land damage radii, world units.
 
 | Method | Params → result | Notes |
 |---|---|---|
@@ -465,6 +482,94 @@ client asks for; nothing is ever written. The readers need build #1077 and `[Gam
 | `entity.inspect` | `{handle, len?}` or `{addr, len?}` → `{addr, len, vtable, type, kind?, handle?, fields, hex}` | `len` 1-4096 (default 256); `hex` has two characters per byte, `??` where memory is not readable; `{addr}` and `hex` need `[Oasis] RawInspect=1` (`-32000` / `null` otherwise) |
 
 The raw view reads committed, readable pages only (never a guard page) and copies under a fault guard.
+
+### Captures and replays
+
+| Method or channel | Params → result | Notes |
+|---|---|---|
+| `capture.list` | `{}` → `[{name, bytes, time}]` | also in Melange.exe; the files are at `/captures/` |
+| `capture.request` ! | `{frames?, textures?, shaders?, frameImage?, bufferSizes?, maxTextureMB?}` → `{armed: true}` | game only; the `capture` channel then sends `{state, path, error?}`, `state` one of `idle`, `armed`, `recording`, `writing`, `done`, `failed` |
+| `wormsign.library` | `{}` → the recordings | also in Melange.exe; the channel of the same name sends changes |
+| `wormsign.info` | `{name}` → one recording's facts | build, Melange version, map, ticks, inputs, `complete`, `pinned`, `flagged`, ... |
+| `wormsign.pin` ! | `{name, on}` | a pinned recording is kept by the retention limits |
+| `wormsign.bundle` ! | `{serial?}` → `{bundle}` | writes a desync bundle |
+| `wormsign.arm` !, `wormsign.control` ! | `{name}`; `{disarm?, pause?, speed?, runTo?}` → the play status | game only: replays a recording; the `wormsign.play` channel sends the status `{state, tick, ticks, compared, matched, speed, error}` |
+| `wormsign.detail` | `{tick, serial?}` | game only: the hash components of one of the last 512 ticks |
+
+The channel `wormsign.tick` (filter `hz` 1-10, default 5) follows the match's tick and hash, and `wormsign.divergence`
+reports a desync. More in [wormsign.md](wormsign.md).
+
+### Lobby control
+
+Game only. Hosting, joining and leaving network games by posting what the game's own menu buttons post (the join is
+the game's `+connect_lobby` / Steam invite path), so it works from a cold boot, over the idle demo and with the window
+not focused. Ids are strings.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `lobby.status` | `{}` → `LobbyStatus` | |
+| `lobby.host` ! | `{maxPlayers?: 2\|3\|4, friendsOnly?: bool, phone?: bool}` → `LobbyStatus` | Defaults 4 and false. From the main menu or the online menu. The game only makes public lobbies; `friendsOnly` changes the Steam lobby type afterwards. |
+| `lobby.join` ! | `{lobbyId, phone?: bool}` → `LobbyStatus` | From the main menu or the online menu. Brings the first local team. `phone` (also on `lobby.host`): this player's team is played from the phone (docs/phone-protocol.md section 11). |
+| `lobby.leave` ! | `{}` → `LobbyStatus` | Confirms the game's "leave" box and returns to the main menu. |
+| `lobby.ready` ! | `{ready: bool}` → `LobbyStatus` | The game cannot take ready back: `false` while ready fails with `cannot_unready`. |
+| `lobby.start` ! | `{}` → `LobbyStatus` | Host only, with everyone else ready. The game has no start button: this readies the host, which starts the match. |
+| `friends.list` | `{}` → `[{id, name, online, inGame, inThisGame, lobbyId \| null}]` | The Steam friends list. |
+| `friends.send` ! | `{id, data}` → `{}` | Sends `data` (1 to 1000 bytes of text) to that Steam friend over Steam P2P on channel 8. Friends only, rate limited (4 at once and one in 2 s per friend; 120 at once and 10 a second in all). Refusals: `unsupported`, `too_big`, `not_friend`, `rate`, `send_failed`. |
+
+Channel `friends.msg` publishes `{from, data}` for each such message that arrives while somebody is subscribed. `from`
+is the sender as Steam reports it; only friends' messages are published and only friends' P2P sessions are accepted by
+Melange for them.
+
+`LobbyStatus` is `{state: "none"|"menu"|"hosting"|"joined"|"ingame", lobbyId: string | null, isHost,
+members: [{id, name, ready, self, host}], menu, op: null | {name, seq, pending, error: string | null, detail}}`.
+`menu` is the game's current screen, empty while there is none.
+
+The five changing methods answer at once with `op.pending` true; poll `lobby.status` until it is false, then read
+`op.error`. A refusal is `-32000` (`-32002` for `busy`) with `data.code`.
+
+- Refusals: `unsupported_build`, `busy`, `in_match`, `already_in_lobby`, `not_in_lobby`, `not_host`,
+  `not_enough_players`, `not_all_ready`.
+- `op.error`: `wrong_menu`, `join_failed`, `leave_failed`, `ready_failed`, `cannot_unready`, `friends_only_failed`,
+  `already_in_lobby`, `not_in_lobby`, `unsupported_build`, `timeout`.
+
+### Local matches
+
+Game only. Starts an offline match of one to four people's teams, each played from a phone, against Mentat teams, with nothing
+set up on the PC (docs/phone-protocol.md sections 14 and 15 have the messages, the refusals and what is offered).
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `local.options` | `{}` → `{v, ready, code, modes, left, maps, wormsMax, wormsTotal, peopleMax}` | The modes and maps that can be played, and the modes left out with the reason. |
+| `local.status` | `{}` → `LocalStatus` | |
+| `local.start` ! | `{opponents: 0-3, skill: 1-3, worms: 1-8, mode, map, replace?, people?}` → `LocalStatus` | `people`: 1 to 4 names (`""`: none given), one for each team played from a phone, in the order of the team slots; left out: one person. `opponents` 0 only with two people or more; at most 4 teams together. The teams keep the names they have in the game: a person's name is in the match's rules only. `mode` `""`: the standard match; `map` `""`: one of the maps at random. At most 16 worms. `replace`: the `match` that runs now, which is ended first. |
+| `local.end` ! | `{match}` → `LocalStatus` | Ends that offline match. |
+
+`LocalStatus` is `{v: 1, state: "none"|"menu"|"lobby"|"match", match, ours, online, played, op: null | {name, seq, pending,
+error, detail}}`. The changing methods answer at once with `op.pending` true. A refusal carries `data.code`: `in_match`, `online`,
+`in_lobby`, `changed`, `busy`, `no_mentat`, `no_rules`, `bad_mode`, `bad_map`, `bad_request`. `op.error` `paused`: the match to
+end stands still (its pause menu is up) and runs on; the order to end it is dropped.
+
+The rules document is made by the PC, is for that one start and goes in front of the local draft, whether "use these rules"
+is on or off; neither is written, nor is the game's own set-up.
+
+### Weapon icons
+
+Game only. What the weapons panel of this machine shows, for the phone companion (docs/phone-protocol.md section 12).
+The pictures are read at run time from the player's `Data\Bundles\Bundl09.xom` and installed mods; none ships with
+Melange.
+
+| Method | Params → result | Notes |
+|---|---|---|
+| `weapons.icons` | `{}` → `{ready, weapons: [{id, name, icon?}]}` | The 58 catalog weapons by container name, and the clones live in this match. `icon` is the picture's hash: the first 16 bytes of the SHA-256 of its PNG, in hex. |
+| `weapons.icons` | `{want: [hash, …]}` (at most 16) → `{ready, icons: [{hash, png}]}` | `png`: base64 of a 64x64 PNG. A hash it does not hold is left out. |
+
+`ready` is false while the pictures are being read (about a second, on a thread of its own, from the first call):
+names come at once, `icon` follows. A weapon without a panel cell has no picture.
+
+A mod's `weaponText` names and `weaponIcons` pictures count only where the running match has made them live (every
+peer agrees), exactly as the panel does; outside a match the list is the game's own. A clone shows its own
+`panelIcon`, else its base's picture as the panel has it. A replacement's transparent parts show the game's picture
+beneath, as they do on the panel.
 
 ### Erg (the map editor)
 
@@ -483,7 +588,7 @@ at all.
 | `level.save` | `{project, patch}` → `{saved, warnings}` | validates the whole patch (`erg-patch/1` or `/2`) against its pinned base |
 | `level.export` | `{project, modId, name, version, mode: "install"\|"source", survivor?: bool, timeOfDay?, image?, melangeRange?}` → `{dir, files, restartRequired}` | see [erg.md](erg.md#export); `survivor` (default false) adds a [Survivor copy](erg.md#survivor-copies); `timeOfDay` and `image` are the level entry's ([spice.md](spice.md)); `melangeRange` is the pack's `melange.range` (default `>=0.2.0`, or `>=0.15.0` when the level uses `timeOfDay`, `image` or spawn areas) |
 | `level.build` | `{modId}` → files written | rebuilds a Source-form pack's map files against this install (what its `build.ps1` also does) |
-| `level.test` | `{project, tod?, cleanMods?, postfx?, teams?, slots?, scheme?}`, `{base, ...}` or `{level, ...}` → `{key, state, cleanRoom: {simMods, postfx}, baseline, packLevel, scheme, quickStart, teamWorms, plannedWorms, clamped, slots, spawns, spawnsDebug}` | builds into the Test workspace, arms a one-shot override, starts Quick Game itself when the game supports it; `level` (a registered pack level's key, as `levels.live` lists it) arms that installed level instead of a project or a game level, so its built files, mesh banks and pinned time of day load as from the menus; `scheme` (`{name, fields: {<field>: number or bool}}`) sets the match's game style: its `Name` and those plain fields are written into `GM.SchemeData` when the match VM is created, before the level's set-up reads them (a style's per-weapon table is not set), and `level.test.applied` answers `scheme: {name, applied, error}`; `teams` (`[{human?, worms?}]`, 2-4 teams) picks the Quick Game start: every team human (`QuickStartHvH`, `QuickStartHvHvH`, `QuickStartHvHvHvH`) or a human team then a computer team (`QuickStartHvC`, the default), each team with `worms` 1-8 (the Quick Game's own four when left out; handed to `teams::` (the rules document's worms per team: `teams::Plan`, the 7-8 worm set-up wrap, the restore), which writes `GM.GameInitData` when the match VM is created, before the level deals the worms; a sum over the cap (16, or 32 with `slots: 32`) is cut, the largest team dropping by one with ties to the highest team (8/8/8 plays 6/5/5), and the answer's `plannedWorms` and `clamped` say what plays; a Test's teams win over a frozen rules document's `teams` member, logged, never mixed); `slots` (Melange 0.20) is `16` (the default) or `32`: the worm cap of this Test, so four teams of 8 play (refused with a clear error on a machine that cannot hold 32 worms; offline and LocalNet); `spawns` is `"safe"` (the core spawn solver makes every spawn valid, docs/rules.md "Safe spawns") or `"engine"` (the game's own, the default); `spawnsDebug: {skipPass1: [slot, ...]}` (slots 0-15, or 0-31 with `slots: 32`; offline only, with `spawns: "safe"`, never part of a rules document) makes pass 1 leave those worm slots alone so the watchdog has to catch them; `tod` is `DAY`, `EVENING` or `NIGHT` for this Test only; `cleanMods: true` runs no sim mod in the Test match (only the level's chunk and script) and turns post-FX off unless `postfx: true`; `postfx: false` turns post-FX off alone; both last until the Test ends, fails or is disarmed (see [erg.md](erg.md#testing-your-map)); `base` (a game level, `Multi.<map>`, instead of `project`) plays that level with no Erg level, a vanilla baseline (`baseline: true`) |
+| `level.test` | `{project, tod?, cleanMods?, postfx?, teams?, slots?, scheme?}`, `{base, ...}` or `{level, ...}` → `{key, state, cleanRoom: {simMods, postfx}, baseline, packLevel, scheme, quickStart, teamWorms, plannedWorms, clamped, slots, spawns, spawnsDebug}` | builds into the Test workspace, arms a one-shot override, starts Quick Game itself when the game supports it; `level` (a registered pack level's key, as `levels.live` lists it) arms that installed level instead of a project or a game level, so its built files, mesh banks and pinned time of day load as from the menus; `scheme` (`{name, fields: {<field>: number or bool}}`) sets the match's game style: its `Name` and those plain fields are written into `GM.SchemeData` when the match VM is created, before the level's set-up reads them (a style's per-weapon table is not set), and `level.test.applied` answers `scheme: {name, applied, error}`; `teams` (`[{human?, worms?}]`, 2-8 teams; 5-8, Melange 0.21, must all be human: the four-player start with its teams again as teams 5-8, refused without the 8-team layer) picks the Quick Game start: every team human (`QuickStartHvH`, `QuickStartHvHvH`, `QuickStartHvHvHvH`) or a human team then a computer team (`QuickStartHvC`, the default), each team with `worms` 1-8 (the Quick Game's own four when left out; handed to `teams::` (the rules document's worms per team: `teams::Plan`, the 7-8 worm set-up wrap, the restore), which writes `GM.GameInitData` when the match VM is created, before the level deals the worms; a sum over the cap (16, or 32 with `slots: 32`) is cut, the largest team dropping by one with ties to the highest team (8/8/8 plays 6/5/5), and the answer's `plannedWorms` and `clamped` say what plays; a Test's teams win over a frozen rules document's `teams` member, logged, never mixed); `slots` (Melange 0.20) is `16` (the default) or `32`: the worm cap of this Test, so four teams of 8 play (refused with a clear error on a machine that cannot hold 32 worms; offline and LocalNet); `spawns` is `"safe"` (the core spawn solver makes every spawn valid, docs/rules.md "Safe spawns") or `"engine"` (the game's own, the default); `spawnsDebug: {skipPass1: [slot, ...]}` (slots 0-15, or 0-31 with `slots: 32`; offline only, with `spawns: "safe"`, never part of a rules document) makes pass 1 leave those worm slots alone so the watchdog has to catch them; `tod` is `DAY`, `EVENING` or `NIGHT` for this Test only; `cleanMods: true` runs no sim mod in the Test match (only the level's chunk and script) and turns post-FX off unless `postfx: true`; `postfx: false` turns post-FX off alone; both last until the Test ends, fails or is disarmed (see [erg.md](erg.md#testing-your-map)); `base` (a game level, `Multi.<map>`, instead of `project`) plays that level with no Erg level, a vanilla baseline (`baseline: true`) |
 | `level.test.cleanRoom` | `{}` → `{key, simMods, postfx, postfxOff}` | the clean room the last `level.test` asked for (`key` "" for none) and whether post-FX is off now; its presence says `level.test` takes `cleanMods` and `postfx` |
 | `level.test.explode` | `{detail, landRadius?, wormDamage?, wormRadius?, impulse?, impulseRadius?}` → `{queued, detail, tick}` | only while a Test the game started plays, offline: at the next sim tick, the game's own `lib_CreateExplosion` (the `Explosion` data container, then `Explosion.Construct`) at the level's detail `detail` (a knot; erg-mcp's `place_blast_points` adds `ERGBLAST_<n>` look-at knots); world units, `landRadius` default 60, the others 0 |
 | `level.test.quit` | `{}` → `{queued, key, tick}` | only while a Test plays, offline: `GameLogic.QuitGame` at the next sim tick, as the pause menu's Quit (it writes the game's save, as that does); `level.test` can start the Test again at the menu. (`GameLogic.GotoFrontEnd` crashed the game when tried) |
@@ -491,13 +596,15 @@ at all.
 | `level.test.roundTime` | `{hold: bool}` → `{held, pausesSent, tick}` | only while a Test plays, offline: `hold: true` pauses the round clock (`GameLogic.RoundTime.Pause`, the message the turn hold sends) at the next sim tick and again at every turn start until the Test ends, so the scheme's sudden death never comes; `hold: false` resumes it (`GameLogic.RoundTime.Resume`). The turn clock is not touched |
 | `level.test.lua` | `{code?}` → `{queued, seq, pending, runs: [{tick, ok, code, text}], tick}` | only while a Test plays, offline: engine Lua (1-8000 characters) run in the match VM at the next sim tick, for harness moves with no hook of their own (a team's inventory, an air strike on a detail: erg-mcp's `game_give_weapons`, `game_air_strike`); `runs` are the last eight with each one's result or error text, and with no `code` it only answers those |
 | `level.test.placeWorm` | `{worm, pos: [x, y, z], anchor?}`, `{worm, release: true}` or `{}` → `{queued, worm, tick}` / `{queued: false, last, tick}` | only while a Test plays, offline: at the next sim tick the worm in that slot (0 to 15, or 0 to 31 in a Test with `slots: 32`) stands at `pos` (world units, its feet), written as the worm anchor writes its pin (position set, velocity zeroed); `anchor` also anchors it there and `release` lets the anchor go. A resting worm does not fall by itself, so give the ground's own height (erg-mcp's `game_park_worm` reads it with `level.test.landRay`). `last` says what the previous move did |
+| `level.test.selectWeapon` ! | `{weapon}` → `{queued, weapon, name, tick}` | only while a Test plays, offline: the active worm takes a weapon (an id, 1-29 or 34-43, or a name) at the next sim tick, as a pick in the panel |
+| `level.test.landRay` | `{segments: [[x0, y0, z0, x1, y1, z1], ...]}` | 1-64 segments in world units against the land, by the game's own ray: for each whether it hit, where and the normal; `-32001` without a match |
 | `level.test.fireFactory` | `{count?}` → `{queued, count, tick}` | only while a Test plays, offline: at the next sim tick the level's mine factory fires as at a turn start (its idle countdown set to 0 and its own `StartMineFactory` called); `count` 1-10 fires that many whatever its target (the target is raised for that call alone). Whether it started, what it found (mines in the level, the target) and, once the mines rest, each mine's spawn and rest are in `level.test.probe` |
 | `level.test.dropMines` | `{points, vel?}` → `{queued, count, tick}` | only while a Test plays, offline: at the next sim tick a mine is made at each point (`points`: 1-64 [x, y, z], world units), moving at `vel` ([x, y, z] world units per ms, default the mine factory's own (0, -0.3, 0)), by the game's own mine maker as the factory makes its mines. erg-mcp's `game_mine_drop` uses it to find the ground a mine lands on and the ground it falls through |
 | `level.test.probe` | `{}` → `{probe: {key, playing, turn, tick, spawns, deaths, explosionsSeen, explosions}, factory: {fires, following, trigger}, spawnsReport}` | the Test probe of the Test playing (or the last one): every worm at the first turn (`slot`, `team`, `posInTeam`, `name`, `pos` in map units, `posWorld`), each death (`turn`, `tick`, `pos`, `cause`: `drown`, `mine`, `oildrum`, `crate`, `weapon`, `minefactory`, `worm`, `fall` or `unknown`, `evidence`, the water, the `source` explosion, `hits`, `falls`, `healthSteps`), the last 64 explosions (epicentre, worm damage and radius, `source` and its entity, the worm whose turn it was and its weapon); the mine factory's last 8 fires (each mine's `spawn` and `rest`, map units) and the last `level.test.fireFactory` (`trigger`); `spawnsReport` is the safe-spawn solver's report (the `spawns.report` object; `null` when no match ran it this session) and `spawnsArmed` says whether the match playing now runs the solver (without it the report is an earlier match's). The same records go to the session log (`levels/test.spawns`, `levels/test.death`, `levels/factory.fired`) |
 | `level.test.applied` | `{}` → `{key, tod: {asked, applied, why}}` | what the last Test that started applied of its time of day: `asked` (`""` when none was, so the frontend's loads: Quick Game's `DAY`), `applied` (the frontend's value cleared, so the Test build's `Databank.TimeOfDay` loaded) or `why` it fell back |
 | `render.camera` | `{pos, target, up?, fov?, frames?, when?}` or `{clear: true}` → `{set, frame, frames, phase}` / `{set: false, pending: true, phase}` / `{cleared, frame}` | the render-only camera override (`wum.render.cameraOverride`'s) owned by Oasis, world units; `frames` 1-600 (default 30); `-32002` while a mod's override is in effect, `-32001` with no match drawing; `when: "play"` holds the pose while the turn's intro (or the gap between turns) is on and sets it when the turn plays (`pending` until then, dropped after 120 s or at the match's end) |
 | `render.shot` | `{name, width?, clean?, minFrame?, requirePlay?, afterCamera?}` → `{ready, path, width, height, bytes, frame, clean, cameraOverride}` or `{ready: false, frame, readyAt}` | the back buffer at the Frame event (the game's frame, HUD and post-FX; not the screen stage or the overlay) as `Documents\Melange\shots\<name>.png`, scaled down to `width`; `clean` hides the mods' `wum.draw` primitives for a few frames and answers `ready: false` until a frame drawn without them can be read, as does `minFrame` (a frame from `render.camera`'s answer); call again; `requirePlay` answers not ready (`waiting`, `phase`) until the turn plays, `afterCamera` until the override (set, or pending) has been drawn that many frames; every shot answers `phase` and `readyIntro` |
-| `render.fireShot` | `{pos, target, fov?, name, delayMs?, max?, holdFrames?}`, `{clear: true}` or `{}` → `{armed, name, delayMs, taken, max, paths, fires, lastError?}` | a pinned camera for the level's mine factory: each fire (PlaceMines) sets it `delayMs` (default 500) after the fire, reads the frame `holdFrames` later (default 2) into `Documents\Melange\shots\<name>_<n>.png` and gives the camera back, for up to `max` fires (default 4); `{}` answers the state; `perFire` (1-12, default 1) shots a fire `everyMs` apart (50-5000, default 250); `track` (world units, 0 off) moves each shot's eye onto the fire's first mine (levels::factory::LastFlight: its start, its upward speed and the gravity), that far from it on the pose's bearing and a third of that over it; `max` is 1-512 (this branch) |
+| `render.fireShot` | `{pos, target, fov?, name, delayMs?, max?, holdFrames?}`, `{clear: true}` or `{}` → `{armed, name, delayMs, taken, max, paths, fires, lastError?}` | a pinned camera for the level's mine factory: each fire (PlaceMines) sets it `delayMs` (default 500) after the fire, reads the frame `holdFrames` later (default 2) into `Documents\Melange\shots\<name>_<n>.png` and gives the camera back, for up to `max` fires (default 4); `{}` answers the state; `perFire` (1-12, default 1) shots a fire `everyMs` apart (50-5000, default 250); `track` (world units, 0 off) moves each shot's eye onto the fire's first mine (levels::factory::LastFlight: its start, its upward speed and the gravity), that far from it on the pose's bearing and a third of that over it; `max` is 1-512 |
 | `input.drive` | `{hold: [names], ms?, replace?}`, `{release: true}` or `{}` → `{held: [{input, posted, msLeft}], posts, lastError?}` | offline matches only (the Controls module): holds the game's own inputs (`Input.FireUtil`, the selected utility's fire: held, a jetpack's thrust; `Input.Fire.Second`, `TurnLeft`, `TurnRight`, `Jetpack.Forward`, `Jetpack.Back`, `Jetpack.Left`, `Jetpack.Right`, `Fuse` and `Bounce` since Melange 0.15; `Input.MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `Jump`, `JumpBack`, `Fire`, `AimUp`, `AimDown`; `Input.` may be left out; and, by their own names, what the keys post while a girder is held or a camera is flown by hand: `Girder.Move.Forward`, `Girder.Move.Backward`, `Girder.Move.Left`, `Girder.Move.Right`, `Girder.Raise`, `Girder.Lower`, `Girder.Place` and `Girder.Cancel` (a press with no release), `Camera.Forward`, `Camera.Back`, `Camera.Left`, `Camera.Right`, `Camera.RotateLeft`, `Camera.RotateRight`, `Camera.RotateUp`, `Camera.RotateDown`, `Camera.ZoomIn` and `Camera.ZoomOut`) for `ms` (1-5000, default 250), posted from the input service's tick as their keys post them (`<name>Pressed`, then `<name>Released` at the deadline), so the window's focus does not matter; `replace` releases every held input not in the list |
 | `levels.live` | `{modId, on}` → `{ok, reason}` | enables or disables a maps-only pack without a restart: game only, at the main menu, offline (see [erg.md](erg.md#live-packs)) |
 | `level.themes` | `{}` → themes, times of day, material files | from the install's own `Data\Themes` |

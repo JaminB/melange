@@ -48,6 +48,7 @@ const Site kExtra[] = {
                   0x00, 0x00, 0x00, 0x00, 0x51, 0x56, 0xc7}},
     {kClearDataBank, {0xa1, 0xe0, 0x26, 0x96, 0x00, 0x85, 0xc0, 0x74, 0x05, 0x83, 0xc0, 0x14}},
     {kPoolRebuild, {0x55, 0x8b, 0xec, 0x81, 0xec, 0x20, 0x01, 0x00, 0x00, 0x53, 0x56, 0x8b, 0xf1}},
+    {kIdleReset, {0x56, 0x8b, 0xf1, 0x83, 0xbe, 0x38, 0x01, 0x00, 0x00, 0x07, 0x75, 0x1d, 0xa1, 0x30, 0xd0, 0x96, 0x00}},
 };
 
 // Where FlowControlService::Update reads the fields ReadFrontend reports: the global, the state switch, the idle
@@ -224,6 +225,15 @@ bool RawClearDataBank(uint32_t section) {
 bool RawRebuild(uintptr_t ms) {
     __try {
         reinterpret_cast<void(__thiscall*)(uintptr_t)>(kPoolRebuild)(ms);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool RawIdleReset(uintptr_t fcs) {
+    __try {
+        reinterpret_cast<void(__thiscall*)(uintptr_t)>(kIdleReset)(fcs);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -498,6 +508,12 @@ FrontendState ReadFrontend() {
     f.attractRunning = (b160 & 1) != 0;
     f.valid = true;
     return f;
+}
+
+bool ResetIdle() {
+    if (!FcsOk() || !ExtraOk(kIdleReset)) return false;
+    const uintptr_t fcs = Rd<uintptr_t>(kFrontendControl);
+    return fcs && RawIdleReset(fcs);   // (does nothing outside the menus)
 }
 
 bool Loading() { return g_loadingSinceMs.load() != 0; }

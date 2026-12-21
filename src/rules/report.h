@@ -18,12 +18,14 @@ struct Change {
     std::string path;    // "mode", "scheme.TurnTime", "weapons.Bazooka.ammo", "teams.worms.2", "teams.spawns", "mods.sandtide.teamClockMs"
     std::string key;     // the game style field, the weapon entry or the setting key ("mode" for the mode)
     std::string mod;     // setting: the mod id
-    std::string field;   // weapon: "ammo", "crate" or "delay"
+    std::string field;   // weapon: "ammo", "crate" or "delay"; teams.ai.N / takeover: the field
     std::string from, to;
 };
 
 // The changes from resolved document `a` to resolved document `b` (JSON text of the resolved form). Order: the mode, the
-// game style fields in catalog order, the weapons in catalog order (ammo, crate, delay), the teams (worms.1..4, spawns; an absent member reads as spawns "engine" and worms ""), then the mods' settings by mod
+// game style fields in catalog order, the weapons in catalog order (ammo, crate, delay), the teams (worms.1..4, spawns, slots;
+// an absent member reads as spawns "engine" and worms ""; Melange 0.21: max, sides.N, ai.N.<field> with field = name,
+// level, persona, worms, side, owner, seed, brain, then takeover.on / level / afkTurns), then the mods' settings by mod
 // id and key. False (with `why`) when a text is not a JSON object.
 bool DiffResolved(std::string_view a, std::string_view b, std::vector<Change>* out, std::string* why);
 

@@ -157,6 +157,7 @@ struct Move {                  // one placement write (pass 1, 1b or the watchdo
     uint8_t why = 0;           // codes (watchdog: 1 drowning, 2 under water, 4 fell)
 };
 
+constexpr int kBoxTeams = 4;   // a level has spawn boxes for teams 0..3; teams 4..7 (Melange 0.21) have the whole map
 struct Report {
     bool ran = false;
     int pass1At = 0;           // 1: inside the mines wrap, 2: at HkInit's post-call (fallback)
@@ -164,8 +165,8 @@ struct Report {
     World world;
     uint32_t gridCells = 0, knots = 0, l4Surfaces = 0;
     bool box = false, hazardReader = false;
-    bool hasBox[4] = {};
-    Box boxes[4];               // the teams' RAND SPAWN VOLUME (where hasBox)
+    bool hasBox[kBoxTeams] = {};
+    Box boxes[kBoxTeams];       // the teams' RAND SPAWN VOLUME (where hasBox)
     uint32_t hazards1b = 0;
     WormOut worms[kMaxWorms];
     int active = 0, kept = 0, moved = 0, unsolved = 0;

@@ -1,7 +1,19 @@
+import { Picture } from "../../shell/Art";
 import { useState } from "preact/hooks";
 import { errorText } from "../../sdk/hooks";
 import { StepHeading } from "../components/StepHeading";
 import type { WizardProps } from "./types";
+
+// Fourteen pieces in the theme's colours, each with its own direction, spin and delay.
+const COLOURS = ["#ff7a1a", "#ffd92e", "#5fd038", "#35a7ff", "#ef3e46", "#2f7fe8"];
+const CONFETTI = Array.from({ length: 14 }, (_, i) => {
+  const a = -Math.PI / 2 + ((i - 6.5) / 6.5) * 1.25;
+  const d = 70 + ((i * 37) % 50);
+  return {
+    "--dx": `${Math.round(Math.cos(a) * d * 1.6)}px`, "--dy": `${Math.round(Math.sin(a) * d)}px`, "--spin": `${(i % 2 ? 1 : -1) * (200 + i * 30)}deg`,
+    background: COLOURS[i % COLOURS.length], animationDelay: `${(i % 4) * 40}ms`,
+  } as Record<string, string>;
+});
 
 export function Ready({ client, state, dispatch, onFinish }: WizardProps) {
   const [busy, setBusy] = useState<"launch" | "open">();
@@ -30,6 +42,11 @@ export function Ready({ client, state, dispatch, onFinish }: WizardProps) {
       <div class="lw-body">
         <StepHeading>You're all set</StepHeading>
         <p>Melange is installed in <span class="mono">{path}</span>.{line ? ` ${line}` : ""}</p>
+        <div class="lw-ready-art">
+          {/* A small burst, once; with reduced motion the pieces are not drawn at all (launcher.css). */}
+          <div class="lw-confetti" aria-hidden="true">{CONFETTI.map((c, i) => <i key={i} style={c} />)}</div>
+          <Picture kind="party" word={"ALL\nSET!"} size={120} />
+        </div>
         <div class="lw-ready-check">
           <label><input type="checkbox" checked={state.shortcuts.startMenu}
                          onChange={(e) => dispatch({ type: "shortcut", which: "startMenu", value: (e.currentTarget as HTMLInputElement).checked })} /> Add a Start menu shortcut to Melange</label>

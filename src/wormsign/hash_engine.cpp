@@ -6,6 +6,8 @@
 
 #include "core/mem.h"
 #include "game/state/gamestate_internal.h"
+#include "teams/apply.h"
+#include "teams/t8/t8.h"
 #include "teams/w32/w32.h"
 #include "wormsign/detail.h"
 
@@ -16,7 +18,8 @@ constexpr uintptr_t kRngLogicAddr = 0x96d034, kRng2Addr = 0x96d040;
 constexpr uintptr_t kGetInt = 0x50b790;  // cdecl(const char** name, int* out)
 // The worm handle table grows in place to 32 entries (0x95b4e8 on) in a 32-slot match (Melange 0.20): HashWorms reads
 // teams::w32::Slots() of them, so a 16-slot match hashes exactly the bytes of 0.19 (kEngineHashVersion stays 1).
-constexpr uintptr_t kWormHandles = 0x95b4a8, kWormVt = 0x8747d4, kTeamHandles = 0x95b528, kTeamVt = 0x874e40;
+constexpr uintptr_t kWormHandles = 0x95b4a8, kWormVt = 0x8747d4, kTeamVt = 0x874e40;
+int g_teams = teams::t8::kVanillaTeams;   // the teams this session's hash covers (BeginEngine)
 constexpr uintptr_t kQueueBytesMax = 8 * 4096;
 // CameraManagerService* (null outside a match); +0x28c m_uLogicalCamera, +0x2a0/+0x2a4 the Camera* vector's
 // begin/end, as GetLogicalViewMatrix 0x562730 and the pos/target/up getters 0x547600/0x547640/0x547680 read them.
@@ -147,6 +150,13 @@ void HashTasks(uint64_t& ht, uint64_t& hp, const PoppedTask& popped, detail::Det
 }
 }  // namespace
 
+void BeginEngine() {
+    const int n = teams::Current().n;
+    g_teams = teams::t8::Mode() == teams::t8::kMaxTeams && n > teams::t8::kVanillaTeams ? n : teams::t8::kVanillaTeams;
+}
+
+uint32_t EngineHashVersion() { return g_teams > teams::t8::kVanillaTeams ? kEngineHashVersion8 : kEngineHashVersion; }
+
 void ComputeEngine(uint32_t t, TickHash* out, const PoppedTask& popped, detail::DetailRec* rec) {
     out->tick = t / kTickMs;
     out->rngLogic = Rd<uint32_t>(kRngLogicAddr);
@@ -167,16 +177,9 @@ void ComputeEngine(uint32_t t, TickHash* out, const PoppedTask& popped, detail::
     out->c[kTasks] = ht;
     out->c[kProjectiles] = hp;
 
-    uint64_t hteam = kFnvBasis;
-    for (int i = 0; i < 4; ++i) {
-        const uintptr_t c = gamestate::detail::Container(kTeamHandles, i, kTeamVt);
-        if (!c) continue;
-        const uint8_t active = Rd<uint8_t>(c + 0x68);
-        const uint32_t score = Rd<uint32_t>(c + 0x48);
-        hteam = FnvV(score, FnvV(active, FnvV(i, hteam)));
-        if (rec) rec->teams[i] = {static_cast<uint8_t>(i), active, score};
-    }
-    out->c[kTeams] = hteam;
+    int entries = 0;
+    const uintptr_t table = teams::t8::TeamTable(&entries);
+    out->c[kTeams] = HashTeams(table, kTeamVt, g_teams < entries ? g_teams : entries, rec);
 
     uint64_t all = kFnvBasis;
     for (int i = 0; i < kEngineComps; ++i) all = FnvV(out->c[i], all);

@@ -15,6 +15,8 @@
 #include "launcher/app.h"
 #include "launcher/autobuild.h"
 #include "launcher/mcp/main_mcp.h"
+#include "launcher/phone/control.h"
+#include "launcher/phone/main_phone.h"
 #include "launcher/rpc.h"
 #include "launcher/store_host.h"
 #include "launcher/update_host.h"
@@ -100,6 +102,10 @@ void DeleteAfterExit(const std::vector<std::wstring>& paths) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+    // Windows' own DLLs come from System32 only: this exe lies in the game folder, which the player can usually write
+    // to, and some of what it does runs as administrator. The linker's /DEPENDENTLOADFLAG does the same for the DLLs
+    // loaded before this line. Melange.exe has no DLL of its own (WebView2's are loaded by full path).
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     L::app::Options opts;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -110,6 +116,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (melange::launcher::mcp::IsMcpCommand(args)) {
         if (argv) LocalFree(argv);
         return melange::launcher::mcp::Main(args);
+    }
+    // --phone: the phone companion's background helper. Like --mcp, none of the app around it (and it may run while the
+    // window does).
+    // --phone-capture: the helper's video process. --phone-firewall: the one elevated step, adding or removing its rule.
+    if (const int rc = L::phone::SubCommand(args); rc >= 0) {
+        if (argv) LocalFree(argv);
+        return rc;
+    }
+    if (L::phone::IsPhoneCommand(args)) {
+        if (argv) LocalFree(argv);
+        return L::phone::Main(args);
     }
     // A downloaded Melange.exe started by the old one to install itself: no window, no server.
     if (L::updater::IsApplyCommand(args)) {
@@ -187,11 +204,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     L::rpc::InstallDisplay();
     L::rpc::InstallLaa();
     L::rpc::InstallAi();
+    L::rpc::InstallPhone();
     L::storehost::Install();
     L::updatehost::Install();
     L::autobuild::Install();
     L::updatehost::Start(!opts.serve);   // --serve is for tests: no automatic look at GitHub
     L::app::StartChannel();
+    // A paired phone needs nothing started by hand: not even after an update stopped the helper.
+    if (!opts.serve) L::phone::EnsureRunning(L::app::GameDir());
 
     oc::Config cfg;
     if (!oc::Start(cfg, melange::oasis::providers::MakeAuth(), files.get())) {
@@ -211,6 +231,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     } else {
         rc = L::window::Run(inst, url, oc::Port());
     }
+    if (!opts.serve) L::phone::CloseUnpaired();
     melange::store::Shutdown();
     oc::Stop();
     LOG_INFO("[launcher] exit %d", rc);

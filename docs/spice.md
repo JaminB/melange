@@ -35,7 +35,7 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `permissions.filesystem` | `none` (default), `own-folder` (read) or `own-folder-write`, for Melange-mediated file helpers. Never raw Lua `io`. |
 | `permissions.network` | Reserved. Accepted and ignored (with a log warning); the Store rejects `true`. Network access is the top-level [`network`](#network-public-data-sources) block. |
 | `network` | Melange 0.18.0: `{"sources": [...]}`, the registry sources a `client-only` mod fetches public data from through `wum.net`. The player consents per mod first. See [`network`](#network-public-data-sources). |
-| `permissions.rules` | Melange 0.18: `none` (default) or `edit`. `edit` lets the mod's Lua change the host's rules draft (`wum.rules.setDraft`), only while it hosts or plays offline. Shown on the Mods page. See [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). |
+| `permissions.rules` | Melange 0.18: `none` (default) or `edit`. `edit` lets the mod's Lua change the host's rules draft (`wum.rules.setDraft`), only while it hosts or plays offline, and, from Melange 0.21, start a local match with it (`wum.rules.start`). Shown on the Mods page. See [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). |
 | `permissions.modSettings` | Melange 0.18: `true` lets the mod read and change other mods' **player** settings (`wum.config.getFor/setFor`). Shown on the Mods page. |
 | `entry.client` | Path, relative to the mod folder, loaded into the always-on Sandbox VM (Lua 5.4). |
 | `entry.sim` | Path registered into the match's Lua VM at match start (Lua 5.0 dialect, float numbers). Requires `kind: "content"`. |
@@ -53,7 +53,9 @@ after its folder — every M1-era `Mods\` folder keeps working unchanged.
 | `mcp` | Melange 0.18: `{tools, instructions?}`, the mod's AI/MCP tools, client mods. `tools` is a `melange-mcp-tools-1` file, `instructions` a Markdown guide for the model (at most 4 KB). Both are relative paths. See [mcp.md](mcp.md). |
 | `graphics` | Client-side rendering requests, honoured for any mod kind: `anisotropy`, `trilinearFilter`, `lodBias` (texture clarity), `shadowMapSize`, and `textureTags`, a texture-tag table for the mod's GLSL replacements (a relative path to a `.json` file, no `..`) — see [Graphics layer](developer-guide.md#texture-tags) and [`graphics.textureTags`](#graphicstexturetags-texture-tags). |
 | `modes`, `matchSettings` | Melange 0.18: game modes for the Rules, and host-decided match settings; see [`modes` and `matchSettings`](#modes-and-matchsettings-game-modes-and-match-settings). Melange 0.17 and older ignore both. |
+| `aiCatalog` | Melange 0.21: the AI levels and personas a brain mod plays (the rules document's `teams.ai`); see [`aiCatalog`](#aicatalog-ai-levels-and-personas-melange-021). Melange 0.20 and older ignore it. |
 | `defaultEnabled` | Honoured only the first time Thumper ever sees this mod id (default `true`). The shipped samples set it to `false`. |
+| `ai` | Melange 0.21: hints for computer players about the mod's weapons, mechanics and levels. Optional; a bad block is dropped with a warning and never fails the mod. See [`ai`](#ai-hints-for-computer-players). |
 
 | Before: `unsafe` mod switched on | After: the consent modal |
 |---|---|
@@ -277,6 +279,44 @@ A mod takes part in two ways, both ignored by Melange 0.17 and older (Thumper th
 - The sim reads the resolved values with `wum.sim.setting(key)`; guard it on older Melange:
   `local v = wum.sim.setting and wum.sim.setting("teamClockMs") or 180000`.
 
+## `aiCatalog`: AI levels and personas (Melange 0.21)
+
+A **brain mod** plays the AI teams of a rules document's roster ([rules.md "AI teams"](rules.md#ai-teams)). Core has no
+brain of its own: any enabled mod with an `aiCatalog` is one, and a roster entry names it with `brain` (default
+`"mentat"`). The catalogue lists the levels it plays and its personas; the rules document's `ai[i].level` and
+`ai[i].persona` must be among them, and core reads the persona's speech bank and cosmetics when it creates the team.
+Melange 0.20 and older ignore the key, so a manifest can carry it and still load there.
+
+```json
+"aiCatalog": {
+  "levels": [
+    {"level": 1, "label": "CPU 1"}, {"level": 2, "label": "CPU 2"}, {"level": 3, "label": "CPU 3"},
+    {"level": 4, "label": "CPU 4"}, {"level": 5, "label": "CPU 5"}, {"level": 6, "label": "God"}
+  ],
+  "personas": [
+    {"id": "fremen", "label": "Fremen", "speech": "<a game speech bank>",
+     "names": {"teams": ["House Varkesh"], "worms": ["Oskel", "Tavrin"]},
+     "cosmetics": {"grave": "<asset>", "hat": "<asset>"}},
+    {"id": "neutral", "label": "Neutral", "hidden": true}
+  ]
+}
+```
+
+| Key | Rule |
+|---|---|
+| `levels` | 1 to 6 entries, `{level, label}`: `level` 1-6 (1-5 mirror the stock CPU1..CPU5, 6 is God), in ascending order, each once; `label` 1-40 characters. |
+| `personas` | 1 to 32 entries. |
+| `personas[i].id` | 1-32 characters of `a-z`, `0-9` and `-`, starting with a letter; unique. The rules document names it in `ai[i].persona`. |
+| `personas[i].label` | 1-40 characters, for a UI. Dune faction terms are fine as labels. |
+| `personas[i].speech` | Optional: the game speech bank the team uses (`Ti_Speech`), 1-64 characters. |
+| `personas[i].names` | Optional `{teams, worms}`: name pools of at most 64 names each, 1-31 bytes, no duplicates. **Invented names only**: never a Dune character's or house's name. |
+| `personas[i].cosmetics` | Optional: the team's look, `{grave, flag, hat, glasses, tash, gloves}` (any subset), each an asset name of 1-64 characters. |
+| `personas[i].hidden` | Optional bool: not offered in a UI (a test persona); still valid in a document. |
+
+Any other key, or a value that breaks a rule, is a load error with its path (`aiCatalog.personas[0].id`). Only an
+**enabled** mod's catalogue is in the registry (`wum.rules.registry().ai`); the brain mod's version goes into a roster
+document's `deps`, so every machine must run the same version (`err:ai_unavailable` otherwise).
+
 ## `music`: sudden-death music
 
 Replaces the music that plays when sudden death starts with MP3s from the mod. Allowed for a `kind: "client-only"`
@@ -464,6 +504,81 @@ risk, whether it needs a key or a contact, its rate, size cap, terms and attribu
 `src/netfeed/sources.json` by `python scripts/gen_net_sources.py`. A plugin published in the Store lists the same ids,
 and the Store repeats them as `versions[].network`: the Store page shows "Fetches public data from: ..." in the
 install confirm and a `[network]` badge, and the Mods page shows the badge for any installed mod that declares sources.
+
+## `ai`: hints for computer players
+
+Melange 0.21. An AI plugin (Mentat) reads most of what it needs about a weapon from the weapon's own fields after the
+match starts (aim class, power, fuse, damage, bomblets; see [The AI contract](weapons.md#the-ai-contract)). The `ai`
+block covers what those numbers cannot say: a scripted weapon, a once-per-match effect, a mode's hazard. It is static
+data, versioned with the plugin.
+
+```json
+"ai": {
+  "version": 1,
+  "weapons": {
+    "kWeaponGraveSpade": {
+      "roles": ["melee", "dig", "execute"],
+      "fire": "tap",
+      "strike": {"when": "worm-in-reach", "reach": 20},
+      "dig": {"reachMin": 36, "reachMax": 84, "radius": 22, "strokeTicks": 18, "endsTurn": false},
+      "once": {"per": "team", "effect": "kill", "note": "kindjal.execUsed"},
+      "value": {"kill": 1.0, "dig": 0.1}
+    },
+    "kWeaponAcidFlask":   {"extraBursts": [[40, 0, 0], [-40, 0, 0]], "poison": true, "fuse": "impact"},
+    "kWeaponSheep":       {"fire": "press-again", "note": "Buddy Bomb: fire again detonates"}
+  },
+  "mechanics": [
+    {"id": "sandtide.line", "mode": "sandtide/sandworms", "kind": "zone", "avoid": "below", "note": "sandtide.line"},
+    {"id": "sandtide.clock", "mode": "sandtide/sandworms", "kind": "team-clock", "note": "sandtide.clock",
+     "advice": "decide fast; turn time costs the team clock"}
+  ],
+  "levels": {"caldera": {"hazards": [{"kind": "mine-factory", "note": "foldspace.minefactory"}]}}
+}
+```
+
+**Version 1.** `version` must be `1`. Top-level keys:
+
+| Key | Shape |
+|---|---|
+| `weapons` | An object of at most 128 entries, keyed by weapon container name (`kWeaponBazooka`, a clone's `kWeapon...` name; `^[A-Za-z][A-Za-z0-9_]{0,63}$`). A plugin may describe vanilla weapons it changes as well as its own clones. |
+| `mechanics` | An array of at most 32 objects. `id` (`"<mod>.<name>"`, unique) and `kind` (a token) are required; `mode` (a mode id), `note` (a note name), `advice` (text) are checked; any other key is free data (below). |
+| `levels` | An object of at most 64 entries keyed by level slug. Each may have `hazards`: an array of at most 32 objects with a required `kind` and an optional `note`; other keys are free data. |
+
+A weapon entry may have:
+
+| Key | Shape | Meaning |
+|---|---|---|
+| `roles` | 1-8 unique tokens | What the weapon is for: `melee`, `dig`, `execute`, `area`, `utility`, `movement`, ... (open set; AIs ignore roles they do not know). |
+| `fire` | `tap`, `charge`, `charge-auto`, `hold`, `press-again` | How it is fired: a press; a charged release; a charge that fires itself at full power; held while it acts; fired again to trigger (Buddy Bomb). |
+| `strike` | `{when, reach?}` | When a melee strike lands: a condition token (`worm-in-reach`) and the reach in world units. |
+| `dig` | `{reachMin?, reachMax?, radius?, strokeTicks?, endsTurn?}` | A digging stroke: distances and radius in world units, the stroke's length in ticks, whether digging ends the turn. |
+| `once` | `{per, effect, note?}` | A once-only effect: `per` is `team`, `worm` or `match`; `effect` a token (`kill`); `note` the note that says who has used it. |
+| `value` | 1-16 `token: 0..100` | Relative worth of each effect, for the AI's scoring. |
+| `extraBursts` | 1-16 `[x, y, z]` | Explosions the weapon's script adds, as offsets from the main one. |
+| `poison` | boolean | It poisons. |
+| `fuse` | `impact`, `timed`, `adjustable`, `none`, or 0-60000 ms | Its fuse when the container's fields do not tell. |
+| `note` | text, 1-200 bytes | A free-text remark for a person or an AI. |
+
+Tokens are 1-32 of `a-z`, `0-9` and `-`, starting with a letter. Distances are 0 to 10000. A **note name** is
+`"<mod>.<key>"`: the note `<mod>`'s sim publishes with `wum.sim.note(key, value)` (see
+[lua-api.md](lua-api.md#wumsimnote)). **Free data** (other keys of a mechanic, a level, a hazard) is any JSON except
+`null`, nested at most 4 deep, at most 32 entries per object or array, strings at most 200 bytes. Every string must be
+UTF-8. The whole block, in the canonical form below, is at most 32 KB.
+
+**Errors never fail the mod.** A block that breaks any rule above is dropped as a whole, with a warning in
+`Melange.log` (`[spice] <id>: the ai block is dropped: ai.weapons.kWeaponX.fire: must be one of ...`); the mod loads
+as if it had no block. A key this version does not know (at the top level or in a weapon entry) is ignored with a
+warning and the rest is kept, so a block written for a later version still gives what this build understands.
+
+**Reading it.** What is kept is stored as canonical JSON (members sorted by key, no whitespace). Client mods read it as
+`wum.rules.registry().mods[i].ai` (a fresh table per call, `nil` when the mod has none); sim mods read a content mod's
+block with `wum.sim.hints(mod)` (see [lua-api.md](lua-api.md#wumsimhints)).
+
+**Hashing.** `spice.json` is inside a content mod's content hash byte for byte, so the block is too: two players with
+different hints for the same weapon do not match. A manifest without an `ai` block hashes exactly as before, so adding
+this feature changes no released plugin's hash and Melange 0.20 players still match.
+
+The Store schema is [`spice-1.schema.json`](spice-1.schema.json) (`ai`).
 
 ## Resolution
 

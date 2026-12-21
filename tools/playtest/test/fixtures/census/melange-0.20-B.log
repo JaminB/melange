@@ -1,0 +1,145 @@
+13:54:03.500 [+   0.000] [30080] INFO  Melange 0.20.0 starting (pid 19948)
+13:54:03.500 [+   0.000] [30080] INFO  game dir : C:\Users\user\Desktop\WUMFix\testenv\B
+13:54:03.506 [+   0.000] [30080] INFO  core: frame hook installed (gdi32!SwapBuffers)
+13:54:03.508 [+   0.000] [30080] INFO  module Diagnostics      installed  - crash dumps, hang watchdog, Ctrl+Shift+F12 snapshot
+13:54:03.522 [+   0.016] [30080] INFO  module Logging          installed  - structured JSONL event log, adapters and overlay viewer
+13:54:03.523 [+   0.016] [30080] INFO  module TestIso          installed  - Test only: per-instance replays folder and Oasis URL file, so parallel test instances do not share Documents.
+13:54:03.523 [+   0.016] [30080] WARN  LocalNet: ENABLED - Steam lobbies and P2P are emulated over 127.0.0.1:47700-47707; online play with real Steam users is not possible while this is on
+13:54:03.523 [+   0.016] [30080] INFO  module LocalNet         installed  - TESTING: Steam lobby/P2P over localhost UDP so several instances on one PC can play each other
+13:54:03.535 [+   0.032] [30080] WARN  [savesandbox] ENABLED - Steam remote storage (SaveGame.xom) is read from and written to C:\Users\user\Desktop\WUMFix\testenv\B\Melange\save; the real Steam save is never written (seed 1)
+13:54:03.535 [+   0.032] [30080] INFO  module SaveSandbox      installed  - TESTING: this instance's Steam remote storage (SaveGame.xom) lives in [SaveSandbox] Dir, not in the real Steam save
+13:54:03.535 [+   0.032] [30080] INFO  module SteamTrace       installed  - logs Steam lobby / P2P / callback activity
+13:54:03.536 [+   0.032] [30080] INFO  module NetTrace         installed  - logs raw Winsock socket/bind/connect/sendto/DNS calls
+13:54:03.536 [+   0.032] [30080] INFO  module EngineLog        installed  - mirrors the engine's XOM log into Melange.log
+13:54:03.538 [+   0.032] [30080] INFO  module NetSession       installed  - match lifecycle tracing + back-to-back match state repair
+13:54:03.539 [+   0.032] [30080] INFO  module NetTransport     installed  - fixes lost-packet recovery in the game's P2P reliability layer
+13:54:03.539 [+   0.032] [30080] INFO  [bus] hooks installed: Post 0x6910e4, Deliver 0x68cb82 (DumpRegistry=0)
+13:54:03.539 [+   0.032] [30080] INFO  module EventBus         installed  - engine message bus: Post/Deliver hooks, subscribers, names
+13:54:03.540 [+   0.032] [30080] INFO  module Fixes            installed  - guards for crashes in the unmodified game
+13:54:03.540 [+   0.032] [30080] INFO  module Automation       installed  - test automation: run unfocused + input injection from automation.txt
+13:54:03.545 [+   0.047] [30080] INFO  module Secrets          installed  - secret ini values (DPAPI), log redaction, the secure-entry modal
+13:54:03.545 [+   0.047] [30080] INFO  [overlay] installed, hidden (ToggleKey=GRAVE PassthroughKey=Shift+GRAVE Demo=0 VerifyState=0)
+13:54:03.545 [+   0.047] [30080] INFO  module Overlay          installed  - ImGui overlay (hidden until the toggle key), panels, input capture
+13:54:03.582 [+   0.079] [30080] INFO  module Thumper          installed  - mod manager: spice.json manifests, load order, Mods page
+13:54:03.582 [+   0.079] [30080] INFO  module Mirage           installed  - graphics layer scaffold: renderer access, scene stages, mod folders
+13:54:03.584 [+   0.079] [30080] INFO  [mirage] GL hub installed for MirageTrace: exe OPENGL32 imports=90, cgGL OPENGL32 imports=71
+13:54:03.584 [+   0.079] [30080] INFO  module MirageTrace      installed  - GL trace, stats panel, frame capture, texture dumper, GPU report
+13:54:03.585 [+   0.079] [30080] INFO  module MirageShaders    installed  - shader overrides, hot reload, GLSL replacement, FXAA fix
+13:54:03.585 [+   0.079] [30080] INFO  module MirageDraw       installed  - draw API: world and HUD primitives, text
+13:54:03.585 [+   0.079] [30080] INFO  [pose] installed on the CPU-skinned route: body on, clips on, palette on (render only)
+13:54:03.585 [+   0.079] [30080] INFO  module MiragePose       installed  - render-only worm poses for mods (wum.render.wormPose)
+13:54:03.586 [+   0.079] [30080] INFO  module MiragePostFX     installed  - post-FX stack at the PostWorld and Final stages
+13:54:03.586 [+   0.079] [30080] INFO  module GameState        installed  - read-only worms, teams, match values and entities (Oasis, wum.game)
+13:54:03.586 [+   0.079] [30080] INFO  [controls] installed: mid hooks at 00505990 (mouse post: invert, blimp, sensitivity), 00505c70 (flush: Raw Input motion, invert re-apply), 005060e0 (tick); SmoothMouse=1 Probe=0
+13:54:03.586 [+   0.079] [30080] INFO  module Controls         installed  - wum.input: invert and sensitivity options, Raw Input mouse smoothing
+13:54:03.586 [+   0.079] [30080] INFO  module MirageCamera     installed  - render-only camera override for mods (wum.render.cameraOverride)
+13:54:03.586 [+   0.079] [30080] INFO  module MirageTexTags    installed  - texture tags: per-texture numbers for GLSL replacements (mg_texTag)
+13:54:03.587 [+   0.079] [30080] INFO  module MirageTextures   installed  - texture clarity: anisotropic filtering, trilinear min filter, LOD bias
+13:54:03.587 [+   0.079] [30080] INFO  module MirageTints      installed  - scenery tints: per-copy colour for GLSL replacements (mg_tint)
+13:54:03.587 [+   0.079] [30080] INFO  [mt] installed: builder hook=1 NoVsync=0 out=C:\Users\user\Desktop\WUMFix\testenv\B\Melange\m1t
+13:54:03.587 [+   0.079] [30080] INFO  module MirageTest       installed  - Mirage acceptance-test verbs (mt.*)
+13:54:03.587 [+   0.079] [30080] INFO  module MirageNoHud      installed  - clean shots (render.shot {clean}) hide the engine HUD too
+13:54:03.588 [+   0.079] [30080] INFO  module MirageShadows    installed  - shadow-map size requested by mods
+13:54:03.588 [+   0.079] [30080] INFO  module MirageTestAVerbs installed  - Mirage component A test verbs (mt.a.*), active with [MirageTestA]
+13:54:03.588 [+   0.079] [30080] INFO  module MirageSupersample installed  - supersampling requested by mods
+13:54:03.588 [+   0.079] [30080] INFO  module Display          installed  - borderless fullscreen at the monitor's resolution (View > Fullscreen, Alt+Enter), remembered across starts
+13:54:03.589 [+   0.079] [30080] INFO  module Sandbox          installed  - Lua 5.4 scripting for client mods
+13:54:03.590 [+   0.079] [30080] INFO  [sim] installed (instrPerCall=200000, 1 sim mods listed)
+13:54:03.590 [+   0.079] [30080] INFO  module SimBridge        installed  - sim mods in the match's Lua VM
+13:54:03.590 [+   0.079] [30080] INFO  module SimTweak         installed  - weapon data tweaks from sim mods
+13:54:03.590 [+   0.079] [30080] INFO  [worms] installed: wum.sim.worm/worms/land, anchor hooks armed per match, kill ready, damage ready, move scale ready
+13:54:03.590 [+   0.079] [30080] INFO  module WormAnchor       installed  - wum.sim.worm: worm state for sim scripts, and the anchor
+13:54:03.590 [+   0.079] [30080] INFO  module SimTurnHold      installed  - deterministic turn-start hold for sim mods (wum.sim.holdTurn)
+13:54:03.590 [+   0.079] [30080] INFO  [weapons] installed: sites ok, bases ok, 0 clone(s) declared, 0 weaponText rename(s), 0 weaponIcons rule(s), 0 vehicleMeshes rule(s)
+13:54:03.590 [+   0.079] [30080] INFO  module Weapons          installed  - weapon clones from content mods
+13:54:03.591 [+   0.094] [30080] INFO  [assets] installed: ok
+13:54:03.591 [+   0.094] [30080] INFO  module Assets           installed  - panel icons, mod loose-file roots and mod banks
+13:54:03.591 [+   0.094] [30080] INFO  [land] installed: wum.sim.carve (4 call(s) a tick, 900 sphere(s) a turn)
+13:54:03.591 [+   0.094] [30080] INFO  module LandCarve        installed  - wum.sim.carve: deterministic terrain removal for sim scripts
+13:54:03.591 [+   0.094] [30080] INFO  module LevelFactory     installed  - the level's mine factory settings, drop and wum.level.mine
+13:54:03.591 [+   0.094] [30080] INFO  module LevelWaterLook   installed  - wum.level.water: the theme's water plane look for a level
+13:54:03.591 [+   0.094] [30080] INFO  module LuaConsole       installed  - Lua console in the overlay
+13:54:03.596 [+   0.094] [30080] INFO  module SimEndTurn       installed  - sim mods end the turn playing now (wum.sim.endTurn)
+13:54:03.596 [+   0.094] [30080] INFO  module SimTurnHoldNet   installed  - online: TimeSync(-1) before a held turn start runs, spectators run through a hold
+13:54:03.597 [+   0.094] [30080] INFO  [melee] installed: wum.sim.melee, hooks armed in matches with a claim
+13:54:03.597 [+   0.094] [30080] INFO  module Melee            installed  - wum.sim.melee: melee fire gate, hit events and overrides for sim mods
+13:54:03.597 [+   0.094] [30080] INFO  [levels] installed: sites ok, Online=1 RandomPool=0 DevWater=0
+13:54:03.597 [+   0.094] [30080] INFO  module Levels           installed  - map packs, Erg Test levels and the online map gate
+13:54:03.597 [+   0.094] [30080] INFO  module SimAnnounce      installed  - on-screen messages from sim mods and level scripts (wum.sim.announce)
+13:54:03.597 [+   0.094] [30080] INFO  module LevelLandMask    installed  - land sweeps on maps with removed base frames: a tree leaf with no land frame no longer shifts the frame mask
+13:54:03.597 [+   0.094] [30080] INFO  module LevelTestProbe   installed  - the Test match's worm spawns and deaths with their causes (level.test.probe)
+13:54:03.598 [+   0.094] [30080] INFO  module Handshake        installed  - content mod identity and the online lobby handshake
+13:54:03.598 [+   0.094] [30080] INFO  [music] installed
+13:54:03.598 [+   0.094] [30080] INFO  module Music            installed  - replaces the sudden-death music with tracks from mods
+13:54:03.598 [+   0.094] [30080] INFO  [schemes] installed
+13:54:03.598 [+   0.094] [30080] INFO  module Schemes          installed  - game styles and team-editor weapon presets from mods
+13:54:03.598 [+   0.094] [30080] INFO  [meshes] installed: sites not verified yet; verbs mesh.load / mesh.resolve / mesh.state
+13:54:03.598 [+   0.094] [30080] INFO  module Meshes           installed  - mod 3D mesh banks through the engine's graphical resource manager
+13:54:03.598 [+   0.094] [30080] INFO  module LevelCamera      installed  - pack and Test levels: the drawn camera is lifted out of the land when the game's eye is under it (render only)
+13:54:03.599 [+   0.094] [30080] INFO  module PeerBus          installed  - Steam P2P channel 6 for client mods (wum.peer)
+13:54:03.600 [+   0.094] [30080] INFO  [wormsign] tick clock installed (mod environment digest: changed)
+13:54:03.600 [+   0.094] [30080] INFO  module Wormsign         installed  - tick clock, per-tick state hashes and match replays
+13:54:03.613 [+   0.110] [30080] INFO  [w32] trace on ([Teams] W32Trace=1): 7 of 7 hooks (entities, AI)
+13:54:03.613 [+   0.110] [30080] INFO  [w32] installed: S 140 (59 caves), B 92, R 21, 259 checked ranges, fnv ecc89b10; WormManager 0x1f0 -> 0x270; scene actor table 100 -> 125 ids (0x3084 -> 0x3c74); entities BubbleTrouble 0xa8 -> 0xc8, ParticleEmitter 0x188 -> 0x208, NewSentryGun 0x17c -> 0x23c; budgets Core.MaxTasks 800 -> 1600, MRS.MaxInterests 4096 -> 8192, GRM.MaxSpriteSets 300 -> 1000, stats rows 16/32; hooks: zeroing, InitialiseWormPositions, Rm release, actor ctor/alloc/free, task pop/free/walk, stats reset
+13:54:03.613 [+   0.110] [30080] INFO  [rules] installed; folder C:\Users\user\Desktop\WUMFix\testenv\B\Melange\rules-aiprobe
+13:54:03.613 [+   0.110] [30080] INFO  module Rules            installed  - rules registry (modes, match settings), the host's rules draft, applying rules at match start
+13:54:03.635 [+   0.125] [30080] INFO  module Media            installed  - Watch-party media: the media pack, the helper process, video frames
+13:54:03.636 [+   0.125] [30080] INFO  [oasis] installed: port=8812 range=1 maxClients=4 readOnly=0 autoStart=1
+13:54:03.636 [+   0.125] [30080] INFO  module Oasis            installed  - local web app on 127.0.0.1 (opens on request)
+13:54:03.636 [+   0.125] [30080] INFO  module LogExport        installed  - one-click "Export last game's logs" and "Save logs as...": zip of logs, replays, dumps, ini and system info
+13:54:03.637 [+   0.125] [30080] INFO  [spotify] installed (built-in app: no)
+13:54:03.637 [+   0.125] [30080] INFO  module Spotify          installed  - Spotify for client mods (wum.spotify): browser sign-in, library and playback on the user's own device
+13:54:03.683 [+   0.172] [30080] INFO  [ai] installed
+13:54:03.683 [+   0.172] [30080] INFO  module AI               installed  - wum.ai: the in-game AI prompt for plugins in [AI] ToolMods, through the player's own Claude Code
+13:54:03.733 [+   0.235] [30080] INFO  [netfeed] installed: 25 registry sources (1 high-risk, off until allowed)
+13:54:03.733 [+   0.235] [30080] INFO  module NetFeeds         installed  - Public data for client mods (wum.net): fetches from the reviewed source registry, with the player's consent per mod
+13:54:03.739 [+   0.235] [30080] INFO  [audio] installed (backend starts on the first sound)
+13:54:03.739 [+   0.235] [30080] INFO  module Audio            installed  - sound playback for mods (wum.audio)
+13:54:03.739 [+   0.235] [30080] INFO  module WindowTag        installed  - appends [Melange x.y.z] to the game window title
+13:54:03.739 [+   0.235] [30080] INFO  [docshot] installed
+13:54:03.739 [+   0.235] [30080] INFO  module DocShot          installed  - test-only: grab the finished frame (overlay included)
+13:54:03.739 [+   0.235] [30080] INFO  [testinput] installed: va.press Input.<Name> <ms>
+13:54:03.739 [+   0.235] [30080] INFO  module TestInput        installed  - test-only: press an engine input as a key does (va.press), online too
+13:54:03.740 [+   0.235] [30080] INFO  module FrameInterval    installed  - engine frame interval in ms (16 = ~60 fps, 8 = ~120 fps); classic timing (timeBeginPeriod)
+13:54:03.740 [+   0.235] [30080] INFO  module SmoothSixty      installed  - Smooth 60: lifts the engine's Sleep(16) frame limiter and forces vsync
+13:54:03.740 [+   0.235] [30080] INFO  game installed its own crash filter 006FEFA8 - chaining it behind Melange
+13:54:30.901 [+  27.391] [30080] INFO  [mirage] stage slot pre[50] installed (object 1ade8090, chains 00000000)
+13:54:30.901 [+  27.391] [30080] INFO  [mirage] stage slot post[163] installed (object 1ade80e0, chains 00000000)
+13:54:30.909 [+  27.407] [30080] INFO  [levels] spawn areas: ergSpawnDeal installed in every match VM
+13:54:30.909 [+  27.407] [30080] INFO  [levels] hooks installed: level name ok, picker ok, random pool ok
+13:54:30.927 [+  27.422] [15816] INFO  address space: free 1290 MB, largest block 368 MB, used 757 MB, not large-address-aware (2 GB)
+13:54:31.007 [+  27.500] [30080] INFO  [controls] Raw Input mouse registered on window 029A0A7E
+13:54:31.109 [+  27.610] [30080] INFO  [w32] containers: containers made 14/14/14, handles for slots 16-31: 48 of 48
+13:54:31.109 [+  27.610] [30080] INFO  [w32] ready: the engine can walk 32 worm slots (mode 16 until a match asks for 32)
+13:54:31.714 [+  28.204] [30080] INFO  [w32] stats rows: storage 28f37df0 reset to 16 worm rows (mode 16)
+13:54:31.714 [+  28.204] [30080] INFO  [w32] scene actor table built: 125 ids (stack in vanilla pop order: 99..0, then 124..100)
+13:55:57.052 [+ 113.547] [30080] INFO  [mirage] [MirageCamera] Render hook installed (0x6f6b58)
+13:56:00.207 [+ 116.704] [30080] INFO  [w32] stats rows: storage 28f37df0 reset to 16 worm rows (mode 16)
+13:56:00.207 [+ 116.704] [30080] INFO  [w32] stats rows: storage 28f37df0 reset to 16 worm rows (mode 16)
+13:56:00.207 [+ 116.704] [30080] INFO  [w32] stats rows: storage 28f37c70 reset to 16 worm rows (mode 16)
+13:56:00.207 [+ 116.704] [30080] INFO  [w32] stats rows: storage 28f37c70 reset to 16 worm rows (mode 16)
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 0 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 1 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 2 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 3 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 4 (team 1) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 5 (team 1) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 6 (team 1) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 7 (team 1) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 8 (team 2) set to CPU5
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 9 (team 2) set to CPU5
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 10 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 11 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 12 (team 0) human
+13:56:03.864 [+ 120.360] [30080] INFO  [w32] trace ai: worm 13 (team 0) human
+13:56:03.865 [+ 120.360] [30080] INFO  [w32] trace ai: worm 14 (team 0) human
+13:56:03.865 [+ 120.360] [30080] INFO  [w32] trace ai: worm 15 (team 0) human
+13:56:04.616 [+ 121.110] [30080] INFO  [w32] actors at the match load: 110 of 125 free (boot low-water 110)
+13:56:59.025 [+ 175.516] [30080] INFO  [w32] trace ai: think start worm 8 (team 2) simT 40080 rng f352df1e
+13:57:09.621 [+ 186.110] [30080] INFO  [w32] trace ai: think done worm 8 (team 2) in 10596.1 ms simT 50660 rng f07b05cb
+13:57:20.621 [+ 197.110] [30080] INFO  [w32] trace ai: think start worm 8 (team 2) simT 61680 rng f0e6daa2
+13:57:25.145 [+ 201.641] [30080] INFO  [w32] trace ai: think done worm 8 (team 2) in 4523.9 ms simT 66200 rng 6961a1ce
+13:59:21.136 [+ 317.625] [30080] INFO  [w32] trace ai: think start worm 9 (team 2) simT 158580 rng fe1c3fe1
+13:59:30.184 [+ 326.672] [30080] INFO  [w32] trace ai: think done worm 9 (team 2) in 9047.1 ms simT 167600 rng 2b28a289
+14:01:17.715 [+ 434.204] [30080] INFO  [w32] trace ai: think start worm 8 (team 2) simT 250860 rng 85054d8e
+14:01:22.940 [+ 439.438] [30080] INFO  [w32] trace ai: think done worm 8 (team 2) in 5225.5 ms simT 256100 rng 3f4014ef

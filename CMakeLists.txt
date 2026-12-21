@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Melange VERSION 0.20.0 LANGUAGES C CXX)
+project(Melange VERSION 0.21.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "Melange must be built for 32-bit x86 (WormsMayhem.exe is a 32-bit process). Use build.ps1.")
@@ -140,7 +140,7 @@ set_source_files_properties(${CMAKE_BINARY_DIR}/generated/oasis_web.rc PROPERTIE
 set(ERG_SERVICE_SOURCES
     src/erg/scene.cpp src/erg/patch.cpp src/erg/names.cpp src/erg/jsonio.cpp src/erg/xomutil.cpp src/erg/load.cpp
     src/erg/build.cpp src/erg/bank.cpp src/erg/install.cpp src/erg/project.cpp src/erg/service.cpp src/erg/pack.cpp src/erg/luagen.cpp src/erg/voxels.cpp src/erg/objects.cpp src/erg/hmp.cpp
-    src/erg/preview.cpp src/erg/stamp.cpp src/levels/manifest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
+    src/erg/preview.cpp src/erg/stamp.cpp src/levels/manifest.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp
     src/core/log.cpp)
 
 # Every .cpp under src/ is compiled into the plugin.
@@ -169,7 +169,8 @@ configure_file(src/spotify/builtin_id.h.in ${CMAKE_BINARY_DIR}/generated/spotify
 add_subdirectory(src/xom EXCLUDE_FROM_ALL)
 configure_file(src/core/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 
-add_library(melange SHARED ${MELANGE_SOURCES} src/core/version.rc ${CMAKE_BINARY_DIR}/generated/oasis_web.rc)
+add_library(melange SHARED ${MELANGE_SOURCES} src/core/version.rc res/theme.rc ${CMAKE_BINARY_DIR}/generated/oasis_web.rc)
+set_source_files_properties(res/theme.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/web/public/app/fonts/LilitaOne-Regular.ttf)
 add_dependencies(melange oasis_web)
 set_target_properties(melange PROPERTIES SUFFIX ".asi" PREFIX "")
 # src/sdk is on the include path so public headers include as "melange/<name>.h".
@@ -207,7 +208,7 @@ target_link_libraries(oasis_auth_selftest PRIVATE oasis_core bcrypt)
 set(W32_TEST_SOURCES src/teams/w32/w32_state.cpp)
 
 # Game-state readers without the game: fake containers, descriptors, RTTI and task table; JSON and Oasis parameters.
-add_executable(gamestate_selftest tests/gamestate_selftest.cpp src/game/state/gamestate_logic.cpp
+add_executable(gamestate_selftest tests/gamestate_selftest.cpp tests/gamestate_v020_reader.cpp src/game/state/gamestate_logic.cpp src/game/state/reads_logic.cpp
     src/game/state/gamestate_json.cpp src/tools/json_read.cpp ${W32_TEST_SOURCES})
 target_include_directories(gamestate_selftest PRIVATE src src/sdk)
 target_compile_definitions(gamestate_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
@@ -234,7 +235,7 @@ add_executable(oasis_standalone_selftest
     tests/oasis_standalone_selftest.cpp
     src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp src/oasis/standalone/json_write.cpp
     src/oasis/standalone/wormsign_provider.cpp src/wormsign/format.cpp src/wormsign/records.cpp src/store/compat.cpp
-    src/oasis/standalone/lua_check.cpp src/oasis/standalone/water_sim.cpp src/mods/spice.cpp src/tools/json_read.cpp src/core/log.cpp)
+    src/oasis/standalone/lua_check.cpp src/oasis/standalone/water_sim.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(oasis_standalone_selftest PRIVATE src src/sdk)
 target_compile_definitions(oasis_standalone_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(oasis_standalone_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -258,13 +259,14 @@ foreach(v 0_4_0 0_3_1 9_0_0)
     add_library(fake_asi_${v} SHARED tests/fixtures/launcher/fake_dll.c tests/fixtures/launcher/fake_asi_${v}.rc)
 endforeach()
 add_executable(launcher_selftest tests/launcher_selftest.cpp ${LAUNCHER_CORE_SOURCES}
-    src/mods/spice.cpp src/levels/live_policy.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp res/stock.rc)
+    src/mods/spice.cpp src/mods/spice_ai.cpp src/levels/live_policy.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp res/stock.rc)
 add_dependencies(launcher_selftest fake_dinput8_reshade fake_dinput8_microsoft fake_dinput8_other fake_asi_0_4_0 fake_asi_0_3_1 fake_asi_9_0_0)
 target_include_directories(launcher_selftest PRIVATE src src/sdk)
 target_compile_definitions(launcher_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(launcher_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(launcher_selftest PRIVATE melange_store bcrypt version shell32 ole32 wintrust crypt32)
+add_dependencies(launcher_selftest melange_launcher)   # run beside planted DLLs
 
 # The Store engine without the game: index, downloads, installs, the store.* methods. The plugin compiles the same
 # sources through its glob, with store/game_host.cpp as the host; Melange.exe brings its own host.
@@ -291,12 +293,21 @@ target_link_libraries(melange_import PUBLIC melange_store melange_xom)
 set(LOG_EXPORT_CORE_SOURCES
     src/tools/log_export_core.cpp src/tools/sysinfo_core.cpp src/core/pe_laa.cpp src/tools/redact.cpp src/wormsign/export_redacted.cpp)
 
+# The local Oasis client (Melange.exe --mcp and --phone), and the phone helper's parts that the self-test drives.
+set(OASISLINK_SOURCES src/launcher/oasislink/ws_client.cpp src/launcher/oasislink/link.cpp)
+set(PHONE_SOURCES src/launcher/phone/log.cpp src/launcher/phone/crypto.cpp src/launcher/phone/channel.cpp src/launcher/phone/store.cpp
+    src/launcher/phone/puzzles.cpp src/launcher/phone/brain.cpp src/launcher/phone/game.cpp src/launcher/phone/relay.cpp
+    src/launcher/phone/helper.cpp src/launcher/phone/phone_link.cpp src/launcher/phone/video_share.cpp src/launcher/phone/social.cpp src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_mail.cpp src/launcher/phone/third_party/qrcodegen.cpp src/launcher/phone/power.cpp
+    src/launcher/phone/social_local.cpp src/launcher/phone/pc_game.cpp src/launcher/play.cpp src/launcher/setup/running.cpp
+    src/oasis/standalone/game_lock.cpp)
+
 # Melange.exe: the desktop app. The standalone Oasis server plus setup, plugins and the Store, shown in WebView2.
 include(cmake/webview2.cmake)
 add_executable(melange_launcher WIN32
     src/launcher/main.cpp src/launcher/app.cpp src/launcher/window.cpp src/launcher/store_host.cpp src/launcher/autobuild.cpp
-    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp
-    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp src/launcher/mcp/bridge.cpp
+    src/launcher/rpc_setup.cpp src/launcher/rpc_launcher.cpp src/launcher/rpc_plugins.cpp src/launcher/rpc_import.cpp src/launcher/rpc_display.cpp src/launcher/rpc_laa.cpp src/launcher/rpc_ai.cpp src/ai/backend_claude.cpp src/launcher/update_host.cpp src/launcher/launch.cpp
+    src/launcher/mcp/main_mcp.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/bridge.cpp
+    ${OASISLINK_SOURCES} ${PHONE_SOURCES} src/launcher/phone/control.cpp src/launcher/phone/main_phone.cpp src/launcher/rpc_phone.cpp
     ${LAUNCHER_CORE_SOURCES}
     src/oasis/standalone/register.cpp src/core/secrets.cpp src/oasis/standalone/ini_edit.cpp src/oasis/standalone/mods_provider.cpp
     src/oasis/standalone/json_write.cpp src/oasis/standalone/wormsign_provider.cpp src/oasis/standalone/level_provider.cpp
@@ -311,19 +322,96 @@ set_source_files_properties(res/stock.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURC
 target_include_directories(melange_launcher PRIVATE src src/sdk res ${CMAKE_BINARY_DIR}/generated ${stb_SOURCE_DIR})
 target_compile_definitions(melange_launcher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(melange_launcher PRIVATE /W4 /utf-8 /permissive- /Zi)
-target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO)
+# 0x800, LOAD_LIBRARY_SEARCH_SYSTEM32: the DLLs it is linked to are never taken from the game folder (main.cpp has the rest).
+target_link_options(melange_launcher PRIVATE /DEBUG /MANIFEST:NO /DEPENDENTLOADFLAG:0x800)
 # lua50_ref (below): the level-script syntax check of Melange.exe's level service (oasis/standalone/lua_check.cpp).
 target_link_libraries(melange_launcher PRIVATE oasis_core melange_store melange_import melange_xom webview2_loader bcrypt version shlwapi ole32 shell32
-    comctl32 dwmapi winhttp wintrust crypt32 lua50_ref)
+    comctl32 dwmapi winhttp wintrust crypt32 lua50_ref advapi32)
+# The stand-in game window of the phone's live video tests (web/phone/test).
+add_executable(phone_test_window EXCLUDE_FROM_ALL tests/phone_test_window.cpp)
+target_compile_definitions(phone_test_window PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+target_compile_options(phone_test_window PRIVATE /W4 /utf-8 /permissive-)
+target_link_libraries(phone_test_window PRIVATE user32 gdi32)
+
+# The phone companion (Melange.exe --phone): the addresses built into it, and the puzzle pack embedded when it is there.
+# web/phone/config.json is the one place the addresses are written; -DMELANGE_PHONE_APP_URL / _RELAY_URL override it.
+set(MELANGE_PHONE_APP_URL "" CACHE STRING "The phone web app's address (empty: web/phone/config.json)")
+set(MELANGE_PHONE_RELAY_URL "" CACHE STRING "The phone relay's address (empty: web/phone/config.json)")
+set(PHONE_CONFIG ${CMAKE_SOURCE_DIR}/web/phone/config.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PHONE_CONFIG})
+file(READ ${PHONE_CONFIG} PHONE_CONFIG_JSON)
+foreach(pair "APP:appUrl" "RELAY:relayUrl")
+    string(REPLACE ":" ";" pair ${pair})
+    list(GET pair 0 name)
+    list(GET pair 1 key)
+    if(MELANGE_PHONE_${name}_URL)
+        set(PHONE_${name}_URL ${MELANGE_PHONE_${name}_URL})
+    else()
+        string(JSON PHONE_${name}_URL GET "${PHONE_CONFIG_JSON}" ${key})
+    endif()
+endforeach()
+target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_APP_URL="${PHONE_APP_URL}" MELANGE_PHONE_RELAY_URL="${PHONE_RELAY_URL}")
+# Never on in a shipped build: it lets the full-turn test point the helper at a relay, app and data folder of its own.
+option(MELANGE_PHONE_TEST_HOOKS "Test builds only: Melange.exe --phone takes its addresses and data folder from the environment" OFF)
+if(MELANGE_PHONE_TEST_HOOKS)
+    target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_TEST_HOOKS)
+endif()
+# The phone's direct connection and live video (docs/phone-protocol.md sections 8 and 9). On, and in releases: the helper
+# opens no socket for it until the player has allowed Melange's firewall rule, so Windows never prompts by itself. OFF
+# leaves out libdatachannel and its downloads.
+option(MELANGE_PHONE_DIRECT "Melange.exe --phone also offers a direct WebRTC connection (libdatachannel)" ON)
+if(MELANGE_PHONE_DIRECT)
+    include(cmake/libdatachannel.cmake)
+    target_sources(melange_launcher PRIVATE src/launcher/phone/direct_rtc.cpp src/launcher/phone/video_host.cpp
+        src/launcher/phone/video_capture.cpp src/launcher/phone/firewall.cpp)
+    # Delay loaded: a Windows without them (the N editions have no Media Foundation) still runs Melange, without video.
+    # runtimeobject, not windowsapp: that umbrella moves every system import of this exe (the installer too) to API sets.
+    target_link_libraries(melange_launcher PRIVATE d3d11 dxgi mfplat mfuuid wmcodecdspuuid strmiids runtimeobject oleaut32 delayimp)
+    target_link_options(melange_launcher PRIVATE /DELAYLOAD:d3d11.dll /DELAYLOAD:mfplat.dll
+        /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll)
+    target_compile_definitions(melange_launcher PRIVATE MELANGE_PHONE_DIRECT)
+    target_link_libraries(melange_launcher PRIVATE LibDataChannel::LibDataChannelStatic)
+endif()
+file(GLOB PHONE_PUZZLE_PACK CONFIGURE_DEPENDS res/puzzles.jsonl)
+if(PHONE_PUZZLE_PACK)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc CONTENT "PHONE_PUZZLES RCDATA \"${CMAKE_SOURCE_DIR}/res/puzzles.jsonl\"\n")
+    set_source_files_properties(${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/res/puzzles.jsonl)
+    target_sources(melange_launcher PRIVATE ${CMAKE_BINARY_DIR}/generated/phone_puzzles.rc)
+endif()
 
 # Melange.exe --mcp: the JSON-RPC server with a fake game behind it, error mapping, discovery order, URL parsing, and a
 # WinHTTP WebSocket round trip against a throwaway local server.
-add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp src/launcher/mcp/ws_client.cpp
+add_executable(launcher_mcp_selftest tests/launcher_mcp_selftest.cpp src/launcher/mcp/jsonrpc.cpp ${OASISLINK_SOURCES}
     src/launcher/mcp/bridge.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/oasis/standalone/json_write.cpp)
 target_include_directories(launcher_mcp_selftest PRIVATE src src/sdk)
 target_compile_definitions(launcher_mcp_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_compile_options(launcher_mcp_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 target_link_libraries(launcher_mcp_selftest PRIVATE winhttp bcrypt version shlwapi shell32 ole32 ws2_32)
+
+# Melange.exe --phone without the game, the relay or a phone: the fixed vectors, the turn logic, and the whole helper
+# against a throwaway Oasis server and a stand-in relay on this PC.
+add_executable(launcher_phone_selftest tests/launcher_phone_selftest.cpp ${PHONE_SOURCES} ${OASISLINK_SOURCES}
+    src/launcher/phone/control.cpp src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp
+    src/oasis/standalone/json_write.cpp src/oasis/standalone/ini_edit.cpp src/oasis/auth.cpp)
+target_include_directories(launcher_phone_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_phone_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE
+    MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(launcher_phone_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_phone_selftest PRIVATE oasis_core civetweb winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32 ws2_32 user32)
+# The stand-in game it starts, closes and ends, as <a folder of its own>\WormsMayhem.exe.
+add_dependencies(launcher_phone_selftest phone_test_window)
+target_compile_definitions(launcher_phone_selftest PRIVATE MELANGE_TEST_GAME="$<TARGET_FILE:phone_test_window>")
+
+# Joining a lobby by a link and checking what is dealt at a party's table: the friends' half of the helper alone, with a game
+# that is made up. It starts nothing and reaches nobody.
+add_executable(launcher_social_link_selftest tests/launcher_social_link_selftest.cpp src/launcher/phone/social.cpp
+    src/launcher/phone/social_chat.cpp src/launcher/phone/social_ai.cpp src/launcher/phone/social_local.cpp src/launcher/phone/brain.cpp
+    src/launcher/phone/puzzles.cpp src/launcher/phone/crypto.cpp src/launcher/phone/log.cpp src/launcher/phone/third_party/qrcodegen.cpp
+    ${OASISLINK_SOURCES} src/launcher/util.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp src/oasis/standalone/json_write.cpp)
+target_include_directories(launcher_social_link_selftest PRIVATE src src/sdk)
+target_compile_definitions(launcher_social_link_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_options(launcher_social_link_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+target_link_libraries(launcher_social_link_selftest PRIVATE winhttp bcrypt crypt32 advapi32 version shlwapi shell32 ole32)
 
 add_executable(json_read_selftest tests/json_read_selftest.cpp src/tools/json_read.cpp)
 target_include_directories(json_read_selftest PRIVATE src)
@@ -340,7 +428,7 @@ target_compile_options(rules_fields_selftest PRIVATE /W4 /utf-8 /permissive-)
 # The rules document (src/rules/doc.*): validation, resolution, canonical hash and schema; the registry of modes; the
 # draft file; spice.json "modes" / "matchSettings" (fixtures: tests/fixtures/rules).
 add_executable(rules_doc_selftest tests/rules_doc_selftest.cpp src/rules/doc.cpp src/rules/fields.cpp src/rules/registry.cpp src/rules/teams_plan.cpp
-    src/rules/draft.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/rules/draft.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_doc_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_doc_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -359,8 +447,8 @@ target_link_libraries(rules_apply_selftest PRIVATE melange_xom bcrypt)
 
 # The lobby agreement's wire values and decisions (src/rules/lobby_wire.*): header, chunks, acks, applied, status, the
 # version gate, the start hold verdict and the change count.
-add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/doc.cpp src/rules/fields.cpp
-    src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+add_executable(rules_lobby_selftest tests/rules_lobby_selftest.cpp src/rules/lobby_wire.cpp src/rules/local_match.cpp src/rules/doc.cpp src/rules/fields.cpp
+    src/rules/teams_plan.cpp src/rules/registry.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_lobby_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_lobby_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -369,7 +457,7 @@ target_link_libraries(rules_lobby_selftest PRIVATE melange_xom bcrypt)
 
 # Reading and keeping rules (src/rules/report.*, presets.*): diff, explain, setting values and the presets folder.
 add_executable(rules_api_selftest tests/rules_api_selftest.cpp src/rules/report.cpp src/rules/presets.cpp src/rules/doc.cpp src/rules/fields.cpp
-    src/rules/registry.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/rules/registry.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(rules_api_selftest PRIVATE src src/sdk)
 target_compile_definitions(rules_api_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
     MELANGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -377,11 +465,12 @@ target_compile_options(rules_api_selftest PRIVATE /W4 /utf-8 /permissive-)
 target_link_libraries(rules_api_selftest PRIVATE melange_xom bcrypt)
 
 # The weapon catalog rows and the panel icon atlas of wum.rules.weapons / wum.draw.weaponIcon (src/rules/weapon_rows.*).
-add_executable(rules_weapons_selftest tests/rules_weapons_selftest.cpp src/rules/weapon_rows.cpp src/rules/fields.cpp)
+add_executable(rules_weapons_selftest tests/rules_weapons_selftest.cpp src/rules/weapon_rows.cpp src/rules/fields.cpp
+    src/rules/phone_icons.cpp src/tools/json_read.cpp src/tools/hash.cpp)
 target_include_directories(rules_weapons_selftest PRIVATE src src/sdk ${stb_SOURCE_DIR})
 target_compile_definitions(rules_weapons_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(rules_weapons_selftest PRIVATE /W4 /utf-8 /permissive-)
-target_link_libraries(rules_weapons_selftest PRIVATE melange_xom)
+target_link_libraries(rules_weapons_selftest PRIVATE melange_xom miniz bcrypt)
 
 # The streams' pure wire logic (filters, bus name patterns, channel payloads) -- no game, no bus::, no Steam.
 add_executable(oasis_streams_selftest
@@ -406,7 +495,7 @@ add_executable(weapons_manifest_selftest
     tests/weapons_manifest_selftest.cpp
     src/weapons/manifest.cpp
     src/weapons/schema.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(weapons_manifest_selftest PRIVATE src src/sdk)
@@ -420,7 +509,7 @@ add_executable(erg_scene_selftest
     tests/erg_scene_selftest.cpp
     src/erg/scene.cpp src/erg/patch.cpp src/erg/names.cpp src/erg/jsonio.cpp src/erg/luagen.cpp
     src/levels/manifest.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(erg_scene_selftest PRIVATE src src/sdk)
@@ -446,7 +535,7 @@ add_executable(levels_selftest
     src/levels/roots.cpp src/levels/csh.cpp src/levels/gate_policy.cpp src/levels/hidden.cpp src/levels/live_policy.cpp src/levels/test_arm.cpp src/levels/manifest.cpp
     src/erg/names.cpp src/erg/scene.cpp src/erg/patch.cpp src/erg/jsonio.cpp src/erg/luagen.cpp
     src/assets/crcsafe_math.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/hash.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
@@ -459,7 +548,7 @@ target_link_libraries(levels_selftest PRIVATE melange_xom bcrypt)
 add_executable(erg_pack_selftest
     tests/erg_pack_selftest.cpp
     src/erg/pack.cpp src/erg/luagen.cpp src/erg/names.cpp src/erg/scene.cpp src/erg/patch.cpp src/erg/jsonio.cpp
-    src/levels/manifest.cpp src/mods/spice.cpp
+    src/levels/manifest.cpp src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(erg_pack_selftest PRIVATE src src/sdk)
 target_compile_definitions(erg_pack_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -507,7 +596,7 @@ add_executable(weapons_registry_selftest
     src/weapons/registry_core.cpp
     src/weapons/manifest.cpp
     src/weapons/schema.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(weapons_registry_selftest PRIVATE src src/sdk)
@@ -525,7 +614,7 @@ add_executable(weapons_behaviour_selftest
     src/weapons/schema.cpp
     src/lua/sim/tweak.cpp
     src/lua/engine50.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/mem.cpp
     src/core/game.cpp src/core/pe_laa.cpp src/tools/hash.cpp
@@ -560,7 +649,7 @@ target_link_libraries(lua54_selftest PRIVATE lua54)
 
 add_executable(thumper_selftest
     tests/thumper_selftest.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(thumper_selftest PRIVATE src src/sdk)
@@ -570,7 +659,7 @@ target_compile_options(thumper_selftest PRIVATE /W4 /utf-8 /permissive-)
 add_executable(store_selftest
     tests/store_selftest.cpp
     src/store/index.cpp src/store/zipcheck.cpp src/store/install.cpp src/store/fetch.cpp src/store/compat.cpp
-    src/levels/live_policy.cpp src/levels/hidden.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/levels/live_policy.cpp src/levels/hidden.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(store_selftest PRIVATE src src/sdk)
 target_compile_definitions(store_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(store_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -630,6 +719,7 @@ add_executable(sim_selftest EXCLUDE_FROM_ALL
     src/lua/sim/sim_land.cpp src/lua/sim/sim_melee.cpp ${W32_TEST_SOURCES}
     src/weapons/behaviour_core.cpp
     src/lua/sim/turnhold_core.cpp src/lua/sim/endturn_core.cpp src/wormsign/contrib.cpp
+    src/lua/sim/sim_notes.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp
     src/core/jlog.cpp src/core/jlog_ring.cpp src/core/jlog_bus_filter.cpp
     src/core/events.cpp src/core/game.cpp src/core/pe_laa.cpp src/tools/hash.cpp src/core/mem.cpp src/core/log.cpp)
 target_include_directories(sim_selftest PRIVATE src src/sdk ${CMAKE_BINARY_DIR}/generated)
@@ -641,7 +731,7 @@ target_link_libraries(sim_selftest PRIVATE lua50_ref bcrypt psapi shell32 ole32)
 # Worms per team (src/teams/core.*): the GameInitData counts on a fake buffer (write, restore, cap, missed restores),
 # the names of worms 7-8, the teams fnv, and the melangeInitialise wrap chunk in lua50_ref over a fake lib_help.
 add_executable(teams_selftest EXCLUDE_FROM_ALL
-    tests/teams_selftest.cpp src/teams/core.cpp src/rules/teams_plan.cpp)
+    tests/teams_selftest.cpp src/teams/core.cpp src/teams/roster.cpp src/teams/cpu/state.cpp src/rules/teams_plan.cpp)
 target_include_directories(teams_selftest PRIVATE src src/sdk)
 target_compile_definitions(teams_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(teams_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
@@ -654,6 +744,14 @@ add_executable(w32_selftest EXCLUDE_FROM_ALL tests/w32_selftest.cpp src/teams/w3
 target_include_directories(w32_selftest PRIVATE src src/sdk)
 target_compile_definitions(w32_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(w32_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
+# The 8-team storage layer without the game (src/teams/t8): the state contract and the capability flag (t8_state.cpp), the
+# generated storage table (tools/teams8/gen_storage.py) next to the four w32 sets, and the Patcher over a fake image of
+# #1077's bytes: apply, put back, the checked-bytes fnv (a 4-team match runs on #1077's bytes).
+add_executable(t8_selftest EXCLUDE_FROM_ALL tests/t8_selftest.cpp src/teams/t8/t8_state.cpp src/teams/t8/wormmgr_layout.cpp src/teams/w32/patcher.cpp)
+target_include_directories(t8_selftest PRIVATE src src/sdk)
+target_compile_definitions(t8_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(t8_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
 # level.test's teams / spawns / spawnsDebug parameters (src/oasis/rpc/level_test_teams.*): 1-8 worms, the errors.
 add_executable(level_test_teams_selftest EXCLUDE_FROM_ALL
@@ -668,13 +766,19 @@ target_include_directories(spawns_selftest PRIVATE src src/sdk)
 target_compile_definitions(spawns_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(spawns_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
 
+# The nav graph (src/game/nav/nav_build.*): nodes, walks, drops and jumps over a fake land.
+add_executable(nav_selftest EXCLUDE_FROM_ALL tests/nav_selftest.cpp src/game/nav/nav_build.cpp)
+target_include_directories(nav_selftest PRIVATE src src/sdk)
+target_compile_definitions(nav_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(nav_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
 # dist/Mods/mega-bazooka (component F): the spice.json weapons array parses, sim/main.lua compiles under the
 # real Lua 5.0 dialect, and the shipped icon/HUD art matches the manifest's own size and format rules.
 add_executable(mega_bazooka_selftest EXCLUDE_FROM_ALL
     tests/mega_bazooka_selftest.cpp
     src/weapons/manifest.cpp
     src/weapons/schema.cpp
-    src/mods/spice.cpp
+    src/mods/spice.cpp src/mods/spice_ai.cpp
     src/tools/json_read.cpp
     src/core/log.cpp)
 target_include_directories(mega_bazooka_selftest PRIVATE src src/sdk ${stb_SOURCE_DIR})
@@ -732,6 +836,17 @@ target_include_directories(controls_selftest PRIVATE src)
 target_compile_definitions(controls_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(controls_selftest PRIVATE /W4 /utf-8 /permissive-)
 
+# wum.pilot without the game (src/pilot/logic.h): the gate, the signal gate, the input lock and the tick runner.
+# Seat takeover without the game (src/teams/takeover/logic.h): the orders and the agreement on a dead player's turn.
+add_executable(takeover_selftest EXCLUDE_FROM_ALL tests/takeover_selftest.cpp)
+target_include_directories(takeover_selftest PRIVATE src)
+target_compile_definitions(takeover_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(takeover_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+add_executable(pilot_selftest EXCLUDE_FROM_ALL tests/pilot_selftest.cpp)
+target_include_directories(pilot_selftest PRIVATE src)
+target_compile_definitions(pilot_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(pilot_selftest PRIVATE /W4 /utf-8 /permissive- /EHsc)
+
 add_executable(postfx_selftest EXCLUDE_FROM_ALL
     tests/postfx_selftest.cpp
     src/render/mirage/postfx_effect.cpp
@@ -746,7 +861,7 @@ target_link_libraries(postfx_selftest PRIVATE opengl32 gdi32 user32)
 # from a synthetic LOCAL.XOM plus scheme and preset files, and every error case.
 add_executable(schemes_selftest EXCLUDE_FROM_ALL
     tests/schemes_selftest.cpp
-    src/schemes/builder.cpp src/erg/xomutil.cpp src/erg/scene.cpp src/erg/jsonio.cpp src/mods/spice.cpp src/tools/json_read.cpp src/core/log.cpp)
+    src/schemes/builder.cpp src/erg/xomutil.cpp src/erg/scene.cpp src/erg/jsonio.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(schemes_selftest PRIVATE src src/sdk)
 target_compile_definitions(schemes_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(schemes_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -755,7 +870,7 @@ target_link_libraries(schemes_selftest PRIVATE melange_xom)
 # The music module's data side without the game: spice.json "music" parsing, the MP3 frame scanner, the FSB4 bank
 # writer, the shuffle rule and the CreateFileA path matcher.
 add_executable(music_selftest EXCLUDE_FROM_ALL
-    tests/music_selftest.cpp src/music/bank.cpp src/mods/spice.cpp src/tools/json_read.cpp src/core/log.cpp)
+    tests/music_selftest.cpp src/music/bank.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/core/log.cpp)
 target_include_directories(music_selftest PRIVATE src src/sdk)
 target_compile_definitions(music_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(music_selftest PRIVATE /W4 /utf-8 /permissive-)
@@ -986,7 +1101,7 @@ add_executable(spotify_selftest tests/spotify_selftest.cpp src/tools/json_read.c
 # netfeed (wum.net, Melange 0.18.0) without the game or the network: the registry (and that sources_table.h is current),
 # the pattern matcher, path and query checks, the cache key, token buckets, Retry-After and cooldowns, the consent grant
 # hash, spice.json "network" parsing, the decoders on tests/fixtures/netfeed and the engine against a fake transport.
-add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp
+add_executable(netfeed_selftest tests/netfeed_selftest.cpp src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp
     src/core/log.cpp src/core/secrets.cpp src/netfeed/decode.cpp src/netfeed/engine.cpp)
 target_include_directories(netfeed_selftest PRIVATE src src/sdk)
 target_compile_definitions(netfeed_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -1028,7 +1143,7 @@ target_link_libraries(lua54_cli PRIVATE lua54)
 add_executable(import_selftest tests/import_selftest.cpp
     src/erg/names.cpp src/erg/luagen.cpp src/erg/scene.cpp src/erg/xomutil.cpp src/erg/jsonio.cpp src/erg/patch.cpp
     src/levels/manifest.cpp src/assets/crcsafe_math.cpp src/assets/crcsafe_file.cpp
-    src/mods/spice.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
+    src/mods/spice.cpp src/mods/spice_ai.cpp src/tools/json_read.cpp src/tools/hash.cpp src/core/log.cpp)
 target_include_directories(import_selftest PRIVATE src src/sdk)
 target_compile_definitions(import_selftest PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(import_selftest PRIVATE /W4 /utf-8 /permissive-)

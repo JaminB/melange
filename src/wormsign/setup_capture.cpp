@@ -5,6 +5,7 @@
 #include "lua/sim/bridge_internal.h"
 #include "melange/gamestate.h"
 #include "rules/apply.h"
+#include "teams/apply.h"
 #include "tools/json_read.h"
 #include "wormsign/hash_engine.h"
 #include "wormsign/setup.h"
@@ -122,7 +123,17 @@ bool Capture(Data* out) {
             memcpy(&t.worms, init + kWorms[i], 4);
             out->teams.push_back(std::move(t));
         }
+        // Teams 5..8 are not in GameInitData (docs/teams8-re.md "Init layer").
+        const teams::Policy pol = teams::Current();
+        const teams::Roster r = teams::CurrentRoster();
+        for (int i = 4; i < pol.n && i < teams::kMaxTeams; ++i) {
+            Team t;
+            t.name = i < r.n ? r.slots[i].name : "";
+            t.worms = static_cast<uint32_t>(pol.counts[i]);
+            out->teams.push_back(std::move(t));
+        }
     }
+    out->roster = teams::RosterJson();
     if (const auto applied = rules::Applied()) {
         out->rules = applied->canonical;
         out->rulesHash = applied->sha256;

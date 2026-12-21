@@ -9,6 +9,8 @@
 #include "core/config.h"
 #include "core/game.h"
 #include "lua/sandbox_core.h"
+#include "lua/wum_game_nav.h"
+#include "lua/wum_game_reads.h"
 #include "melange/gamestate.h"
 #include "melange/weapons.h"
 #include "tools/json_mini.h"
@@ -375,6 +377,14 @@ int GameTurn(lua_State* L) {
     lua_setfield(L, -2, "ai");
     lua_pushboolean(L, g.mine);
     lua_setfield(L, -2, "mine");
+    if (g.computer && g.pilot) {  // Melange 0.21, AI teams: only when true
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "pilot");
+    }
+    if (g.computer && g.fallback) {
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "fallback");
+    }
     lua_pushstring(L, g.phase);
     lua_setfield(L, -2, "phase");
     return 1;
@@ -396,6 +406,37 @@ int GameUi(lua_State* L) {
     }
     return 1;
 }
+NotesProvider g_notesProvider = nullptr;
+
+// wum.game.notes([mod]): the sim's latest note per key. With a mod id: {key = value, ...}; without: {mod = {key = value}}.
+// A fresh copy per call.
+int GameNotes(lua_State* L) {
+    const char* mod = lua_isnoneornil(L, 1) ? nullptr : luaL_checkstring(L, 1);
+    const std::vector<NoteView> notes = g_notesProvider ? g_notesProvider(mod) : std::vector<NoteView>{};
+    lua_newtable(L);
+    const int top = lua_gettop(L);
+    for (const NoteView& n : notes) {
+        json::Value v;
+        json::Error e;
+        if (!json::Parse(n.json, &v, &e)) continue;
+        if (!mod) {
+            lua_getfield(L, top, n.mod.c_str());
+            if (lua_isnil(L, -1)) {
+                lua_pop(L, 1);
+                lua_newtable(L);
+                lua_pushvalue(L, -1);
+                lua_setfield(L, top, n.mod.c_str());
+            }
+        } else {
+            lua_pushvalue(L, top);
+        }
+        PushJson(L, v);
+        lua_setfield(L, -2, n.key.c_str());
+        lua_pop(L, 1);
+    }
+    return 1;
+}
+
 int GameTick(lua_State* L) {
     lua_pushinteger(L, Game().tick);
     return 1;
@@ -433,6 +474,7 @@ constexpr float kVelPerSecond = 1000.f;
 int GameWorms(lua_State* L) {
     gamestate::Snapshot s;
     if (!ReadSnapshot(L, &s)) return 2;
+    gamereads::BeginWorms(s);
     lua_createtable(L, s.wormCount, 0);
     for (int i = 0; i < s.wormCount; ++i) {
         const gamestate::Worm& w = s.worms[i];
@@ -459,6 +501,7 @@ int GameWorms(lua_State* L) {
             lua_pushstring(L, clone);
             lua_setfield(L, -2, "clone");
         }
+        gamereads::WormFields(L, s, w);  // 0.21: state, physicsState, anchored, moveScale, poisoned
         lua_rawseti(L, -2, i + 1);
     }
     return 1;
@@ -467,20 +510,22 @@ int GameWorms(lua_State* L) {
 int GameTeams(lua_State* L) {
     gamestate::Snapshot s;
     if (!ReadSnapshot(L, &s)) return 2;
-    lua_createtable(L, s.teamCount, 0);
-    for (int i = 0; i < s.teamCount; ++i) {
-        const gamestate::Team& t = s.teams[i];
+    lua_createtable(L, s.TeamTotal(), 0);
+    for (int i = 0; i < s.TeamTotal(); ++i) {
+        const gamestate::Team& t = s.TeamAt(i);
         lua_createtable(L, 0, 6);
         SetInt(L, "slot", t.slot);
         lua_pushstring(L, t.name);
         lua_setfield(L, -2, "name");
         SetBool(L, "active", t.active);
-        SetBool(L, "ai", t.ai);
+        SetBool(L, "ai", t.ai || (t.slot >= 0 && t.slot < 32 && ((Game().computerTeams >> t.slot) & 1)));  // 0.21: the roster's too
         SetBool(L, "local", t.local);
+        if (t.slot >= 0 && t.slot < 32 && ((Game().pilotTeams >> t.slot) & 1)) SetBool(L, "pilot", true);  // AI teams
         if (t.voice[0]) {  // the speech bank, for wum.audio.voice (Melange 0.17)
             lua_pushstring(L, t.voice);
             lua_setfield(L, -2, "voice");
         }
+        gamereads::TeamFields(L, t);  // 0.21: alliance
         lua_rawseti(L, -2, i + 1);
     }
     return 1;
@@ -521,6 +566,7 @@ int GameMatch(lua_State* L) {
         SetVec(L, "landMin", m.landMin, 1.f);
         SetVec(L, "landMax", m.landMax, 1.f);
     }
+    gamereads::MatchFields(L, m);  // 0.21: wind {speed, dir}
     return 1;
 }
 
@@ -563,8 +609,8 @@ void Shared(lua_State* L, int wum) {
     static const luaL_Reg kGame[] = {{"scene", GameScene}, {"inMatch", GameInMatch}, {"online", GameOnline},
                                      {"turn", GameTurn}, {"tick", GameTick}, {"worms", GameWorms}, {"teams", GameTeams},
                                      {"activeWorm", GameActiveWorm}, {"slots", GameSlots}, {"theme", GameTheme},
-                                     {"landRay", GameLandRay},
-                                     {"match", GameMatch}, {"ui", GameUi},
+                                     {"landRay", GameLandRay}, {"nav", GameNav},
+                                     {"match", GameMatch}, {"ui", GameUi}, {"notes", GameNotes},
                                      {nullptr, nullptr}};
     struct Ns {
         const char* name;
@@ -574,6 +620,7 @@ void Shared(lua_State* L, int wum) {
                          Ns{"storage", kStorage}, Ns{"game", kGame}}) {
         lua_newtable(L);
         RegisterFunctions(L, -1, ns.fns);
+        if (ns.fns == kGame) gamereads::Register(L, -1);  // 0.21: var, sweep, sweepBatch, entities, ammo, weapon
         lua_setfield(L, wum, ns.name);
     }
 }
@@ -774,4 +821,5 @@ void StorageFlush(ModRec* m, bool force) {
         m->storageDirty = true;
     }
 }
+void SetNotesProvider(NotesProvider p) { g_notesProvider = p; }
 }  // namespace melange::sandbox

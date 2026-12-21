@@ -1,0 +1,167 @@
+{
+ "L": "L-20261207-055506-14a0",
+ "H": "A",
+ "J": "B",
+ "presses": [
+  {
+   "turn": 1,
+   "owner": "B",
+   "worm": 0,
+   "ok": true,
+   "lines": [
+    "00:57:02.857 [+ 111.063] [55784] INFO  [mod] va-kit @748: nav: s 0 2->0 p 828.062 90.069 -1457.538 v -0.01342 0.00000 -0.01342 h 100",
+    "00:57:03.845 [+ 112.047] [55784] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "00:57:03.851 [+ 112.047] [55784] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "00:57:03.851 [+ 112.047] [55784] INFO  [mod] va-kit @798: nav: s 0 0->1 p 828.062 90.069 -1457.538 v 0.00000 0.00000 0.00000 h 100",
+    "00:57:03.908 [+ 112.110] [55784] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "00:57:03.969 [+ 112.172] [55784] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "00:57:03.974 [+ 112.172] [55784] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "00:57:04.030 [+ 112.235] [55784] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "00:57:04.155 [+ 112.360] [55784] INFO  [mod] va-kit @813: nav: s 0 1->2 p 828.062 90.069 -1457.538 v -0.02236 0.20000 -0.02236 h 100",
+    "00:57:05.772 [+ 113.969] [55784] INFO  [mod] va-kit @894: nav: s 0 2->0 p 792.286 90.069 -1493.319 v -0.02236 0.00000 -0.02236 h 100",
+    "00:57:06.897 [+ 115.094] [55784] INFO  [testinput] queued Input.MoveBackward for 400 ms",
+    "00:57:06.903 [+ 115.094] [55784] INFO  [testinput] Input.MoveBackwardPressed -> posted",
+    "00:57:07.310 [+ 115.516] [55784] INFO  [testinput] Input.MoveBackwardReleased -> posted"
+   ]
+  },
+  {
+   "turn": 2,
+   "owner": "A",
+   "worm": 4,
+   "ok": true,
+   "lines": [
+    "00:58:06.191 [+ 174.859] [54536] INFO  [mod] va-kit @3637: nav: s 4 2->0 p 1531.835 90.032 932.600 v -0.01897 0.00000 -0.00000 h 100",
+    "00:58:07.183 [+ 175.843] [54536] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "00:58:07.187 [+ 175.859] [54536] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "00:58:07.187 [+ 175.859] [54536] INFO  [mod] va-kit @3688: nav: s 4 0->1 p 1531.835 90.032 932.600 v 0.00000 0.00000 0.00000 h 100",
+    "00:58:07.278 [+ 175.937] [54536] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "00:58:07.340 [+ 176.000] [54536] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "00:58:07.345 [+ 176.015] [54536] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "00:58:07.432 [+ 176.093] [54536] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "00:58:07.511 [+ 176.171] [54536] INFO  [mod] va-kit @3703: nav: s 4 1->2 p 1531.835 90.032 932.600 v -0.03162 0.20000 0.00000 h 100",
+    "00:58:09.113 [+ 177.781] [54536] INFO  [mod] va-kit @3783: nav: s 4 2->0 p 1481.252 90.111 932.600 v -0.03162 0.00000 0.00000 h 100",
+    "00:58:10.269 [+ 178.937] [54536] INFO  [testinput] queued Input.MoveBackward for 400 ms",
+    "00:58:10.275 [+ 178.937] [54536] INFO  [testinput] Input.MoveBackwardPressed -> posted",
+    "00:58:10.676 [+ 179.343] [54536] INFO  [testinput] Input.MoveBackwardReleased -> posted"
+   ]
+  },
+  {
+   "turn": 3,
+   "owner": "B",
+   "worm": 1,
+   "ok": true,
+   "lines": [
+    "00:59:09.115 [+ 237.313] [55784] INFO  [mod] va-kit @6496: nav: s 1 2->0 p 795.240 90.077 -1583.200 v 0.06325 0.00000 -0.00000 h 100",
+    "00:59:10.148 [+ 238.344] [55784] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "00:59:10.153 [+ 238.344] [55784] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "00:59:10.180 [+ 238.375] [55784] INFO  [mod] va-kit @6549: nav: s 1 0->1 p 795.240 90.077 -1583.200 v 0.00000 0.00000 0.00000 h 100",
+    "00:59:10.213 [+ 238.407] [55784] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "00:59:10.274 [+ 238.469] [55784] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "00:59:10.278 [+ 238.469] [55784] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "00:59:10.338 [+ 238.532] [55784] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "00:59:10.459 [+ 238.657] [55784] INFO  [mod] va-kit @6564: nav: s 1 1->2 p 795.240 90.077 -1583.200 v -0.03162 0.20000 0.00000 h 100",
+    "00:59:12.101 [+ 240.297] [55784] INFO  [mod] va-kit @6645: nav: s 1 2->0 p 744.644 90.077 -1583.200 v -0.03162 0.00000 0.00000 h 100",
+    "00:59:13.190 [+ 241.391] [55784] INFO  [testinput] queued Input.MoveBackward for 400 ms",
+    "00:59:13.196 [+ 241.391] [55784] INFO  [testinput] Input.MoveBackwardPressed -> posted",
+    "00:59:13.604 [+ 241.797] [55784] INFO  [testinput] Input.MoveBackwardReleased -> posted"
+   ]
+  },
+  {
+   "turn": 4,
+   "owner": "A",
+   "worm": 5,
+   "ok": true,
+   "lines": [
+    "01:00:23.149 [+ 311.812] [54536] INFO  [mod] va-kit @9925: nav: s 5 2->0 p 1680.096 90.050 688.704 v 0.04472 0.00000 -0.04472 h 100",
+    "01:00:24.155 [+ 312.828] [54536] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "01:00:24.160 [+ 312.828] [54536] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "01:00:24.184 [+ 312.843] [54536] INFO  [mod] va-kit @9977: nav: s 5 0->1 p 1680.096 90.050 688.704 v 0.00000 0.00000 0.00000 h 100",
+    "01:00:24.217 [+ 312.890] [54536] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "01:00:24.280 [+ 312.953] [54536] INFO  [testinput] queued Input.JumpBack for 60 ms",
+    "01:00:24.284 [+ 312.953] [54536] INFO  [testinput] Input.JumpBackPressed -> posted",
+    "01:00:24.371 [+ 313.031] [54536] INFO  [testinput] Input.JumpBackReleased -> posted",
+    "01:00:24.467 [+ 313.140] [54536] INFO  [mod] va-kit @9992: nav: s 5 1->2 p 1680.096 90.050 688.704 v -0.02236 0.20000 0.02236 h 100",
+    "01:00:26.084 [+ 314.750] [54536] INFO  [mod] va-kit @10073: nav: s 5 2->0 p 1644.315 90.049 724.480 v -0.02236 0.00000 0.02236 h 100",
+    "01:00:27.214 [+ 315.875] [54536] INFO  [testinput] queued Input.MoveBackward for 400 ms",
+    "01:00:27.219 [+ 315.890] [54536] INFO  [testinput] Input.MoveBackwardPressed -> posted",
+    "01:00:27.633 [+ 316.296] [54536] INFO  [testinput] Input.MoveBackwardReleased -> posted"
+   ]
+  }
+ ],
+ "desync": {
+  "done": true,
+  "ok": true,
+  "pass": true,
+  "verdict": "PASS",
+  "checks": [
+   {
+    "name": "peers A",
+    "pass": true,
+    "detail": "JoinB: exchanging mods=1 compared=12022 diverged=0"
+   },
+   {
+    "name": "peers B",
+    "pass": true,
+    "detail": "HostA: exchanging mods=1 compared=12048 diverged=0"
+   },
+   {
+    "name": "modsCompared",
+    "pass": true,
+    "detail": "A compared 1 mods, B 1"
+   },
+   {
+    "name": "noDesync",
+    "pass": true,
+    "detail": "no DESYNC line and no wormsign/divergence record"
+   },
+   {
+    "name": "noBundle",
+    "pass": true,
+    "detail": "no new desync-*.zip"
+   },
+   {
+    "name": "noAbort",
+    "pass": true,
+    "detail": "no abort, time-sync, MissingTurnEndVal or InvalidValTimestamp line"
+   },
+   {
+    "name": "turnsStarted",
+    "pass": true,
+    "detail": "A 5, B 4 (one turn in flight on one peer); want >= 4"
+   },
+   {
+    "name": "turnEnds",
+    "pass": true,
+    "detail": "A [2872,5743,9172,12275] B [2872,5743,9172] from kit/kit (one turn in flight on one peer)"
+   },
+   {
+    "name": "lines:va-kit",
+    "pass": true,
+    "detail": "1130 lines identical (one trailing line in flight)"
+   },
+   {
+    "name": "contentHash",
+    "pass": true,
+    "detail": "A sees 7ed0ffa89f682837 (same contributors), B sees 7ed0ffa89f682837 (same contributors)"
+   },
+   {
+    "name": "mods",
+    "pass": true,
+    "detail": "both Mods folders hold the same enabled plugin content"
+   }
+  ],
+  "failed": [],
+  "mods": [],
+  "lease": "L-20261207-055506-14a0",
+  "insts": [
+   "A",
+   "B"
+  ],
+  "peersFrom": {
+   "A": "verb",
+   "B": "verb"
+  },
+  "minTicks": 1500,
+  "minTurns": 4
+ }
+}

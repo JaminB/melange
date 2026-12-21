@@ -32,6 +32,7 @@
 #include "rules/draft.h"
 #include "rules/lobby.h"
 #include "rules/registry.h"
+#include "teams/apply.h"
 #include "rules/report.h"
 #include "schemes/builder.h"
 #include "xom/xom.h"
@@ -86,6 +87,9 @@ void Build() {
         if (!in.enabled) in.why = e.reason.empty() ? "disabled" : e.reason;
         in.modes = m.modes;
         in.matchSettings = m.matchSettings;
+        in.hasAi = m.hasAiCatalog;
+        in.ai = m.aiCatalog;
+        in.aiHints = m.ai;
         for (const spice::Weapon& w : m.weapons) {
             const std::string base = BaseKey(w.base);
             if (!base.empty()) in.clones.push_back({w.name, w.textName, base, m.id});
@@ -155,6 +159,7 @@ void Build() {
     };
     std::vector<RegistryError> errors;
     auto reg = std::make_shared<Registry>(BuildRegistry(std::move(styles), ins, card, &errors));
+    reg->aiWaived = teams::StockRosterWaiver();
     for (const RegistryError& e : errors) {
         LOG_ERROR("[rules] %s: %s: %s", e.mod.c_str(), e.path.c_str(), e.text.c_str());
         jlog::Rec("rules", jlog::Level::Error, "registry_error").Str("mod", e.mod).Str("path", e.path).Str("why", e.text);

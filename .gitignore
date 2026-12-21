@@ -5,6 +5,8 @@ dist/*.pdb
 dist/*.dll
 dist/tools/
 /tools/*
+!/tools/puzzlepack/
+tools/puzzlepack/__pycache__/
 !/tools/xom/
 !/tools/wsr/
 !/tools/xomtool/
@@ -12,6 +14,10 @@ dist/tools/
 !/tools/erg-mcp/
 !/tools/playtest/
 !/tools/w32/
+!/tools/teams8/
+!/tools/re-nav/
+!/tools/re-flight/
+!/tools/re-arsenal/
 /tools/erg-mcp/dist/
 /tools/erg-mcp/src/tools/groups.gen.ts
 /tools/erg-mcp/test/out/

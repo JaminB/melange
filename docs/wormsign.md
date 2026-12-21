@@ -35,6 +35,13 @@ the detail records and the worm contributors (`melange.wormanchor`, `melange.wor
 stays 1 and 0.19 and 0.20 peers compare. A detail record holds up to 32 worms (`u8 n` of the packed form is at most
 32). The detail ring has the same 1.15 MB arena, so with 32 worms it keeps about the last 360 ticks instead of 512.
 
+**More than 4 teams (Melange 0.21).** In such a match the engine hash's `teams` component covers every team and the hash
+version is 2; a recording lists `teams-8` in its `HEAD`, so Melange 0.20 and a machine without the 8-team tables refuse it. With
+4 or fewer teams the hash is exactly 0.20's and its version stays 1.
+
+**Known limitation (Melange 0.21).** With [seat takeover](developer-guide.md#seat-takeover) on, a replay of a match in which a player
+left in its own turn is not exact from there on: the end the machines agreed for that turn is not in the recording.
+
 **Known limitation (Melange 0.18).** A LocalNet recording that ran an agreed online sim fix (`FixDrumFuse`) cannot be
 replayed: arming it is refused with the fixes named, and replaying it offline is not planned for this
 release. To check a LocalNet match, compare the two peers' recordings with `python tools/wsr/wsr.py diff a.wsr b.wsr`.
@@ -67,6 +74,9 @@ These are the payloads of the record chunks, little-endian and packed:
 | `INPT` | `n × {u8 type, u16 id, u32 a, u32 b, u32 time, u32 callT, u32 caller, u8 strLen, strLen bytes}`: `type` 0-5 is message, int, two ints, float, two floats, string; `a` and `b` are the values (float bits for floats); `time` is when the input takes effect and `callT` the logic time of the call |
 | `TICK` | `u32 firstTick`, then records: `0` followed by `{u64 engine, u64 mods, u64 c[6], u32 rngLogic, u32 rng2, u16 fpucw, u16 inputs}` for one tick (the next tick number follows), or `1` followed by `u32 n` for `n` missing ticks |
 | `SETP` | JSON: `v`, `level`, `landFile`, `landTheme`, `dataBank`, `timeOfDay`, `levelDetails`, `lastScheme`, `schemeName`, `scheme` and `init` (16-digit hex hashes of the scheme and team setup), `teams: [{name, worms}]`, and from 0.18 `rulesHash` (the SHA-256 of the match's rules document, empty for none), `rules` (that resolved document as canonical JSON text, only when there were rules) and `rulesFnv` (the dereferencing scheme fnv, below) |
+
+**AI roster (0.21).** A match with a roster (docs/rules.md "AI teams") adds `roster` to `SETP`: `fnv`, `stock`, `only` and `teams`.
+The first three must match at replay. Without a roster the member is absent.
 
 **Match rules (0.18).** A match with rules (docs/rules.md) records the applied document in `SETP`. Arming such a recording
 validates the document against this build's rules registry (its SHA-256 must equal `rulesHash`) and freezes it with

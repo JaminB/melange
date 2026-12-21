@@ -1,15 +1,17 @@
+import { AppIcon } from "../shell/Art";
 import type { JSX } from "preact";
 import { useEffect, useReducer, useState } from "preact/hooks";
 import type { Client, ClientState } from "../sdk/client";
 import { errorText, useConnection } from "../sdk/hooks";
 import { Store } from "../panels/store";
-import { launchLaaFailure, launchWaitsForMaps, launcherStateOf, mapsEventOf, mapsStatusOf, type MapsStatus, setupEventOf, setupStatusOf, updateEventOf, updateStatusOf, type LauncherState, type SetupStatus, type Theme, type UpdateStatus, type VanillaResult } from "./api";
+import { launchLaaFailure, launchWaitsForMaps, launcherStateOf, mapsEventOf, mapsStatusOf, type MapsStatus, phoneStatusOf, type PhoneStatus, setupEventOf, setupStatusOf, updateEventOf, updateStatusOf, type LauncherState, type SetupStatus, type Theme, type UpdateStatus, type VanillaResult } from "./api";
 import { laaLaunchFailed, mapsLine } from "./copy";
 import { VanillaDone } from "./components/VanillaDone";
-import { ExternalLinkIcon, GearIcon, LifeBuoyIcon, PlayIcon, PuzzleIcon, SparkleIcon, StoreIcon } from "./icons";
+import { ExternalLinkIcon, GearIcon, LifeBuoyIcon, PhoneIcon, PlayIcon, PuzzleIcon, SparkleIcon, StoreIcon } from "./icons";
 import { Help } from "./pages/Help";
 import { Home } from "./pages/Home";
 import { Import } from "./pages/Import";
+import { Phone } from "./pages/Phone";
 import { Plugins } from "./pages/Plugins";
 import { Settings } from "./pages/Settings";
 import { initialWizard, wizardReducer } from "./state";
@@ -22,9 +24,10 @@ import { Welcome } from "./wizard/Welcome";
 import { StepRail } from "./components/StepRail";
 import { UpdateBanner } from "./components/UpdateBanner";
 
-type Page = "home" | "plugins" | "store" | "settings" | "help";
+type Page = "home" | "plugins" | "store" | "phone" | "settings" | "help";
 const PAGES: { id: Page; label: string; icon: (s: number) => JSX.Element }[] = [
   { id: "home", label: "Home", icon: (s) => <SparkleIcon size={s} /> },
+  { id: "phone", label: "Play with your phone", icon: (s) => <PhoneIcon size={s} /> },
   { id: "plugins", label: "Plugins", icon: (s) => <PuzzleIcon size={s} /> },
   { id: "store", label: "Store", icon: (s) => <StoreIcon size={s} /> },
   { id: "settings", label: "Settings", icon: (s) => <GearIcon size={s} /> },
@@ -40,7 +43,7 @@ function applyTheme(t: Theme) {
 function Brand() {
   return (
     <span class="la-brand">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="var(--accent-strong)" /><path d="M3 15c3-2 6-2 9 0s6 2 9 0" fill="none" stroke="var(--surface)" stroke-width="2.2" stroke-linecap="round" /></svg>
+      <AppIcon />
       <span>Melange</span>
     </span>
   );
@@ -63,6 +66,17 @@ export function LauncherApp({ client }: { client: Client }) {
   const [vanilla, setVanilla] = useState<VanillaResult>();
   const [maps, setMaps] = useState<MapsStatus>();
   const [waitingMaps, setWaitingMaps] = useState(false);
+  const [phone, setPhone] = useState<PhoneStatus>();
+
+  // The paired phone, for the header and Home: what the phone helper wrote last.
+  useEffect(() => {
+    if (!conn.open || !client.has("launcher.phone.status")) return;
+    let dead = false;
+    const read = () => client.call<unknown>("launcher.phone.status").then((r) => { if (!dead) setPhone(phoneStatusOf(r)); }).catch(() => {});
+    read();
+    const timer = setInterval(read, 3000);
+    return () => { dead = true; clearInterval(timer); };
+  }, [conn.open, client]);
 
   useEffect(() => {
     if (!conn.open) return;
@@ -168,7 +182,7 @@ export function LauncherApp({ client }: { client: Client }) {
         <div class="lw-col">
           {wizard.step === "welcome" ? (
             <div class="lw-brand" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="var(--accent-strong)" /><path d="M3 15c3-2 6-2 9 0s6 2 9 0" fill="none" stroke="var(--bg)" stroke-width="2.2" stroke-linecap="round" /></svg>
+              <AppIcon />
               <span class="lw-brand-name">Melange</span>
             </div>
           ) : <StepRail step={wizard.step} />}
@@ -189,8 +203,13 @@ export function LauncherApp({ client }: { client: Client }) {
     <div class="la">
       <header class="la-top">
         <Brand />
-        <span class="la-version muted">{launcher?.version}</span>
-        <div class={`la-status-badge badge-${conn.state}`} role="status" aria-live="polite"><span class="dot" />{STATE_TEXT[conn.state]}</div>
+        {/* Plain words: the connection to Melange only when it is not there, otherwise the paired phone. */}
+        {conn.state !== "open" ? <div class={`la-status-badge badge-${conn.state}`} role="status" aria-live="polite"><span class="dot" />{STATE_TEXT[conn.state]}</div>
+          : phone?.paired ? (
+            <button class={`la-status-badge la-phone-pill${phone.phoneOnline ? " on" : ""}`} data-phone-pill={phone.phoneOnline ? "online" : "paired"} onClick={() => setPage("phone")}>
+              <span class="dot" />{phone.phoneOnline ? "Phone connected" : "Phone paired"}
+            </button>
+          ) : null}
         <button class="btn btn-primary la-launch" disabled={status?.running || launching} title={launchError} onClick={launch}>
           <PlayIcon size={14} />{waitingMaps ? "Building maps…" : launching ? "Launching…" : runLabel}
         </button>
@@ -202,6 +221,7 @@ export function LauncherApp({ client }: { client: Client }) {
               {p.icon(16)}<span class="la-tab-label">{p.label}</span>
             </button>
           ))}
+          <div class="la-side-heading" role="presentation">For tinkerers</div>
           <button class="la-tab" data-open-oasis="" onClick={() => openOasis()}><ExternalLinkIcon size={16} /><span class="la-tab-label">Oasis tools</span></button>
           <button class="la-tab" data-open-oasis="erg" onClick={() => openOasis("erg")}><ExternalLinkIcon size={16} /><span class="la-tab-label">Map editor (Erg)</span></button>
         </nav>
@@ -214,9 +234,12 @@ export function LauncherApp({ client }: { client: Client }) {
             <UpdateBanner client={client} update={update} gameRunning={!!status?.running} />
             {importPlugin ? <Import client={client} plugin={importPlugin} onBack={() => setImportPlugin(undefined)} />
               : page === "home" ? <Home client={client} status={status} update={update} onFixGame={() => { dispatch({ type: "goto", step: "find" }); setInWizard(true); }}
-                                      onOpenPlugins={() => setPage("plugins")} onOpenErg={() => openOasis("erg")} onOpenSettings={() => setPage("settings")} />
+                                      onOpenPlugins={() => setPage("plugins")} onOpenErg={() => openOasis("erg")} onOpenSettings={() => setPage("settings")}
+                                      phone={phone} onOpenPhone={() => setPage("phone")} onLaunch={launch} launchBusy={status?.running || launching}
+                                      launchLabel={waitingMaps ? "Building maps…" : launching ? "Launching…" : runLabel} />
               : page === "plugins" ? <Plugins client={client} status={status} onOpenStore={() => setPage("store")} onOpenImport={setImportPlugin} />
               : page === "store" ? <Store client={client} />
+              : page === "phone" ? <Phone client={client} />
               : page === "settings" ? <Settings client={client} status={status} update={update} theme={launcher?.theme ?? "system"} onTheme={setTheme}
                                                  onChangeFolder={() => { dispatch({ type: "goto", step: "find" }); setInWizard(true); }}
                                                  resumeVanilla={launcher?.resume === "vanilla"} onVanillaDone={setVanilla} />

@@ -1,0 +1,136 @@
+01:28:48.999 [+ 153.468] [ 4964] WARN  [aitrace] match 1: [CpuTest] StockTrace=1 (test only): the stock AI intent trace is on
+01:29:46.637 [+ 211.093] [ 4964] INFO  [aitrace] think-start t=2 simT=57420 worm=4 team=1 rng=ef41bac1
+01:29:49.861 [+ 214.328] [ 4964] INFO  [aitrace] plan t=2 simT=60640 worm=4 team=1 class=CAIPlanAttackClusterGrenade score=516.986 family=attack wep=3 wname=kWeaponClusterGrenade tgt=3 tworm=3 tpos=133.89,80.1406,-873.524 bestmiss=0 movefirst=1 mpos=-788.989,33.3438,183.032
+01:29:49.861 [+ 214.328] [ 4964] INFO  [aitrace] act t=2 simT=60640 worm=4 team=1 n=0 class=SendSomeInput type=SendSomeInput ptworm=3
+01:29:49.891 [+ 214.359] [ 4964] INFO  [aitrace] think-done t=2 simT=60660 worm=4 team=1 rng=b9fa3f27 tworm=4 tteam=1
+01:29:49.891 [+ 214.359] [ 4964] INFO  [aitrace] act t=2 simT=60660 worm=4 team=1 n=1 class=SendSomeInput type=SendSomeInput ptworm=3
+01:29:49.891 [+ 214.359] [ 4964] INFO  [aitrace] act t=2 simT=60660 worm=4 team=1 n=2 class=Delay type=Delay ms=0 ptworm=3
+01:29:49.923 [+ 214.390] [ 4964] INFO  [aitrace] act t=2 simT=60700 worm=4 team=1 n=3 class=Path type=SetMove nodes=10 path=walk-rethink@-616.371,32.7578,183.032;walk-rethink@-637.948,31.8203,183.032;walk-rethink@-659.525,32.1719,183.032;walk-rethink@-681.103,33.8125,183.032;walk-rethink@-702.68,34.6328,183.032;walk-rethink@-724.257,34.9844,183.032;walk-rethink@-745.835,34.9844,183.032;walk-rethink@-767.412,34.6328,183.032;walk-rethink@-788.989,33.3438,183.032;walk-rethink@-788.989,33.3438,183.032 ptworm=3
+01:29:52.963 [+ 217.422] [ 4964] INFO  [aitrace] act t=2 simT=63740 worm=4 team=1 n=4 class=Delay type=Delay ms=500 ptworm=3
+01:29:53.524 [+ 217.984] [ 4964] INFO  [aitrace] act t=2 simT=64280 worm=4 team=1 n=5 class=SetWeapon type=SetWeapon wep=3 wname=kWeaponClusterGrenade ptworm=3
+01:29:53.526 [+ 217.984] [ 4964] INFO  [aitrace] act t=2 simT=64300 worm=4 team=1 n=6 class=SetWormOrientation type=SetWormOrientation dir=20820.3,29927.4,-34041.4 ptworm=3
+01:29:53.554 [+ 218.015] [ 4964] INFO  [aitrace] act t=2 simT=64340 worm=4 team=1 n=7 class=SetAimAngle type=SetAimAngle angle=0.636145 ptworm=3
+01:29:54.253 [+ 218.718] [ 4964] INFO  [aitrace] act t=2 simT=65040 worm=4 team=1 n=8 class=SetWeaponFuse type=SetWeaponFuse fuse=3 ptworm=3
+01:29:54.284 [+ 218.750] [ 4964] INFO  [aitrace] act t=2 simT=65060 worm=4 team=1 n=9 class=Delay type=Delay ms=500 ptworm=3
+01:29:54.841 [+ 219.297] [ 4964] INFO  [aitrace] act t=2 simT=65600 worm=4 team=1 n=10 class=SetLaunchVelocity type=SetLaunchVelocity vel=0.216093,0.29894,-0.342244 ptworm=3
+01:29:54.841 [+ 219.297] [ 4964] INFO  [aitrace] act t=2 simT=65620 worm=4 team=1 n=11 class=FireWeapon type=SetFireWeapon wep=3 wname=kWeaponClusterGrenade wsrc=set delay=1003 at=-788.989,33.3438,183.032 check=1 ptworm=3
+01:29:55.881 [+ 220.343] [ 4964] INFO  [aitrace] act t=2 simT=66660 worm=4 team=1 n=12 class=Delay type=Delay ms=1000 ptworm=3
+01:29:56.921 [+ 221.390] [ 4964] INFO  [aitrace] act t=2 simT=67700 worm=4 team=1 n=13 class=Path type=SetMove nodes=6 path=walk-rethink@-788.989,33.3438,183.032;walk-rethink@-767.412,36.2734,204.609;walk-rethink@-745.835,37.5625,226.187;walk-rethink@-724.257,37.3281,247.764;walk-rethink@-702.68,36.625,269.341;walk-rethink@-702.68,36.625,269.341 ptworm=3
+01:30:39.871 [+ 264.328] [ 4964] INFO  [aitrace] think-start t=4 simT=110640 worm=12 team=3 rng=b8255a71
+01:30:42.788 [+ 267.250] [ 4964] INFO  [aitrace] plan t=4 simT=113560 worm=12 team=3 class=CAIPlanCollectCrate score=58091.1 family=move mpos=-164.948,30.8524,190.07 crate=health
+01:30:42.788 [+ 267.250] [ 4964] INFO  [aitrace] act t=4 simT=113560 worm=12 team=3 n=0 class=Delay type=Delay ms=0
+01:30:42.821 [+ 267.281] [ 4964] INFO  [aitrace] think-done t=4 simT=113580 worm=12 team=3 rng=3dcfe48b tworm=12 tteam=3
+01:30:42.821 [+ 267.281] [ 4964] INFO  [aitrace] act t=4 simT=113580 worm=12 team=3 n=1 class=Delay type=Delay ms=0
+01:30:42.849 [+ 267.312] [ 4964] INFO  [aitrace] act t=4 simT=113620 worm=12 team=3 n=2 class=Path type=SetMove nodes=7 path=walk-rethink@-184.824,35.4531,290.919;walk-rethink@-184.824,34.9844,269.341;walk-rethink@-184.824,34.2812,247.764;walk-rethink@-184.824,32.875,226.187;walk-rethink@-184.824,31.8203,204.609;walk-rethink@-163.247,29.5938,183.032;walk-rethink@-164.948,30.8524,190.07
+01:30:45.052 [+ 269.515] [ 4964] INFO  [aitrace] act t=4 simT=115820 worm=12 team=3 n=3 class=Delay type=Delay ms=100
+01:30:45.176 [+ 269.640] [ 4964] INFO  [aitrace] act t=4 simT=115960 worm=12 team=3 n=4 class=Rethink type=Rethink
+01:30:45.176 [+ 269.640] [ 4964] INFO  [aitrace] think-start t=4 simT=115960 worm=12 team=3 rng=a8d63e67
+01:30:48.517 [+ 272.984] [ 4964] INFO  [aitrace] plan t=4 simT=119280 worm=12 team=3 class=CAIPlanAttackGrenade score=16784.2 family=attack wep=2 wname=kWeaponGrenade tgt=8 tworm=8 tpos=-297.711,62.2719,702.372 bestmiss=0 movefirst=1 mpos=225.145,31.8203,312.496
+01:30:48.517 [+ 272.984] [ 4964] INFO  [aitrace] act t=4 simT=119280 worm=12 team=3 n=5 class=SendSomeInput type=SendSomeInput ptworm=8
+01:30:48.517 [+ 272.984] [ 4964] INFO  [aitrace] think-done t=4 simT=119300 worm=12 team=3 rng=71b4c40f tworm=12 tteam=3
+01:30:48.517 [+ 272.984] [ 4964] INFO  [aitrace] act t=4 simT=119300 worm=12 team=3 n=6 class=SendSomeInput type=SendSomeInput ptworm=8
+01:30:48.517 [+ 272.984] [ 4964] INFO  [aitrace] act t=4 simT=119300 worm=12 team=3 n=7 class=Delay type=Delay ms=0 ptworm=8
+01:30:48.579 [+ 273.047] [ 4964] INFO  [aitrace] act t=4 simT=119340 worm=12 team=3 n=8 class=Path type=SetMove nodes=20 path=walk-rethink@-163.247,29.5938,183.032;walk-rethink@-141.669,30.5312,183.032;walk-rethink@-120.092,32.0547,183.032;walk-rethink@-98.5148,32.5234,204.609;walk-rethink@-76.9374,33.3438,226.187;walk-rethink@-55.3601,34.3984,226.187;walk-rethink@-33.7828,34.2812,226.187;walk-rethink@-12.2054,33.6953,226.187;walk-rethink@9.37189,33.3438,226.187;walk-rethink@30.9492,32.9922,226.187;walk-rethink@52.5266,32.7578,226.187;walk-rethink@74.1039,31.7031,226.187;walk-rethink@95.6812,30.1797,226.187;walk-rethink@117.259,28.8906,226.187;walk-rethink@138.836,28.1875,226.187;walk-rethink@160.413,29.3594,247.764;walk-rethink@181.991,30.8828,269.341;walk-rethink@203.568,31.9375,290.919;walk-rethink@225.145,31.8203,312.496;walk-rethink@225.145,31.8203,312.496 ptworm=8
+01:30:56.235 [+ 280.703] [ 4964] INFO  [aitrace] act t=4 simT=127000 worm=12 team=3 n=9 class=Delay type=Delay ms=500 ptworm=8
+01:30:56.779 [+ 281.250] [ 4964] INFO  [aitrace] act t=4 simT=127540 worm=12 team=3 n=10 class=SetWeapon type=SetWeapon wep=2 wname=kWeaponGrenade ptworm=8
+01:30:56.780 [+ 281.250] [ 4964] INFO  [aitrace] act t=4 simT=127560 worm=12 team=3 n=11 class=SetWormOrientation type=SetWormOrientation dir=-25917.7,15804.4,19806.3 ptworm=8
+01:30:56.840 [+ 281.297] [ 4964] INFO  [aitrace] act t=4 simT=127600 worm=12 team=3 n=12 class=SetAimAngle type=SetAimAngle angle=0.450493 ptworm=8
+01:30:57.461 [+ 281.922] [ 4964] INFO  [aitrace] act t=4 simT=128240 worm=12 team=3 n=13 class=SetWeaponFuse type=SetWeaponFuse fuse=2 ptworm=8
+01:30:57.491 [+ 281.953] [ 4964] INFO  [aitrace] act t=4 simT=128260 worm=12 team=3 n=14 class=Delay type=Delay ms=200 ptworm=8
+01:30:57.726 [+ 282.187] [ 4964] INFO  [aitrace] act t=4 simT=128500 worm=12 team=3 n=15 class=SetLaunchVelocity type=SetLaunchVelocity vel=-0.261428,0.157726,0.194938 ptworm=8
+01:30:57.754 [+ 282.218] [ 4964] INFO  [aitrace] act t=4 simT=128520 worm=12 team=3 n=16 class=FireWeapon type=SetFireWeapon wep=2 wname=kWeaponGrenade wsrc=set delay=621 at=225.145,31.8203,312.496 check=1 ptworm=8
+01:30:58.420 [+ 282.890] [ 4964] INFO  [aitrace] act t=4 simT=129180 worm=12 team=3 n=17 class=Delay type=Delay ms=1000 ptworm=8
+01:30:59.459 [+ 283.922] [ 4964] INFO  [aitrace] act t=4 simT=130220 worm=12 team=3 n=18 class=Path type=SetMove nodes=6 path=walk-rethink@225.145,31.8203,312.496;walk-rethink@203.568,33.3438,312.496;walk-rethink@181.991,34.2812,312.496;walk-rethink@160.413,34.8672,312.496;walk-rethink@138.836,35.8047,312.496;walk-rethink@138.836,35.8047,312.496 ptworm=8
+01:32:57.823 [+ 402.281] [ 4964] INFO  [aitrace] think-start t=8 simT=248590 worm=13 team=3 rng=ea74a37e
+01:33:00.125 [+ 404.593] [ 4964] INFO  [aitrace] plan t=8 simT=250900 worm=13 team=3 class=CAIPlanAttackSheep score=73963.3 family=attack wep=15 wname=kWeaponSheep tgt=3 tworm=3 tpos=133.89,70.0002,-873.524 bestmiss=0 movefirst=1 mpos=-76.9374,70.1406,-1133.19
+01:33:00.125 [+ 404.593] [ 4964] INFO  [aitrace] act t=8 simT=250900 worm=13 team=3 n=0 class=SendSomeInput type=SendSomeInput ptworm=3
+01:33:00.155 [+ 404.625] [ 4964] INFO  [aitrace] think-done t=8 simT=250920 worm=13 team=3 rng=fe340fe0 tworm=13 tteam=3
+01:33:00.155 [+ 404.625] [ 4964] INFO  [aitrace] act t=8 simT=250920 worm=13 team=3 n=1 class=SendSomeInput type=SendSomeInput ptworm=3
+01:33:00.155 [+ 404.625] [ 4964] INFO  [aitrace] act t=8 simT=250920 worm=13 team=3 n=2 class=Delay type=Delay ms=0 ptworm=3
+01:33:00.203 [+ 404.672] [ 4964] INFO  [aitrace] act t=8 simT=250960 worm=13 team=3 n=3 class=Path type=SetMove nodes=12 path=walk-rethink@138.836,70.1406,-1003.72;walk-rethink@117.259,70.1406,-1003.72;walk-rethink@95.6812,70.1406,-1003.72;walk-rethink@74.1039,70.1406,-1003.72;walk-rethink@52.5266,70.1406,-1003.72;walk-rethink@30.9492,70.1406,-1025.3;walk-rethink@9.37189,70.1406,-1046.88;walk-rethink@-12.2054,70.1406,-1068.45;walk-rethink@-33.7828,70.1406,-1090.03;walk-rethink@-55.3601,70.1406,-1111.61;walk-rethink@-76.9374,70.1406,-1133.19;walk-rethink@-76.9374,70.1406,-1133.19 ptworm=3
+01:33:04.819 [+ 409.281] [ 4964] INFO  [aitrace] act t=8 simT=255600 worm=13 team=3 n=4 class=Delay type=Delay ms=500 ptworm=3
+01:33:05.376 [+ 409.843] [ 4964] INFO  [aitrace] act t=8 simT=256140 worm=13 team=3 n=5 class=SetWeapon type=SetWeapon wep=15 wname=kWeaponSheep ptworm=3
+01:33:05.393 [+ 409.859] [ 4964] INFO  [aitrace] act t=8 simT=256160 worm=13 team=3 n=6 class=SetWormOrientation type=SetWormOrientation dir=133.89,70.0002,-873.524 ptworm=3
+01:33:05.421 [+ 409.890] [ 4964] INFO  [aitrace] act t=8 simT=256200 worm=13 team=3 n=7 class=Delay type=Delay ms=200 ptworm=3
+01:33:05.686 [+ 410.156] [ 4964] INFO  [aitrace] act t=8 simT=256440 worm=13 team=3 n=8 class=SetLaunchVelocity type=SetLaunchVelocity vel=0.0441229,0,0.0543431 ptworm=3
+01:33:05.686 [+ 410.156] [ 4964] INFO  [aitrace] act t=8 simT=256460 worm=13 team=3 n=9 class=FireWeapon type=SetFireWeapon wep=15 wname=kWeaponSheep wsrc=set delay=1 at=-76.9374,70.1406,-1133.19 check=1 ptworm=3
+01:33:05.733 [+ 410.203] [ 4964] INFO  [aitrace] act t=8 simT=256500 worm=13 team=3 n=10 class=DetonateWhenGoingAwayFrom type=DetonateWhenGoingAwayFrom pos=133.89,70.0002,-873.524 ptworm=3
+01:34:17.873 [+ 482.343] [ 4964] INFO  [aitrace] think-start t=10 simT=328650 worm=6 team=1 rng=901167ab
+01:34:20.065 [+ 484.531] [ 4964] INFO  [aitrace] plan t=10 simT=330840 worm=6 team=1 class=CAIPlanAttackShotgun score=538.409 family=attack wep=9 wname=kWeaponShotgun tgt=8 tworm=8 tpos=-403.546,44.0021,780.129 bestmiss=0 movefirst=1 mpos=-832.144,63.5781,787.197
+01:34:20.065 [+ 484.531] [ 4964] INFO  [aitrace] act t=10 simT=330840 worm=6 team=1 n=0 class=SendSomeInput type=SendSomeInput ptworm=8
+01:34:20.096 [+ 484.562] [ 4964] INFO  [aitrace] think-done t=10 simT=330860 worm=6 team=1 rng=65f01a4c tworm=6 tteam=1
+01:34:20.096 [+ 484.562] [ 4964] INFO  [aitrace] act t=10 simT=330860 worm=6 team=1 n=1 class=SendSomeInput type=SendSomeInput ptworm=8
+01:34:20.096 [+ 484.562] [ 4964] INFO  [aitrace] act t=10 simT=330860 worm=6 team=1 n=2 class=Delay type=Delay ms=0 ptworm=8
+01:34:20.128 [+ 484.593] [ 4964] INFO  [aitrace] act t=10 simT=330900 worm=6 team=1 n=3 class=Path type=SetMove nodes=18 path=walk-rethink@-1177.38,30.7656,873.506;walk-rethink@-1155.8,31.7031,873.506;walk-rethink@-1134.23,31.5859,873.506;walk-rethink@-1112.65,30.8828,873.506;walk-rethink@-1091.07,31.7031,873.506;walk-rethink@-1069.49,34.6328,873.506;walk-rethink@-1047.92,39.0859,873.506;walk-rethink@-1026.34,43.6562,873.506;walk-rethink@-1004.76,48.9297,873.506;walk-rethink@-983.185,54.5547,873.506;walk-rethink@-961.608,60.0625,873.506;walk-rethink@-940.031,62.6406,873.506;walk-rethink@-918.453,62.1719,873.506;walk-rethink@-896.876,65.2188,851.929;walk-rethink@-875.299,66.9766,830.352;walk-rethink@-853.721,65.4531,808.774;walk-rethink@-832.144,63.5781,787.197;walk-rethink@-832.144,63.5781,787.197 ptworm=8
+01:34:26.729 [+ 491.187] [ 4964] INFO  [aitrace] act t=10 simT=337500 worm=6 team=1 n=4 class=Delay type=Delay ms=500 ptworm=8
+01:34:27.273 [+ 491.734] [ 4964] INFO  [aitrace] act t=10 simT=338040 worm=6 team=1 n=5 class=SetWeapon type=SetWeapon wep=9 wname=kWeaponShotgun ptworm=8
+01:34:27.303 [+ 491.765] [ 4964] INFO  [aitrace] act t=10 simT=338060 worm=6 team=1 n=6 class=SetWormOrientation type=SetWormOrientation dir=4.16564e+07,-3.47173e+06,-727000 ptworm=8
+01:34:27.333 [+ 491.797] [ 4964] INFO  [aitrace] act t=10 simT=338100 worm=6 team=1 n=7 class=SetCamera type=SetCamera camera=Head ptworm=8
+01:34:27.349 [+ 491.812] [ 4964] INFO  [aitrace] act t=10 simT=338120 worm=6 team=1 n=8 class=SetAimAngle type=SetAimAngle angle=-0.0831372 ptworm=8
+01:34:27.968 [+ 492.437] [ 4964] INFO  [aitrace] act t=10 simT=338740 worm=6 team=1 n=9 class=Delay type=Delay ms=500 ptworm=8
+01:34:28.508 [+ 492.968] [ 4964] INFO  [aitrace] act t=10 simT=339280 worm=6 team=1 n=10 class=SetLaunchVelocity type=SetLaunchVelocity vel=0,1,0 ptworm=8
+01:34:28.524 [+ 492.984] [ 4964] INFO  [aitrace] act t=10 simT=339300 worm=6 team=1 n=11 class=FireWeapon type=SetFireWeapon wep=9 wname=kWeaponShotgun wsrc=set delay=1 at=-832.144,63.5781,787.197 check=1 ptworm=8
+01:34:28.556 [+ 493.015] [ 4964] INFO  [aitrace] act t=10 simT=339340 worm=6 team=1 n=12 class=Delay type=Delay ms=1000 ptworm=8
+01:34:29.596 [+ 494.062] [ 4964] INFO  [aitrace] act t=10 simT=340380 worm=6 team=1 n=13 class=SetCamera type=SetCamera camera=Default ptworm=8
+01:34:29.627 [+ 494.093] [ 4964] INFO  [aitrace] act t=10 simT=340400 worm=6 team=1 n=14 class=Delay type=Delay ms=100 ptworm=8
+01:34:29.782 [+ 494.250] [ 4964] INFO  [aitrace] act t=10 simT=340540 worm=6 team=1 n=15 class=Rethink type=Rethink ptworm=8
+01:34:29.782 [+ 494.250] [ 4964] INFO  [aitrace] think-start t=10 simT=340540 worm=6 team=1 rng=c0d8f726
+01:34:34.609 [+ 499.078] [ 4964] INFO  [aitrace] plan t=10 simT=345380 worm=6 team=1 class=CAIPlanCollectCrate score=333.604 family=move mpos=-570.746,27.631,720.602 crate=utility
+01:34:34.609 [+ 499.078] [ 4964] INFO  [aitrace] act t=10 simT=345380 worm=6 team=1 n=16 class=Delay type=Delay ms=0 ptworm=8
+01:34:34.638 [+ 499.093] [ 4964] INFO  [aitrace] think-done t=10 simT=345400 worm=6 team=1 rng=5bc8690a tworm=6 tteam=1
+01:34:34.638 [+ 499.093] [ 4964] INFO  [aitrace] act t=10 simT=345400 worm=6 team=1 n=17 class=Delay type=Delay ms=0 ptworm=8
+01:34:34.668 [+ 499.125] [ 4964] INFO  [aitrace] act t=10 simT=345440 worm=6 team=1 n=18 class=Path type=SetMove nodes=14 path=walk-rethink@-832.144,63.5781,787.197;walk-rethink@-810.567,50.8047,787.197;walk-rethink@-788.989,38.1484,787.197;walk-rethink@-767.412,28.6562,787.197;walk-rethink@-745.835,29.0078,787.197;walk-rethink@-724.257,28.3047,787.197;walk-rethink@-702.68,27.1328,787.197;walk-rethink@-681.103,25.4922,787.197;walk-rethink@-659.525,22.7969,787.197;walk-rethink@-637.948,20.5703,787.197;walk-rethink@-616.371,22.5625,765.62;walk-rethink@-594.793,24.7891,744.042;walk-rethink@-573.216,26.4297,722.465;walk-rethink@-570.746,27.631,720.602 ptworm=8
+01:34:39.624 [+ 504.093] [ 4964] INFO  [aitrace] act t=10 simT=350400 worm=6 team=1 n=19 class=Delay type=Delay ms=100 ptworm=8
+01:34:39.779 [+ 504.234] [ 4964] INFO  [aitrace] act t=10 simT=350540 worm=6 team=1 n=20 class=Rethink type=Rethink ptworm=8
+01:34:39.779 [+ 504.234] [ 4964] INFO  [aitrace] think-start t=10 simT=350540 worm=6 team=1 rng=a8c459b0
+01:34:42.559 [+ 507.015] [ 4964] INFO  [aitrace] plan t=10 simT=353320 worm=6 team=1 class=CAIPlanAttackShotgun score=106.192 family=attack wep=9 wname=kWeaponShotgun tgt=2 tworm=2 tpos=-198.612,76.5994,613.382 bestmiss=0 movefirst=1 mpos=-530.061,30.5312,679.31
+01:34:42.559 [+ 507.015] [ 4964] INFO  [aitrace] act t=10 simT=353320 worm=6 team=1 n=21 class=SendSomeInput type=SendSomeInput ptworm=2
+01:34:42.559 [+ 507.015] [ 4964] INFO  [aitrace] think-done t=10 simT=353340 worm=6 team=1 rng=f2355a6d tworm=6 tteam=1
+01:34:42.559 [+ 507.015] [ 4964] INFO  [aitrace] act t=10 simT=353340 worm=6 team=1 n=22 class=SendSomeInput type=SendSomeInput ptworm=2
+01:34:42.559 [+ 507.015] [ 4964] INFO  [aitrace] act t=10 simT=353340 worm=6 team=1 n=23 class=Delay type=Delay ms=0 ptworm=2
+01:34:42.608 [+ 507.078] [ 4964] INFO  [aitrace] act t=10 simT=353380 worm=6 team=1 n=24 class=Path type=SetMove nodes=4 path=walk-rethink@-573.216,26.4297,722.465;walk-rethink@-551.639,28.7734,700.888;walk-rethink@-530.061,30.5312,679.31;walk-rethink@-530.061,30.5312,679.31 ptworm=2
+01:34:43.618 [+ 508.078] [ 4964] INFO  [aitrace] act t=10 simT=354400 worm=6 team=1 n=25 class=Delay type=Delay ms=500 ptworm=2
+01:34:44.162 [+ 508.625] [ 4964] INFO  [aitrace] act t=10 simT=354940 worm=6 team=1 n=26 class=SetWormOrientation type=SetWormOrientation dir=3.30158e+07,3.07844e+06,-6.85081e+06 ptworm=2
+01:34:44.223 [+ 508.687] [ 4964] INFO  [aitrace] act t=10 simT=354980 worm=6 team=1 n=27 class=SetCamera type=SetCamera camera=Head ptworm=2
+01:34:44.224 [+ 508.687] [ 4964] INFO  [aitrace] act t=10 simT=355000 worm=6 team=1 n=28 class=SetAimAngle type=SetAimAngle angle=0.0910417 ptworm=2
+01:34:44.798 [+ 509.265] [ 4964] INFO  [aitrace] act t=10 simT=355580 worm=6 team=1 n=29 class=Delay type=Delay ms=500 ptworm=2
+01:34:45.358 [+ 509.828] [ 4964] INFO  [aitrace] act t=10 simT=356120 worm=6 team=1 n=30 class=SetLaunchVelocity type=SetLaunchVelocity vel=0,1,0 ptworm=2
+01:34:45.358 [+ 509.828] [ 4964] INFO  [aitrace] act t=10 simT=356140 worm=6 team=1 n=31 class=FireWeapon type=SetFireWeapon wep=9 wname=kWeaponShotgun wsrc=set delay=1 at=-530.061,30.5312,679.31 check=1 ptworm=2
+01:34:45.404 [+ 509.875] [ 4964] INFO  [aitrace] act t=10 simT=356180 worm=6 team=1 n=32 class=Delay type=Delay ms=1000 ptworm=2
+01:34:46.461 [+ 510.922] [ 4964] INFO  [aitrace] act t=10 simT=357220 worm=6 team=1 n=33 class=SetCamera type=SetCamera camera=Default ptworm=2
+01:34:46.468 [+ 510.937] [ 4964] INFO  [aitrace] act t=10 simT=357240 worm=6 team=1 n=34 class=Path type=SetMove nodes=6 path=walk-rethink@-530.061,30.5312,679.31;walk-rethink@-508.484,32.5234,657.733;walk-rethink@-486.907,35.2188,636.156;walk-rethink@-465.329,37.3281,614.578;walk-rethink@-443.752,38.7344,593.001;walk-rethink@-443.752,38.7344,593.001 ptworm=2
+01:43:03.769 [+1008.234] [ 4964] INFO  [aitrace] think-start t=23 simT=807790 worm=9 team=2 rng=6b125f43
+01:43:06.292 [+1010.750] [ 4964] INFO  [aitrace] plan t=23 simT=810220 worm=9 team=2 class=CAIPlanAttackAirstrike score=4156.94 family=attack wep=4 wname=kWeaponAirstrike tgt=7 tworm=7 tpos=52.5323,69.0904,728.584 bestmiss=0 movefirst=1 mpos=829.31,60.0625,-356.401
+01:43:06.292 [+1010.750] [ 4964] INFO  [aitrace] act t=23 simT=810220 worm=9 team=2 n=0 class=SendSomeInput type=SendSomeInput ptworm=7
+01:43:06.322 [+1010.781] [ 4964] INFO  [aitrace] think-done t=23 simT=810240 worm=9 team=2 rng=be3a6619 tworm=9 tteam=2
+01:43:06.322 [+1010.781] [ 4964] INFO  [aitrace] act t=23 simT=810240 worm=9 team=2 n=1 class=SendSomeInput type=SendSomeInput ptworm=7
+01:43:06.322 [+1010.781] [ 4964] INFO  [aitrace] act t=23 simT=810240 worm=9 team=2 n=2 class=Delay type=Delay ms=0 ptworm=7
+01:43:06.353 [+1010.812] [ 4964] INFO  [aitrace] act t=23 simT=810280 worm=9 team=2 n=3 class=Path type=SetMove nodes=18 path=walk-rethink@656.692,32.4062,-701.639;walk-rethink@656.692,43.4219,-680.061;walk-rethink@656.692,53.3828,-658.484;walk-rethink@656.692,62.5234,-636.907;walk-rethink@656.692,68.7344,-615.329;walk-rethink@656.692,69.7891,-593.752;walk-rethink@656.692,70.1406,-572.175;walk-rethink@656.692,70.1406,-550.597;walk-rethink@656.692,70.1406,-529.02;walk-rethink@678.269,70.1406,-507.443;walk-rethink@699.846,70.1406,-485.865;walk-rethink@721.424,70.1406,-464.288;walk-rethink@743.001,70.1406,-442.711;walk-rethink@764.578,70.1406,-421.133;walk-rethink@786.156,70.1406,-399.556;walk-rethink@807.733,67.7969,-377.979;walk-rethink@829.31,60.0625,-356.401;walk-rethink@829.31,60.0625,-356.401 ptworm=7
+01:43:13.463 [+1017.922] [ 4964] INFO  [aitrace] act t=23 simT=817380 worm=9 team=2 n=4 class=Delay type=Delay ms=500 ptworm=7
+01:43:14.115 [+1018.578] [ 4964] INFO  [aitrace] act t=23 simT=817920 worm=9 team=2 n=5 class=SetWeapon type=SetWeapon wep=4 wname=kWeaponAirstrike ptworm=7
+01:43:14.152 [+1018.609] [ 4964] INFO  [aitrace] act t=23 simT=817940 worm=9 team=2 n=6 class=SetStrikeDirection type=SetStrikeDirection dir=0.939693,0,-0.34202 ptworm=7
+01:43:14.158 [+1018.625] [ 4964] INFO  [aitrace] act t=23 simT=817960 worm=9 team=2 n=7 class=SetStrikeTarget type=SetStrikeTarget pos=52.0237,66.5038,733.443 ptworm=7
+01:43:14.159 [+1018.625] [ 4964] INFO  [aitrace] act t=23 simT=817980 worm=9 team=2 n=8 class=StrikeOnTargetDelay type=StrikeOnTargetDelay ptworm=7
+01:43:14.176 [+1018.640] [ 4964] INFO  [aitrace] act t=23 simT=818000 worm=9 team=2 n=9 class=Delay type=Delay ms=500 ptworm=7
+01:43:14.722 [+1019.187] [ 4964] INFO  [aitrace] act t=23 simT=818540 worm=9 team=2 n=10 class=FireWeapon type=SetFireWeapon wep=4 wname=kWeaponAirstrike wsrc=set delay=1 at=829.31,60.0625,-356.401 check=1 ptworm=7
+01:43:15.670 [+1020.140] [ 4964] INFO  [aitrace] act t=23 simT=818580 worm=9 team=2 n=11 class=Delay type=Delay ms=1000 ptworm=7
+01:48:03.516 [+1307.984] [ 4964] INFO  [aitrace] think-start t=32 simT=1097280 worm=15 team=3 rng=176a9a3f
+01:48:06.632 [+1311.093] [ 4964] INFO  [aitrace] plan t=32 simT=1100400 worm=15 team=3 class=CAIPlanAttackHomingMissile score=17430.1 family=attack wep=13 wname=kWeaponHomingMissile tgt=3 tworm=5 tpos=251.723,30.8513,12.0106 bestmiss=0 movefirst=1 mpos=-573.216,67.2109,-399.556
+01:48:06.632 [+1311.093] [ 4964] INFO  [aitrace] act t=32 simT=1100400 worm=15 team=3 n=0 class=SendSomeInput type=SendSomeInput ptworm=5
+01:48:06.661 [+1311.125] [ 4964] INFO  [aitrace] think-done t=32 simT=1100420 worm=15 team=3 rng=ab2e2c29 tworm=15 tteam=3
+01:48:06.661 [+1311.125] [ 4964] INFO  [aitrace] act t=32 simT=1100420 worm=15 team=3 n=1 class=SendSomeInput type=SendSomeInput ptworm=5
+01:48:06.663 [+1311.125] [ 4964] INFO  [aitrace] act t=32 simT=1100420 worm=15 team=3 n=2 class=Delay type=Delay ms=0 ptworm=5
+01:48:06.694 [+1311.156] [ 4964] INFO  [aitrace] act t=32 simT=1100460 worm=15 team=3 n=3 class=Path type=SetMove nodes=6 path=walk-rethink@-530.061,70.1406,-485.865;walk-rethink@-530.061,69.7891,-464.288;walk-rethink@-530.061,68.6172,-442.711;walk-rethink@-551.639,68.3828,-421.133;walk-rethink@-573.216,67.2109,-399.556;walk-rethink@-573.216,67.2109,-399.556 ptworm=5
+01:48:08.471 [+1312.937] [ 4964] INFO  [aitrace] act t=32 simT=1102240 worm=15 team=3 n=4 class=Delay type=Delay ms=500 ptworm=5
+01:48:09.026 [+1313.484] [ 4964] INFO  [aitrace] act t=32 simT=1102780 worm=15 team=3 n=5 class=SetWeapon type=SetWeapon wep=13 wname=kWeaponHomingMissile ptworm=5
+01:48:09.028 [+1313.484] [ 4964] INFO  [aitrace] act t=32 simT=1102800 worm=15 team=3 n=6 class=SetStrikeTarget type=SetStrikeTarget pos=251.723,30.8513,12.0106 ptworm=5
+01:48:09.057 [+1313.515] [ 4964] INFO  [aitrace] act t=32 simT=1102820 worm=15 team=3 n=7 class=StrikeOnTargetDelay type=StrikeOnTargetDelay ptworm=5
+01:48:09.087 [+1313.547] [ 4964] INFO  [aitrace] act t=32 simT=1102840 worm=15 team=3 n=8 class=FireWeapon type=SetFireWeapon wep=13 wname=kWeaponHomingMissile wsrc=set delay=1 at=-573.216,67.2109,-399.556 check=0 ptworm=5
+01:48:09.103 [+1313.562] [ 4964] INFO  [aitrace] act t=32 simT=1102880 worm=15 team=3 n=9 class=SetCamera type=SetCamera camera=Default ptworm=5
+01:48:09.120 [+1313.578] [ 4964] INFO  [aitrace] act t=32 simT=1102900 worm=15 team=3 n=10 class=SetWormOrientation type=SetWormOrientation dir=37426.8,67.2109,-399.556 ptworm=5
+01:48:09.183 [+1313.640] [ 4964] INFO  [aitrace] act t=32 simT=1102940 worm=15 team=3 n=11 class=SetAimAngle type=SetAimAngle angle=0 ptworm=5
+01:48:09.961 [+1314.422] [ 4964] INFO  [aitrace] act t=32 simT=1103740 worm=15 team=3 n=12 class=Delay type=Delay ms=200 ptworm=5
+01:48:10.225 [+1314.687] [ 4964] INFO  [aitrace] act t=32 simT=1103980 worm=15 team=3 n=13 class=SetLaunchVelocity type=SetLaunchVelocity vel=0.38,0,0 ptworm=5
+01:48:10.304 [+1314.765] [ 4964] INFO  [aitrace] act t=32 simT=1104000 worm=15 team=3 n=14 class=FireWeapon type=SetFireWeapon wep=13 wname=kWeaponHomingMissile wsrc=set delay=69 at=-573.216,67.2109,-399.556 check=0 ptworm=5
+01:48:10.973 [+1315.437] [ 4964] INFO  [aitrace] act t=32 simT=1104100 worm=15 team=3 n=15 class=Delay type=Delay ms=1000 ptworm=5
+01:48:12.025 [+1316.484] [ 4964] INFO  [aitrace] act t=32 simT=1105140 worm=15 team=3 n=16 class=Path type=SetMove nodes=6 path=walk-rethink@-573.216,67.2109,-399.556;walk-rethink@-573.216,70.1406,-421.133;walk-rethink@-573.216,70.1406,-442.711;walk-rethink@-551.639,70.1406,-464.288;walk-rethink@-530.061,70.1406,-485.865;walk-rethink@-530.061,70.1406,-485.865 ptworm=5

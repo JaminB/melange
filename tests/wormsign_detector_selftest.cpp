@@ -321,7 +321,7 @@ struct Scenario {
     uint32_t bBegin = 0;           // B's session opens at this frame (packets to it before are dropped)
     double loss = 0;
     std::string bAdvert = "1";
-    uint32_t bEngineHash = kEngineHashVersion;
+    uint32_t aEngineHash = kEngineHashVersion, bEngineHash = kEngineHashVersion;
     std::vector<wire::ContribName> contribs = {{"mod.desync-probe.env", 1}, {"mod.sim-sampler.env", 1}};
     std::vector<wire::ContribName> bContribs;   // B's list when it differs from A's (an older Melange)
 };
@@ -354,9 +354,9 @@ std::unique_ptr<Result> Run(const Scenario& s) {
     da.SetPeers({{B.id, "B", s.bAdvert}});
     db.SetPeers({{A.id, "A", "1"}});
     const uint64_t key = wire::MatchKey(A.id, 99);
-    da.Begin(1, key, s.contribs);
+    da.Begin(1, key, s.contribs, s.aEngineHash);
     const auto& bList = s.bContribs.empty() ? s.contribs : s.bContribs;
-    if (!s.bBegin) db.Begin(1, key, bList);
+    if (!s.bBegin) db.Begin(1, key, bList, s.bEngineHash);
     uint64_t desyncWallA = 0, desyncWallB = 0;
     const uint32_t frames = s.ticks + s.bLag + 400;
     for (uint32_t f = 1; f <= frames; ++f) {
@@ -398,7 +398,7 @@ std::unique_ptr<Result> Run(const Scenario& s) {
             if (isB && s.desyncAt && t == s.desyncAt) desyncWallB = now;
             if (!isB && s.desyncAt && t == s.desyncAt) desyncWallA = now;
         };
-        if (s.bBegin && f == s.bBegin) db.Begin(1, key, bList);
+        if (s.bBegin && f == s.bBegin) db.Begin(1, key, bList, s.bEngineHash);
         tick(A, da, f, false);
         tick(B, db, f > s.bLag ? f - s.bLag : 0, true);
         for (size_t i = 0; i < link.q.size();) {
@@ -745,6 +745,16 @@ void Pair() {
         auto r = Run(s);
         Expect(r->a.packetsSent == 0 && r->aPeers[0].state == detect::PeerState::VersionMismatch,
                "mlg.ws=2: no packets, version mismatch");
+    }
+    {   // 0.21: a match with more than 4 teams is hash version 2 on both sides; a peer that hashes 4 gets no exchange
+        Scenario s;
+        s.aEngineHash = s.bEngineHash = kEngineHashVersion8;
+        auto r = Run(s);
+        Expect(r->aPeers[0].state == detect::PeerState::Exchanging, "8 teams on both: exchanging");
+        s.bEngineHash = kEngineHashVersion;
+        r = Run(s);
+        Expect(r->aPeers[0].state == detect::PeerState::VersionMismatch && r->bPeers[0].state == detect::PeerState::VersionMismatch,
+               "8 teams on one side only: version mismatch, no desync report");
     }
 }
 
@@ -1096,12 +1106,112 @@ void HelloChange() {
     }
 }
 
+// A peer leaves a match of three while its report is pending. Writing the bundle asks the detector for its peers
+// (detector.cpp PeersJson): they must all still be there, the leaving one included, as in a bundle at match end.
+void PeerLeaves() {
+    struct LeaveEnv final : detect::Env {
+        uint64_t now = 0;
+        std::map<uint32_t, TickHash> ring;
+        detect::Detector* det = nullptr;
+        int diverged = 0, bundles = 0;
+        std::vector<detect::PeerStatus> atBundle;
+        uint64_t NowMs() override { return now; }
+        bool Send(uint64_t, const std::vector<uint8_t>&, bool) override { return true; }
+        bool OurTick(uint32_t tick, TickHash* out) override {
+            auto it = ring.find(tick);
+            if (it != ring.end()) *out = it->second;
+            return it != ring.end();
+        }
+        std::string Detail(uint32_t) override { return {}; }
+        bool ContribHashes(uint32_t, std::vector<uint64_t>*) override { return false; }
+        void Diverged(const Divergence&) override { ++diverged; }
+        void Bundle(const detect::Report&) override {
+            ++bundles;
+            detect::PeerStatus v[detect::Detector::kMaxPeers];
+            atBundle.assign(v, v + det->Peers(v, static_cast<int>(detect::Detector::kMaxPeers)));
+        }
+        void Note(bool, const std::string&) override {}
+    };
+    const uint64_t aId = 76561198000000001ull, bId = 76561198000000002ull, cId = 76561198000000003ull;
+    const detect::PeerInfo b{bId, "B", wire::kLobbyValue}, c{cId, "C", wire::kLobbyValue};
+    // The leaving peer first or last in the list, its report waiting for the components or for the detail, and one
+    // that leaves with everybody else staying, in the same poll as somebody joining, or with everybody leaving.
+    for (int v = 0; v < 12; ++v) {
+        const bool cFirst = v & 1, waitDetail = v & 2;
+        const int rest = v / 4;
+        char name[120];
+        snprintf(name, sizeof name, "peer leaves (%s, waiting for %s, %s)", cFirst ? "first" : "last",
+                 waitDetail ? "detail" : "comps", rest == 0 ? "B stays" : rest == 1 ? "B stays, D joins" : "B leaves too");
+        const auto what = [&](const char* s) { return std::string(name) + ": " + s; };
+        LeaveEnv env;
+        detect::Detector d(env);
+        env.det = &d;
+        d.SetIdentity("0.2.0", "0123456789abcdef");
+        d.SetPeers(cFirst ? std::vector<detect::PeerInfo>{c, b} : std::vector<detect::PeerInfo>{b, c});
+        const uint64_t key = wire::MatchKey(aId, 99);
+        d.Begin(1, key, {});
+        wire::Hello h;
+        h.engineHash = kEngineHashVersion;
+        h.matchKey = key;
+        h.contribHash = wire::ContribListHash({});
+        h.seenYou = true;
+        const auto hello = wire::Encode(h);
+        d.OnPacket(bId, hello.data(), hello.size());
+        d.OnPacket(cId, hello.data(), hello.size());
+        wire::Hashes good, bad;
+        good.matchKey = bad.matchKey = key;
+        good.firstTick = bad.firstTick = 1;
+        for (uint32_t t = 1; t <= 10; ++t) {
+            const TickHash x = Hash(t, 0x77, false, false);
+            env.ring[t] = x;
+            d.OnTick(x);
+            good.present |= 1ull << (t - 1);
+            good.ticks.push_back({x.engine, x.mods});
+            bad.ticks.push_back({t >= 5 ? x.engine ^ 0x77 : x.engine, x.mods});
+        }
+        bad.present = good.present;
+        const auto gp = wire::Encode(good), bp = wire::Encode(bad);
+        d.OnPacket(bId, gp.data(), gp.size());
+        d.OnPacket(cId, bp.data(), bp.size());
+        env.now = 100;
+        d.Pump();
+        if (waitDetail) {
+            env.now += detect::Detector::kCompsWaitMs;
+            d.Pump();
+        }
+        Expect(env.diverged == (waitDetail ? 1 : 0) && env.bundles == 0, what("its report is pending").c_str());
+        std::vector<detect::PeerInfo> left;
+        if (rest != 2) left.push_back(b);
+        if (rest == 1) left.push_back({76561198000000004ull, "D", wire::kLobbyValue});
+        d.SetPeers(left);
+        Expect(env.diverged == 1 && env.bundles == 1, what("the report is finished once").c_str());
+        bool bThere = false, cThere = false;
+        for (const auto& p : env.atBundle) {
+            bThere |= p.steamId == bId && p.state == detect::PeerState::Exchanging && p.compared == 10;
+            cThere |= p.steamId == cId && p.state == detect::PeerState::Diverged && p.divergedTick == 5;
+        }
+        Expect(env.atBundle.size() == 2 && bThere && cThere, what("its bundle has both peers as they were").c_str());
+        detect::PeerStatus s[detect::Detector::kMaxPeers];
+        const int n = d.Peers(s, static_cast<int>(detect::Detector::kMaxPeers));
+        Expect(n == static_cast<int>(left.size()), what("it is out of the list after").c_str());
+        if (rest != 2 && n)
+            Expect(s[0].steamId == bId && s[0].state == detect::PeerState::Exchanging && s[0].compared == 10,
+                   what("B keeps its compare").c_str());
+        env.now += 10000;
+        d.Pump();
+        d.SetPeers(left);
+        d.End();
+        Expect(env.diverged == 1 && env.bundles == 1, what("no second report").c_str());
+    }
+}
+
 int main(int argc, char** argv) {
     const double seconds = argc > 1 ? atof(argv[1]) : 10.0;
     Packets();
     Compare();
     Pair();
     HelloChange();
+    PeerLeaves();
     EnginePick();
     DiffAndTail();
     Bundle();

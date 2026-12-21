@@ -153,6 +153,7 @@ class Oasis final : public Module {
         providers::InstallLua();
         providers::InstallMods();
         providers::InstallRules();
+        providers::InstallWeaponIcons();
         providers::InstallIni();
         providers::InstallMcp();
         providers::InstallLevels();
@@ -162,6 +163,8 @@ class Oasis final : public Module {
         providers::InstallRenderShot();
         providers::InstallLevelTestOps();
         providers::InstallInputDrive();
+        providers::InstallLobbyControl();
+        providers::InstallLocalMatch();
         providers::InstallTestTools();
         providers::InstallSpawns();
         providers::InstallCapture();

@@ -4,4 +4,4 @@
 # store/index.cpp brings SchemeOf/FileUrlToPath, which needs mods/spice.cpp.
 target_sources(media_selftest PRIVATE
     src/media/pack_fetch.cpp src/media/pack_extract.cpp src/media/ytdlp_lane.cpp
-    src/store/fetch.cpp src/store/index.cpp src/mods/spice.cpp)
+    src/store/fetch.cpp src/store/index.cpp src/mods/spice.cpp src/mods/spice_ai.cpp)

@@ -62,8 +62,8 @@ std::string SnapshotJson(const Snapshot& s, bool available, bool attract) {
                                   .Str("theme", m.theme)
                                   .End();
     jsonmini::Arr teams, worms;
-    for (int i = 0; i < s.teamCount && i < 4; ++i) {
-        const Team& t = s.teams[i];
+    for (int i = 0; i < s.TeamTotal(); ++i) {
+        const Team& t = s.TeamAt(i);
         jsonmini::Obj o;
         o.Int("slot", t.slot)
             .Str("name", t.name)
@@ -114,6 +114,8 @@ std::string EntityJson(const Entity& e) {
         .Str("label", e.label);
     if (e.hasPos) o.Raw("pos", VecJson(e.pos)).Raw("vel", VecJson(e.vel));
     else o.Raw("pos", "null").Raw("vel", "null");
+    // `pos` of a shell is where its flight started; `at` is where the engine has it now.
+    if (e.hasPos && e.kind == EntityKind::Projectile && e.motion != Entity::Motion::None) o.Raw("at", VecJson(e.livePos));
     return o.End();
 }
 

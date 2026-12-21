@@ -8,11 +8,19 @@ How Melange works for mod and module authors: settings, logs, the SDK, and each 
 | Lua API (`wum.*`) | [lua-api.md](lua-api.md) |
 | Weapon clones | [weapons.md](weapons.md) |
 | Oasis web app | [oasis.md](oasis.md) |
+| MCP tools | [mcp.md](mcp.md) |
+| Match rules (`wum.rules`) | [rules.md](rules.md) |
 | Local content importers | [importers.md](importers.md) |
 | Replays and desync detection | [wormsign.md](wormsign.md) |
 | Map editor (Erg) | [erg.md](erg.md) |
 | `xomtool` | [xomtool.md](xomtool.md) |
 | Frame capture format | [capture-format.md](capture-format.md) |
+| Phone companion: protocol, hosting | [phone-protocol.md](phone-protocol.md), [phone-deploy.md](phone-deploy.md) |
+| Look of the phone and desktop apps | [theme.md](theme.md) |
+| Playtest harness | [playtest.md](playtest.md) |
+| Engine notes: 8 teams, 32 worms, world reads | [teams8-re.md](teams8-re.md), [w32-re.md](w32-re.md), [world-reads-re.md](world-reads-re.md) |
+| Engine notes: turn input and every weapon's controls | [re/pilot-input.md](re/pilot-input.md), [re/arsenal.md](re/arsenal.md) and the `hands-*.md` files beside them |
+| Engine notes: AI teams in matches of two to four machines | [re/multipeer.md](re/multipeer.md) |
 
 ## Configuration
 
@@ -62,7 +70,8 @@ Every module has its own section in `Melange.ini`, and `Enabled=0` turns a modul
 | `Update` | on (`CheckInGame=1`) | At most once a day, about 10 s after the game starts and off the main thread, asks GitHub for the latest Melange release and shows a toast when it is newer ("it installs the next time you open Melange.exe"). Downloads nothing; the time of the last check is in `Documents\Melange\update-check.json`. `Melange.exe`'s *Settings › Updates › Check for updates automatically* writes `CheckInGame` ([Updates](#updates)) |
 | `Rules` | on | Melange 0.18: match rules agreed in the lobby and applied at every match start (game style fields, weapons, mods' match settings; Melange 0.19: worms per team, 1 to 8 each and at most 16 per match, with safe spawns), the host's draft in `Dir` (default `Documents\Melange\rules`) ([rules.md](rules.md)) |
 | `NetFeeds` | on | Melange 0.18: public data fetched by core for `client-only` mods that declare `network.sources`, after the player's consent ([Network feeds](#network-feeds)) |
-| `AI` | on (`Backend=auto`) | Melange 0.18: the in-game AI prompt (`wum.ai`) on the player's own Claude Code or API key, for the mods in `ToolMods` (default `landsraad`); `Backend=off` turns it off ([mcp.md](mcp.md)) |
+| `AI` | on (`Backend=auto`) | Melange 0.18: the in-game AI prompt (`wum.ai`) on the player's own Claude Code or API key, for the mods in `ToolMods` (default `landsraad`); `Backend=off` turns it off ([mcp.md](mcp.md)). Melange 0.21: the host's paired phone may use it too, `Phone=0` refuses that |
+| `T8Hud` | on | Melange 0.21: HUD bars for teams 5 to 8 and an all-teams results overlay; draws nothing in a match of 4 teams or fewer; build #1077 only ([teams8-re.md](teams8-re.md)) |
 | `Testing` | off (`Enabled=0`) | Melange 0.18: `Enabled=1` lists the core `test_*` MCP tools for test harnesses ([mcp.md](mcp.md#core-test-tools-testing-enabled1)) |
 
 ![The "Smooth 60" item in the overlay's Game menu (captured before 0.4, when it read "Smooth 60 (toggle)"; it now has a check mark while on)](images/overlay/smooth60-menu-item.png)
@@ -906,6 +915,9 @@ A content mod's `entry.sim` runs inside the match's own Lua VM, which is Lua 5.0
 | `wum.sim.endTurn()` | Ends the turn in play now, the way its timer running out does, on every machine alike (Melange 0.18); see [Ending the turn](#ending-the-turn) |
 | `wum.sim.carve(x, y, z, radius)`, `carveLine(x0, y0, z0, x1, y1, z1, radius[, step])` | Removes land without an explosion (Melange 0.16); see [Carving the land](#carving-the-land) |
 | `wum.sim.melee.claim/on/off/held/reach/mode/strike/result/list` | Takes over a vanilla melee weapon's fire input and hits (Melange 0.16); see [Melee weapons](#melee-weapons-wumsimmelee) |
+| `wum.sim.hints([mod])` | Melange 0.21: a copy of a content mod's `spice.json` `ai` block (the calling mod's own without an argument), or `nil`; the same on every machine. See [lua-api.md](lua-api.md#wumsimhints) |
+| `wum.sim.cpu(team)` | Melange 0.21: the facts of an AI team (level, inputs, idle turns, fallback), equal on every machine. See [lua-api.md](lua-api.md#ai-teams) |
+| `wum.sim.note(key, value)` | Melange 0.21: publishes a live fact for client mods (`wum.game.notes`, `melange.note`): latest value per key, at most 1 KB as JSON and 64 keys per mod, `nil` clears. Presentation only: the match, Wormsign and replays are untouched. See [lua-api.md](lua-api.md#wumsimnote) |
 | `wum.sim.announce(text[, seconds])` | Shows `text` (at most 160 bytes of UTF-8) centred near the top of the screen for `seconds` (0.5 to 15, default 4), up to three at once (a fourth replaces the oldest); returns `true`. Every machine runs the sim, so every player sees it. It only draws ([SimAnnounce], after the engine's HUD): the match, Wormsign and replays are untouched, so it is safe in deterministic code. Melange 0.14; check `if wum.sim.announce then` |
 
 
@@ -1003,7 +1015,7 @@ allocates one table. Call the methods with `:` (`w:pos()`); `w.pos()` raises:
 | `:vel()` | `vx, vy, vz` in world units per millisecond |
 | `:alive()` | `true` while the worm is active, has health above 0 and is not dying or drowning (physics states 7 and 8) |
 | `:active()` | The container's active flag alone |
-| `:team()` | The team slot (0 to 3), then the worm's position in its team |
+| `:team()` | The team slot (0 to 3; up to 7 in a match of more than 4 teams), then the worm's position in its team |
 | `:health()` | Health points |
 | `:state()` | The physics state: 0 standing, 1 jump, 2 flying, 3 sliding, 4 vaulting, 5 weapon override (rope, jetpack, ...), 6 passive, 7 dying, 8 drowning |
 | `:yaw()`, `:weapon()`, `:name()` | The facing angle (radians about +Y), the selected weapon index (`kNames` order, -1 for none), the worm's name |
@@ -1263,6 +1275,210 @@ modules are installed, so a 0.15 and a 0.16 peer differ at tick 0: every player 
 Melange 0.18 adds `melange.wormdamage` the same way.
 Melange 0.18 adds `melange.wormmove` (the move scales) the same way, so a 0.17 and a 0.18 peer differ at tick 0 too.
 
+## AI teams
+
+A roster AI team (docs/rules.md "AI teams") is a human team to the engine: the machine that owns it posts its inputs, and
+the network carries them like any player's. `src/teams/cpu` adds the facts around that. They are there only in a match
+whose rules document has a roster: at the match VM's creation it hooks the engine's `Activate` (0x5aaac0), subscribes to
+the messages below, registers `Melange.PilotAlive` and adds the Wormsign contributor `melange.cpu`. At the VM's close the
+hook, the subscriptions and the contributor come out. A match without a roster has none of it and logs no `[cpu]` line.
+
+**Inputs.** `inputs()` of [`wum.sim.cpu`](lua-api.md#ai-teams) counts applied input messages from a closed list
+(`src/teams/cpu/state.cpp`), from `GameLogic.Turn.Started` to `Net.DisableAllInput` of a turn:
+
+- the worm's `Input.*` buttons, pressed and released: MoveForward, MoveBackward, MoveLeft, MoveRight, TurnLeft, TurnRight,
+  AimUp, AimDown, Jump, JumpBack, Fire, FireUtil, Fuse, Bounce, Jetpack.Forward/Back/Left/Right; and
+  AutoAimLeft/Right, WormSelectCyclePressed, WormSelectAcceptPressed;
+- the axes Input.AimMouse, MoveX, MoveY, AimMoveX, AimMoveY, Rope.SwingX and SwingY, when the value is not 0;
+- Fly.Yaw/Pitch/Roll, Girder.Move/Raise/Lower/Place/Cancel and NinjaRope.Shorten/Lengthen/Swing;
+- Weapon.DelayedPanelChanged, the weapon panel's pick.
+
+Never counted: the camera, first-person and blimp views, menus, taunts, `Input.SomeInputFrom`, Melange's signals, the
+engine's time sync and validation, anything a Lua script sends, and everything in a turn the game's own AI plays.
+
+**Idle and dead turns.** A turn is dead when the turn timer itself ended it (the engine's own `Timer.TurnTimedOut`, not a
+script's `wum.sim.endTurn`) and it had no input. It adds 1 to `idleTurns()`; a turn with an input sets it to 0. A turn
+that ended early without an input (damage, death, drowning, sudden death) and a fallback turn leave it as it is.
+
+**The stock fallback.** If the machine's brain stops, the team must not stand still all match:
+
+1. A roster AI team or a taken seat whose turn was dead is marked.
+2. At its next own turn, as its worm is activated, every machine flags the team as the game's CPU team (team `+0x6e`,
+   `+0x74`) and runs the game's own copy of `AIParams.CPU<level>` into its worms (God plays as CPU5). The game's own AI
+   then plays in lockstep, this turn and the next ones.
+3. The machine that plays the team posts `Melange.PilotAlive` (`teams::cpu::PostAlive`), in any turn of its player: a
+   human turn, another AI team's, or the fallback turn. It clears the mark. If the team was not switched yet, it never
+   is; otherwise it is switched back at its next own turn. There is never a switch in mid-turn: `Activate` copies the flag
+   into the worm, and the walk and aim code read that copy.
+
+A post is sent only while the engine sends inputs (that player's turn, before `Net.DisableAllInput`, not paused); a
+message posted outside would be applied on one machine alone. Receivers ignore it in a turn of another player.
+
+**AIParams.** The match's `AIParams.Worm*` and `AIParams.CPU1..5` are copied at the VM's creation and put back at its
+close, so a fallback leaves nothing for the next match. The log has a digest of both moments.
+
+```
+[cpu] team 2 level 3 persona fremen owner ST:dbba0 seed 917253
+[cpu] turn 7 team 3 ended: inputs=0 idle=1 dead=1 simT=214560: the stock AI plays its next turn
+[cpu] fallback on: team 3 turn 11 level 6 plays as CPU5, simT=352040
+[cpu] alive: team 3 turn 15 simT=498220: its pilot plays from its next turn
+[cpu] fallback off: team 3 turn 19, its pilot plays again, simT=602400
+```
+
+Verbs: `cpu.status`; `cpu.alive <team>` (posts PilotAlive); `cpu.hurt <team> <ticks>` (tests only, `[Testing] Enabled=1`,
+on every machine before that turn: the team's active worm takes damage that many ticks into its next turn).
+
+`wum.pilot` ([lua-api.md](lua-api.md#wumpilot), `src/pilot`) posts the inputs, from the sim tick, stamped for the next tick;
+each post logs one `[pilot]` line with the sim time, tick, team, worm, message and value. Its input lock is in the check
+every input poster asks first (0x505270) and in the weapon panel's pick (0x600c30) and opening (0x602ea0); `[pilot] lock:`
+lines count what it dropped. The hooks are in only in a match with a roster. Verbs: `pilot.status`; with `[Testing] Enabled=1`
+`pilot.hitch <ms> [fire]` (a slow frame, or one across every shot's release), `pilot.raw <poster> <message> [a] [b]` (a post as
+a person's) and `pilot.test lock|margin 0|1`.
+
+## Seat takeover
+
+With `teams.takeover.on` in the rules document, a team whose player leaves an online match is played on by the computer. The
+code is `src/teams/takeover`: `logic.h` is game-free (`takeover_selftest`), `takeover.cpp` is the glue. Hooks, peer channel
+and subscriptions are there only in such a match; every other match keeps the game's own rule, a surrender. There are two
+kinds of takeover:
+
+| | Who decides | What changes, at a turn's end on every machine |
+|---|---|---|
+| **Drop** | Core, on the lobby's host, as soon as a team's player is gone | Every team that player played goes to the host: the player key in the start data and in the team (`+0x18`) becomes the host's, so the engine itself gives it the turns. A person's seat plays at `takeover.level`. An AI team, or a seat taken before, keeps its level, persona and seed. |
+| **AFK** | A client mod on the host, with [`wum.seats.take`](lua-api.md#wumseats) | No key changes: the person's own machine plays the seat at `takeover.level`, until its person takes it back (`wum.seats.reclaim`). |
+
+Mods play a taken seat as they play a roster AI team: `wum.game.turn().pilot` is `true` on the machine that has it and
+`wum.pilot` acts there. From the first takeover on, the match writes no stats and no save.
+
+**Orders.** A machine can only send into the match in its own turn. So the host sends its order over a peer channel of Melange's
+own (`melange-seats`), once a second, and the machine whose turn it is posts it as the replicated string `Melange.Takeover`
+(the host posts it itself in its own turn). Every machine applies it at the same tick and carries it out at that turn's
+`GameLogic.Turn.Ended`, before the next turn's `Turn.Started` picks its player. An order has an epoch; a machine ignores one
+it has seen. The host asks again until the match has the order, and a new host after a migration finds out by itself which
+teams' players are gone, so nothing is lost with a machine. `Melange.Reclaim` works the same way, posted by the machine that wants
+its seat back, in its next own turn at the latest. Wormsign records both messages.
+
+**A player who leaves in its own turn.** Each machine notices at its own time, so each would end the turn at another tick.
+Instead they all stop and agree:
+
+1. `SurrenderPlayer` (0x708a97) is not run for the turn's player. The machine keeps the throttle paused and reports every 0.3 s
+   over the channel: the turn, its clock and its *lead*, the last time sync from the player who left. It has that player's inputs up
+   to the lead, and the throttle never let it run further.
+2. When every player who is left reports the same turn and the same host, the host picks the earliest lead and sends the decision.
+   Up to that time all machines have the same inputs. After 45 s without a report it decides without that machine.
+3. Every machine runs to that time, posts `GameLogic.EndTurn.Immediate`, drops inputs of the player who left that come later, and
+   at the turn's end hands over its teams. So the next turn may already be one of them.
+
+When the player's machine had finished the turn (its last time sync said "run to the end"), nothing is stopped; a machine that
+missed that sync learns it from the others' reports. A turn that starts for a player who is gone already (the `Turn.Started` path,
+0x7088ef) is stopped and agreed on in the same way; that one turn is lost. During a host migration nobody decides. When
+the old host had the turn, the turn's messages are not thrown away (0x540ea0) and the throttle's mask, which only that player
+would have filled, is filled.
+
+If machines lagged so far apart that one had run past another's lead, the log says `may differ`: that match can desync, as it
+does in the game. A Wormsign replay of a match in which a player left in its own turn is not exact from there on: the agreed end
+is no input.
+
+**Two players.** When one of two leaves, the engine drops the net session and the match goes on locally; the machine that is left
+plays all the seats of the other, from that moment.
+
+**Teams 5 to 8** are taken over in the same way. The start data has no slot for them, so their key is changed in the copy that
+`teams/t8/t8_init.cpp` serves in its place (`t8::start::SetPlayer`), and in the team.
+
+```
+[takeover] SurrenderPlayer: the player of turn 8, ST:dbba2, is gone; team 0, lead 151220, simT=149240, host ST:dbba0
+[takeover] decision (made here): turn 8 ends at simT=151220 (now 149240, lead 151220), ST:dbba2's teams go to ST:dbba0
+[takeover] team 0 (human) goes from ST:dbba2 to ST:dbba0, level 3, after turn 8 (decision), simT=153640
+[takeover] order '1;1;afk;0;3' at simT=90120 turn 5: applies at this turn's end
+[takeover] team 0 goes back to ST:dbba2 after turn 12, simT=201980
+```
+
+Verbs: `seats.status`, `seats.take <team>` (the host), `seats.reclaim <team>`, and for tests `seats.testlag <ms>`: this machine behaves as if it had missed the last
+time sync of a player who leaves in its turn.
+
+## Roster test modes
+
+These `[CpuTest]` keys change how a rules document's AI teams (docs/rules.md "AI teams") are written. They are for tests
+only: never a default, not written into `Melange.ini`, and they act **only offline and only with `[Testing] Enabled=1`**.
+Each is logged as a WARN at the match start when it acts; online, or without `[Testing]`, it is ignored with an ERROR line.
+
+| Key | Effect |
+|---|---|
+| `StockRoster=1` | The AI teams get `Skill` = their level (God: 5), so the game's own AI plays them as CPU1..CPU5. The document is valid without its brain mod (and without its persona names and looks). |
+| `RosterOnly=1` | The match's teams are exactly the roster's AI teams; the frontend's teams are dropped. |
+| `StartAlly=<0..3>` | With `RosterOnly=1`: the alliance that plays first (the first roster team is alliance 0). Swapping it for a duel of equal teams is the same as swapping their spawns. |
+| `Seed=<n>` (n > 0) | Every random seed the game sets offline is made of n, so a map and a seed start alike in every run. |
+| `HoldEnd=1` | A decided match does not end (no results screen, no statistics): the messages that end it are held back. A test kills the game there. Replay such a recording with the key on, or ignore the ticks after the last turn. |
+
+A recording keeps the modes it was made with, and its replay uses those, not the ini's. Without the brain mod the rules of
+a `StockRoster` recording are valid only with the key on, so set it to arm one. The game's own AI does not always replay
+exactly (a second match in the same process diverged at the first CPU turn; from a fresh start 9643 ticks matched): judge
+determinism with a roster that inputs drive. With `RosterOnly` the engine needs no human team: each team is the local
+machine's. `teams.ai` shows which `AIParams.CPU<n>` each worm has.
+
+## Stock AI trace (test only)
+
+`[CpuTest] StockTrace=1` makes the game's own CPU AI say what it decided and did, as `[aitrace]` lines in
+`Melange.log`. It exists for the Mentat calibration (the stock CPU1..CPU5 reference that Mentat's levels are fitted to and
+tested against) and is never on by default. The `[CpuTest]` keys are not written into `Melange.ini`: add them by hand, or
+with `pt deploy --ini CpuTest.StockTrace=1`. The section is not `[AI]`, which belongs to `wum.ai`.
+
+| Key | Default | What it does |
+|---|---|---|
+| `StockTrace` | 0 | Installs five logging mid hooks on the AI (build #1077 only, at start-up). With 0, nothing is installed and no `[aitrace]` line is written |
+| `AiTestLog` | 0 | With `StockTrace=1`: also sets the game's own `/AITEST` flag, so the game writes `AIPlanLog.txt` in its folder (every plan it scored, with the score) |
+
+The hooks only read: none writes game memory, posts a message or draws from the sim RNG. A replay with the trace off of a
+match recorded with it on matches every tick. The hook sites are byte-checked: a site that differs
+logs `[aitrace] hook <name> at <address>: unexpected bytes, not hooked`. They are not the `[Teams] W32Trace=1` sites,
+so both keys can be on together.
+
+Every line except `installed` carries `t=<turn of the match> simT=<sim ms> worm=<slot> team=<team>`:
+
+| Line | When | Fields |
+|---|---|---|
+| `installed: <n> of 5 hooks (...; AiTestLog=<0/1>)` | start-up (WARN) | |
+| `match <serial>: ...` | every match start (WARN) | |
+| `think-start` | `FUN_004b2fe0` (a CPU turn starts thinking; a Rethink thinks again) | `rng` (the sim LCG at 0x96d034) |
+| `think-done` | the first frame the think reads finished (`AIService::Update`) | `rng`, `tworm`/`tteam` (the game's thinking worm) |
+| `plan` | the chosen plan, just before its Action call (`FUN_0049a7d0`) | `class` (`CAIPlanAttackBazooka`, `CAIPlanCollectCrate`, ...), `score`, `family` (attack, move, skip, other); attack: `wep`/`wname`, `tgt` (target index), `tworm` (target worm, -1 for a target that is not a worm), `tpos`, `bestmiss`, `movefirst`/`mpos`; move: `mpos`, `crate` (weapon, health, utility, ...), `tworm` |
+| `plan ... class=none family=noplan` | no possible plan (`FUN_00499ad0`) | `why` (skip, locked-refire, locked-wait, placement, worm-select), `locked` (the weapon the turn is locked to; 67 = none) |
+| `act` | every action AITurnEntity applies, before it applies it (`FUN_004b5de0`) | `n` (index in the turn), `class` (`SetWeapon`, `Path`, `FireWeapon`, ...), `type` (the game's own name), the parameters below, `ptworm` (the plan's target worm) |
+
+| Action | Parameters |
+|---|---|
+| `SetWeapon` | `wep` (weapon id), `wname` |
+| `SetAimAngle` | `angle` (radians) |
+| `SetWeaponFuse` | `fuse` |
+| `SetLaunchVelocity` | `vel` (the exact vector the AI fires; `AI.LaunchVelocity`) |
+| `SetStrikeTarget`, `SetStrikeDirection` | `pos`, `dir` |
+| `SetWormOrientation` | `dir` |
+| `FireWeapon`, `SendFireWeaponDirect` | `wep`/`wname` and `wsrc` (set: this turn's `SetWeapon`; plan; worm: the worm's selected weapon), `delay` (ms), `at` (where the worm should stand), `check` |
+| `Path` | `nodes`, `path` (`kind@x,y,z;...`: walk-rethink, walk-skip, walk-keep, jump, backflip, jump-up, jump-up-noat, jetpack, parachute-start, parachute, rope, super-sheep, delay) |
+| `StrafeTowards`, `WormSelect` | `tworm` (and `f`) |
+| `Delay` | `ms` |
+| `DetonateWhenGoingAwayFrom`, `MoveForwardTillInMeleeRange` | `pos` |
+| `SetCamera` | `camera` |
+| `Rethink`, `SendSomeInput`, `StrikeOnTargetDelay`, `WaitForSuperAirstrikeReady` | none |
+
+`tools/playtest/lib/aitrace.mjs` turns the lines into per-turn intent records keyed by (turn, team, worm): `records(lines)`
+(thinks, plans, actions, fires, strikes, weapons, path nodes, target worms), `thinkTrace` and `compareThinks` (run to run),
+and `audit` (every turn has a plan and actions, every fire a weapon id, every strike plan a target point), `orphans` (lines
+that belong to no turn). `t` is the turn of `wum.game.turn().index`. A Homing Missile has two `FireWeapon` actions (the
+target, then the shot), so count fires per weapon, not per action. The game test is `tools/playtest/scenarios/trace-stock.mjs`.
+
+**The trace or AIPlanLog.txt?** Use the trace for the chosen plan and the actions: the game's own log has no turn, sim time
+or worm slot (worm names only, which need not be unique) and no path node kinds. Add `AiTestLog=1` when every plan the AI
+considered and its score is wanted (about 500 scored lines per think). `/AITEST` does not change the decisions: a replay of
+a 24-AI-turn match with it on matched all 60500 ticks and gave the same think trace, plans and actions, and the two sources
+agree (33 of 33 chosen plans with their scores, 387 of 387 actions).
+
+**Replay a match with CPU melee attacks at speed 1.** The stock AI's melee approach (`MoveForwardTillInMeleeRange`: Baseball
+Bat, Fire Punch, Prod) ends when an element of the HUD shows: its update (0x4b5840) asks `ActiveWormHudInfoEntity`
+(0x960840, the object at +0x70), not the sim. So the tick it ends on can follow the frame pacing. One recording with three
+approaches matched all 61000 ticks at speed 1 and diverged at the second approach at speed 4 (the worms only, the RNG
+equal), both with the trace on and with it off. Two machines with different frame rates could differ the same way.
+
 ## Building from source
 
 You need:
@@ -1286,7 +1502,8 @@ You need:
 `Melange.exe` is a small Windows app that manages your Melange installation. It locates your game, validates the build, installs or updates Melange and plugins, and lets you launch the game.
 
 - **First run:** guides you through setup (find game, verify build, install Melange and suggested plugins).
-- **Home:** shows status cards for your game, loader, Melange and plugins, with actions like Launch, Repair or Update. A downloaded update shows *Restart to update* here (and on every page).
+- **Home:** one large card says the game is ready (*Launch game*) or names the one thing to fix; smaller cards below cover the game, Melange (its loader is under the details), your phone and the plugins. A downloaded update shows *Restart to update* here (and on every page).
+- **Play with your phone:** *Connect phone* shows a QR code that works once, for five minutes; afterwards the page has *Connect a different phone* and *Forget phone*, and *Allow* / *Turn off* for the live picture ([phone-protocol.md](phone-protocol.md)).
 - **Plugins:** enable/disable installed plugins and configure their settings. Local plugins are hidden until *Show local plugins* is on; notices say which plugins the [compatibility sweep](spice.md#compatibility-sweep) set aside, updated or removed.
 - **Store:** browse and install plugins from the plugin store.
 - **Settings:** change your game folder, switch fullscreen and pick the window size ([Display](#display)), check for updates (and switch automatic checks off), manage backups, edit plugin defaults, uninstall, or *Restore vanilla*.
@@ -1305,6 +1522,10 @@ Command line:
 - `Melange.exe --game <dir>` — use this game folder (does not overwrite the saved one without your confirmation).
 - `Melange.exe --browser` — no WebView2 window, open the default browser instead (accessible only from `127.0.0.1`).
 - `Melange.exe --serve` — headless server for testing, prints the launch URL to stdout. It does not look for updates by itself.
+- `Melange.exe --mcp` — MCP server on stdin/stdout ([mcp.md](mcp.md)).
+- `Melange.exe --phone` — the paired phone's background helper, without a window; the launcher starts it, and it starts with Windows while a phone is paired.
+
+For a Steam copy, *Launch game* also presses Play once in the game's own launcher (`src/launcher/play.h`); one you opened yourself is left alone.
 
 ### Display
 
@@ -1450,7 +1671,7 @@ To build a release offline, without signing:
 ```
 
 This builds with `build.ps1` and no `-PrivateDir`, so no out-of-tree modules are compiled in, then refuses to
-continue if the CMake cache has a private dir, if `dist\melange.asi` contains a private-module marker, or if any
+continue if the CMake cache has a private dir, `MELANGE_PHONE_DIRECT` off or `MELANGE_PHONE_TEST_HOOKS` on, if `dist\melange.asi` contains a private-module marker, or if any
 text file staged for the zip contains a local `C:\Users` path. The zip has `melange.asi`, the default
 `Melange.ini`, `dinput8.dll` (Ultimate ASI Loader) and its licence in `THIRD_PARTY.md`, `Melange.exe`,
 `tools\xomtool.exe`, the sample `Mods\`, `LICENSE`, `THIRD_PARTY.md` and an `INSTALL.txt` mirroring the README's
@@ -1461,7 +1682,7 @@ update manifest `out\melange-<version>.json` that must be attached to the releas
 ### Documentation site
 
 `site\` is an Astro Starlight site, published to <https://jaminb.github.io/melange/> by
-`.github/workflows/pages.yml` on every push to `main` and as the last job of `release.yml`. `docs\*.md`, `README.md`
+`.github/workflows/pages.yml` on every push to `main` and after a tag's `release.yml` run succeeds. `docs\*.md`, `README.md`
 and `CODE_SIGNING.md` stay the source of truth: the site's prebuild syncs them (and renders the docs of every tag from
 `v0.8.0` on, the `*.schema.json` references and the changelog from GitHub Releases) into gitignored folders, so edit
 the docs here, never under `site\`. The site is the one place npm runs, only in that workflow, and nothing it

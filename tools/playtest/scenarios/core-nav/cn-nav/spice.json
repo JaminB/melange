@@ -1,0 +1,12 @@
+{
+  "spiceVersion": 1,
+  "id": "cn-nav",
+  "version": "0.1.0",
+  "name": "core-nav probe",
+  "authors": ["Melange"],
+  "description": "Test only, never in the Store: asks wum.game.nav() every frame once CN_NAV.on is set, and serves the graph to lua.eval in pieces. Client-only.",
+  "melange": { "range": ">=0.20.0" },
+  "kind": "client-only",
+  "defaultEnabled": false,
+  "entry": { "client": "client/init.lua" }
+}
